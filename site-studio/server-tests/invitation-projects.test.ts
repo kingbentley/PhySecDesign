@@ -16,6 +16,7 @@ import {
   refusalOf,
   type GateBrowser,
   type Installed,
+  insertProjectRow,
 } from "./signin-helpers";
 
 // Inviting with projects (story 1.10, spec 3; D-6, D-7, D-9, D-21). `invite` is bound to the page's
@@ -272,13 +273,7 @@ describe("refused invites write nothing (criteria 4, 8, 9; deferred rows B3, B5)
       for (let n = 0; n < 200; n += 1) {
         const id = crypto.randomUUID();
         ids.push(id);
-        state.storage.sql.exec(
-          `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at) VALUES (?, ?, ?, 'Ann Admin', NULL, ?)`,
-          id,
-          `Site ${n}`,
-          admin.accountId,
-          Date.now(),
-        );
+        insertProjectRow(state.storage.sql, { id, name: `Site ${n}`, createdBy: admin.accountId, createdByName: "Ann Admin", createdAt: Date.now() });
       }
     });
     await invited(admin, { projects: ids.map((projectId) => ({ projectId, role: "viewer" })) });

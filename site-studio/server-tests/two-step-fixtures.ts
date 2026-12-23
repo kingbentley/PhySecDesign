@@ -75,7 +75,7 @@ export function accessTokenFixtures(call: Call, cookies: () => Record<string, st
     },
     // The draft-change test route's operation, as a session asks it, on a project of its own.
     testChange: async () => {
-      const { id } = (await required("createProject", { gate: gate("projectCreate"), name: "Change fixture" })) as { id: string };
+      const { id } = (await required("createProject", { gate: gate("projectCreate"), name: "Change fixture", scopeName: "Initial design" })) as { id: string };
       return { gate: gateInputFor("testProjectChange", cookies(), { project: id }), input: { projectId: id } };
     },
   };

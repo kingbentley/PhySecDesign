@@ -39,7 +39,7 @@ async function setCreation(admin: GateBrowser, on: boolean): Promise<void> {
 }
 
 function create(who: GateBrowser, name: string): Promise<Response> {
-  return post(who.installed.env, CREATE_PATH, { accountId: who.accountId, name }, { cookies: who.cookies });
+  return post(who.installed.env, CREATE_PATH, { accountId: who.accountId, name, scopeName: "Initial design" }, { cookies: who.cookies });
 }
 
 async function created(who: GateBrowser, name: string): Promise<string> {
@@ -129,14 +129,14 @@ describe("projects created by standard users (criteria 8, 13)", { timeout: 120_0
   it("Off (default): a standard user's list answers canCreate false and their create is refused administrator_only, writing nothing and no entry", async () => {
     const admin = await gateAdministrator("creation:off");
     const sam = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
-    expect(await listOf(sam)).toEqual({ canCreate: false, projects: [] });
+    expect(await listOf(sam)).toEqual({ canCreate: false, projects: [], projectsTruncated: false });
     const before = await projectsAndMembers(admin.installed);
     const log = await entriesOf(admin.installed);
     await refused(await create(sam, "Head office"), "administrator_only");
     expect(await projectsAndMembers(admin.installed)).toBe(before);
     expect(await since(admin.installed, log)).toEqual([]);
     // The gate decides it, after the page binding: a standard page showing another account is account_changed.
-    const other = await post(admin.installed.env, CREATE_PATH, { accountId: admin.accountId, name: "Head office" }, { cookies: sam.cookies });
+    const other = await post(admin.installed.env, CREATE_PATH, { accountId: admin.accountId, name: "Head office", scopeName: "Initial design" }, { cookies: sam.cookies });
     await refused(other, "account_changed");
     expect(await decided(admin.installed, gateInputFor("projectCreate", sam.cookies, { account: sam.accountId }))).toEqual({ ok: false, code: "administrator_only" });
   });
@@ -145,7 +145,7 @@ describe("projects created by standard users (criteria 8, 13)", { timeout: 120_0
     const admin = await gateAdministrator("creation:on");
     const sam = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
     await setCreation(admin, true);
-    expect(await listOf(sam)).toEqual({ canCreate: true, projects: [] });
+    expect(await listOf(sam)).toEqual({ canCreate: true, projects: [], projectsTruncated: false });
     const log = await entriesOf(admin.installed);
     const startedAt = Date.now();
     const id = await created(sam, "  Sam's site  ");
@@ -153,9 +153,18 @@ describe("projects created by standard users (criteria 8, 13)", { timeout: 120_0
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ project_id: id, account_id: sam.accountId, role: "editor", version: 1, added_by: sam.accountId, added_by_name: "Sam Standard", added_via: null });
     const project = await runInDurableObject(admin.installed.stub, (_instance, state) =>
-      state.storage.sql.exec<{ created_at: number; created_by: string }>(`SELECT created_at, created_by FROM ${PROJECTS_TABLE} WHERE id = ?`, id).one(),
+      state.storage.sql.exec<Record<string, string | number>>(`SELECT * FROM ${PROJECTS_TABLE} WHERE id = ?`, id).one(),
     );
     expect(project.created_by).toBe(sam.accountId);
+    // The first work scope is the creator's too (story 2.1: E01-REQ-02, 03).
+    expect(project).toMatchObject({
+      scope_name: "Initial design",
+      scope_state: "in_progress",
+      scope_started_by: sam.accountId,
+      scope_started_by_name: "Sam Standard",
+      scope_started_at: project.created_at,
+      last_activity_at: project.created_at,
+    });
     // The row is written at the creation's deciding time.
     expect(rows[0]!.added_at).toBe(project.created_at);
     expect(project.created_at).toBeGreaterThanOrEqual(startedAt);

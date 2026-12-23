@@ -1074,6 +1074,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The projects list (S-28) is unpaged. Its row named "Story 1.12 or 2.1 if needed"; story 1.12 caps only its new Administration table (2,000, D-2) and hands the list's paging to story 2.1, which reshapes that list's reply (scope name, scope state, last activity) and is a proof-of-concept story, so the work stays in the proof of concept under Kevin's rule of 2026-12-04.
   owner: story 2.1.
   Status: open, deferred (2026-12-06; D-3 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-23, story 2.1, built): the projects list answers at most the first 2,000 projects the caller may open, by name, and says when more exist (`projectsTruncated`), as Administration's table does. No paging is built. Status: closed (2026-12-23).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/decisions.md` (D-16; limit 6)
   summary: Story 1.12 lets an administrator create a project from Administration and add, change the role of and remove a project's members on its members page. Story 1.14's log records each (its criteria list "role and membership changes" and "project creation"): the time, the administrator, the project's name at the time, the person, and the role before and after. Until story 1.14, none is logged.

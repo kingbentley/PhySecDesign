@@ -656,7 +656,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.7, spec 1.
       projectCreate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       project: async (admin) => {
-        const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Head office" }, { cookies: admin.cookies });
+        const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Head office", scopeName: "Initial design" }, { cookies: admin.cookies });
         expect(made.status, await made.clone().text()).toBe(200);
         return { setupId: "", code: "", projectId: ((await made.json()) as { project: { id: string } }).project.id };
       },
@@ -770,7 +770,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     }
     /** A project made through the create route; answers its id. */
     async function sweepProject(admin: Admin): Promise<string> {
-      const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members" }, { cookies: admin.cookies });
+      const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members", scopeName: "Initial design" }, { cookies: admin.cookies });
       expect(made.status, await made.clone().text()).toBe(200);
       return ((await made.json()) as { project: { id: string } }).project.id;
     }
@@ -821,7 +821,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountTokenRevoke: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, tokenId: two.tokenId }),
       // Story 1.7, spec 1: the list, the create and the record read (its id in the query string).
       projects: () => ({}),
-      projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
+      projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office", scopeName: "Initial design" }),
       project: (_secret, _installed, two) => ({ id: two.projectId }),
       // Story 1.12, spec 1: the administrator's read of every project.
       allProjects: () => ({}),

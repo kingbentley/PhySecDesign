@@ -74,7 +74,7 @@ export async function secondServerProjects(playwright, origin, names) {
     const { accountId } = await (await api.get(`${origin}${SESSION_PATH}`, { headers: APP })).json();
     const made = [];
     for (const name of names) {
-      const reply = await api.post(`${origin}${PROJECTS_PATH}`, { headers: { origin, ...APP }, data: { accountId, name } });
+      const reply = await api.post(`${origin}${PROJECTS_PATH}`, { headers: { origin, ...APP }, data: { accountId, name, scopeName: "Initial design" } });
       if (reply.status() !== 200) throw new Error(`A create through the API answered ${reply.status()}.`);
       made.push((await reply.json()).project);
     }

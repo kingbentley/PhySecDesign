@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Plus } from '@phosphor-icons/react';
 import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
+import { activityTime, scopeText } from '../projects/projectsClient.js';
 import { projectAdminPath } from './administrationAddress.js';
 import {
   PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects, withCreatedProject,
@@ -223,7 +224,8 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   // that read fail), and focus is set to go to the new project's link as it is drawn; then the form
   // closes and "Project created." is announced.
   async function created(project) {
-    const added = { id: project.id, name: project.name, createdAt: new Date().toISOString(), memberCount: 0 };
+    const createdAt = new Date().toISOString();
+    const added = { id: project.id, name: project.name, createdAt, memberCount: 0, scope: project.scope, lastActivityAt: createdAt };
     focusAfter.current = { project: project.id, waiting: true };
     pendingCreated.current = added;
     await read();
@@ -289,7 +291,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   );
 }
 
-/** The table (D-2): caption, then Name (a link to the project's members), Members and Created. */
+/** The table (D-2): caption, then Name (a link to the project's members), Work scope with its state, Members, Last activity and Created. */
 function ProjectsTable({ projects }) {
   const captionId = useId();
   return (
@@ -303,7 +305,9 @@ function ProjectsTable({ projects }) {
           {projects.map((project) => (
             <tr key={project.id}>
               <th scope="row"><a href={projectAdminPath(project.id)} className="ui-focus-ring">{project.name}</a></th>
+              <td className="projects-admin-scope">{scopeText(project.scope)}</td>
               <td>{membersText(project.memberCount)}</td>
+              <td>{activityTime(project.lastActivityAt)}</td>
               <td>{createdDate(project.createdAt)}</td>
             </tr>
           ))}

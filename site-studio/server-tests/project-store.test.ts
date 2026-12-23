@@ -118,9 +118,9 @@ async function refusedOr<T>(run: () => Promise<T> | T): Promise<Outcome<T>> {
   }
 }
 
-function createAt(name: string, raw: { cookies: Record<string, string>; accountId: string; name: string }, now: number, decidingClock?: () => number) {
+function createAt(name: string, raw: { cookies: Record<string, string>; accountId: string; name: string; scopeName?: string }, now: number, decidingClock?: () => number) {
   const gate = gateInputFor("projectCreate", raw.cookies, { account: raw.accountId });
-  const input = { name: projectNameField.parse(raw.name) };
+  const input = { name: projectNameField.parse(raw.name), scopeName: raw.scopeName ?? "Initial design" };
   return runInDurableObject(stubFor(name), (instance: Installation) =>
     refusedOr(() => instance.projects.createProject(gate, PROJECT_ROUTES.createProject, input, now, decidingClock)),
   );
@@ -134,7 +134,8 @@ async function created(name: string, raw: Parameters<typeof createAt>[1], now: n
 
 /**
  * The list as the store answers it, with each project's role left out: the role string is pinned by
- * the route's reply in story 1.8's spec 7, not here (spec 4).
+ * the route's reply in story 1.8's spec 7, not here (spec 4). The scope and the last activity (story
+ * 2.1) are left out too: projects-overview.test.ts pins them.
  */
 async function listAt(name: string, cookies: Record<string, string>, now: number) {
   const gate = gateInputFor("projects", cookies);
@@ -142,7 +143,7 @@ async function listAt(name: string, cookies: Record<string, string>, now: number
     refusedOr<ProjectsListed>(() => instance.projects.listProjects(gate, PROJECT_ROUTES.listProjects, now)),
   );
   if (!outcome.ok) return outcome;
-  return { ok: true as const, value: { canCreate: outcome.value.canCreate, projects: outcome.value.projects.map(({ role: _role, ...project }) => project) } };
+  return { ok: true as const, value: { canCreate: outcome.value.canCreate, projects: outcome.value.projects.map(({ id, name: projectName, createdAt }) => ({ id, name: projectName, createdAt })) } };
 }
 
 function recordAt(name: string, cookies: Record<string, string>, id: string, now: number) {
@@ -167,8 +168,32 @@ describe("creating a project (criterion 2, CAP-2)", () => {
     expect(outcome.value.name).toBe("Head office");
     expect(outcome.value.id).toMatch(PROJECT_ID_PATTERN);
     expect(await rowsOf(name)).toEqual([
-      { id: outcome.value.id, name: "Head office", created_by: adminId, created_by_name: "Dana Admin", created_via: null, created_at: T0 + 5 * SECOND },
+      {
+        id: outcome.value.id,
+        name: "Head office",
+        created_by: adminId,
+        created_by_name: "Dana Admin",
+        created_via: null,
+        created_at: T0 + 5 * SECOND,
+        // The first work scope, in progress and active, started by the creator (story 2.1: E01-REQ-02, 03, 07).
+        scope_id: expect.stringMatching(PROJECT_ID_PATTERN),
+        scope_name: "Initial design",
+        scope_state: "in_progress",
+        scope_started_by: adminId,
+        scope_started_by_name: "Dana Admin",
+        scope_started_at: T0 + 5 * SECOND,
+        last_activity_at: T0 + 5 * SECOND,
+      },
     ]);
+  });
+
+  it("gives each project's first scope an identifier of its own, not the project's (story 2.1)", async () => {
+    const name = "scope-ids";
+    const { adminId, cookies } = await withAdministrator(name);
+    await created(name, { cookies, accountId: adminId, name: "Head office" }, T0);
+    await created(name, { cookies, accountId: adminId, name: "Head office" }, T0);
+    const rows = await rowsOf(name);
+    expect(new Set(rows.flatMap((row) => [row.id, row.scope_id])).size).toBe(4);
   });
 
   it("lets two projects share a name: two rows, two ids, both listed (CA-21)", async () => {
@@ -199,12 +224,17 @@ describe("creating a project (criterion 2, CAP-2)", () => {
       instance.account.changeName({ gate: gateInputFor("accountName", cookies, { account: adminId }), name: "Dana Renamed" }, ACCOUNT_ROUTES.changeName, T0 + SECOND),
     );
     const [row] = await rowsOf(name);
-    expect(row).toMatchObject({ id: project.id, name: "Head office", created_by: adminId, created_by_name: "Dana Admin", created_at: T0 });
+    expect(row).toMatchObject({ id: project.id, name: "Head office", created_by: adminId, created_by_name: "Dana Admin", created_at: T0, scope_started_by: adminId, scope_started_by_name: "Dana Admin" });
   });
 });
 
 describe("the name rule (criterion 11, D-13)", () => {
-  const fieldOf = (value: string) => checkInput(projectCreateInput, { accountId: "a", name: value });
+  const fieldOf = (value: string) => {
+    const checked = checkInput(projectCreateInput, { accountId: "a", name: value, scopeName: "Initial design" });
+    if (!checked.ok) return checked;
+    const { scopeName: _scopeName, ...rest } = checked.value;
+    return { ok: true, value: rest };
+  };
 
   it("refuses an empty name, one of spaces only and one of 121 characters, naming name", () => {
     for (const value of ["", "   ", "x".repeat(PROJECT_NAME_MAX + 1), " " + "\u00E9".repeat(PROJECT_NAME_MAX + 1) + " "]) {
@@ -439,7 +469,7 @@ describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout
     );
     const extras: Record<string, Record<string, unknown>> = {
       listProjects: {},
-      createProject: { name: "Not made" },
+      createProject: { name: "Not made", scopeName: "Initial design" },
       projectRecord: {},
       listAllProjects: {},
       createInvitation: { email: "not.invited@acme.test", name: "Not Invited", role: "standard" },
@@ -474,10 +504,10 @@ describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout
 
 describe("the list reply's role (story 1.8, D-11; spec 7)", () => {
   it("requires each item's role, editor or viewer, and refuses an item with none or another value", () => {
-    const item = { id: "11111111-1111-4111-8111-111111111111", name: "Harbour", createdAt: "2026-11-30T09:00:00.000Z" };
-    for (const role of ["editor", "viewer"]) expect(projectsReply.safeParse({ canCreate: false, projects: [{ ...item, role }] }).success).toBe(true);
+    const item = { id: "11111111-1111-4111-8111-111111111111", name: "Harbour", createdAt: "2026-11-30T09:00:00.000Z", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" };
+    for (const role of ["editor", "viewer"]) expect(projectsReply.safeParse({ canCreate: false, projects: [{ ...item, role }], projectsTruncated: false }).success).toBe(true);
     for (const projects of [[item], [{ ...item, role: "owner" }], [{ ...item, role: "Editor" }], [{ ...item, role: null }]]) {
-      expect(projectsReply.safeParse({ canCreate: false, projects }).success).toBe(false);
+      expect(projectsReply.safeParse({ canCreate: false, projects, projectsTruncated: false }).success).toBe(false);
     }
   });
 });

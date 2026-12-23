@@ -24,9 +24,12 @@ const STANDARD_EMPTY = "You have not been added to a project yet. Ask an adminis
 const ADMIN_EMPTY = "There are no projects yet.";
 const LOAD_FAILED = "The projects could not be loaded. Check the connection and try again.";
 const NO_ANSWER = "The project may have been created. Check the list before trying again.";
+const CAPPED = "Only the first 2,000 projects, by name, are shown.";
+const SCOPE_HINT = "1 to 80 characters. You can add later scopes when this one is closed.";
+const ACTIVITY_LINE = /^Last activity \d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}$/;
 const CREATED_LINE = /^Created \d{1,2} [A-Z][a-z]+ \d{4}$/;
-const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" };
-const TWO = [ONE, { id: "22222222-2222-4222-8222-222222222222", name: "The Other Project", createdAt: "2026-11-30T10:00:00.000Z", role: "editor" }];
+const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" };
+const TWO = [ONE, { ...ONE, id: "22222222-2222-4222-8222-222222222222", name: "The Other Project", createdAt: "2026-11-30T10:00:00.000Z" }];
 
 const servers = (testInfo) => signInServers(testInfo.project.name);
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "projects");
@@ -42,16 +45,18 @@ const projectLink = (page, id) => page.locator(`a[href="/projects/${id}"]`);
 const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", exact: true, level: 1 });
 const createButton = (page) => page.getByRole("button", { name: "Create project" });
 const nameField = (page) => page.getByLabel("Project name");
+const scopeField = (page) => page.getByLabel("First work scope");
+const projectRow = (page, id) => page.locator(".projects-list li", { has: projectLink(page, id) });
 // The projects page's own status line: the page also has the reset notice's live region, always
 // rendered (story 1.11), so a bare status role matches two elements.
 const projectsStatus = (page) => page.getByRole("status").and(page.locator(".projects-status"));
 const signInHeading = (page, installationName) => page.getByRole("heading", { name: `Sign in to ${installationName}` });
 
 /** Answers every `GET /api/v1/projects` with `projects` (none, one, two); anything else goes to the server. */
-async function answerList(page, projects, { canCreate = true } = {}) {
+async function answerList(page, projects, { canCreate = true, projectsTruncated = false } = {}) {
   await page.unroute(isPath(PROJECTS_PATH)).catch(() => {});
   await page.route(isPath(PROJECTS_PATH), (route) => (route.request().method() === "GET"
-    ? route.fulfill(jsonReply({ canCreate, projects }))
+    ? route.fulfill(jsonReply({ canCreate, projects, projectsTruncated }))
     : route.fallback()));
 }
 
@@ -85,7 +90,7 @@ async function projectsThroughApi(playwright, origin, names) {
     const { accountId } = await (await api.get(`${origin}${SESSION_PATH}`, { headers: APP })).json();
     const made = [];
     for (const name of names) {
-      const reply = await api.post(`${origin}${PROJECTS_PATH}`, { headers: { origin, ...APP }, data: { accountId, name } });
+      const reply = await api.post(`${origin}${PROJECTS_PATH}`, { headers: { origin, ...APP }, data: { accountId, name, scopeName: "Initial design" } });
       expect(reply.status(), "a create through the API").toBe(200);
       made.push((await reply.json()).project);
     }
@@ -452,6 +457,91 @@ test("Create, bad: an empty name and one of 121 characters are refused by the fi
   await expect(createButton(page)).toBeFocused();
 });
 
+test("Create, first work scope: filled in with Initial design; an empty name and one of 81 characters are refused by the field and not sent; a refusal naming scopeName is shown by it (story 2.1: E01-REQ-01, 04; axe)", async ({ page }, testInfo) => {
+  const [first] = servers(testInfo);
+  await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
+  await answerList(page, []);
+  const creates = countRequests(page, "POST", PROJECTS_PATH);
+  await page.goto(`${first.origin}/projects`);
+  await createButton(page).click();
+  await expect(scopeField(page)).toHaveValue("Initial design");
+  await expect(scopeField(page)).toHaveAccessibleDescription(SCOPE_HINT);
+  await expect(scopeField(page)).toHaveCSS("font-size", "16px");
+  await nameField(page).fill("Scoped Project");
+  const send = page.getByRole("button", { name: "Create", exact: true });
+  await scopeField(page).fill("   ");
+  await send.click();
+  await expect(scopeField(page)).toHaveAccessibleDescription(`Enter a name for the first work scope. ${SCOPE_HINT}`);
+  await expect(scopeField(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(scopeField(page)).toBeFocused();
+  await expect(nameField(page)).not.toHaveAttribute("aria-invalid", /.*/);
+  await expectAccessible(page, ".projects-form");
+  await scopeField(page).fill("x".repeat(81));
+  await expect(scopeField(page)).not.toHaveAttribute("aria-invalid", /.*/);
+  await scopeField(page).press("Enter");
+  await expect(scopeField(page)).toHaveAccessibleDescription(`Use 80 characters or fewer. ${SCOPE_HINT}`);
+  // Both wrong: each shows its own reason, and focus goes to the first.
+  await nameField(page).fill("");
+  await send.click();
+  await expect(nameField(page)).toHaveAccessibleDescription(/^Enter a project name\./);
+  await expect(nameField(page)).toBeFocused();
+  await expect(scopeField(page)).toHaveAttribute("aria-invalid", "true");
+  expect(creates(), "nothing sent").toBe(0);
+
+  // The server's own refusal, with both names as typed kept.
+  await nameField(page).fill("Scoped Project");
+  await scopeField(page).fill("Refused By The Server");
+  await page.route(isPath(PROJECTS_PATH), (route) => (route.request().method() === "POST"
+    ? route.fulfill(jsonReply({ error: { code: "invalid_input", message: "The request is not valid.", field: "scopeName" } }, 400))
+    : route.fallback()));
+  await send.click();
+  await expect(scopeField(page)).toHaveAccessibleDescription(`The request is not valid. ${SCOPE_HINT}`);
+  await expect(scopeField(page)).toBeFocused();
+  await expect(scopeField(page)).toHaveValue("Refused By The Server");
+  await expect(nameField(page)).toHaveValue("Scoped Project");
+  expect(creates()).toBe(1);
+});
+
+test("Long list (mocked): a cut list keeps its order and says more exist; a project created beyond the cut has no row, whether the list read after it answers or fails, and focus goes to the status line (story 2.1: E01-REQ-08; axe)", async ({ page }, testInfo) => {
+  const [first] = servers(testInfo);
+  await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
+  await answerList(page, TWO);
+  await page.goto(`${first.origin}/projects`);
+  await expect(projectLink(page, ONE.id)).toBeVisible();
+  await expect(page.getByText(CAPPED)).toHaveCount(0);
+  const rows = Array.from({ length: 2000 }, (_, n) => ({ ...ONE, id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name: `Project ${String(n).padStart(4, "0")}` }));
+  await answerList(page, rows, { projectsTruncated: true });
+  await page.reload();
+  await expect(page.getByText(CAPPED, { exact: true })).toBeVisible();
+  expect(await page.locator(".projects-list a").allTextContents()).toEqual(rows.map((row) => row.name));
+
+  // One with the longest unbroken scope name, which wraps in its row.
+  const cut = [{ ...rows[0], scope: { ...ONE.scope, name: "W".repeat(80) } }, rows[1], rows[2]];
+  await answerList(page, cut, { projectsTruncated: true });
+  await page.reload();
+  await expect(page.locator(".projects-list li")).toHaveCount(3);
+  await expect(page.getByText(CAPPED, { exact: true })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+  const beyond = { id: "99999999-9999-4999-8999-999999999999", name: "Zeta", scope: ONE.scope };
+  let posted = false;
+  let failReads = false;
+  await page.route(isPath(PROJECTS_PATH), (route) => {
+    if (route.request().method() === "POST") { posted = true; return route.fulfill(jsonReply({ project: beyond })); }
+    return posted && failReads ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)) : route.fallback();
+  });
+  for (failReads of [false, true]) {
+    await createButton(page).click();
+    await nameField(page).fill(beyond.name);
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(projectsStatus(page)).toHaveText("Project created.");
+    await expect(projectsStatus(page)).toBeFocused();
+    await expect(projectLink(page, beyond.id)).toHaveCount(0);
+    await expect(page.locator(".projects-list li")).toHaveCount(3);
+    await expect(page.getByText(CAPPED, { exact: true })).toBeVisible();
+  }
+});
+
 test("Create, refused: administrator_only and account_changed are shown by the form, then each reads the session (criterion 9, E11; story 1.9's D-10)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
@@ -565,6 +655,7 @@ test("Create: a name and Create show Project created., the new row, and focus on
   await expectAccessible(page, ".projects-form");
   const name = `  Created Here ${testInfo.project.name}  `;
   await nameField(page).fill(name);
+  await scopeField(page).fill("  Cable renewal  ");
   await watchNewLinkFocus(page);
   const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === PROJECTS_PATH);
   const reads = countRequests(page, "GET", PROJECTS_PATH);
@@ -577,6 +668,9 @@ test("Create: a name and Create show Project created., the new row, and focus on
   expect(await page.evaluate(() => window.__newLinkFocused), "focus on the link as it appears").toBe(true);
   expect(reads(), "the list read again").toBeGreaterThanOrEqual(1);
   await expect(link.locator("xpath=..").locator(".projects-created")).toHaveText(CREATED_LINE);
+  // The scope typed, its state, and the creation as the last activity (story 2.1: E01-REQ-05, 07).
+  await expect(projectRow(page, project.id).locator(".projects-scope")).toHaveText("Cable renewal · In progress");
+  await expect(projectRow(page, project.id).locator(".projects-activity")).toHaveText(ACTIVITY_LINE);
   await expect(nameField(page)).toHaveCount(0);
   expect(await page.evaluate(() => window.__notReloaded), "no reload").toBe(true);
   await expectAccessible(page);
@@ -601,6 +695,8 @@ test("Create, list read fails: after a create, a failing list read shows the new
   const { project } = await (await reply).json();
   await expect(projectsStatus(page)).toHaveText("Project created.");
   await expect(projectLink(page, project.id)).toHaveText("Shown From The Reply");
+  await expect(projectRow(page, project.id).locator(".projects-scope")).toHaveText("Initial design · In progress");
+  await expect(projectRow(page, project.id).locator(".projects-activity")).toHaveText(ACTIVITY_LINE);
   await expect(projectLink(page, project.id)).toBeFocused();
   await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
   await expect(nameField(page)).toHaveCount(0);

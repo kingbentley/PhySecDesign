@@ -50,8 +50,8 @@ import {
   type InvitationInfo,
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
-import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
-import type { AllProjectsReply, ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
+import type { ProjectsListed } from "../installation/projectStore";
+import type { AllProjectsReply, ProjectCreated, ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
@@ -1150,23 +1150,35 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
-    const { canCreate, projects } = listed.value;
+    const { canCreate, projects, projectsTruncated } = listed.value;
     return {
       ok: true,
-      value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt, role }) => ({ id: projectId, name, createdAt, role })) },
+      value: {
+        canCreate,
+        projects: projects.map(({ id: projectId, name, createdAt, role, scope, lastActivityAt }) => ({
+          id: projectId,
+          name,
+          createdAt,
+          role,
+          scope: { name: scope.name, state: scope.state },
+          lastActivityAt,
+        })),
+        projectsTruncated,
+      },
     };
   },
 
   // Creating a project (D-14). The router has already checked the origin and the app's header, then
-  // the input (the name trimmed, 1 to 120 characters), and recorded the use, so a create the object
+  // the input (the name and the first work scope's name, trimmed and counted), and recorded the use, so a create the object
   // refuses still counts (story 1.6's D-1). A write: never retried after a bare reset, since a retry
   // could make a second project with the same name.
   async projectCreate(input, env, context) {
     const { namespace, id } = installation(env);
-    // The page's account is in the gate input (the page binding, D-9); only the name is passed.
-    const created = await callObject<ProjectCreated>(namespace, id, "createProject", { gate: context.gate, name: input.name });
+    // The page's account is in the gate input (the page binding, D-9); only the two names are passed.
+    const created = await callObject<ProjectCreated>(namespace, id, "createProject", { gate: context.gate, name: input.name, scopeName: input.scopeName });
     if (!created.ok) return created;
-    return { ok: true, value: { project: { id: created.value.id, name: created.value.name } } };
+    const { id: projectId, name, scope } = created.value;
+    return { ok: true, value: { project: { id: projectId, name, scope: { name: scope.name, state: scope.state } } } };
   },
 
   // A project's record: read-only, so retried once after a bare reset; a GET, so no use is recorded.
@@ -1187,7 +1199,14 @@ export const HANDLERS: RouteHandlers = {
     return {
       ok: true,
       value: {
-        projects: listed.value.projects.map(({ id: projectId, name, createdAt, memberCount }) => ({ id: projectId, name, createdAt, memberCount })),
+        projects: listed.value.projects.map(({ id: projectId, name, createdAt, memberCount, scope, lastActivityAt }) => ({
+          id: projectId,
+          name,
+          createdAt,
+          memberCount,
+          scope: { name: scope.name, state: scope.state },
+          lastActivityAt,
+        })),
         projectsTruncated: listed.value.projectsTruncated,
       },
     };

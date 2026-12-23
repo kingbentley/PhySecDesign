@@ -132,6 +132,7 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .projects-admin-body:empty{display:none}
 .projects-admin-quiet{color:var(--color-text-secondary)}
 .projects-admin-table td{white-space:nowrap}
+.projects-admin-table .projects-admin-scope{white-space:normal}
 .projects-admin-status p{padding:8px 12px}
 .projects-admin-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .administration-section .projects-form{max-width:640px}

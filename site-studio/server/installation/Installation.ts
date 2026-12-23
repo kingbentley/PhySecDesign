@@ -77,12 +77,14 @@ import {
 import { accountVersionField, installationRole, type AccountDetailReply, type AccountEntry, type AccountsReply } from "../../shared/accounts";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
-import { ProjectStore, type ProjectCreated, type ProjectsListed } from "./projectStore";
+import { ProjectStore, type ProjectsListed } from "./projectStore";
 import {
   memberRole,
   membershipVersionField,
   projectNameField,
+  workScopeNameField,
   type AllProjectsReply,
+  type ProjectCreated,
   type ProjectMember,
   type ProjectMembersReply,
   type ProjectReply,
@@ -286,7 +288,7 @@ export const requireAccountTwoStepInput = z
 export const revokeAccountTokenInput = z.object({ gate: gateField, userId: accountIdField, tokenId: accessTokenIdField }).strict();
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
-export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
+export const createProjectInput = z.object({ gate: gateField, name: projectNameField, scopeName: workScopeNameField }).strict();
 export const projectRecordInput = z.object({ gate: gateField }).strict();
 /** The administrator's read of every project (story 1.12, D-2): the gate input only. */
 export const listAllProjectsInput = z.object({ gate: gateField }).strict();
@@ -843,7 +845,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("createProject", {
       run: (raw): Promise<ProjectCreated> => {
         const input = parseOperationInput(createProjectInput, raw);
-        return this.projects.createProject(input.gate, PROJECT_ROUTES.createProject, { name: input.name }, Date.now(), () => Date.now());
+        return this.projects.createProject(input.gate, PROJECT_ROUTES.createProject, { name: input.name, scopeName: input.scopeName }, Date.now(), () => Date.now());
       },
     });
 

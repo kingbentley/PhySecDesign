@@ -748,7 +748,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
     const membershipFixture = async (member: boolean): Promise<string> => {
       const accountId = value<SignInCompleted>("completeSignIn").account.id;
-      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: accountId }), name: "Membership fixture" });
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: accountId }), name: "Membership fixture", scopeName: "Initial design" });
       if (!made.ok) throw new Error(`membership fixture: ${made.body.error.code}`);
       const projectId = (made.value as { id: string }).id;
       if (member) {
@@ -924,11 +924,11 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           return { gate: gateInputFor("invitationEmail", sessionCookies(), { account: accountId }), secret: (created.value as InvitationCreated).secret, deploymentKey: sweepKey };
         },
       ],
-      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
+      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office", scopeName: "Initial design" })],
       [
         "projectRecord",
         async () => {
-          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Record fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Record fixture", scopeName: "Initial design" });
           if (!made.ok) throw new Error(`projectRecord fixture: ${made.body.error.code}`);
           return { gate: gateInputFor("project", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
@@ -937,7 +937,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       [
         "admit",
         async () => {
-          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Gate fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Gate fixture", scopeName: "Initial design" });
           if (!made.ok) throw new Error(`admit fixture: ${made.body.error.code}`);
           return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },

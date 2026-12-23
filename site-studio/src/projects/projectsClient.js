@@ -37,6 +37,14 @@ export const PROJECTS_MESSAGES = {
   nameHint: '1 to 120 characters. Two projects can have the same name.',
   nameEmpty: 'Enter a project name.',
   nameTooLong: 'Use at most 120 characters.',
+  // Story 2.1: the first work scope, asked for with the project, and what each row shows of it.
+  scopeLabel: 'First work scope',
+  scopeHint: '1 to 80 characters. You can add later scopes when this one is closed.',
+  scopeDefault: 'Initial design',
+  scopeEmpty: 'Enter a name for the first work scope.',
+  scopeTooLong: 'Use 80 characters or fewer.',
+  scopeStates: { in_progress: 'In progress' },
+  capped: 'Only the first 2,000 projects, by name, are shown.',
   send: 'Create',
   sending: 'Creating…',
   cancel: 'Cancel',
@@ -73,9 +81,35 @@ export function createdLine(createdAt, timeZone) {
   return `Created ${part('day')} ${part('month')} ${part('year')}`;
 }
 
+/** An active work scope as a row shows it (story 2.1): "Initial design · In progress". */
+export function scopeText(scope) {
+  return `${scope.name} · ${PROJECTS_MESSAGES.scopeStates[scope.state]}`;
+}
+
+/** One formatter per time zone, made on first use and reused, so a list of many rows does not build one per row. */
+const activityFormatters = new Map();
+
+/** A last activity's date and 24-hour time in the viewer's time zone: "6 December 2026, 14:05". `timeZone` is for tests. */
+export function activityTime(lastActivityAt, timeZone) {
+  const key = timeZone ?? '';
+  if (!activityFormatters.has(key)) {
+    activityFormatters.set(key, new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone,
+    }));
+  }
+  const parts = activityFormatters.get(key).formatToParts(new Date(lastActivityAt));
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')}`;
+}
+
+/** "Last activity ‹date and time›" (story 2.1). `timeZone` is for tests. */
+export function lastActivityLine(lastActivityAt, timeZone) {
+  return `Last activity ${activityTime(lastActivityAt, timeZone)}`;
+}
+
 /**
  * Maps the list read's reply, checked against `schema` (`projectsReply`): `{ kind: 'list', canCreate,
- * projects }`, `{ kind: 'signedOut', message }` (`not_signed_in`, story 1.6's E1, or `access_changed`,
+ * projects, projectsTruncated }`, `{ kind: 'signedOut', message }` (`not_signed_in`, story 1.6's E1, or `access_changed`,
  * story 1.9's D-10) or `{ kind: 'failed' }`, with `setupRequired: true` when the refusal was
  * `two_step_setup_required` (story 1.11, D-16), so a landing can be made again once set-up is done.
  */
@@ -83,7 +117,7 @@ export function listOutcome(status, body, schema) {
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return { kind: 'failed' };
-    return { kind: 'list', canCreate: parsed.data.canCreate, projects: parsed.data.projects };
+    return { kind: 'list', canCreate: parsed.data.canCreate, projects: parsed.data.projects, projectsTruncated: parsed.data.projectsTruncated };
   }
   const error = errorOf(body);
   return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
@@ -97,7 +131,7 @@ const NO_ANSWER_OUTCOME = Object.freeze({ kind: 'noAnswer', message: PROJECTS_ME
  * (shown by the form, then the session is read, E11); `{ kind: 'adminOnly', message }`
  * (`administrator_only`, a demoted administrator's create: shown, then the session is read, story
  * 1.9's D-10; or a standard user's while the installation no longer allows it, story 1.15's D-7: the
- * session is read first, as CreateProjectForm.jsx says); `{ kind: 'field', message }` (`invalid_input` naming `name`);
+ * session is read first, as CreateProjectForm.jsx says); `{ kind: 'field', field, message }` (`invalid_input` naming `name` or `scopeName`);
  * `{ kind: 'refused', message }` (any other refusal with a reason code); or `{ kind: 'noAnswer',
  * message }` for anything after which the project may have been made (D-9): a 5xx,
  * `internal_error`, a success that is not the declared reply, or a reply with no known code.
@@ -114,7 +148,9 @@ export function createOutcome(status, body, schema) {
   if (signedOut) return signedOut;
   if (error.code === 'administrator_only') return { kind: 'adminOnly', message: refusalMessage(error) };
   if (error.code === 'account_changed') return { kind: 'accountChanged', message: refusalMessage(error) };
-  if (error.code === 'invalid_input' && error.field === 'name') return { kind: 'field', message: refusalMessage(error) };
+  if (error.code === 'invalid_input' && (error.field === 'name' || error.field === 'scopeName')) {
+    return { kind: 'field', field: error.field, message: refusalMessage(error) };
+  }
   return { kind: 'refused', message: refusalMessage(error) };
 }
 
@@ -170,7 +206,7 @@ export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_M
 }
 
 /**
- * Creates a project with `{ accountId, name }`; resolves as `createOutcome` does. Past `timeoutMs`
+ * Creates a project with `{ accountId, name, scopeName }`; resolves as `createOutcome` does. Past `timeoutMs`
  * it resolves to the no-answer outcome but does not abandon the request (D-9): the project may still
  * be made, and should the reply then be a success, `onLateSuccess()` is called (the page reads the
  * list again). It is never resent. A failure to send, or a body that could not be read to its end,

@@ -186,7 +186,7 @@ describe("Kind x owner x class", { timeout: 120_000 }, () => {
     for (const [path, body] of [
       [PERSON.path, { accountId: admin.accountId, projectId: p }],
       [`${ROUTES.projectMembers.path}?projectId=${p}`, undefined],
-      [ROUTES.projectCreate.path, { accountId: admin.accountId, name: "Made by an agent" }],
+      [ROUTES.projectCreate.path, { accountId: admin.accountId, name: "Made by an agent", scopeName: "Initial design" }],
     ] as const) {
       expect(await codeOf(send(installed, path, { authorization, body })), path).toBe("needs_a_person");
     }
@@ -362,7 +362,7 @@ describe("Which tokens are accepted", { timeout: 120_000 }, () => {
 
   it("Before set-up: agent_access_off for a well-formed and a malformed token; without one, signed out; the public session read answers all the same", async () => {
     const installed = installationFor("token-gate:before-set-up");
-    const create = { body: { accountId: crypto.randomUUID(), name: "Head office" } };
+    const create = { body: { accountId: crypto.randomUUID(), name: "Head office", scopeName: "Initial design" } };
     for (const authorization of [bearer({ token: newAccessToken() }), "Bearer something"]) {
       expect(await codeOf(send(installed, ROUTES.projects.path, { authorization })), "the list").toBe("agent_access_off");
       expect(await codeOf(send(installed, ROUTES.projectCreate.path, { authorization, ...create })), "the project create").toBe("agent_access_off");

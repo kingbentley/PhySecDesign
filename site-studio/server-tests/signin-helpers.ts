@@ -13,6 +13,7 @@ import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
+import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import type { PasswordHash } from "../server/auth/password";
 import { distinctCodes } from "./totp-codes";
@@ -461,10 +462,32 @@ export async function gateAccountOn(
 }
 
 /** Creates a project through the create route as an administrator; answers its id. */
-export async function projectCreatedBy(administrator: GateBrowser, name = "Head office"): Promise<string> {
-  const response = await post(administrator.installed.env, ROUTES.projectCreate.path, { accountId: administrator.accountId, name }, { cookies: administrator.cookies });
+export async function projectCreatedBy(administrator: GateBrowser, name = "Head office", scopeName = "Initial design"): Promise<string> {
+  const response = await post(administrator.installed.env, ROUTES.projectCreate.path, { accountId: administrator.accountId, name, scopeName }, { cookies: administrator.cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   return ((await response.json()) as { project: { id: string } }).project.id;
+}
+
+/** Writes one project row directly, in progress in "Initial design", its scope and last activity at its creation (story 2.1), as a create leaves it. */
+export function insertProjectRow(sql: SqlStorage, row: { id: string; name: string; createdAt: number; createdBy?: string; createdByName?: string; scopeName?: string }): void {
+  const createdBy = row.createdBy ?? "test-administrator";
+  const createdByName = row.createdByName ?? "Test Administrator";
+  sql.exec(
+    `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at,
+       scope_id, scope_name, scope_state, scope_started_by, scope_started_by_name, scope_started_at, last_activity_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'in_progress', ?, ?, ?, ?)`,
+    row.id,
+    row.name,
+    createdBy,
+    createdByName,
+    row.createdAt,
+    crypto.randomUUID(),
+    row.scopeName ?? "Initial design",
+    createdBy,
+    createdByName,
+    row.createdAt,
+    row.createdAt,
+  );
 }
 
 /**

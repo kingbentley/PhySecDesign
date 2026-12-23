@@ -206,7 +206,7 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
   twoStepConfirm: () => ({ input: { setupId: randomCode().slice(0, 32), code: "000000" } }),
   twoStepTurnOff: () => ({ input: { password: madePassword() } }),
   twoStepRecoveryCodes: () => ({ input: { password: madePassword(), code: "000000" } }),
-  projectCreate: ({ who }) => ({ input: { accountId: who.accountId, name: "Made by an agent" } }),
+  projectCreate: ({ who }) => ({ input: { accountId: who.accountId, name: "Made by an agent", scopeName: "Initial design" } }),
   // Read.
   projects: nothing,
   project: ({ world }) => ({ input: { id: world.p } }),
@@ -487,7 +487,7 @@ describe("What a token is refused, a signed-in person may ask", { timeout: 180_0
     expect((await post(installed.env, ROUTES.settingsSignIn.path, allow, { cookies: admin.cookies })).status).toBe(200);
     const projects = async () => (await query<{ n: number }>(installed, `SELECT COUNT(*) AS n FROM ${PROJECTS_TABLE}`))[0]!.n;
     for (const who of [admin, editor]) {
-      const body = { accountId: who.accountId, name: "Made by an agent" };
+      const body = { accountId: who.accountId, name: "Made by an agent", scopeName: "Initial design" };
       const before = await projects();
       for (const kind of KINDS) {
         expect(await codeOf(send(installed, ROUTES.projectCreate.path, { authorization: bearer(await tokenOf(who, { kind })), body })), `${who.name}, ${kind}`).toBe("needs_a_person");

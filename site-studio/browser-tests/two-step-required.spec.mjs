@@ -74,7 +74,7 @@ async function administratorApi(playwright, origin) {
     },
     /** Creates a project; answers its id. */
     async createProject(name) {
-      const reply = await api.post(`${origin}/api/v1/projects`, { headers, data: { accountId, name } });
+      const reply = await api.post(`${origin}/api/v1/projects`, { headers, data: { accountId, name, scopeName: "Initial design" } });
       expect(reply.status(), "creating a project through the API").toBe(200);
       return (await reply.json()).project.id;
     },

@@ -50,6 +50,7 @@ import {
   projectNameField,
   projectReply,
   projectsReply,
+  workScopeNameField,
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
 import {
@@ -514,9 +515,10 @@ export const sessionsEndedReply = z.object({ sessionsEnded: z.number().int().min
 
 /**
  * Creating a project (story 1.7, D-2, D-14): the account the page shows, which binds the request to
- * the page (`account_changed` otherwise), and the name, 1 to 120 characters after trimming (CA-21).
+ * the page (`account_changed` otherwise), the name, 1 to 120 characters after trimming (CA-21), and the
+ * name of its first work scope, 1 to 80 characters after trimming (story 2.1; CB-01).
  */
-export const projectCreateInput = z.object({ accountId: accountIdField, name: projectNameField }).strict();
+export const projectCreateInput = z.object({ accountId: accountIdField, name: projectNameField, scopeName: workScopeNameField }).strict();
 
 /** A project's record read (D-2): its identifier, in the query string (paths take no parameters). */
 export const projectReadInput = z.object({ id: projectIdField }).strict();
@@ -898,8 +900,9 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: projectsReply,
     summary:
-      "The projects of this installation the signed-in account may open, sorted by name, each with its identifier, name " +
-      "and creation time, and whether the account may create one.",
+      "The projects of this installation the signed-in account may open, sorted by name, each with its identifier, name, " +
+      "creation time, active work scope and last activity, and whether the account may create one; at most 2,000, saying " +
+      "when more exist.",
     class: "read",
   }),
   // Creating a project: a deliberate action, so it counts as use (story 1.6's D-1). A write: never
@@ -913,9 +916,9 @@ export const ROUTES = {
     input: projectCreateInput,
     reply: projectCreateReply,
     summary:
-      "Creates a project with the given name, for a signed-in person allowed to create one: an administrator, or a " +
-      "standard user while the installation allows it, who becomes its Editor; answers its identifier and name as " +
-      "stored. Two projects may share a name.",
+      "Creates a project with the given name and its first work scope, for a signed-in person allowed to create one: an " +
+      "administrator, or a standard user while the installation allows it, who becomes its Editor; answers its identifier, " +
+      "name and work scope as stored. Two projects may share a name.",
     class: "personOnly",
     bindsAccount: true,
     countsAsUse: true,
@@ -940,8 +943,9 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: allProjectsReply,
     summary:
-      "Every project of this installation, for a signed-in administrator: each project's identifier, name, creation time " +
-      "and number of members, sorted by name, then creation time; at most 2,000, saying when more exist.",
+      "Every project of this installation, for a signed-in administrator: each project's identifier, name, creation time, " +
+      "number of members, active work scope and last activity, sorted by name, then creation time; at most 2,000, saying " +
+      "when more exist.",
     class: "administratorOnly",
   }),
   // Project membership (story 1.8, D-10): administrator only, the project in `projectId`, checked by

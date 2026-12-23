@@ -727,7 +727,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // Story 1.7, spec 1: the list, a create refused account_changed (nothing written) and a
       // record read of an unknown project; none holds a secret or a code.
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
-      projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office" }, { cookies }),
+      projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office", scopeName: "Initial design" }, { cookies }),
       project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
       // Story 1.12, spec 1: the administrator's read of every project; it holds no secret or code.
       allProjects: () => get(installed.env, ROUTES.allProjects.path, { cookies }),

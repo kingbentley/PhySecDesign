@@ -32,6 +32,19 @@ export function isShowableName(value: string): boolean {
 /** A project's name: 1 to 120 characters after trimming (CA-21), with no control character and something visible (D-13). */
 export const projectNameField = trimmedText(PROJECT_NAME_MAX).refine(isShowableName);
 
+/** The most characters a work scope's name has (CB-01). */
+export const WORK_SCOPE_NAME_MAX = 80;
+
+/** A work scope's name: 1 to 80 characters after trimming (CB-01), measured, stored and refused as a project's name is (D-13). */
+export const workScopeNameField = trimmedText(WORK_SCOPE_NAME_MAX).refine(isShowableName);
+
+/** A work scope's states (FR-45). Only the state a scope starts in exists; the story that closes a scope adds the others. */
+export const WORK_SCOPE_STATES = ["in_progress"] as const;
+export type WorkScopeState = (typeof WORK_SCOPE_STATES)[number];
+
+/** A project's active work scope as the lists show it: its name as stored and its state. */
+export const activeScope = z.object({ name: z.string(), state: z.enum(WORK_SCOPE_STATES) }).strict();
+
 /** A project's identifier: a lower-case UUID, as `crypto.randomUUID()` makes them (D-1). */
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const projectIdField = z.string().regex(PROJECT_ID_PATTERN);
@@ -107,35 +120,50 @@ export type ProjectMembersReply = z.infer<typeof projectMembersReply>;
 
 /**
  * One project as the list shows it (story 1.7's D-2): its identifier, name and creation time (UTC,
- * ISO 8601), and the caller's role in it (story 1.8, D-11): a member's role, `editor` on every
- * project for an administrator (FR-68).
+ * ISO 8601), the caller's role in it (story 1.8, D-11): a member's role, `editor` on every
+ * project for an administrator (FR-68), its active work scope, and the time of its last activity
+ * (story 2.1): its creation time while it has no saved change.
  */
 export const projectListItem = z
-  .object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime(), role: memberRole })
+  .object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime(), role: memberRole, scope: activeScope, lastActivityAt: z.iso.datetime() })
   .strict();
 
-/** The list (D-2, D-3): whether the caller may create a project, and the projects, sorted by name, then creation time, then identifier. */
-export const projectsReply = z.object({ canCreate: z.boolean(), projects: z.array(projectListItem) }).strict();
+/**
+ * The list (D-2, D-3): whether the caller may create a project, and the projects, sorted by name, then
+ * creation time, then identifier. At most PROJECTS_READ_LIMIT of those the caller may open, cut after
+ * the sort; `projectsTruncated` says when more exist (story 2.1).
+ */
+export const projectsReply = z.object({ canCreate: z.boolean(), projects: z.array(projectListItem), projectsTruncated: z.boolean() }).strict();
 
 /** A project's record as the project page reads it (D-2): its identifier and name. */
 export const projectReply = z.object({ id: projectIdField, name: z.string() }).strict();
 
-/** What creating a project confirms (D-2): the new project's identifier and name as stored. */
-export const projectCreateReply = z.object({ project: projectReply }).strict();
+/** What creating a project confirms (D-2): the new project's identifier and name as stored, and its active work scope (story 2.1). */
+export const projectCreated = projectReply.extend({ scope: activeScope }).strict();
+export const projectCreateReply = z.object({ project: projectCreated }).strict();
 
 export type ProjectsReply = z.infer<typeof projectsReply>;
 export type ProjectReply = z.infer<typeof projectReply>;
+export type ProjectCreated = z.infer<typeof projectCreated>;
 
-/** The most projects the administrator's read of every project answers (story 1.12, D-2). */
+/** The most projects the list (story 2.1) and the administrator's read of every project (story 1.12, D-2) answer. */
 export const PROJECTS_READ_LIMIT = 2000;
 
 /**
  * One project as the administrator's read of every project answers it (story 1.12, D-2): its
  * identifier, name, creation time (UTC, ISO 8601) and the number of membership rows with a role,
- * deactivated accounts and administrators included (D-9, D-13).
+ * deactivated accounts and administrators included (D-9, D-13), with the active work scope and the
+ * last activity as the list answers them (story 2.1).
  */
 export const allProjectsItem = z
-  .object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime(), memberCount: z.number().int().min(0) })
+  .object({
+    id: projectIdField,
+    name: z.string(),
+    createdAt: z.iso.datetime(),
+    memberCount: z.number().int().min(0),
+    scope: activeScope,
+    lastActivityAt: z.iso.datetime(),
+  })
   .strict();
 
 /**

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Plus, WarningCircle } from '@phosphor-icons/react';
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
-import { PROJECTS_MESSAGES as TEXT, createdLine, readProjects } from './projectsClient.js';
-import { CreateProjectForm, Line } from './CreateProjectForm.jsx';
+import { PROJECTS_READ_LIMIT } from '../../shared/projects.ts';
+import { PROJECTS_MESSAGES as TEXT, createdLine, lastActivityLine, readProjects, scopeText } from './projectsClient.js';
+import { CreateProjectForm } from './CreateProjectForm.jsx';
 import { LIST_PATH, currentPath, projectPath, replaceAddress } from './projectAddress.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
 // The list page's own rules; the buttons and the form are styled by projects.css, which
@@ -26,6 +27,11 @@ import './projectsList.css';
 //
 // The Create project form and its line are in CreateProjectForm.jsx, shared with Administration's
 // Projects table (story 1.12, D-4).
+//
+// Story 2.1: each row also shows the project's active work scope with its state, and its last
+// activity. The list holds at most the first 2,000 projects by name, with a line when more exist; a
+// new project the cut list leaves out has no row, so focus goes to the status line, as in
+// Administration's table.
 
 /**
  * The page. `account` is `{ name, role, accountId }` as the session shows it; `landing` whether this
@@ -40,7 +46,7 @@ export default function ProjectsPage({
 }) {
   // Whether the first read is a landing's: decided once, as the page opens.
   const [landed] = useState(landing);
-  // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', canCreate, projects }
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', projects, projectsTruncated }
   const [list, setList] = useState({ state: 'loading' });
   // Whether this person may create, from the last list read that answered: kept while a later read
   // fails, so a Create project form in use is not taken away by it.
@@ -49,12 +55,13 @@ export default function ProjectsPage({
   const [status, setStatus] = useState(null);
   const generation = useRef(0);
   const live = useRef(true);
-  // The projects of the last list read that answered, kept for a create whose list read fails while
-  // the list is not shown (review round 1).
-  const lastProjects = useRef([]);
+  // The last list read that answered, kept for a create whose list read fails while the list is not
+  // shown (review round 1).
+  const lastList = useRef({ projects: [], projectsTruncated: false });
   const heading = useRef(null);
   const createButton = useRef(null);
   const retryButton = useRef(null);
+  const statusLine = useRef(null);
   const landingUsedNow = useRef(onLandingUsed);
   landingUsedNow.current = onLandingUsed;
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
@@ -97,8 +104,8 @@ export default function ProjectsPage({
     }
     if (first && currentPath() !== LIST_PATH) replaceAddress(LIST_PATH);
     if (outcome.kind === 'list') {
-      lastProjects.current = outcome.projects;
-      setList({ state: 'loaded', projects: outcome.projects });
+      lastList.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
+      setList({ state: 'loaded', ...lastList.current });
       setCanCreate(outcome.canCreate);
       if (outcome.canCreate) creationClosing.current = false;
       return outcome;
@@ -106,13 +113,15 @@ export default function ProjectsPage({
     if (added && outcome.kind !== 'signedOut') {
       // The created project is shown from the create's reply: added to the list shown, or, when the
       // list is not shown (its read failed, or one is running), to the last list read that answered,
-      // so its link exists and takes focus (review round 1).
+      // so its link exists and takes focus (review round 1). A list at its limit takes no more rows:
+      // it says that more exist (story 2.1).
       setList((current) => {
-        const projects = current.state === 'loaded' ? current.projects : lastProjects.current;
-        if (projects.some((project) => project.id === added.id)) return current.state === 'loaded' ? current : { state: 'loaded', projects };
+        const { projects, projectsTruncated } = current.state === 'loaded' ? current : lastList.current;
+        if (projects.some((project) => project.id === added.id)) return current.state === 'loaded' ? current : { state: 'loaded', projects, projectsTruncated };
+        const full = projectsTruncated || projects.length >= PROJECTS_READ_LIMIT;
         // Kept as the last list too, so a later create whose read fails does not drop this one.
-        lastProjects.current = [...projects, added];
-        return { state: 'loaded', projects: lastProjects.current };
+        lastList.current = full ? { projects, projectsTruncated: true } : { projects: [...projects, added], projectsTruncated };
+        return { state: 'loaded', ...lastList.current };
       });
       return outcome;
     }
@@ -189,13 +198,17 @@ export default function ProjectsPage({
     wasHeld.current = held;
   }, [held, read]);
 
-  // Focus after a change of view: the new project's link, the Create project button, or the heading.
+  // Focus after a change of view: the new project's link, the Create project button, or the heading. A
+  // new project whose link is not drawn is waited for while its list read is out (`waiting`); once the
+  // read has answered without it, focus goes to the status line (story 2.1).
   useLayoutEffect(() => {
     const target = focusAfter.current;
     if (!target) return;
     let element = null;
-    if (target.project) element = document.querySelector(`.projects-list a[href="${projectPath(target.project)}"]`);
-    else if (target.create) element = createButton.current;
+    if (target.project) {
+      element = document.querySelector(`.projects-list a[href="${projectPath(target.project)}"]`);
+      if (!element && !target.waiting) element = statusLine.current;
+    } else if (target.create) element = createButton.current;
     else if (target.retry) element = retryButton.current;
     else if (target.heading) element = heading.current;
     if (!element) return;
@@ -229,13 +242,15 @@ export default function ProjectsPage({
   async function created(project) {
     // The creator is its Editor: an administrator of every project (D-11), a standard user through the
     // Editor row made with it (story 1.15, D-8).
-    const added = { id: project.id, name: project.name, createdAt: new Date().toISOString(), role: 'editor' };
-    focusAfter.current = { project: project.id };
-    await read({ added });
+    const createdAt = new Date().toISOString();
+    const added = { id: project.id, name: project.name, createdAt, role: 'editor', scope: project.scope, lastActivityAt: createdAt };
+    focusAfter.current = { project: project.id, waiting: true };
+    const outcome = await read({ added });
     if (!live.current) return;
     setFormOpen(false);
     setStatus({ message: TEXT.created, at: Date.now() });
-    if (focusAfter.current) requestFocus(focusAfter.current);
+    // A read replaced by a newer one, or refused as signed out, leaves the list still to be read.
+    if (focusAfter.current) requestFocus({ project: project.id, waiting: !outcome || outcome.kind === 'signedOut' });
   }
 
   let body;
@@ -257,15 +272,22 @@ export default function ProjectsPage({
     body = <p className="projects-quiet">{empty}</p>;
   } else {
     body = (
-      <ul className="projects-list">
-        {list.projects.map((project) => (
-          <li key={project.id}>
-            <a href={projectPath(project.id)} className="ui-focus-ring">{project.name}</a>
-            <span className="projects-role"><span className="sr-only">{TEXT.rolePrefix}</span>{' '}{TEXT.roles[project.role]}</span>
-            <span className="projects-created">{createdLine(project.createdAt)}</span>
-          </li>
-        ))}
-      </ul>
+      <>
+        <ul className="projects-list">
+          {list.projects.map((project) => (
+            <li key={project.id}>
+              <a href={projectPath(project.id)} className="ui-focus-ring">{project.name}</a>
+              <span className="projects-role"><span className="sr-only">{TEXT.rolePrefix}</span>{' '}{TEXT.roles[project.role]}</span>
+              <span className="projects-created">{createdLine(project.createdAt)}</span>
+              <span className="projects-row-line">
+                <span className="projects-scope">{scopeText(project.scope)}</span>{' '}
+                <span className="projects-activity">{lastActivityLine(project.lastActivityAt)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        {list.projectsTruncated && <p className="projects-quiet projects-capped">{TEXT.capped}</p>}
+      </>
     );
   }
 
@@ -298,7 +320,9 @@ export default function ProjectsPage({
             onSessionLost={sessionLost} onAccountChanged={onAccountChanged} onCreationClosed={creationClosed}
           />
         )}
-        <Line line={status} role="status" className="projects-status"/>
+        <div ref={statusLine} className="ui-focus-target projects-status" role="status" tabIndex={-1}>
+          {status && <p key={status.at} className="ui-notice">{status.message}</p>}
+        </div>
         {body}
       </main>
     </div>

@@ -94,8 +94,8 @@ const DETAIL_PERSON = { email: "detail.capture@harbourside.example", name: "Dana
 const PROJECT_NAMES = ["Capture North site", "Capture South site"];
 /** The first sign-in server's list, answered by `page.route` as projects.spec.mjs answers it. */
 const LIST = [
-  { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" },
-  { id: "22222222-2222-4222-8222-222222222222", name: "The Other Project", createdAt: "2026-11-30T10:00:00.000Z", role: "editor" },
+  { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" },
+  { id: "22222222-2222-4222-8222-222222222222", name: "The Other Project", createdAt: "2026-11-30T10:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T10:00:00.000Z" },
 ];
 /** This file's own network address for its one counted sign-in failure (test-addresses.mjs has none for it). */
 const OWN_ADDRESS = "fd00:ca:0:1::1";
@@ -358,19 +358,19 @@ const DOM_CONFIG = { times: TIME_PATTERNS, last4: KEY_LAST4, uuid: UUID, address
  * an earlier test, or to the order of the tests, changes them.
  */
 const EXPECTED_MASKS = {
-  "04-projects-list": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
-  "05-create-project": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
-  "08-account-menu": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
-  "09-pending-notice": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
-  "10-sign-out-warning": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
-  "11-my-account": { "href-id": 2, time: 9, "aria:time": 9, "aria:uuid": 2, "aria:href-id": 2 },
-  "12-two-step-setup": { "href-id": 2, time: 4, "qr-path": 1, "two-step-key": 1, "aria:two-step-key": 1, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
-  "14-session-ended": { "href-id": 2, time: 2 },
+  "04-projects-list": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "05-create-project": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "08-account-menu": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "09-pending-notice": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "10-sign-out-warning": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "11-my-account": { "href-id": 2, time: 11, "aria:time": 11, "aria:uuid": 2, "aria:href-id": 2 },
+  "12-two-step-setup": { "href-id": 2, time: 6, "qr-path": 1, "two-step-key": 1, "aria:two-step-key": 1, "aria:time": 6, "aria:uuid": 2, "aria:href-id": 2 },
+  "14-session-ended": { "href-id": 2, time: 4 },
   "15-reset-notice": { time: 1, "aria:time": 1 },
   "16-users": { "href-id": 2, time: 2, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
   "17-user-detail-reset-link": { "href-id": 1, "reset-link": 1, time: 2, "aria:reset-link": 1, "aria:time": 2, "aria:uuid": 1, "aria:href-id": 1 },
   "18-invite-panel": { "href-id": 2, time: 3, uuid: 10, "aria:time": 6, "aria:uuid": 2, "aria:href-id": 2 },
-  "19-admin-projects": { "href-id": 2, time: 2, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "19-admin-projects": { "href-id": 2, time: 4, "aria:time": 8, "aria:uuid": 2, "aria:href-id": 2 },
   "20-project-members": { "href-id": 2, time: 1, uuid: 1, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
   "21-settings": { "app-address": 1, "aria:app-address": 1 },
   "22-remove-key": { time: 1, "key-last4": 1, "aria:time": 1, "aria:key-last4": 1, "app-address": 1, "aria:app-address": 1 },
@@ -378,7 +378,7 @@ const EXPECTED_MASKS = {
   "31-invitation-field-errors": { password: 2, "aria:password": 2 },
   "32-reset-field-errors": { password: 2, "aria:password": 2 },
   "33-recover-alert": { time: 1, "aria:time": 1, password: 2, "aria:password": 2 },
-  "34-my-account-errors": { password: 2, "aria:password": 2, "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "34-my-account-errors": { password: 2, "aria:password": 2, "href-id": 2, time: 6, "aria:time": 6, "aria:uuid": 2, "aria:href-id": 2 },
   "35-invite-field-errors": { "href-id": 2, time: 3, uuid: 10, "aria:time": 6, "aria:uuid": 2, "aria:href-id": 2 },
   "36-invite-result": { "href-id": 2, time: 6, "invite-link": 1, "aria:invite-link": 1, "aria:time": 11, "aria:uuid": 2, "aria:href-id": 2 },
   "37-users-links-status": { "href-id": 2, time: 5, "aria:time": 10, "aria:uuid": 2, "aria:href-id": 2 },
@@ -387,7 +387,7 @@ const EXPECTED_MASKS = {
   "40-members-remove-step": { "href-id": 2, time: 1, uuid: 1, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
   "41-settings-errors": { password: 1, "aria:password": 1, "app-address": 1, "aria:app-address": 1 },
   "42-activity-date-error": { time: 66, uuid: 2, "aria:time": 101 },
-  "43-create-project-error": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
+  "43-create-project-error": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
   "45-ended-signout-warning": { time: 2 },
   "46-invitation-accept-failed": { password: 2, "aria:password": 2 },
 };
@@ -1143,7 +1143,7 @@ async function newAccountOnFirst(playwright, origin, person) {
 /** Answers every `GET /api/v1/projects` with the fixed list, as projects.spec.mjs does. */
 async function answerList(page) {
   await page.route(isPath("/api/v1/projects"), (route) => (route.request().method() === "GET"
-    ? route.fulfill(jsonReply({ canCreate: true, projects: LIST }))
+    ? route.fulfill(jsonReply({ canCreate: true, projects: LIST, projectsTruncated: false }))
     : route.fallback()));
 }
 

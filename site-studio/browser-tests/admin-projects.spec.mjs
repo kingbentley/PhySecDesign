@@ -38,6 +38,7 @@ const ADMIN_ONLY = "Only an administrator can do this.";
 const ACCESS_CHANGED = "Your access does not allow this, or it has changed. Nothing was changed.";
 const ENDED_HEADING = "Your session has ended";
 const DATE = /^\d{1,2} [A-Z][a-z]+ \d{4}$/;
+const DATE_AND_TIME = /^\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}$/;
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "adminprojects");
@@ -59,6 +60,7 @@ const projectsSection = (page) => page.getByRole("region", { name: "Projects", e
 const projectsTable = (page) => page.getByRole("table", { name: CAPTION });
 const createButton = (page) => page.getByRole("button", { name: "Create project" });
 const nameField = (page) => page.getByLabel("Project name");
+const scopeField = (page) => page.getByLabel("First work scope");
 const sendButton = (page) => page.getByRole("button", { name: "Create", exact: true });
 const formAlert = (page) => page.locator(".projects-form").getByRole("alert");
 // The table's own status line: the page also has the reset notice's live region, always rendered
@@ -204,6 +206,7 @@ async function menuOffersAdministration(page, offered, message) {
 /** A project as the read answers it, for mocked replies. */
 const mockedProject = (n, name) => ({
   id: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`, name, createdAt: "2026-12-03T09:05:00.000Z", memberCount: n % 3,
+  scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-12-03T09:05:00.000Z",
 });
 
 test.beforeEach(async ({ request }, testInfo) => {
@@ -270,14 +273,16 @@ test("Table: projects made through the API show their stored names, their member
   const table = projectsTable(page);
   await expect(table).toBeVisible();
   await expect(table.locator("caption")).toHaveText(CAPTION);
-  await expect(table.locator("thead th")).toHaveText(["Name", "Members", "Created"]);
+  await expect(table.locator("thead th")).toHaveText(["Name", "Work scope", "Members", "Last activity", "Created"]);
   for (const [project, members] of [[two, "2 members"], [one, "1 member"], [none, "None"]]) {
     const row = rowFor(page, project.id);
     await expect(row).toHaveCount(1);
     const cells = row.locator("th, td");
     await expect(cells.nth(0)).toHaveText(project.name);
-    await expect(cells.nth(1)).toHaveText(members);
-    await expect(cells.nth(2)).toHaveText(DATE);
+    await expect(cells.nth(1)).toHaveText("Initial design · In progress");
+    await expect(cells.nth(2)).toHaveText(members);
+    await expect(cells.nth(3)).toHaveText(DATE_AND_TIME);
+    await expect(cells.nth(4)).toHaveText(DATE);
     await expect(row.getByRole("link", { name: project.name, exact: true })).toHaveAttribute("href", membersPath(project.id));
   }
   await expect(page.getByText(EMPTY)).toHaveCount(0);
@@ -364,6 +369,17 @@ test("Create: a name and Create show Project created., the row without a reload 
   await expectAccessible(page, ".projects-form");
   const [name] = namesFor(["Created Here"], testInfo);
   await nameField(page).fill(`  ${name}  `);
+  // The first work scope (story 2.1: E01-REQ-01, 04): filled in, refused when empty or of 81 characters.
+  await expect(scopeField(page)).toHaveValue("Initial design");
+  const creates = watchRequests(page, CREATE_PATH);
+  for (const [value, reason] of [["", "Enter a name for the first work scope."], ["x".repeat(81), "Use 80 characters or fewer."]]) {
+    await scopeField(page).fill(value);
+    await sendButton(page).click();
+    await expect(scopeField(page)).toHaveAccessibleDescription(new RegExp(`^${reason.replace(".", "\\.")}`));
+    await expect(scopeField(page)).toBeFocused();
+  }
+  expect(creates, "nothing sent").toEqual([]);
+  await scopeField(page).fill("Cable renewal");
   await watchNewLinkFocus(page);
   const reads = watchRequests(page, ALL_PROJECTS);
   const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === CREATE_PATH);
@@ -377,14 +393,21 @@ test("Create: a name and Create show Project created., the row without a reload 
   expect(await page.evaluate(() => window.__newLinkFocused), "focus on the link as it appears").toBe(true);
   expect(reads.length, "the table read again after the create").toBeGreaterThan(readsBefore);
   const cells = rowFor(page, project.id).locator("th, td");
-  await expect(cells.nth(1)).toHaveText("None");
-  await expect(cells.nth(2)).toHaveText(DATE);
+  await expect(cells.nth(1)).toHaveText("Cable renewal · In progress");
+  await expect(cells.nth(2)).toHaveText("None");
+  await expect(cells.nth(3)).toHaveText(DATE_AND_TIME);
+  await expect(cells.nth(4)).toHaveText(DATE);
+  const activity = await cells.nth(3).textContent();
   await expect(nameField(page)).toHaveCount(0);
   expect(await documentMarked(page), "no reload").toBe(true);
   await expectAccessible(page);
   // The projects list shows it too.
   await page.goto(`${origin}/projects`);
-  await expect(page.locator(`.projects-list a[href="/projects/${project.id}"]`)).toHaveText(name);
+  const listed = page.locator(".projects-list li", { has: page.locator(`a[href="/projects/${project.id}"]`) });
+  await expect(listed.getByRole("link")).toHaveText(name);
+  // The same three values as in Administration (E01-REQ-05, 06).
+  await expect(listed.locator(".projects-scope")).toHaveText("Cable renewal · In progress");
+  await expect(listed.locator(".projects-activity")).toHaveText(`Last activity ${activity}`);
 });
 
 test("Create, read fails: after a create, a failing table read shows the new project from the create's reply in the table's order, focused, with Project created. and no failure line (D-2, D-4; whole-story review, finding 7)", async ({ page, playwright }, testInfo) => {

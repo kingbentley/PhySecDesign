@@ -939,7 +939,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     };
     /** A project for a membership fixture, with the live administrator added as Viewer when `member`; answers its id. */
     const membershipFixture = async (member: boolean): Promise<string> => {
-      const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Membership fixture" });
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Membership fixture", scopeName: "Initial design" });
       if (!made.ok) throw new Error(made.body.error.code);
       const projectId = (made.value as { id: string }).id;
       if (member) {
@@ -1080,15 +1080,15 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!created.ok) throw new Error(created.body.error.code);
         return { gate: gateInputFor("invitationEmail", live.cookies, { account: live.done.account.id }), secret: (created.value as InvitationCreated).secret, deploymentKey: sweepKey };
       },
-      createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
+      createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office", scopeName: "Initial design" }),
       projectRecord: async () => {
-        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture", scopeName: "Initial design" });
         if (!made.ok) throw new Error(made.body.error.code);
         return { gate: gateInputFor("project", live.cookies, { project: (made.value as { id: string }).id }) };
       },
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       admit: async () => {
-        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Gate fixture" });
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Gate fixture", scopeName: "Initial design" });
         if (!made.ok) throw new Error(made.body.error.code);
         return { gate: gateInputFor("testProjectRead", live.cookies, { project: (made.value as { id: string }).id }) };
       },

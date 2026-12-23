@@ -20,7 +20,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 const NOT_FOUND_TEXT = "This project is not on this installation, or you do not have access to it.";
 const LOAD_FAILED = "The project could not be loaded. Check the connection and try again.";
 const RECORD_PATH = "/api/v1/project";
-const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" };
+const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" };
 
 const servers = (testInfo) => signInServers(testInfo.project.name);
 const prototype = (page) => page.locator(".studio-label");
@@ -115,7 +115,7 @@ test("Data in browser: an edit at a project's address is autosaved to IndexedDB 
 test("Reach the list: sent straight to the one project (mocked), the account menu's Projects, not marked current there, opens the list, and so does typing /projects (criterion 8; spec 3's V3)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await page.route(isListPath, (route) => (route.request().method() === "GET"
-    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [ONE] }) })
+    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [ONE], projectsTruncated: false }) })
     : route.fallback()));
   await answerPrototypeProject(page, ONE);
   await signInThroughApi(page.context(), first.origin, SIGN_IN_ADMIN);

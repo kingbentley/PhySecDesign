@@ -200,7 +200,7 @@ const NO_SECRET_TABLES: Record<string, string> = {
   [EMAIL_LIMIT_NOTES_TABLE]: "which message limit was last logged, and when",
   // Story 1.17 (spec 5, D-6): a "Forgot password" request counted, never the email typed.
   [EMAIL_REQUESTS_TABLE]: "network address keys, which entries name by design (D-5), and times",
-  [PROJECTS_TABLE]: "project ids, names, creators and times",
+  [PROJECTS_TABLE]: "project ids, names, creators, active work scopes and times",
   [PROJECT_MEMBERS_TABLE]: "memberships: ids, roles, adders and times",
   [MARKER_FLOORS_TABLE]: "an account id and a time",
   [ADDRESS_FAILURES_TABLE]: "network address keys, which entries name by design (D-5), and times",
@@ -254,7 +254,8 @@ const OTHER_COLUMNS: Record<string, string> = {
   [TICKETS_TABLE]: "user_id address_failure_id expires_at",
   [PENDING_TABLE]: "user_id address_failure_id expires_at",
   [PASSWORD_RESETS_TABLE]: "link_id account_id source issuer_id issuer_name issuer_via issued_at expires_at used_at cancelled_at",
-  [PROJECTS_TABLE]: "id name created_by created_by_name created_via created_at",
+  [PROJECTS_TABLE]: "id name created_by created_by_name created_via created_at scope_id scope_name scope_state scope_started_by scope_started_by_name scope_started_at " +
+    "last_activity_at",
   [PROJECT_MEMBERS_TABLE]: "project_id account_id role version added_by added_by_name added_via added_at",
   [INVITATIONS_TABLE]: "link_id email name role inviter_id inviter_name inviter_via issued_at expires_at cancelled_at",
   [INVITATION_PROJECTS_TABLE]: "project_id role",
@@ -611,7 +612,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     for (const code of renewedCodes) await search.addWithHash("renewed recovery code", code, normaliseRecoveryCode(code));
 
     // 6. An invitation issued (with a project, so its project rows are searched too) and accepted.
-    const created = await sent(search, "Project", post(env, ROUTES.projectCreate.path, { accountId: danaId, name: "Head office" }, { cookies: dana }));
+    const created = await sent(search, "Project", post(env, ROUTES.projectCreate.path, { accountId: danaId, name: "Head office", scopeName: "Initial design" }, { cookies: dana }));
     const { project } = (await created.json()) as { project: { id: string } };
     const invitation = await sent(
       search,

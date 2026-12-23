@@ -357,7 +357,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     twoStepTurnOff: { password: GATE_PASSWORD },
     twoStepRecoveryCodes: { password: GATE_PASSWORD, code },
     projects: {},
-    projectCreate: { accountId, name: "Head office" },
+    projectCreate: { accountId, name: "Head office", scopeName: "Initial design" },
     project: { id: projectId },
     allProjects: {},
     projectMembers: { projectId },
