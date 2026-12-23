@@ -10,11 +10,11 @@ baseline_revision: '6393b515deb3e45fb7bac386a9552bb26cb21fcd'
 review_loop_iteration: 0
 story_key: '1-5-two-step-verification'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/stories/6-deploy-command-deployment-key.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/stories/4-acceptance-on-cloudflare.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-5-two-step-verification/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-deploy-command-deployment-key-plan.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-sign-in-and-sign-out/tickets/story-acceptance-on-cloudflare-plan.md'
 ---
 
 > Builds to D-19 (as amended by findings 12 and 13), D-20 (as amended by finding 20) and D-17 as spec 6 built it (the orchestrator rulings of 2026-11-22 on the restore paths and on stale replies) in `decisions.md` ("Claude, accepted on Kevin's instruction, 2026-11-22"). Needs specs 1 to 6. Uses the "PhySec Site Studio" test account only, and only after Kevin says go for this run. Amended on 2026-11-23 with checks 9 to 14, which spec 6's build could show only with fakes; each addition is marked "orchestrator ruling, 2026-11-23, from spec 6".

@@ -1,6 +1,6 @@
 # Confirmed export-package decision extract
 
-Recorded 2026-11-17 for guided PRD refinement. Sources: the OQ-6 recommendation preserved in the [addendum](../addendum.md), [canonical memory](../.memlog.md), [PRD draft 0.6](../prd.md), and the latest user acceptance supplied for this task. The equipment/cable baseline below uses [design and coverage](design-and-coverage.md) plus read-only inspection of catalog.js, cables.js and capacity.js.
+Recorded 2026-11-17 for guided PRD refinement. Sources: the OQ-6 recommendation preserved in the [addendum](../addendum.md), [canonical memory](../.memlog.md), [PRD draft 0.6](../prd-PhySecDesign-2026-11-16.md), and the latest user acceptance supplied for this task. The equipment/cable baseline below uses [design and coverage](design-and-coverage.md) plus read-only inspection of catalog.js, cables.js and capacity.js.
 
 **Decision status:** OQ-6 is accepted. Its preceding pending labels are superseded at the product-behavior level. The user requests equipment/catalog and cable-planning recommendations next; OQ-7 has not been accepted. OQ-7–OQ-9 remain open. Keep draft status and stable requirement IDs. No main documents/application files were edited and no tests were run for this extraction.
 
@@ -70,13 +70,13 @@ Source inspection on 2026-11-17 is read-only and does not constitute tests or en
 
 ### Equipment and identity
 
-[Catalog source](../../../../../site-studio/src/catalog.js) has nine generic choices across eight types: dome camera, bullet camera, credential reader, exterior light, magnetic door contact, motion detector, IP intercom, PoE switch and wall cabinet. Cameras share one type. The internal door type means a **door contact**, not a complete door, controlled opening or gate assembly. Type/name/model/mounting fields and editable planning allowances are not a live manufacturer/validated-specification catalog.
+[Catalog source](../../../../site-studio/src/catalog.js) has nine generic choices across eight types: dome camera, bullet camera, credential reader, exterior light, magnetic door contact, motion detector, IP intercom, PoE switch and wall cabinet. Cameras share one type. The internal door type means a **door contact**, not a complete door, controlled opening or gate assembly. Type/name/model/mounting fields and editable planning allowances are not a live manufacturer/validated-specification catalog.
 
 The digest confirms editable model/notes, existing/proposed status, stable device identities, active-floor placement and a property-wide schedule. Requested doors/gates, fences/entrance representations, explicit network closets/physical ports and riser support remain OQ-7 inputs; the existing cabinet, reader/contact or zone type does not establish those capabilities.
 
 ### Cable routes and floor boundaries
 
-[Cable source](../../../../../site-studio/src/cables.js) defines Cat6, fiber and security cable with illustrative material-only unit rates. Route endpoints are device IDs; waypoints are geographic points and endpoints follow current device coordinates. The project-model/UI evidence restricts routes to two distinct devices on the same floor. Invalid/incomplete endpoints have no drawable path.
+[Cable source](../../../../site-studio/src/cables.js) defines Cat6, fiber and security cable with illustrative material-only unit rates. Route endpoints are device IDs; waypoints are geographic points and endpoints follow current device coordinates. The project-model/UI evidence restricts routes to two distinct devices on the same floor. Invalid/incomplete endpoints have no drawable path.
 
 Route length is summed horizontal geodesic distance. The current billable helper multiplies that length by one saved slack percentage (default 10%, bounded 0–100%). It does not model vertical rise or explicit service-loop length. The accepted OQ-5 supply-quantity distinction is new product behavior beyond treating every drawn length plus slack as purchase quantity.
 
@@ -84,7 +84,7 @@ Floors have separate drawings/devices/routes and no stored elevations/stacked 3D
 
 ### Port, switch and PoE assumptions
 
-[Capacity source](../../../../../site-studio/src/capacity.js) aggregates property totals while evaluating route-to-switch associations separately within each floor:
+[Capacity source](../../../../site-studio/src/capacity.js) aggregates property totals while evaluating route-to-switch associations separately within each floor:
 
 - Cameras always count as networked; IP intercoms default networked. Other types can be explicitly networked. Every networked endpoint consumes one copper access-port demand, even with zero PoE allocation.
 - A device is assigned to a switch only when direct Cat6 routes identify exactly one distinct same-floor switch candidate. No candidate or multiple candidates remains explicitly unassigned/ambiguous; its demand stays in property totals.

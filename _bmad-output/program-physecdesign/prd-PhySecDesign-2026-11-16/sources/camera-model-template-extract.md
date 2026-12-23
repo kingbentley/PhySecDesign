@@ -1,6 +1,6 @@
 # Camera-model template decision and implementation extract
 
-Recorded 2026-11-17 for guided PRD refinement. Planning sources: [PRD draft 0.7](../prd.md), the pending OQ-7 section of the [addendum](../addendum.md), [canonical memory](../.memlog.md), and the latest user steering supplied for this task. Implementation inspection covered catalog.js, EquipmentPanel.jsx, App.jsx placement, projectModel.js normalization, dori.js, coverage.js and CameraControls.jsx. No files in the application were changed and no tests were run.
+Recorded 2026-11-17 for guided PRD refinement. Planning sources: [PRD draft 0.7](../prd-PhySecDesign-2026-11-16.md), the pending OQ-7 section of the [addendum](../addendum.md), [canonical memory](../.memlog.md), and the latest user steering supplied for this task. Implementation inspection covered catalog.js, EquipmentPanel.jsx, App.jsx placement, projectModel.js normalization, dori.js, coverage.js and CameraControls.jsx. No files in the application were changed and no tests were run.
 
 ## Confirmed scope and unaccepted remainder
 

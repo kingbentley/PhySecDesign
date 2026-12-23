@@ -4,7 +4,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.14. Narrow extraction o
 
 ## Authority and acceptance boundary
 
-The latest user explicitly accepts the floor-restoration approach and asks for a recommendation on deleting accidental draft placements. This confirms the complete **Proposed restoration after floor changes — awaiting confirmation under OQ-8** block inspected in the [addendum](../addendum.md), superseding the preceding pending labels in the [PRD](../prd.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md).
+The latest user explicitly accepts the floor-restoration approach and asks for a recommendation on deleting accidental draft placements. This confirms the complete **Proposed restoration after floor changes — awaiting confirmation under OQ-8** block inspected in the [addendum](../addendum.md), superseding the preceding pending labels in the [PRD](../prd-PhySecDesign-2026-11-16.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md).
 
 OQ-7 remains resolved. OQ-8 now has confirmed cable-lifecycle and changed/deleted-floor restoration behavior; **accidental draft-placement deletion remains the next unresolved decision**. OQ-9 acceptance/limits stays open. This acceptance does not establish a general destructive floor-deletion policy: the proposal explicitly left detailed floor deletion outside its destination-restoration scope. Do not infer permission to delete floor contents or rewrite history from the fact that restoration can handle a missing floor.
 

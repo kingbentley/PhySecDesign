@@ -8,9 +8,9 @@ route: 'dispatch'
 baseline_revision: 'd6d09ad6f742ec2fb19bb21ee48ade23543f1882'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/wording.md'
 ---
 
 > Builds to D-14 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 13, 14, 19, 39), cut from `SPEC.md` "The session on the page" (the pending-input column, E5's drop, E7's and E8's warning). Needs specs 7a1, 7a2 and 7b. Takes `deferred-intake.md` rows 1 (CA-20) and 7 (CA-48).

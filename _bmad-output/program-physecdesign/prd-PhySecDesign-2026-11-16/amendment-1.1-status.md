@@ -1,6 +1,6 @@
 # Site Studio — amendment 1.1: status
 
-Prepared 2026-11-18. Amendment 1.1 was reviewed together with amendment 1.2 on the same day and is part of the [final PRD 1.2](prd.md); see the [amendment review](review-finalization-amendments.md). This note tracks what a parallel session added on top of PRD 1.0 and where that session's decisions differ from 1.0. Those differences are not applied, except as listed under Decisions taken on 2026-11-18.
+Prepared 2026-11-18. Amendment 1.1 was reviewed together with amendment 1.2 on the same day and is part of the [final PRD 1.2](prd-PhySecDesign-2026-11-16.md); see the [amendment review](review-finalization-amendments.md). This note tracks what a parallel session added on top of PRD 1.0 and where that session's decisions differ from 1.0. Those differences are not applied, except as listed under Decisions taken on 2026-11-18.
 
 ## How this arose
 

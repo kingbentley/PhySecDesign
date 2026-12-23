@@ -8,11 +8,11 @@ baseline_revision: '50689451024fb66474549ba858afce6daa85190a'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
-  - '{project-root}/_bmad-output/planning-artifacts/ux/ux-PhySecDesign-2026-11-18/ux-design-specification.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md'
 ---
 
 > Builds to D-4 (page side), D-8 (page side), D-9, D-17 and D-18 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 13, 27, 29, 33, 34 and the intake's row 32). The generation rule's sending side for its own changes is here (ruling 1 (orchestrator ruling of 2026-11-26 after the verification read, Claude, accepted on Kevin's instruction)). Needs specs 4b and 5. Takes `deferred-intake.md` rows 3 (shown), 17, 18 (file), 32.

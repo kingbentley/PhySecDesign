@@ -9,9 +9,9 @@ route: 'dispatch'
 baseline_revision: 'e5fbcd94f0144f48e93509d081861ac0a39ab1ff'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/stories/9-acceptance-on-cloudflare.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-acceptance-on-cloudflare-plan.md'
 ---
 
 > Builds to D-16 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; premise corrected for review findings 32 and 36). Needs specs 1 to 8. **Runs only with Kevin's explicit go-ahead for this run.** If Kevin does not give it, this spec is not built and `deferred-intake.md` row 11 is deferred again to story 1.18, with a dated line in `deferred-work.md` written then. Owns no criterion: supporting evidence for criterion 6 and row 11.

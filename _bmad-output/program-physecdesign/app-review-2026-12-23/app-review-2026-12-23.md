@@ -64,7 +64,7 @@ Read in code; the files are the same on both branches.
 
 ## Questions for the plans
 
-- **Image-detail levels.** The app and the PRD use IEC 62676-4:2014. A second edition was published on 9 October 2025 with seven levels. The [installer research of 4 December](domain-installer-checklists-2026-12-04/research.md) records this and leaves open how the old levels relate to the new. Story 2.13 stores a level with every zone, so it is cheapest to decide before then.
+- **Image-detail levels.** The app and the PRD use IEC 62676-4:2014. A second edition was published on 9 October 2025 with seven levels. The [installer research of 4 December](../domain-installer-checklists-2026-12-04/domain-installer-checklists-2026-12-04.md) records this and leaves open how the old levels relate to the new. Story 2.13 stores a level with every zone, so it is cheapest to decide before then.
 - **Plan scale.** A drawing can be scaled by its width or by matching two points on the map, but not from a known dimension such as a 12 m wall. Coverage, detail levels and cable lengths all depend on it. No plan found (agent only).
 - **Pilots.** Until the first published release, a change in the shape of a record re-creates an installation without converting its data (standing rule 8), and daily backups start with story 8.1. A trial on a real job before then could lose its data.
 - **The technician's phone screens** exist as static drawings; the first story that tries them on a phone is 5.1 (agent only).

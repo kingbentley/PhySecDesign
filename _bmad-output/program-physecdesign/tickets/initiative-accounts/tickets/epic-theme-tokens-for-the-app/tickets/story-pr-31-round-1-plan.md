@@ -7,8 +7,8 @@ status: 'done'
 route: 'oneshot'
 baseline_revision: 'ba62440bc3275025a587d3233917fcf0f62291e5'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-theme-tokens-for-the-app/decisions.md'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

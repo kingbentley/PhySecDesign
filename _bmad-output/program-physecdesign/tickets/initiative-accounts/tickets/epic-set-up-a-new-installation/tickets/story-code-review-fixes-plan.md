@@ -9,8 +9,8 @@ baseline_revision: '77c9e83aebebbe8b9c2db900b8a57b590c635aeb'
 review_loop_iteration: 0
 story_key: '1-2-set-up-a-new-installation'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
-  - '{project-root}/_bmad-output/implementation-artifacts/deferred-work.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/deferred-work.md'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

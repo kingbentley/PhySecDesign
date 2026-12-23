@@ -1,6 +1,6 @@
 # Confirmed demo access and existing-site workflow
 
-Recorded 2026-11-17 for a guided PRD update. This extraction uses [PRD draft 0.1](../prd.md), the two pending recommendations in the [addendum](../addendum.md), the [canonical memory](../.memlog.md), [conversation context](conversation-context.md), and the latest user confirmation provided for this task.
+Recorded 2026-11-17 for a guided PRD update. This extraction uses [PRD draft 0.1](../prd-PhySecDesign-2026-11-16.md), the two pending recommendations in the [addendum](../addendum.md), the [canonical memory](../.memlog.md), [conversation context](conversation-context.md), and the latest user confirmation provided for this task.
 
 **Decision status:** Kevin explicitly confirmed both the existing-building workflow and the proposed OQ-1 demo-access model, and requested their addition to the PRD. This supersedes the pending/assumption labels in the preceding source records. OQ-2 shared updates/conflicts is the next recommendation topic; its solution has **not** been accepted. The PRD remains a draft. This is not implementation, deployment authorization, finalization, or a fresh application verification.
 

@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'ad15532'
 story_key: '1-10-administration-users'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-10-administration-users/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/deferred-intake.md'
 ---
 
 > Builds to D-11, D-12, D-15, D-16, D-17 (outcomes, as spec 6), D-18 and D-20 (sections by state) as ruled on 2026-12-03. Needs spec 6. Owns criteria 5 (completing it) and 6 (in part); supports 10. Takes deferred rows A7, B1. **Built on Kevin's rulings of 2026-12-03 (option (a)):** D-12 (the email change sends the version) and D-17 (`administrator_only` → "Not saved: access changed.", as spec 6) on the page; D-13, D-14 and D-16 only through spec 2's server behaviour.

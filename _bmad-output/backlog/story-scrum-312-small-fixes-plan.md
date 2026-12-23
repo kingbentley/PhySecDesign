@@ -6,7 +6,7 @@ created: '2026-12-04'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['{project-root}/_bmad-output/implementation-artifacts/accepted-limits.md', '{project-root}/_bmad-output/implementation-artifacts/deferred-work.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/accepted-limits.md', '{project-root}/_bmad-output/program-physecdesign/deferred-work.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

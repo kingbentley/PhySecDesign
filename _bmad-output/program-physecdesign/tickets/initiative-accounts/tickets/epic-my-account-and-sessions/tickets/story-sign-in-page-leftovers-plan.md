@@ -8,11 +8,11 @@ route: 'dispatch'
 baseline_revision: 'ea6c4548f5ab8d9808429f7ea886a26054a35f29'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/deferred-intake.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/stories/8-second-step-page.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/review-round-5.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-second-step-page-plan.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/review-round-5.md'
 ---
 
 > Builds to D-13 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 2, 23, 35). Needs nothing before it and shares no file with specs 1 to 4, but it is built alone, never at the same time as another spec on this machine (the browser servers use fixed ports 8791–8796, `playwright.config.mjs` 29–30, with `reuseExistingServer: false` at 113), at any point before spec 6 (both change `main.jsx`, spec 5 first). Takes `deferred-intake.md` rows 22 to 29.

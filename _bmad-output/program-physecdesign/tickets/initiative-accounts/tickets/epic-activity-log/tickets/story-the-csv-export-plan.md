@@ -8,11 +8,11 @@ route: 'dispatch'
 baseline_revision: 'f51009d'
 story_key: '1-14-activity-log'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-14-activity-log/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/brownfield.md'
 ---
 
 > Builds to D-11, D-16 (export), D-19. Needs spec 4. Owns criteria 10, 15 and 16; supports 17. It changes no server file; it adds one server test. Kevin's decision built here: D-11. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**

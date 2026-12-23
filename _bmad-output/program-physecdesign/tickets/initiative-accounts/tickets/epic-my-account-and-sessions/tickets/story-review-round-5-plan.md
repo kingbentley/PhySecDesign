@@ -8,7 +8,7 @@ route: 'oneshot'
 baseline_revision: '1e8bd6e'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-4.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/tickets/story-review-round-4-plan.md'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

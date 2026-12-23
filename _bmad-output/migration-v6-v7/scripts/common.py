@@ -289,6 +289,8 @@ def relink(text, old_rel, new_rel):
         line = re.search(r":\d+(?:-\d+)?$", path)
         suffix = line[0] if line else ""
         target = posixpath.normpath(posixpath.join(old_dir, path[:len(path) - len(suffix)]))
+        if new_target(target) == target and not (ROOT / target).exists():
+            return m[0]  # dead before the migration (most are quotations of text meant for another folder): kept as written
         out = posixpath.relpath(new_target(target), new_dir) + ("/" if path.endswith("/") else "") + suffix + sep + anchor
         return m[1] + (f"<{out}>" if m[2].startswith("<") else out) + m[3]
 

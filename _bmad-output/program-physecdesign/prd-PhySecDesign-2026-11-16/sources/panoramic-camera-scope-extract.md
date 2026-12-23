@@ -1,6 +1,6 @@
 # Panoramic and multiple-lens camera scope extract
 
-Recorded 2026-11-17 for guided PRD discussion. Sources: [PRD draft 0.8](../prd.md), [addendum](../addendum.md), [camera-template extract](camera-model-template-extract.md), and read-only inspection of coverage.js, dori.js, capacity.js and materials.js.
+Recorded 2026-11-17 for guided PRD discussion. Sources: [PRD draft 0.8](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [camera-template extract](camera-model-template-extract.md), and read-only inspection of coverage.js, dori.js, capacity.js and materials.js.
 
 **Status: proposal input only.** The user asked how multiple-lens and 360-degree fisheye cameras should be handled. This is not acceptance of a new projection model or expansion of FR-47. The already accepted requirement is reusable specific-model templates with supported fixed/varifocal optics. The addendum currently says specialized projection analysis, including fisheye or stitched multisensor views, was not included by that clarification. Any bounded exception described below must be offered as a proposal and explicitly accepted before being promoted to requirements. Other OQ-7 catalog/closet/port/cable proposals and OQ-8/OQ-9 remain open.
 

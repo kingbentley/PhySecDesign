@@ -1,6 +1,6 @@
 # Amendment 1.3 status: agent access
 
-**Date:** 2026-11-19. **Decided by:** Kevin. **Source:** the approved [sprint change proposal](../../sprint-change-proposal-2026-11-19.md), made with BMAD Correct Course.
+**Date:** 2026-11-19. **Decided by:** Kevin. **Source:** the approved [sprint change proposal](../sprint-change-proposal-2026-11-19/sprint-change-proposal-2026-11-19.md), made with BMAD Correct Course.
 
 ## What changed
 

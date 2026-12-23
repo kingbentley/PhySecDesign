@@ -9,11 +9,11 @@ route: 'dispatch'
 review_loop_iteration: 0
 story_key: '1-5-two-step-verification'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/brownfield.md'
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-1-context.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-5-two-step-verification/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/epic-1-context.md'
 ---
 
 > Builds to D-6, D-7, D-9, D-14, D-15, D-18, D-22 and D-21 (refusal wording) in `decisions.md`, each ruled "Claude, accepted on Kevin's instruction, 2026-11-22". Amended after the spec review (`review-spec.md`); each change names its finding.

@@ -14,7 +14,7 @@ This proposal changes plans only. It adds two stories in Epic 12, writes the oth
 
 ## 1. Issue summary
 
-**Trigger.** On 2026-12-23 Kevin asked for a new epic to hold the fixes found by the [app review](research/app-review-2026-12-23.md) and the [coverage accuracy study](../../experiments/coverage-accuracy/README.md), so that work can move on from Epic 1 to Epic 2. Story 1.19, the last story of Epic 1, is in its final review.
+**Trigger.** On 2026-12-23 Kevin asked for a new epic to hold the fixes found by the [app review](../app-review-2026-12-23/app-review-2026-12-23.md) and the [coverage accuracy study](../../../experiments/coverage-accuracy/README.md), so that work can move on from Epic 1 to Epic 2. Story 1.19, the last story of Epic 1, is in its final review.
 
 **Which epic.** Jira already held an Epic 12 (SCRUM-311, "Known limits to revisit after the proof of concept"), for behaviour knowingly accepted for now. The first draft of this proposal did not know of it, and the second proposed a separate Epic 13. Kevin decided on 2026-12-23 that the fixes go in Epic 12. The planning documents therefore gain Epic 12 with two stories to build now, and the accepted limits stay in Jira and in `accepted-limits.md`. Sending the other findings to the stories that own them follows Kevin's rule of 2026-12-04.
 
@@ -124,7 +124,7 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 - For signing in and accepting an invitation, the third reply is the one given for each under Core behaviour.
 - Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
 
-Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
+Notes: Found by the [app review of 2026-12-23](../app-review-2026-12-23/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
 
 #### Story 12.2: Common passwords are refused
 
@@ -150,7 +150,7 @@ Covers: FR-67, NFR-5 (accounts).
 **Evidence to record**
 - The source and licence of the list, and the size it adds to the server build.
 
-Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md): the finished screens accept passwordpassword and 123456789012.
+Notes: Found by the [app review of 2026-12-23](../app-review-2026-12-23/app-review-2026-12-23.md): the finished screens accept passwordpassword and 123456789012.
 
 ### 5.2 Choices
 
@@ -206,7 +206,7 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 > **Evidence to record**
 > - The zone results are compared with the independent reference in `experiments/coverage-accuracy`, and each agrees within 1 percentage point.
 >
-> Notes: The [coverage accuracy study](../../experiments/coverage-accuracy/README.md) found that sampling one point per square is more than 2 points out for most partly covered entrance zones, and that the earlier rule left almost every wholly covered zone uncertain. Its `bounded.mjs` shows one way to meet these criteria. Before this story is built, Kevin decides whether zones use the levels of IEC 62676-4:2014, those of the 2025 edition, or both. Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
+> Notes: The [coverage accuracy study](../../../experiments/coverage-accuracy/README.md) found that sampling one point per square is more than 2 points out for most partly covered entrance zones, and that the earlier rule left almost every wholly covered zone uncertain. Its `bounded.mjs` shows one way to meet these criteria. Before this story is built, Kevin decides whether zones use the levels of IEC 62676-4:2014, those of the 2025 edition, or both. Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
 >
 > ### Story 2.8c
 

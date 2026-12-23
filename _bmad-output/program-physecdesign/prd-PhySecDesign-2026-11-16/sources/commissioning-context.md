@@ -1,8 +1,8 @@
 # Commissioning workflow reference notes
 
-**Finalization status — 2026-11-17:** The [PRD 1.0](../prd.md) is final; the dated source/discovery notes below retain their historical context. Current scope and owner responsibilities are in the PRD/addendum, with review evidence in the [disposition](../review-disposition.md).
+**Finalization status — 2026-11-17:** The [PRD 1.0](../prd-PhySecDesign-2026-11-16.md) is final; the dated source/discovery notes below retain their historical context. Current scope and owner responsibilities are in the PRD/addendum, with review evidence in the [disposition](../review-disposition.md).
 
-Initial reference review: 2026-11-16; source-status reconciliation: 2026-11-17. These notes preserve the chronological discussion supporting Kevin's planning, installation, configuration and testing workflow. All known product choices in OQ-1–10 and PM-1/PM-2 are now resolved; document finalization is in progress. The current [PRD](../prd.md) and [decision log](../.memlog.md) govern accepted scope. Earlier candidate or pending language describes its historical discussion stage and is superseded where subsequent confirmations are recorded below. See the [reference-context reconciliation](../reconcile-reference-context.md). Software implementation and acceptance remain separate later work.
+Initial reference review: 2026-11-16; source-status reconciliation: 2026-11-17. These notes preserve the chronological discussion supporting Kevin's planning, installation, configuration and testing workflow. All known product choices in OQ-1–10 and PM-1/PM-2 are now resolved; document finalization is in progress. The current [PRD](../prd-PhySecDesign-2026-11-16.md) and [decision log](../.memlog.md) govern accepted scope. Earlier candidate or pending language describes its historical discussion stage and is superseded where subsequent confirmations are recorded below. See the [reference-context reconciliation](../reconcile-reference-context.md). Software implementation and acceptance remain separate later work.
 
 ## User direction
 

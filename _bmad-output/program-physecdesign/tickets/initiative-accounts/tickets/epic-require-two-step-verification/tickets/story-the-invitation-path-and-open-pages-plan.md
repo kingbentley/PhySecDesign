@@ -8,10 +8,10 @@ route: 'dispatch'
 baseline_revision: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/brownfield.md'
 ---
 
 > **Implementer: screens and tests of screens only (the page's flow after the server has decided); touches no secret, access rule or gate — Sonnet-eligible.** Builds to D-4 (page), D-8, D-9 (page), D-14, D-15. Needs spec 3. Owns criterion 4; supports 2, 3, 12. Changes no server file. **Frozen 2026-12-14 on the rulings (all option (a)); boundaries and matrix corrected 2026-12-16 on rulings 1 to 4 below; ready for `bmad-build`.**

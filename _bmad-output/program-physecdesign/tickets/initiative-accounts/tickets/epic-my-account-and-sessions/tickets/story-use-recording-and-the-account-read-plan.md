@@ -8,9 +8,9 @@ baseline_revision: '55239344f178cce859a5e097bab1accf43467cdc'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
 ---
 
 > Builds to D-1, D-4 and D-8 (the account read) as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 3, 7, 12, 20, 40). Spec 4 was split into 4a and 4b by the orchestrator's ruling of 2026-11-26. Needs spec 3. Takes `deferred-intake.md` row 4 (routes).

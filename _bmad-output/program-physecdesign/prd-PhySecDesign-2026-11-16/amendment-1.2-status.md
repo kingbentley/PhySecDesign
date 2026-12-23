@@ -1,6 +1,6 @@
 # Site Studio — amendment 1.2: status
 
-Prepared 2026-11-18. Amendment 1.2 was reviewed together with amendment 1.1 on the same day and is part of the [final PRD 1.2](prd.md). The [amendment review](review-finalization-amendments.md) records the findings, the eight further decisions Kevin made during it, and the changes that followed; where this note and the PRD differ, the PRD governs.
+Prepared 2026-11-18. Amendment 1.2 was reviewed together with amendment 1.1 on the same day and is part of the [final PRD 1.2](prd-PhySecDesign-2026-11-16.md). The [amendment review](review-finalization-amendments.md) records the findings, the eight further decisions Kevin made during it, and the changes that followed; where this note and the PRD differ, the PRD governs.
 
 The PRD and addendum as they stood before this amendment are preserved unedited in [sources/pre-amendment-1.2](sources/pre-amendment-1.2/prd.md.txt).
 

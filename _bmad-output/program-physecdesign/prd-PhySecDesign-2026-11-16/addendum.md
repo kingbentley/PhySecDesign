@@ -1,6 +1,6 @@
 # Site Survey Design — PRD addendum
 
-Supporting context for [final PRD 1.2](prd.md), updated 2026-11-17; a section on amendment 1.1 was added on 2026-11-18, and the access section was rewritten and a section on amendment 1.2 added on the same day. This domain reference preserves accepted models, technical detail and examples for UX, architecture and implementation. Sections explicitly distinguish prototype behavior from confirmed requirements and unmeasured acceptance targets. Current mechanisms and numeric prototype limits are not automatically permanent product requirements.
+Supporting context for [final PRD 1.2](prd-PhySecDesign-2026-11-16.md), updated 2026-11-17; a section on amendment 1.1 was added on 2026-11-18, and the access section was rewritten and a section on amendment 1.2 added on the same day. This domain reference preserves accepted models, technical detail and examples for UX, architecture and implementation. Sections explicitly distinguish prototype behavior from confirmed requirements and unmeasured acceptance targets. Current mechanisms and numeric prototype limits are not automatically permanent product requirements.
 
 - [Implementation baseline and migration context](#implementation-baseline-and-migration-context)
 - [Property context, work scope and issued design](#property-context-work-scope-and-issued-design)

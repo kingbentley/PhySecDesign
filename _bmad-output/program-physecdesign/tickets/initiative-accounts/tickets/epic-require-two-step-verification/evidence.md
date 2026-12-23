@@ -149,7 +149,7 @@ Every row of `deferred-intake.md`. Rows marked Taken are shown met; the others a
 
 ## Proposed dated lines
 
-Applied on 2026-12-16 to `deferred-work.md` and `accepted-limits.md`, with the corrections of the whole-story review (finding 11); when this file was first made, nothing had been written to either. The text below is what was applied. "Row n" is a line of `_bmad-output/implementation-artifacts/deferred-work.md` (1,451 lines as of 2026-12-16). The 2026-12-14 section of story 1.16 starts at line 1431; its four entries have their summaries at lines 1434, 1439, 1444 and 1449 and their Status lines at 1436, 1441, 1446 and 1451. Test titles are cut at the end with "…".
+Applied on 2026-12-16 to `deferred-work.md` and `accepted-limits.md`, with the corrections of the whole-story review (finding 11); when this file was first made, nothing had been written to either. The text below is what was applied. "Row n" is a line of `_bmad-output/program-physecdesign/deferred-work.md` (1,451 lines as of 2026-12-16). The 2026-12-14 section of story 1.16 starts at line 1431; its four entries have their summaries at lines 1434, 1439, 1444 and 1449 and their Status lines at 1436, 1441, 1446 and 1451. Test titles are cut at the end with "…".
 
 To keep every existing line number where it is, all updates are new entries at the end of the file, as the 2026-12-14 section did ("update to the entry at row n of this file"). The only edits made in place are three Status lines, one line each, listed first.
 
@@ -167,32 +167,32 @@ The DW numbers in the new `accepted-limits.md` section are lines of `deferred-wo
 Under a new heading `## Deferred from: story 1.16 build 5 evidence (2026-12-16)`:
 
 ```
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` (deferred-intake.md, row 1254)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/evidence.md` (deferred-intake.md, row 1254)
   summary: update to the entry at row 1254 of this file (story 1.15's hand-off of "require two-step verification for everyone" to Settings' Sign-in group): built by story 1.16. The column `require_two_step` of `installation_settings` and its reader (commit eab96f5; server-tests/two-step-everyone.test.ts "creates installation_settings.require_two_step as INTEGER NOT NULL DEFAULT 0, checked to 0 or 1, on a fresh installation (review R1-9)" and "Default: with no saved row requireTwoStep() is false and the read's Sign-in group answers requireTwoStep false; a saved row answers its…"); the save under the Sign-in version and its `setting_changed` entry (commit 060d1e3; server-tests/settings-require-two-step.test.ts "Turn on, then off: each is stored, raises the version, is named in changes and writes one setting_changed entry in wording.md's words"); the checkbox in the Sign-in group (commit fee0aeb; browser-tests/two-step-everyone.spec.mjs "Turn on (criterion 1)…" and settings.spec.mjs "The checkbox, saved off (story 1.16, criterion 1)…", in chromium and webkit-iphone). Evidence: the story 1.16 spec folder's evidence.md.
   owner: story 1.16.
   Status: closed (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
 
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` (deferred-intake.md, row 1050)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/evidence.md` (deferred-intake.md, row 1050)
   summary: update to the entry at row 1050 of this file (the offer's own set-up can lose valid recovery codes when a requirement arrives during it): built by story 1.16 build 4 (commit 5e60a98, D-15). The offer's set-up takes its own hold from "Set up two-step verification" to the recovery codes' closing button, which reads the session before releasing it. browser-tests/two-step-everyone.spec.mjs "Offer hold (D-15, row 1050): the setting turned on while the offer's set-up shows its QR step leaves the offer in place, no new set-up starts, the confirm succeeds with the scanned code, and the recovery codes stay unt…", "Offer, closing button (D-15)…", "Offer, closing reads fail (D-15)…", "Offer, cancel (D-15)…" and "Offer state read (D-15)…", and two-step-required.spec.mjs "Read across the confirm (story 1.16, ruling 2), offer: …", in chromium and webkit-iphone.
   owner: story 1.16.
   Status: closed (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
 
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` (deferred-intake.md, row 1000)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/evidence.md` (deferred-intake.md, row 1000)
   summary: update to the entry at row 1000 of this file (story 1.11's routes untested with tokens): nothing about tokens was built by story 1.16. The fragment is exported by site-studio/server/installation/twoStepRule.ts (`twoStepRequiredSql`, `twoStepOwedSql`) and the gate decides every session request with it; story 1.19 uses it to refuse a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11).
   owner: story 1.19.
   Status: open, deferred (2026-12-16).
 
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("Commands run"; story 1.16 build 4's triage)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/evidence.md` ("Commands run"; story 1.16 build 4's triage)
   summary: Timing-sensitive server tests fail now and then, also at d1c6f21: the default 5-second timeouts of the table sweeps in `server-tests/two-step-store.test.ts`, `signin-store.test.ts` and `invitation-store.test.ts`, and the 100 ms limit of `signin-timing.test.ts` (see also the entry at row 265). None failed in this build's one run (`npm run test:server`: 90 files, 1,501 passed, 145.85 s). Give the three table sweeps an explicit timeout and review the timing limit.
   owner: none named (proposed: story 10.1, or the next story that changes those files).
   Status: open, deferred (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
 
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/stories/4-the-invitation-path-and-open-pages.md` (Review Triage Log, B4 and T4)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/tickets/story-the-invitation-path-and-open-pages-plan.md` (Review Triage Log, B4 and T4)
   summary: A set-up already scanned in My account is replaced when the requirement arrives before its code is sent. No codes are lost; a dead entry stays in the person's authenticator app. D-15's hold covers the offer's set-up from its start, not My account's.
   owner: none named (proposed: the next story that changes two-step set-up).
   Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
 
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/stories/4-the-invitation-path-and-open-pages.md` (Review Triage Log, T3)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/tickets/story-the-invitation-path-and-open-pages-plan.md` (Review Triage Log, T3)
   summary: Sign out in the set-up-only dialog works while the confirm is in flight, so the recovery codes can arrive with nowhere to show. The person can sign in and make new ones in My account.
   owner: none named (proposed: the next story that changes two-step set-up).
   Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
@@ -207,7 +207,7 @@ When the confirm's reply is lost, the page posts nothing to the other tabs. Buil
 **1. Update to row 375 and story 1.5 row 45 of `accepted-limits.md`.** A new entry at the end of `deferred-work.md`:
 
 ```
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("The one failure")
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/evidence.md` ("The one failure")
   summary: update to the entry at row 375 of this file (Chromium fails a request with `net::ERR_NO_BUFFER_SPACE` under machine load; story 1.5 row 45 of accepted-limits.md): in the full chromium run of ten browser files on 9560fa4, browser-tests/session-use.spec.mjs "Set-up elsewhere (story 1.16, ruling 1)…" failed at opening the app: Chromium's request for the script chunk `setup-*.js` failed with `net::ERR_NO_BUFFER_SPACE` and the page showed "The projects page could not be loaded". The file alone passed in a rerun (27 of 27) and the case passed in webkit-iphone. The trace's network record shows the page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asking again for the projects page's own chunk and stylesheet with `?retry=1`, both answered 200; it reloads every other stylesheet that had failed, but it did not ask again for `setup-*.js`, another script chunk, so it did not recover. The code is not changed by story 1.16.
   owner: story 10.1 (as the entry at row 375).
   Status: open, deferred (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
@@ -216,7 +216,7 @@ When the confirm's reply is lost, the page posts nothing to the other tabs. Buil
 **2. The retry and a shared script chunk.** A new entry at the end of `deferred-work.md`:
 
 ```
-- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("The one failure")
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/evidence.md` ("The one failure")
   summary: The page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asks again for the page's own script chunk and reloads failed stylesheets, but not another script chunk that failed (a chunk the page shares with others). So a person whose browser drops one such request sees "The projects page could not be loaded" until they press Reload. True before story 1.16; seen in story 1.16 build 5 on `setup-*.js`.
   owner: none named.
   Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).

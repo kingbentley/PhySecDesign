@@ -6,7 +6,7 @@ Date: 2026-11-17. Guided draft refinement; no application implementation or form
 
 Kevin explicitly accepted the current-issued-design recommendation and requested its addition to the PRD. He asked for spreadsheet formats/column-mapping recommendations next; those choices are not accepted.
 
-Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), relevant FR-24/26/33/34/42/45 in [draft 0.22 PRD](../prd.md), and the PM-2 block in the [addendum](../addendum.md). That pending block supplies the accepted recommendation; its current pending label is superseded by the latest user confirmation. The new decision resolves PM-2 without reopening the accepted PM-1 container guard. All 148 inventory fingerprints were checked: 147 unchanged, with only the same documented .gitignore drift. No tests or app changes.
+Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), relevant FR-24/26/33/34/42/45 in [draft 0.22 PRD](../prd-PhySecDesign-2026-11-16.md), and the PM-2 block in the [addendum](../addendum.md). That pending block supplies the accepted recommendation; its current pending label is superseded by the latest user confirmation. The new decision resolves PM-2 without reopening the accepted PM-1 container guard. All 148 inventory fingerprints were checked: 147 unchanged, with only the same documented .gitignore drift. No tests or app changes.
 
 ## Accepted capabilities and requirement mapping
 

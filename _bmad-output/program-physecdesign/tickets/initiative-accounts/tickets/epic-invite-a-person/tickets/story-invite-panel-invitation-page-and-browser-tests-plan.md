@@ -9,9 +9,9 @@ baseline_revision: '3a7424b68a7d578c7adab6d22d6c8938cbaca842'
 review_loop_iteration: 0
 story_key: '1-4-invite-a-person'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/stories/2-invitation-routes-and-page-header.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-4-invite-a-person/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-invite-a-person/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-invite-a-person/tickets/story-invitation-routes-and-page-header-plan.md'
 ---
 
 > Runs after spec 2. Builds to Kevin's decisions D-1, D-2, D-3, D-4, D-5, D-7, D-8, D-9 and D-11 in SPEC.md. Visual source: the S-27 and S-30 screens on the design canvas (`design-canvas.md`); the S-30 panel's project list is left out (story 1.7). Amended on 2026-11-21 after the spec review (`review-spec.md`), with Kevin's agreement ("Apply all 29"); each change names its finding.

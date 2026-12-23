@@ -20,7 +20,7 @@ The parent recommended a larger POC scale fixture reflecting these counts alongs
 
 Read [source-index.md](../source-index.md) and the current [canonical log](../.memlog.md) before this extraction. The inspected [addendum](../addendum.md) still contains the unapproved initial fixture: one property, two buildings/four plans, 100 devices, 40 assessed camera views, 80 streams and related geometry/evidence/user/byte/timing budgets. The latest real-site inputs supersede that small fixture as an adequate description of the user's larger property. They do not automatically replace every proposed limit with a new accepted target.
 
-[FR-1 and FR-38](../prd.md) already establish one continuing property project with multiple buildings/floors, stable identities and later work scopes/revisions. Preserve that model for the ten-building property; do not split it into ten unrelated projects merely to fit the earlier fixture. Property-wide schedules, demand and history remain property-wide even when users work on one selected plan.
+[FR-1 and FR-38](../prd-PhySecDesign-2026-11-16.md) already establish one continuing property project with multiple buildings/floors, stable identities and later work scopes/revisions. Preserve that model for the ten-building property; do not split it into ten unrelated projects merely to fit the earlier fixture. Property-wide schedules, demand and history remain property-wide even when users work on one selected plan.
 
 NFR-4 and OQ-9 still require an agreed representative size and measured response limits. SM-1–4 and all confirmed feature/integrity rules remain in scope. Bigger scale does not authorize dropping evidence, silently truncating totals, coarsening beyond an agreed fidelity target or changing lifecycle semantics.
 

@@ -6,7 +6,7 @@ Date: 2026-11-17. Guided PRD refinement, not finalization or implementation veri
 
 Kevin explicitly accepted the unused-draft-only floor/building deletion recommendation and requested its addition to the PRD, then asked about the current issued design. That confirms PM-1 only; PM-2 remains a proposal.
 
-Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), then the relevant FR-1/4/21/22/26/33/34/42/54/55/59 clauses in [PRD draft 0.21](../prd.md), [addendum](../addendum.md) floor-restoration and party scope clauses, and PM-1/PM-2 in [party review round 1](party-review-round-1.md). Checked all 148 inventory fingerprints: 147 unchanged; only the previously documented .gitignore drift remains. No application work or tests.
+Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), then the relevant FR-1/4/21/22/26/33/34/42/54/55/59 clauses in [PRD draft 0.21](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md) floor-restoration and party scope clauses, and PM-1/PM-2 in [party review round 1](party-review-round-1.md). Checked all 148 inventory fingerprints: 147 unchanged; only the previously documented .gitignore drift remains. No application work or tests.
 
 ## Accepted scope and mapping
 

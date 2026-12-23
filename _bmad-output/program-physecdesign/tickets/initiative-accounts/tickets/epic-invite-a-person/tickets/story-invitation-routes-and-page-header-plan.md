@@ -9,9 +9,9 @@ baseline_revision: 'aec7866d716c2e5a93a3f29acbda42bd0d222abb'
 review_loop_iteration: 0
 story_key: '1-4-invite-a-person'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/stories/1-invitation-rules-and-storage.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-4-invite-a-person/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-invite-a-person/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-invite-a-person/tickets/story-invitation-rules-and-storage-plan.md'
 ---
 
 > Runs after spec 1. Builds to Kevin's decisions D-1, D-2, D-4, D-5 and D-6 in SPEC.md. Amended on 2026-11-21 after the spec review (`review-spec.md`), with Kevin's agreement ("Apply all 29"); each change names its finding.

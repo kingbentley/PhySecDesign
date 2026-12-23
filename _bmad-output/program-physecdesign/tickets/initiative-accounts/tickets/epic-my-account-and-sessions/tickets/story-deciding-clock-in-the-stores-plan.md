@@ -8,9 +8,9 @@ route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 baseline_revision: '143dfcd65d8d17aa73f15bc7bc7b9add60d64a9e'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
 ---
 
 > Builds to D-15 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; extended for review finding 22). Needs nothing before it. Takes `deferred-intake.md` row 30.

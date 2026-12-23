@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-12-administration-projects-and-members/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/deferred-intake.md'
 ---
 
 > Builds to D-1, D-2 (page), D-4 and D-14 (the Projects address for a standard user) as ruled. **Frozen 2026-12-06 on the rulings (all option (a)); ready for `bmad-build`.** Needs spec 1. Owns criteria 1 and 2; supports 5. Takes deferred rows I6 (Create project's fallback) and I7 (the guard, on the new page). No Kevin's decision is built here.

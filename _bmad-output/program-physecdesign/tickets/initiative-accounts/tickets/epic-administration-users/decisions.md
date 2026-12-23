@@ -249,7 +249,7 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
 
 ## Whole-story review, round 1 (2026-12-04)
 
-Findings of the whole-story review (`bmad-review`, 2026-12-04; numbered in its report as in brackets), as ruled by Claude and accepted on Kevin's standing instruction (Kevin may overrule). Record of the fix: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md`.
+Findings of the whole-story review (`bmad-review`, 2026-12-04; numbered in its report as in brackets), as ruled by Claude and accepted on Kevin's standing instruction (Kevin may overrule). Record of the fix: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/tickets/story-whole-story-review-1-plan.md`.
 
 | Ruling (review finding) | Finding | Ruling and what was done |
 |---|---|---|
@@ -270,7 +270,7 @@ Deferred (open in `deferred-work.md`, source "story 1.10 whole-story review, 202
 
 ## Pull request 21, review round 1 (2026-12-04)
 
-Findings of CodeRabbit and Codacy on pull request 21, checked against the code by the orchestrator and again by the fix session, and ruled by Claude, accepted on Kevin's instruction, 2026-12-04 (Kevin may overrule). Each held when checked against the code. Record of the fix: `_bmad-output/implementation-artifacts/spec-pr-21-review-round-1.md`. No on-screen text was added or changed.
+Findings of CodeRabbit and Codacy on pull request 21, checked against the code by the orchestrator and again by the fix session, and ruled by Claude, accepted on Kevin's instruction, 2026-12-04 (Kevin may overrule). Each held when checked against the code. Record of the fix: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/tickets/story-pr-21-review-round-1-plan.md`. No on-screen text was added or changed.
 
 | # | Finding | Ruling and what was done |
 |---|---|---|
@@ -290,7 +290,7 @@ Findings of CodeRabbit and Codacy on pull request 21, checked against the code b
 
 ## Pull request 21, review round 2 (2026-12-04)
 
-CodeRabbit's second round on pull request 21, checked against the code by the orchestrator and again by the fix session, and ruled by Claude, accepted on Kevin's instruction, 2026-12-04 (Kevin may overrule). Both held when checked against the code. Record of the fix: `_bmad-output/implementation-artifacts/spec-pr-21-review-round-2.md`. No on-screen text was added or changed.
+CodeRabbit's second round on pull request 21, checked against the code by the orchestrator and again by the fix session, and ruled by Claude, accepted on Kevin's instruction, 2026-12-04 (Kevin may overrule). Both held when checked against the code. Record of the fix: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/tickets/story-pr-21-review-round-2-plan.md`. No on-screen text was added or changed.
 
 | # | Finding | Ruling and what was done |
 |---|---|---|
@@ -299,7 +299,7 @@ CodeRabbit's second round on pull request 21, checked against the code by the or
 
 ## Pull request 21, review round 3 (2026-12-04)
 
-CodeRabbit's third round on pull request 21, checked against the code by the orchestrator and again by the fix session, and ruled by Claude, accepted on Kevin's instruction, 2026-12-04 (Kevin may overrule). It held when checked against the code. Record of the fix: `_bmad-output/implementation-artifacts/spec-pr-21-review-round-3.md`. No on-screen text was added or changed.
+CodeRabbit's third round on pull request 21, checked against the code by the orchestrator and again by the fix session, and ruled by Claude, accepted on Kevin's instruction, 2026-12-04 (Kevin may overrule). It held when checked against the code. Record of the fix: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/tickets/story-pr-21-review-round-3-plan.md`. No on-screen text was added or changed.
 
 | # | Finding | Ruling and what was done |
 |---|---|---|

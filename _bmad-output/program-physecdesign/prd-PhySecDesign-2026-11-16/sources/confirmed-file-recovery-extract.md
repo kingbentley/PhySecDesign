@@ -6,7 +6,7 @@ Date: 2026-11-17. Accepted product/acceptance policy during guided refinement; n
 
 Kevin explicitly accepted the latest file/export/backup/recovery recommendation and asked what remains before finalizing. This completes OQ-9's product-policy decisions. It does not implement the requirements, prove capacity or complete formal finalization.
 
-Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), FR-20/21/33/34 and NFR-2/6 in [draft 0.26 PRD](../prd.md), and the latest file/recovery block in the [addendum](../addendum.md). Its proposed labels are superseded by this confirmation; older small-fixture candidates remain historical. No application or recovery tests were run.
+Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), FR-20/21/33/34 and NFR-2/6 in [draft 0.26 PRD](../prd-PhySecDesign-2026-11-16.md), and the latest file/recovery block in the [addendum](../addendum.md). Its proposed labels are superseded by this confirmation; older small-fixture candidates remain historical. No application or recovery tests were run.
 
 ## Accepted resource boundaries
 

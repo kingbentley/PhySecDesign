@@ -43,8 +43,8 @@ These are listed in the report's open questions:
   "status": "complete",
   "intent": "run",
   "type": "domain",
-  "report": "_bmad-output/planning-artifacts/research/domain-installer-checklists-2026-12-04/research.md",
-  "memlog": "_bmad-output/planning-artifacts/research/domain-installer-checklists-2026-12-04/.memlog.md",
+  "report": "_bmad-output/program-physecdesign/domain-installer-checklists-2026-12-04/domain-installer-checklists-2026-12-04.md",
+  "memlog": "_bmad-output/program-physecdesign/domain-installer-checklists-2026-12-04/.memlog.md",
   "claims": {"verified": 9, "unverified": 2, "disputed": 4, "overturned": 0},
   "open_questions": [
     "security-integrator tools' checklist ownership",

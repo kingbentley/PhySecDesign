@@ -9,9 +9,9 @@ baseline_revision: '054a8be6ae2c407a12e3003d3033d418892ccb60'
 review_loop_iteration: 0
 story_key: '1-2-set-up-a-new-installation'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/acceptance-trace.md'
-  - '{project-root}/_bmad-output/implementation-artifacts/deferred-work.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/deferred-work.md'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

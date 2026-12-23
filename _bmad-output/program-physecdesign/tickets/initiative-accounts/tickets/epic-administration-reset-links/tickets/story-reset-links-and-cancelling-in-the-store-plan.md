@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/deferred-intake.md'
 ---
 
 > Builds to D-1, D-2, D-3 (no version on these routes), D-8 (cancelled codes), D-9, D-10, D-11 (data), D-12, D-19 (the detail's `resetLink`), D-21, D-22, D-24, D-25 and D-28 as ruled. Owns criteria 4, 17 and 20; supports 1, 2, 3, 13, 16, 18 and 21. Takes deferred rows R1 (text), R2, R4, R10, R11. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decisions built here: D-3, D-9, D-22.

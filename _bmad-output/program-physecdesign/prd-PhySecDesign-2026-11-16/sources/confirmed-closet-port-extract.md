@@ -4,7 +4,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.11. This narrow extract
 
 ## Decision authority and boundary
 
-The latest user confirmation accepts the closet/port-assignment approach and asks for cable routing between floors plus vertical/drop allowances next. It supersedes the pending labels in the inspected draft-0.11 [PRD](../prd.md), [addendum](../addendum.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md). Those sources recorded the recommendation before this confirmation.
+The latest user confirmation accepts the closet/port-assignment approach and asks for cable routing between floors plus vertical/drop allowances next. It supersedes the pending labels in the inspected draft-0.11 [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md). Those sources recorded the recommendation before this confirmation.
 
 Accept the named equipment locations, manual port/connection schedule, controller/passive-reference distinctions, honest capacity/reservation checks and associated shared editing/history/export behavior described below. Planned network assignments may cross floors and precede a physical route. **That does not accept physical inter-floor routing, risers or vertical/drop length calculation**; those remain the next OQ-7 cable decision. OQ-8 dependency/archive/restore edge cases and OQ-9 acceptance/limits remain open.
 
@@ -45,7 +45,7 @@ Four fingerprints—cables.js, capacity.js, materials.js and projectModel.js—m
 
 ## Cable estimate basis and next proposal — still pending
 
-Accepted FR-9 currently draws same-floor routes with endpoints, waypoints, family and horizontal length plus slack. Current [cables.js](../../../../../site-studio/src/cables.js) sums horizontal geographic segment distances; endpoints follow device positions. It has no vertical rise/service-loop model. Its billable amount is horizontal length multiplied by one plus slack percentage. Current default/clamped slack and material rates are prototype behavior, not newly adopted universal targets.
+Accepted FR-9 currently draws same-floor routes with endpoints, waypoints, family and horizontal length plus slack. Current [cables.js](../../../../site-studio/src/cables.js) sums horizontal geographic segment distances; endpoints follow device positions. It has no vertical rise/service-loop model. Its billable amount is horizontal length multiplied by one plus slack percentage. Current default/clamped slack and material rates are prototype behavior, not newly adopted universal targets.
 
 The current estimate implementation aggregates cable quantities by family, including saved slack. Confirmed FR-17 already requires **installed route length versus selected supply quantity/basis**, no automatic repurchase of retained runs, no assumption that relocating a 10 m run to 12 m purchases only 2 m, slack once, unknown prices as unpriced and fixed historical estimates unchanged. This required separation is broader than the old automatically derived billable quantity.
 

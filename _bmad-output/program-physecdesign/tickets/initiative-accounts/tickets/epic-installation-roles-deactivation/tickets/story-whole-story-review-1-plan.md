@@ -6,7 +6,7 @@ created: '2026-12-03'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['{project-root}/_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/SPEC.md', '{project-root}/_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/decisions.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/SPEC.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-installation-roles-deactivation/decisions.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

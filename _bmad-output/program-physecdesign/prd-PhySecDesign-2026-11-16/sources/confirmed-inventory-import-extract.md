@@ -8,7 +8,7 @@ User: “It could be either. I'd like to import an existing spreadsheet when ava
 
 This confirms an additional POC intake path: **import an existing equipment spreadsheet when available, then verify/update that inventory and add discovered devices during the site survey**. Manual survey entry remains available when no spreadsheet exists. It supersedes the FR-39 statement that bulk import is not required; automatic device discovery remains outside the confirmed request.
 
-Read [source-index.md](../source-index.md) and the current [canonical log](../.memlog.md) first, then the relevant [PRD](../prd.md), [addendum](../addendum.md), [conversation context](conversation-context.md) and [party round 1](party-review-round-1.md). The round-1 manual-intake question is now answered by the user; the separate floor/building deletion and current-issued-reference suggestions have **not** been accepted by this answer.
+Read [source-index.md](../source-index.md) and the current [canonical log](../.memlog.md) first, then the relevant [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [conversation context](conversation-context.md) and [party round 1](party-review-round-1.md). The round-1 manual-intake question is now answered by the user; the separate floor/building deletion and current-issued-reference suggestions have **not** been accepted by this answer.
 
 The parent checked all 148 inventory files: 147 unchanged, with the same .gitignore-only drift. This is source freshness, not evidence that a spreadsheet importer exists. Current portable project import/export is a different capability from importing an external equipment inventory.
 

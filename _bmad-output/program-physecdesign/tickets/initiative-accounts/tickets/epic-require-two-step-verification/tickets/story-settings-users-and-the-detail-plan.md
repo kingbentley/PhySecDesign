@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/class-map.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/class-map.md'
 ---
 
 > **Implementer: screens, wording and tests of screens only; touches no secret, access rule or gate — Sonnet-eligible.** Builds to D-3 (page), D-10, D-12, D-13, D-14, D-17, D-20. Needs spec 2. Owns criteria 1, 5, 11; supports 7, 8, 9, 10. Changes no server file. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**

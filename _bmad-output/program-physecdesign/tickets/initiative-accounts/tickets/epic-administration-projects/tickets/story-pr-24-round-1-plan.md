@@ -6,7 +6,7 @@ created: '2026-12-07'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/SPEC.md', '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md', '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/wording.md', '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/review-whole-story.md', '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/stories/2-projects-in-administration.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-12-administration-projects-and-members/SPEC.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/decisions.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/wording.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/review-whole-story.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/tickets/story-projects-in-administration-plan.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

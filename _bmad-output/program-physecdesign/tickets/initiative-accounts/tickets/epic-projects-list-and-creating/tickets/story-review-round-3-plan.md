@@ -8,8 +8,8 @@ route: 'oneshot'
 baseline_revision: '9bbb31f7c2a229ec393e567a1b7db80cb86377ed'
 story_key: '1-7-projects-list-and-creating-a-project'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/review-round-2.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/tickets/story-review-round-2-plan.md'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

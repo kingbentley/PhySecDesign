@@ -2,7 +2,7 @@
 
 Prepared 2026-11-16 for consolidation of the **first full PRD draft**. This is a decision extraction, not a completed PRD, implementation specification, fresh validation, or approval of the document. Keep the PRD status **draft**.
 
-Sources: [current PRD](../prd.md), [decision memory](../.memlog.md), [conversation context](conversation-context.md), and the latest user confirmation supplied for this consolidation:
+Sources: [current PRD](../prd-PhySecDesign-2026-11-16.md), [decision memory](../.memlog.md), [conversation context](conversation-context.md), and the latest user confirmation supplied for this consolidation:
 
 > Yes, let's keep one project per property and reopen it with new revisions for later work. Go ahead and consolidate everything we've agreed on into the first full PRD draft.
 

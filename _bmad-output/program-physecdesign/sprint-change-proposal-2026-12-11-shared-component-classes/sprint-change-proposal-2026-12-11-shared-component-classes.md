@@ -29,7 +29,7 @@ This proposal changes plans only. Kevin approved it on 2026-12-11 with Claude's 
 
 ## 1. Issue summary
 
-**Trigger.** On 2026-12-11 Kevin asked, through the orchestrator session: "Add the shared component classes to the plan". This is finding F2 of the [sprint change proposal on theme tokens](sprint-change-proposal-2026-12-10-theme-tokens.md) (section 3.3): one set of classes for buttons, fields, chips, panels and dialogs, and one `:focus-visible` rule.
+**Trigger.** On 2026-12-11 Kevin asked, through the orchestrator session: "Add the shared component classes to the plan". This is finding F2 of the [sprint change proposal on theme tokens](../sprint-change-proposal-2026-12-10-theme-tokens/sprint-change-proposal-2026-12-10-theme-tokens.md) (section 3.3): one set of classes for buttons, fields, chips, panels and dialogs, and one `:focus-visible` rule.
 
 **Kevin's two rules for shared parts**, in his words:
 

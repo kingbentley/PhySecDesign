@@ -8,11 +8,11 @@ route: 'dispatch'
 baseline_revision: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-recovery-when-the-only/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-recovery-when-the-only/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-recovery-when-the-only/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-recovery-when-the-only/deferred-intake.md'
 ---
 
 > Builds to D-3 (parsing and the clock), D-4, D-5, D-6, D-7, D-16 as ruled. Needs spec 1. Owns criteria 3, 5, 6 and 9; supports 4, 7, 8, 12. Takes deferred rows I2, I3, I5. Kevin's decisions built here: D-3, D-4, D-5, D-6, D-7, D-19 (the object's part). **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.**

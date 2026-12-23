@@ -4,7 +4,7 @@ Date: 2026-11-17. Status: accepted product direction during guided draft refinem
 
 ## Authority and sources
 
-Kevin explicitly accepted the last duplicate/re-import and guarded bulk-delete recommendation. This supersedes the earlier pending mechanics labels in draft 0.20 and the historical party discussion. The current source index and canonical log were read before this extraction; the targeted PRD/addendum text was reread while the parent was integrating FR-58/59. Sources: [PRD](../prd.md), [addendum](../addendum.md), [source index](../source-index.md), [canonical log](../.memlog.md), and [party review round 1](party-review-round-1.md). Parent reports checking all 148 inventoried files: 147 unchanged, with the same previously recorded .gitignore drift. This extraction did not rerun application checks.
+Kevin explicitly accepted the last duplicate/re-import and guarded bulk-delete recommendation. This supersedes the earlier pending mechanics labels in draft 0.20 and the historical party discussion. The current source index and canonical log were read before this extraction; the targeted PRD/addendum text was reread while the parent was integrating FR-58/59. Sources: [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [source index](../source-index.md), [canonical log](../.memlog.md), and [party review round 1](party-review-round-1.md). Parent reports checking all 148 inventoried files: 147 unchanged, with the same previously recorded .gitignore drift. This extraction did not rerun application checks.
 
 ## Accepted rules and mapping
 

@@ -8,14 +8,14 @@ route: 'dispatch'
 baseline_revision: '665b2702a248f385ac59f3555171d49f093d165a'
 story_key: '1-7-projects-list-and-creating-a-project'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/deferred-intake.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/planning-artifacts/ux/ux-PhySecDesign-2026-11-18/ux-design-specification.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-7-projects-list-and-creating-a-project/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md'
 ---
 
 > Builds to D-5, D-6, D-7, D-9, D-11 and D-12 once ruled. Needs spec 1. Built alone on the machine. Takes the rows `deferred-intake.md` routes to spec 3.

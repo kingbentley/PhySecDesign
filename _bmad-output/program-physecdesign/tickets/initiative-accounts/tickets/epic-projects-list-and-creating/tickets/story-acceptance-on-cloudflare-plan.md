@@ -7,8 +7,8 @@ status: 'dropped'
 route: 'dispatch'
 story_key: '1-7-projects-list-and-creating-a-project'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-7-projects-list-and-creating-a-project/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-projects-list-and-creating/decisions.md'
 ---
 
 > D-10. Optional. Run only with Kevin's explicit go-ahead for this run; a build session never starts it by itself.

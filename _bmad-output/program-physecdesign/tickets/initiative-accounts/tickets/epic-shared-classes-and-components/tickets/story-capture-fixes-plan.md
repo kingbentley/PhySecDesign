@@ -9,9 +9,9 @@ review_loop_iteration: 0
 baseline_revision: 'd45198394af2fa3634b68c7f4cd7a3c081edd203'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/2-capture-tools-and-the-base.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/class-map.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/tickets/story-capture-tools-and-the-base-plan.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/class-map.md'
   - '{project-root}/site-studio/qa/style-equivalence/README.md'
 ---
 

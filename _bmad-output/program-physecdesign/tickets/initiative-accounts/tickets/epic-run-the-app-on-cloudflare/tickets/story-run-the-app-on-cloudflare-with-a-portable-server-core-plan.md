@@ -9,7 +9,7 @@ baseline_revision: '93b65f593beae260d0d9d809dd8ec9c6fce07cef'
 review_loop_iteration: 0
 story_key: '1-1-run-the-app-on-cloudflare-with-a-portable-server-core'
 context:
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-1-context.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/epic-1-context.md'
   - '{project-root}/site-studio/AGENTS.md'
 ---
 

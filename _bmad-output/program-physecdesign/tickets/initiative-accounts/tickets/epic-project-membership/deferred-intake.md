@@ -1,6 +1,6 @@
 # Story 1.8: deferred-work intake
 
-Every open entry of `_bmad-output/implementation-artifacts/deferred-work.md` (read in full on 2026-12-01, 710 lines), checked against story 1.8 "Project membership and the access gate". Line ranges are as read today, before this spec adds any dated lines; they move once dated lines are added. An entry with several items that need separate verdicts gets one row per item. Verdicts are proposals for the orchestrator's ruling. Story 1.7's intake (`spec-story-1-7-projects-list-and-creating-a-project/deferred-intake.md`) was the starting point; each verdict was judged again for story 1.8. Where a Taken row goes (the build specs' header lines point here; this table is the one source):
+Every open entry of `_bmad-output/program-physecdesign/deferred-work.md` (read in full on 2026-12-01, 710 lines), checked against story 1.8 "Project membership and the access gate". Line ranges are as read today, before this spec adds any dated lines; they move once dated lines are added. An entry with several items that need separate verdicts gets one row per item. Verdicts are proposals for the orchestrator's ruling. Story 1.7's intake (`spec-story-1-7-projects-list-and-creating-a-project/deferred-intake.md`) was the starting point; each verdict was judged again for story 1.8. Where a Taken row goes (the build specs' header lines point here; this table is the one source):
 
 | Row | Spec |
 |---|---|

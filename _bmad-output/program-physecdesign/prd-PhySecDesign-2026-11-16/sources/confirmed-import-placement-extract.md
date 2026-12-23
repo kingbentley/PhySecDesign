@@ -6,7 +6,7 @@ Prepared 2026-11-17 during the ongoing BMAD party-mode discussion, against PRD d
 
 The latest user explicitly accepts an **Awaiting placement list for imported devices**, requests its addition to the PRD, asks for duplicate/re-import recommendations and says bulk delete would help.
 
-This confirms the previously proposed import-only list in the [addendum](../addendum.md): imported inventory lacking a usable floor/map position can remain identifiable for later survey/placement, retaining source building/floor/room hints without invented pins or coverage. It supersedes the pending placement-list labels in [FR-56/OQ-10](../prd.md), [source-index.md](../source-index.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md).
+This confirms the previously proposed import-only list in the [addendum](../addendum.md): imported inventory lacking a usable floor/map position can remain identifiable for later survey/placement, retaining source building/floor/room hints without invented pins or coverage. It supersedes the pending placement-list labels in [FR-56/OQ-10](../prd-PhySecDesign-2026-11-16.md), [source-index.md](../source-index.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md).
 
 Read the source index and canonical log before extraction. The parent rechecked all 148 inventory files: 147 unchanged and the same .gitignore drift. No application behavior or tests have changed.
 

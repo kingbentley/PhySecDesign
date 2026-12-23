@@ -9,10 +9,10 @@ route: 'dispatch'
 review_loop_iteration: 0
 story_key: '1-5-two-step-verification'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-5-two-step-verification/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/wording.md'
 ---
 
 > Builds to D-2, D-5, D-12, D-13, D-18 and D-22 in `decisions.md` ("Claude, accepted on Kevin's instruction, 2026-11-22"). Needs specs 1 to 3. The self-hosted binding and smoke suite moved to spec 5 after the review's "Spec size and order". Amended after the spec review (`review-spec.md`); each change names its finding.

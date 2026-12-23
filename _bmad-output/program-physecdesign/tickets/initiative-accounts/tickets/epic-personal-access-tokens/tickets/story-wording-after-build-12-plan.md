@@ -8,10 +8,10 @@ route: 'dispatch'
 baseline_revision: '7ee6254'
 story_key: '1-19-personal-access-tokens-for-agents'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/stories/12-tokens-in-administration.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-19-personal-access-tokens-for-agents/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-personal-access-tokens/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-personal-access-tokens/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-personal-access-tokens/tickets/story-tokens-in-administration-plan.md'
 ---
 
 > **Touches visible text and one style; no secret, no access rule. Written by the orchestrator on the product owner's rulings of 2026-12-22 on build 12's questions (`decisions.md`, "Rulings made during the builds").** After: build 12. Beside: build 13, which touches other files.

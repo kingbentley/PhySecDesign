@@ -8,10 +8,10 @@ baseline_revision: '199b8ba47d921d6687f650f58f45428645b93e86'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/wording.md'
 ---
 
 > Builds to D-5, D-7, D-8 and D-9 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 5, 6, 13, 21, 38). It includes C1's tombstone rows, as ruled. Split from spec 4 by the orchestrator's ruling of 2026-11-26. Needs spec 4a. Takes `deferred-intake.md` rows 6 and 18 (reply).

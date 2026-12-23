@@ -9,10 +9,10 @@ baseline_revision: '8e5b361e69755dd68c35f2eb4bb8ce096bb7f655'
 review_loop_iteration: 0
 story_key: '1-3-sign-in-and-sign-out'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/brownfield.md'
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-1-context.md'
-  - '{project-root}/_bmad-output/planning-artifacts/ux/ux-PhySecDesign-2026-11-18/design-canvas.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-sign-in-and-sign-out/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/epic-1-context.md'
+  - '{project-root}/_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md'
 ---
 
 > Needs spec 2 done. Follows Kevin's decisions in SPEC.md (D-7 as amended, D-8 to D-10, D-12 to D-14, D-16) and the applied review findings.

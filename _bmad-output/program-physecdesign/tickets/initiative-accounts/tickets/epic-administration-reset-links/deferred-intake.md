@@ -1,13 +1,13 @@
 # Story 1.11: deferred-work intake (frozen 2026-12-04)
 
-Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it, not left as a known limit; only limits no later story will fix go to Jira's Epic 12. Line numbers are each entry's line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) or its row in `accepted-limits.md` (AL), as read on 2026-12-04 at `ab71555` (`develop`). Every decision cited was ruled on 2026-12-04 as its option (a), so each verdict holds as written. The dated lines listed last were written to `deferred-work.md` with the freeze, dated 2026-12-04; nothing is written to `accepted-limits.md` until the story is finished.
+Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it, not left as a known limit; only limits no later story will fix go to Jira's Epic 12. Line numbers are each entry's line in `_bmad-output/program-physecdesign/deferred-work.md` (DW) or its row in `accepted-limits.md` (AL), as read on 2026-12-04 at `ab71555` (`develop`). Every decision cited was ruled on 2026-12-04 as its option (a), so each verdict holds as written. The dated lines listed last were written to `deferred-work.md` with the freeze, dated 2026-12-04; nothing is written to `accepted-limits.md` until the story is finished.
 
 ## What was searched
 
 - `deferred-work.md`, all 945 lines: for `1.11` (5 entries: 171, 208, 541, 876, 888), then for `reset`, `required`, `marker count`, `cancel`, `invitation`, `UserDetail.jsx`, `Kevin's to rule`, `a later story touching`.
 - `accepted-limits.md`, all 645 lines: for `1.11` (AL 1.6 row 30, 1.9 row 6, 1.10 rows 9 and 10), `reset`, `invitation`, `UserDetail`, and the story 1.9 and 1.10 tables row by row.
 - Every earlier spec folder under `_bmad-output/specs/` for `1.11`: 47 lines in 22 files; each is a row below or listed under "Checked, not applicable".
-- `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (AL 1.9 row 16's source).
+- `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-installation-roles-deactivation/tickets/story-demotion-cancels-invitations-plan.md` (AL 1.9 row 16's source).
 
 Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **taken in part: 4** (R4, R10, R11, R19), **not needed: 1** (R5: (a) not needed, (b) not taken under D-9 as ruled), **not this story's or left with owners: 6** (R15–R18, R21, R22), **already done: 1** (R20).
 

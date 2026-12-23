@@ -1,6 +1,6 @@
 # Amendment 1.4 status: external tickets
 
-**Date:** 2026-11-19. **Decided by:** Kevin. **Source:** the approved [sprint change proposal](../../sprint-change-proposal-2026-11-19-external-tickets.md), made with BMAD Correct Course.
+**Date:** 2026-11-19. **Decided by:** Kevin. **Source:** the approved [sprint change proposal](../sprint-change-proposal-2026-11-19-external-tickets/sprint-change-proposal-2026-11-19-external-tickets.md), made with BMAD Correct Course.
 
 | Item | Change |
 | --- | --- |

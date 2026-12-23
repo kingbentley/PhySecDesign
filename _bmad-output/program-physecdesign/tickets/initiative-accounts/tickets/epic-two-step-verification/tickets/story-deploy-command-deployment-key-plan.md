@@ -9,10 +9,10 @@ route: 'dispatch'
 review_loop_iteration: 2
 story_key: '1-5-two-step-verification'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-5-two-step-verification/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
 ---
 
 > Builds to D-17 (as amended by findings 1, 2, 10 and 11), D-18 (as ruled), D-22 and D-21 (deploy lines) in `decisions.md` ("Claude, accepted on Kevin's instruction, 2026-11-22"). Needs spec 4's deployment-key state route. Amended after the spec review (`review-spec.md`); each change names its finding.

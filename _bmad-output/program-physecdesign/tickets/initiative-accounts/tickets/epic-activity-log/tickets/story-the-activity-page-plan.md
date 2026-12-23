@@ -8,11 +8,11 @@ route: 'dispatch'
 baseline_revision: 'f51009d'
 story_key: '1-14-activity-log'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-14-activity-log/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/wording.md'
 ---
 
 > Builds to D-7, D-8 (unknown kinds), D-9, D-10, D-18, D-19. Needs specs 1 to 3b (real entries in its browser tests); it touches no server file. Owns criteria 1 and 9; supports 8, 10 (the filter form) and 13 (the page's text). **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**

@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-12-administration-projects-and-members/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/deferred-intake.md'
 ---
 
 > Builds to D-5, D-6, D-7, D-9, D-11, D-12 (the client's whole mapping; the page's stale, demoted and read outcomes), D-13, D-1 (the members view's read rules) and D-18 (member names) as ruled. Needs spec 2. Owns criterion 3. Takes deferred rows I1, I4, I8 and I9 (its stale part). **Frozen 2026-12-06 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decision built here: D-9. Spec 3b follows it in the same files (split from the former spec 3 on 2026-12-06 for size).

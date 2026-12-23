@@ -9,9 +9,9 @@ baseline_revision: 'e7d405985a4b1f90584874bcfeb819ff72b40dd7'
 review_loop_iteration: 0
 story_key: '1-3-sign-in-and-sign-out'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/4-acceptance-on-cloudflare.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-sign-in-and-sign-out/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-acceptance-on-cloudflare-plan.md'
 ---
 
 > Runs after specs 1 to 3. Story 1.2's spec 4 found the cloud session could not reach Cloudflare; plan to run from Kevin's workstation.

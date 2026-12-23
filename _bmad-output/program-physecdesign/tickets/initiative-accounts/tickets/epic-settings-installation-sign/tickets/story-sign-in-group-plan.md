@@ -8,11 +8,11 @@ route: 'dispatch'
 baseline_revision: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-15-settings-installation-sign-in-and-maps/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-settings-installation-sign/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-settings-installation-sign/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-settings-installation-sign/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-settings-installation-sign/brownfield.md'
 ---
 
 > Builds to D-2 (Kevin's), D-5 (Kevin's), D-6 (Kevin's), D-7 (the value only), D-11, D-12, D-13, D-19. Needs spec 2. Owns criteria 5, 6, 7, 14, 15; supports 2, 8, 11, 12. The creation setting is saved here; spec 4 makes it take effect. **Frozen 2026-12-10 on the rulings (all option (a)); ready for `bmad-build`.**

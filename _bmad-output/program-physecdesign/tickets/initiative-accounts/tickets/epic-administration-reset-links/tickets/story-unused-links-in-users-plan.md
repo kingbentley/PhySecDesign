@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/deferred-intake.md'
 ---
 
 > Builds to D-10, D-11 and D-12 as ruled (D-8's page mapping came with spec 1), with story 1.10's D-17 and D-18 for outcomes. Needs spec 5. Owns criteria 13 and 16; supports 4. Takes deferred rows R1 (cancel), R4 (page check), R9, R10. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decision built here: D-9.

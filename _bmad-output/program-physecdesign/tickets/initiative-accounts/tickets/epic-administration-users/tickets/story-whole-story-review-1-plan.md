@@ -6,7 +6,7 @@ created: '2026-12-04'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/SPEC.md', '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/decisions.md', '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/wording.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-10-administration-users/SPEC.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/decisions.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/wording.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

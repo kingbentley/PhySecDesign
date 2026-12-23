@@ -8,10 +8,10 @@ baseline_revision: '323d78d5473ced79c238ef49df871c105f364b60'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/wording.md'
 ---
 
 > Builds to D-5, D-6, D-7 and D-8 (store side) as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 1, 4, 5, 6, 10, 11, 13, 25, 27). The rotation uses spec 2b's helper and its tombstone (C1 as ruled 2026-11-26). `account_password_changed` was dropped by the ruling after the verification read. Needs spec 2b. Takes `deferred-intake.md` rows 2 and 9 (1).

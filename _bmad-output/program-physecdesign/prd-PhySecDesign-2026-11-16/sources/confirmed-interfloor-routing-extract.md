@@ -4,7 +4,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.12. This narrow extract
 
 ## Decision authority and OQ-7 disposition
 
-The latest user confirmation accepts the routing/allowance model and asks how cable connections should behave when devices are archived, replaced or restored. This supersedes the pending routing labels in the inspected [PRD](../prd.md), [addendum](../addendum.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md).
+The latest user confirmation accepts the routing/allowance model and asks how cable connections should behave when devices are archived, replaced or restored. This supersedes the pending routing labels in the inspected [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md).
 
 The accepted recommendation is the addendum's complete **Proposed inter-floor routes and vertical/drop allowances** section: identified runs with ordered per-floor segments/riser references, explicit length components and calculation basis, distinct supply/measured values, warnings, history and exports. This was the final remaining OQ-7 group; **OQ-7 can now be marked resolved** while preserving the recorded deferrals. The latest acceptance does not resolve OQ-8 archive/restore/deletion edges or OQ-9 acceptance/limits. The next cable-lifecycle proposal must remain pending until confirmed.
 
@@ -61,9 +61,9 @@ A useful pending example is an old camera removed while its fixed cable remains 
 
 ## Current code behavior and implementation gap
 
-Current [App.jsx](../../../../../site-studio/src/App.jsx:213) removeDevice removes the device **and every connected route from the current floor** (lines 217–218). It preserves device-anchored survey content at the last location via [survey.js](../../../../../site-studio/src/survey.js:20). This is prototype delete behavior, not the confirmed lifecycle archive model and not authority to erase future cable history.
+Current [App.jsx](../../../../site-studio/src/App.jsx:213) removeDevice removes the device **and every connected route from the current floor** (lines 217–218). It preserves device-anchored survey content at the last location via [survey.js](../../../../site-studio/src/survey.js:20). This is prototype delete behavior, not the confirmed lifecycle archive model and not authority to erase future cable history.
 
-Current [projectModel.js](../../../../../site-studio/src/projectModel.js:143) normalizeRoute requires two distinct devices on the same floor and rejects orphan/cross-floor endpoints. [cables.js](../../../../../site-studio/src/cables.js:15) resolves route endpoints from current device positions; absent endpoints produce no path. The existing capacity model infers same-floor direct Cat6 assignments and has no explicit physical port occupancy/history. These structures will need deliberate evolution for archived endpoints, persistent runs and explicit restored/replaced assignments.
+Current [projectModel.js](../../../../site-studio/src/projectModel.js:143) normalizeRoute requires two distinct devices on the same floor and rejects orphan/cross-floor endpoints. [cables.js](../../../../site-studio/src/cables.js:15) resolves route endpoints from current device positions; absent endpoints produce no path. The existing capacity model infers same-floor direct Cat6 assignments and has no explicit physical port occupancy/history. These structures will need deliberate evolution for archived endpoints, persistent runs and explicit restored/replaced assignments.
 
 Fingerprints for App.jsx, projectModel.js, survey.js, cables.js and capacity.js match the 2026-11-16 inventory. These are current static source findings, not rerun runtime evidence. Only this extract was written; no main documents, application files, tests, delegation or broad finalization review were performed.
 

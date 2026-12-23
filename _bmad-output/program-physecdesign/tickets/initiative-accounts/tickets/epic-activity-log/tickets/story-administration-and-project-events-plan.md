@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'f51009d'
 story_key: '1-14-activity-log'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-14-activity-log/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/deferred-intake.md'
 ---
 
 > Builds to D-2, D-6, D-7. Needs spec 3. Owns criteria 3, 4 and 5; supports 1, 2 (the administrator's sign out everywhere) and 9 (the `viaAdministration` flag). Takes deferred rows I1, I2, I3, and the administration parts of I10 and I12. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**

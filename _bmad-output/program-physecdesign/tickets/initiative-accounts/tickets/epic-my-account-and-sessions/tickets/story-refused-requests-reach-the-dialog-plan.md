@@ -8,10 +8,10 @@ baseline_revision: 'ccb5d02c298536a66f7cd601ffa80dbc0da00d89'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
 ---
 
 > Builds to D-10 (request refusals) and D-8 (page side) as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 13, 16, 17). It is cut from `SPEC.md` "The session on the page": events E1 and E11. It is the second half of spec 7a, split for size (see spec 7a1). Needs spec 7a1. Takes `deferred-intake.md` row 1 (requests).

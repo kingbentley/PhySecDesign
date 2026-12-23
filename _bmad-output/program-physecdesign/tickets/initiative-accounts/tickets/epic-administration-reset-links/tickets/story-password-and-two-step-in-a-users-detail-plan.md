@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/deferred-intake.md'
 ---
 
 > Builds to D-2 (page), D-3 (the version sent), D-10, D-11 (the detail's link), D-12, D-13, D-15, D-19, D-20 and D-28 (page) as ruled, with story 1.10's D-17 and D-18 for every outcome. Needs spec 4. Owns criteria 1, 10 and 12; supports 8 and 20. Takes deferred rows R12, R13, R14. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decision built here: D-3.

@@ -6,7 +6,7 @@ Date: 2026-11-17. Confirmed acceptance targets during guided refinement; not mea
 
 Kevin accepted the proposed performance/analysis targets and asked for file limits, exports, backups and recovery next. This confirms the timing/fidelity portion of OQ-9; file/media/report/backup processing, transfer budgets and catastrophic recovery policy remain open. Earlier file/recovery candidates are not adopted.
 
-Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), FR-13/15, NFR-4, SM-5 and OQ-9 in [draft 0.25 PRD](../prd.md), and the latest [performance/analysis proposal](../addendum.md). The user's latest confirmation supersedes its pending timing/accuracy labels. No runtime tests or benchmarks were performed.
+Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), FR-13/15, NFR-4, SM-5 and OQ-9 in [draft 0.25 PRD](../prd-PhySecDesign-2026-11-16.md), and the latest [performance/analysis proposal](../addendum.md). The user's latest confirmation supersedes its pending timing/accuracy labels. No runtime tests or benchmarks were performed.
 
 ## Accepted timing targets
 

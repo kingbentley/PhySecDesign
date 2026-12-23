@@ -1,6 +1,6 @@
 # Baseline reconciliation — PRD draft 0.1
 
-Reviewed 2026-11-16. Inputs: [prd.md](prd.md), [addendum.md](addendum.md), [baseline extract](sources/draft-baseline-extract.md), and the original [project-document](sources/project-docs.md), [design/coverage](sources/design-and-coverage.md), [delivery/review](sources/delivery-and-reviews.md), and [reference](sources/reference-context.md) digests. This is a reconciliation of a first full draft, not final approval or an application acceptance run. No main document, application, private review data, test or external source was changed/used during this pass.
+Reviewed 2026-11-16. Inputs: [prd.md](prd-PhySecDesign-2026-11-16.md), [addendum.md](addendum.md), [baseline extract](sources/draft-baseline-extract.md), and the original [project-document](sources/project-docs.md), [design/coverage](sources/design-and-coverage.md), [delivery/review](sources/delivery-and-reviews.md), and [reference](sources/reference-context.md) digests. This is a reconciliation of a first full draft, not final approval or an application acceptance run. No main document, application, private review data, test or external source was changed/used during this pass.
 
 ## Overall result
 

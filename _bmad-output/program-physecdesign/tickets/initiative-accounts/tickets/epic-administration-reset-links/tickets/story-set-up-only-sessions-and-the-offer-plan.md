@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-11-administration-reset-links-and-two-step-control/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-reset-links/deferred-intake.md'
 ---
 
 > Builds to D-14 (page), D-16 (page), D-17 and D-18 (page) as ruled. Needs spec 6. Owns criteria 8 and 11; supports 19. Takes deferred row R19 in part. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decision built here: D-6 (the order with the notice).

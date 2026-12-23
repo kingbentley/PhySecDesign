@@ -1,6 +1,6 @@
 # Confirmed panoramic-camera support extract
 
-Recorded 2026-11-17 for guided PRD refinement. Sources: [PRD draft 0.8](../prd.md), the preceding panoramic recommendation in the [addendum](../addendum.md), [canonical memory](../.memlog.md), [prior scope extract](panoramic-camera-scope-extract.md), and Kevin's latest confirmation: “Yes, let's use that approach for the POC and add it to the PRD. What remains to decide for the equipment catalog and cable planning?”
+Recorded 2026-11-17 for guided PRD refinement. Sources: [PRD draft 0.8](../prd-PhySecDesign-2026-11-16.md), the preceding panoramic recommendation in the [addendum](../addendum.md), [canonical memory](../.memlog.md), [prior scope extract](panoramic-camera-scope-extract.md), and Kevin's latest confirmation: “Yes, let's use that approach for the POC and add it to the PRD. What remains to decide for the equipment catalog and cable planning?”
 
 **Decision status:** The bounded panoramic approach below is accepted. Its earlier pending labels are superseded. This is a further confirmed camera subpart of OQ-7; the noncamera catalog/opening/location/port/cable proposals remain pending. Advanced calibrated fisheye/stitched DORI remains a separate follow-on scope choice, not a newly accepted solver requirement. OQ-7–OQ-9 remain open and the PRD remains draft. No main documents/application files were edited and no tests were run for this extraction.
 

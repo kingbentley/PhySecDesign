@@ -2,7 +2,7 @@
 
 Canvas: https://claude.ai/artifact/NWwzBsnutPwRM7SxjNyQDL (Claude Design, private to Kevin unless shared from the page's Share menu).
 
-Created 2026-11-18, and extended the same day after Kevin confirmed decisions D1–D9, to illustrate the [UX design specification](ux-design-specification.md). The specification governs where the two differ. The screens are static mockups drawn from the specification; they were not rendered and checked after publishing, and they have not been tested with users.
+Created 2026-11-18, and extended the same day after Kevin confirmed decisions D1–D9, to illustrate the [UX design specification](ux-PhySecDesign-2026-11-18.md). The specification governs where the two differ. The screens are static mockups drawn from the specification; they were not rendered and checked after publishing, and they have not been tested with users.
 
 | Artboard | Screen | Shows |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Two details on these artboards go beyond the specification and are open to corre
 
 ## Planned feature, not in the PRD: project schedule
 
-Eight artboards in a separate canvas section, "After the POC: project schedule", each titled "Planned, not in PRD". They illustrate the [planned schedule note](../../prds/prd-PhySecDesign-2026-11-16/sources/future-schedule-gantt.md), which is not a requirement; project scheduling remains excluded from PRD 1.2. They carry no screen numbers.
+Eight artboards in a separate canvas section, "After the POC: project schedule", each titled "Planned, not in PRD". They illustrate the [planned schedule note](../prd-PhySecDesign-2026-11-16/sources/future-schedule-gantt.md), which is not a requirement; project scheduling remains excluded from PRD 1.2. They carry no screen numbers.
 
 | Artboard | Shows |
 | --- | --- |

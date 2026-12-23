@@ -1,6 +1,6 @@
 # Story 1.10: deferred-work intake
 
-Every piece of deferred work found for story 1.10, with a verdict. Verdicts hold as the decisions they cite were ruled on 2026-12-03 (all option (a)); rulings are recorded in `decisions.md`. Line numbers are each entry's `- source_spec:` line in `_bmad-output/implementation-artifacts/deferred-work.md` as read on 2026-12-03 at `ad15532` (`develop`). The dated lines listed last were written to `deferred-work.md` with the rulings, dated 2026-12-03. Each spec's header names exactly the rows in its Spec column.
+Every piece of deferred work found for story 1.10, with a verdict. Verdicts hold as the decisions they cite were ruled on 2026-12-03 (all option (a)); rulings are recorded in `decisions.md`. Line numbers are each entry's `- source_spec:` line in `_bmad-output/program-physecdesign/deferred-work.md` as read on 2026-12-03 at `ad15532` (`develop`). The dated lines listed last were written to `deferred-work.md` with the rulings, dated 2026-12-03. Each spec's header names exactly the rows in its Spec column.
 
 ## What was searched
 

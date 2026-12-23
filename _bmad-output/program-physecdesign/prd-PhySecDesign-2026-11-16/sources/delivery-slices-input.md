@@ -1,6 +1,6 @@
 # Delivery slices — input for the epics stage
 
-Prepared 2026-11-18. This is a suggestion carried over from a parallel session, renumbered to the [final PRD 1.0 with proposed amendment 1.1](../prd.md). It is not a requirement and is not part of the PRD. Kevin chose to leave slicing to the epics-and-stories stage named in the [handoff](../handoff.md) and to keep this as input.
+Prepared 2026-11-18. This is a suggestion carried over from a parallel session, renumbered to the [final PRD 1.0 with proposed amendment 1.1](../prd-PhySecDesign-2026-11-16.md). It is not a requirement and is not part of the PRD. Kevin chose to leave slicing to the epics-and-stories stage named in the [handoff](../handoff.md) and to keep this as input.
 
 Kevin confirmed the five slices and their order in the parallel session. The placements of FR-56 to FR-62 and FR-65 below were added afterwards to fit this PRD and are unconfirmed.
 

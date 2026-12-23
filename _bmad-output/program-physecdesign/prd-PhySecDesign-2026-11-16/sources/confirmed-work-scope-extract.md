@@ -1,6 +1,6 @@
 # Confirmed work-scope, costing and issue-carryover extract
 
-Recorded 2026-11-17 for guided PRD refinement. Sources: [current PRD](../prd.md), the preceding OQ-5 recommendation in the [addendum](../addendum.md), the [canonical memory](../.memlog.md), and Kevin's latest explicit confirmation: “Yes, let's use that approach for the POC and add it to the PRD. What do you recommend for the design and closeout export packages next?” Export baseline evidence additionally comes from [delivery and reviews](delivery-and-reviews.md).
+Recorded 2026-11-17 for guided PRD refinement. Sources: [current PRD](../prd-PhySecDesign-2026-11-16.md), the preceding OQ-5 recommendation in the [addendum](../addendum.md), the [canonical memory](../.memlog.md), and Kevin's latest explicit confirmation: “Yes, let's use that approach for the POC and add it to the PRD. What do you recommend for the design and closeout export packages next?” Export baseline evidence additionally comes from [delivery and reviews](delivery-and-reviews.md).
 
 **Decision status:** OQ-5 is accepted at the product-behavior level; preceding pending labels are superseded. The user requests an OQ-6 recommendation, not acceptance of any new export manifest/layout. Keep OQ-6–OQ-9 open, preserve stable FR IDs and draft status, and distinguish implementation evidence from future requirements. This extraction changes no main documents or application files and reports no new test pass.
 

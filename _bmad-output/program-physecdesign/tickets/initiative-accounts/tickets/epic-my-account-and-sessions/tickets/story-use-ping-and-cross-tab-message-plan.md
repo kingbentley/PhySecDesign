@@ -8,9 +8,9 @@ route: 'dispatch'
 baseline_revision: '2d6e4025ed38196dccd10531f8accf4853394480'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
 ---
 
 > Builds to D-1 (page side) and D-11 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 8, 14, 15), cut from `SPEC.md` "The session on the page" (events E2, E4, E5 without the pending-input drop, the posting rule, E6's and E9's posts, and the ping rule). Needs specs 7a1 and 7a2. Takes `deferred-intake.md` rows 4 (page), 8 (c), 20.

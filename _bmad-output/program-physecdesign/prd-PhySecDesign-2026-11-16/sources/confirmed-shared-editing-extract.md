@@ -1,6 +1,6 @@
 # Confirmed shared editing decision extract
 
-Recorded 2026-11-17 for guided PRD refinement. Sources are the accepted OQ-2 recommendation in the [addendum](../addendum.md), the [current PRD](../prd.md), and the latest user confirmation supplied for this task. At extraction time, the preceding files still describe OQ-2 as awaiting confirmation; the latest explicit confirmation supersedes that label.
+Recorded 2026-11-17 for guided PRD refinement. Sources are the accepted OQ-2 recommendation in the [addendum](../addendum.md), the [current PRD](../prd-PhySecDesign-2026-11-16.md), and the latest user confirmation supplied for this task. At extraction time, the preceding files still describe OQ-2 as awaiting confirmation; the latest explicit confirmation supersedes that label.
 
 **Decision status:** Kevin accepted the shared-editing approach and asked for it to be added to the PRD. OQ-2 is resolved at the product-behavior level. He requested the next recommendation about OQ-3 device checklists/pass criteria; OQ-3 has not been accepted. OQ-3–OQ-9 remain open. Preserve stable requirement IDs, draft status, and the distinction between confirmed behavior, downstream design and future acceptance targets. This is not implementation or finalization.
 

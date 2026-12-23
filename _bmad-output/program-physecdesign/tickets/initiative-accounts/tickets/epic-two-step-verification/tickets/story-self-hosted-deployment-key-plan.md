@@ -9,9 +9,9 @@ route: 'dispatch'
 review_loop_iteration: 0
 story_key: '1-5-two-step-verification'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-5-two-step-verification/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/brownfield.md'
 ---
 
 > Builds to D-16 and D-22 in `decisions.md` ("Claude, accepted on Kevin's instruction, 2026-11-22"). Split out of spec 4 after the review's "Spec size and order"; built right after spec 4. Amended after the spec review (`review-spec.md`); each change names its finding.

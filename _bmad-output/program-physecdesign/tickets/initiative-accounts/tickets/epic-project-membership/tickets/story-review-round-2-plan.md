@@ -8,8 +8,8 @@ route: 'oneshot'
 baseline_revision: '63fb738'
 story_key: '1-8-project-membership-and-the-access-gate'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/review-round-1.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-8-project-membership-and-the-access-gate/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-project-membership/tickets/story-review-round-1-plan.md'
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

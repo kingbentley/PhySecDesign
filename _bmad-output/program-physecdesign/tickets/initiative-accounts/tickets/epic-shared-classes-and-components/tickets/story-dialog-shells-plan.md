@@ -8,11 +8,11 @@ route: 'dispatch'
 baseline_revision: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/shared-components.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/class-map.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/shared-components.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-shared-classes-and-components/class-map.md'
 ---
 
 > Builds to D-5, D-11, D-16, D-21, D-22 and the product owner's two rules. Owns criteria 3, 5, 12, 20; supports 16. The story's one approved behaviour change (the invite panel's Tab trap bringing back focus from outside, Kevin, 2026-12-11) is already the panel's behaviour at `8edcf38`; the unified trap adds out-of-order handling no user can reach there (D-21). Needs spec 3. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**

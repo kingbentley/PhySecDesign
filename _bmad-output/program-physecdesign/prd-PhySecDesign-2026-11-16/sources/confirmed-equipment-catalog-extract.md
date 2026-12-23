@@ -4,7 +4,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.9. This is a narrow dec
 
 ## Authority and acceptance boundary
 
-The latest user confirmation accepts the additional equipment/catalog group and linked door/gate components and asks for the site-annotation recommendation next. It supersedes the pending status of that first group in the draft-0.9 [PRD](../prd.md), [addendum](../addendum.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md) inspected for this extraction. The older pending labels describe the preceding state.
+The latest user confirmation accepts the additional equipment/catalog group and linked door/gate components and asks for the site-annotation recommendation next. It supersedes the pending status of that first group in the draft-0.9 [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md) inspected for this extraction. The older pending labels describe the preceding state.
 
 Accepted: doors, gates, access controllers/control panels, locks/strikes, request-to-exit (REX) devices, low-voltage power supplies, recorder/NVR records and custom equipment, with individually identified linked components. Existing catalog families and confirmed camera-model/multi-view decisions remain in scope.
 
@@ -30,7 +30,7 @@ A compact new FR can state relationship behavior and check: two openings share o
 
 ## Source baseline and consistency risks
 
-The static [design/coverage digest](design-and-coverage.md) records nine fixed generic choices across eight types. Current [catalog.js](../../../../../site-studio/src/catalog.js) explicitly uses type key “door” for **Door contact**, with catalog ID “door-contact” and model Generic magnetic contact. The new opening concept needs a distinct semantic identity; renaming the existing type without preserving its meaning would corrupt historical records. New catalog families/relationships are requirements, not currently implemented capabilities.
+The static [design/coverage digest](design-and-coverage.md) records nine fixed generic choices across eight types. Current [catalog.js](../../../../site-studio/src/catalog.js) explicitly uses type key “door” for **Door contact**, with catalog ID “door-contact” and model Generic magnetic contact. The new opening concept needs a distinct semantic identity; renaming the existing type without preserving its meaning would corrupt historical records. New catalog families/relationships are requirements, not currently implemented capabilities.
 
 Four consistency risks for the main draft:
 

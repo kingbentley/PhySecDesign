@@ -8,11 +8,11 @@ baseline_revision: 'c97057aee01194784e5d2e3171172419104849ec'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/stories/8-second-step-page.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-second-step-page-plan.md'
 ---
 
 > Builds to D-10, D-12 and D-13 as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 2, 16, 18), cut from `SPEC.md` "The session on the page" (events E3, E6, E7, E10 and the rules on deferral, reloads, stacking and preloading). Review finding 24 split spec 7 into 7a and 7b; 7a would have touched about 9 source files with about 20 rows of new behaviour, so it was split again into 7a1 (this spec) and 7a2. Needs specs 5 and 6. Takes `deferred-intake.md` rows 1 (in place) and 21.

@@ -6,7 +6,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.13. Narrow extraction o
 
 Latest user confirmation: “Yes, let's use that cable lifecycle approach for the POC and add it to the PRD. What do you recommend for restoring devices when their original floor has changed or been deleted?”
 
-This accepts the complete **Proposed cable connection lifecycle — awaiting confirmation under OQ-8** block inspected in the [addendum](../addendum.md). It supersedes that block's pending labels and the corresponding earlier labels in the [PRD](../prd.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md).
+This accepts the complete **Proposed cable connection lifecycle — awaiting confirmation under OQ-8** block inspected in the [addendum](../addendum.md). It supersedes that block's pending labels and the corresponding earlier labels in the [PRD](../prd-PhySecDesign-2026-11-16.md), [canonical log](../.memlog.md), [source index](../source-index.md) and [conversation context](conversation-context.md).
 
 OQ-7 remains resolved. OQ-8 is **partly resolved**: cable/port behavior during archive, replacement and restoration is now confirmed; restoration destination when a floor changed/disappeared and deletion of accidental draft placements remain open. OQ-9 acceptance/limits remains open. Asking for a floor-restoration recommendation does not accept new floor behavior.
 
@@ -63,11 +63,11 @@ The next recommendation should explicitly define whether an unresolved destinati
 
 ## Narrow current-source evidence
 
-- [App.jsx](../../../../../site-studio/src/App.jsx:188): addFloor creates a new generated floor ID and blank plan. Rename handler at line 662 updates only the matching floor's name, preserving its ID.
-- [App.jsx](../../../../../site-studio/src/App.jsx:65): floor updates target ID; setPlan updates only that floor's plan. Image/PDF replacement at lines 451/465 and alignment at lines 629–637 change plan data, not device coordinates. This supports distinguishing overlay changes from physical placement.
-- [projectModel.js](../../../../../site-studio/src/projectModel.js:353): normalizes unique building/floor IDs, validates a floor's building reference, stores per-floor contents and rejects a missing active floor. No name-based identity matching is present.
-- [App.jsx](../../../../../site-studio/src/App.jsx:194): removeFloor filters the entire floor from the current project, choosing another active floor when necessary. [FloorManager.jsx](../../../../../site-studio/src/FloorManager.jsx) warns that drawing/devices/routes/barriers/survey notes/photos will be removed and keeps at least one floor. This prototype delete behavior is not a historical floor archive/restoration workflow.
-- [projectModel.js](../../../../../site-studio/src/projectModel.js:420): named revisions store normalized design snapshots, including floors. [App.jsx](../../../../../site-studio/src/App.jsx:583) restores the whole selected design into working state; it does not selectively restore an archived device into changed floor context.
+- [App.jsx](../../../../site-studio/src/App.jsx:188): addFloor creates a new generated floor ID and blank plan. Rename handler at line 662 updates only the matching floor's name, preserving its ID.
+- [App.jsx](../../../../site-studio/src/App.jsx:65): floor updates target ID; setPlan updates only that floor's plan. Image/PDF replacement at lines 451/465 and alignment at lines 629–637 change plan data, not device coordinates. This supports distinguishing overlay changes from physical placement.
+- [projectModel.js](../../../../site-studio/src/projectModel.js:353): normalizes unique building/floor IDs, validates a floor's building reference, stores per-floor contents and rejects a missing active floor. No name-based identity matching is present.
+- [App.jsx](../../../../site-studio/src/App.jsx:194): removeFloor filters the entire floor from the current project, choosing another active floor when necessary. [FloorManager.jsx](../../../../site-studio/src/FloorManager.jsx) warns that drawing/devices/routes/barriers/survey notes/photos will be removed and keeps at least one floor. This prototype delete behavior is not a historical floor archive/restoration workflow.
+- [projectModel.js](../../../../site-studio/src/projectModel.js:420): named revisions store normalized design snapshots, including floors. [App.jsx](../../../../site-studio/src/App.jsx:583) restores the whole selected design into working state; it does not selectively restore an archived device into changed floor context.
 - The previously inspected removeDevice at App.jsx:213 removes connected routes while survey.js:20 preserves device notes at their last location. That is the existing lifecycle gap, not the desired archive policy.
 
 ## Relevant fingerprint check

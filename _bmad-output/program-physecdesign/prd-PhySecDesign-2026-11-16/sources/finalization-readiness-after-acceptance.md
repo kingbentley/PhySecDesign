@@ -2,7 +2,7 @@
 
 Prepared 2026-11-17. Narrow readiness extraction only: no formal reviewer gate, main-document edits, final status change or software acceptance. The read-time files are draft 0.26; the parent is preparing draft 0.27 to record the user's latest acceptance of the complete file/export/backup/recovery proposal.
 
-Sources: [source index](../source-index.md), [canonical decision log](../.memlog.md), [PRD](../prd.md), [addendum](../addendum.md), [review disposition](../review-disposition.md), [earlier readiness](prd-finalization-readiness.md), and the installed [BMAD PRD finalization instructions](../../../../../.agents/skills/bmad-prd/SKILL.md). The latest user acceptance supplied by the parent controls over the older pending labels.
+Sources: [source index](../source-index.md), [canonical decision log](../.memlog.md), [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [review disposition](../review-disposition.md), [earlier readiness](prd-finalization-readiness.md), and the installed [BMAD PRD finalization instructions](../../../../../.agents/skills/bmad-prd/SKILL.md). The latest user acceptance supplied by the parent controls over the older pending labels.
 
 ## Readiness verdict
 

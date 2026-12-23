@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'f51009d'
 story_key: '1-14-activity-log'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-14-activity-log/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-activity-log/deferred-intake.md'
 ---
 
 > Builds to D-1, D-4 (the function), D-6, D-7, D-8, D-10, D-14, D-16. Needs nothing in this story. Owns criteria 12, 13 and 18; supports 1, 9, 10, 11, 14, 16. Kevin's decision built here: D-4's `recordFailure` (its callers are specs 2 and 2b). **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**

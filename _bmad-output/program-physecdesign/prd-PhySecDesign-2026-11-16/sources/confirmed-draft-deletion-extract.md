@@ -4,7 +4,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.15. Narrow extraction o
 
 ## Authority, source review and disposition
 
-The latest user accepts the draft-deletion approach and asks for POC acceptance criteria/limits next. This confirms the complete **Proposed accidental draft deletion — awaiting confirmation under OQ-8** block inspected in the [addendum](../addendum.md), superseding the preceding pending labels in the [PRD](../prd.md), [source index](../source-index.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md).
+The latest user accepts the draft-deletion approach and asks for POC acceptance criteria/limits next. This confirms the complete **Proposed accidental draft deletion — awaiting confirmation under OQ-8** block inspected in the [addendum](../addendum.md), superseding the preceding pending labels in the [PRD](../prd-PhySecDesign-2026-11-16.md), [source index](../source-index.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md).
 
 Read the source index and all 54,066 characters of the canonical log, including initial success/optional-approval decisions and every subsequent confirmation. Historical proposal entries remain historical; later explicit confirmations control. The accepted deletion policy completes the final listed OQ-8 decision, so **OQ-8 should be resolved**. OQ-1–7 remain settled; **OQ-9 is the sole remaining open question**. Asking for acceptance recommendations does not adopt new dataset sizes, timing, device/storage limits or a final signoff.
 

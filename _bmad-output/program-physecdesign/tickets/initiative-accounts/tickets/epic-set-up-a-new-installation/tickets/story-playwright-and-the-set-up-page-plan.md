@@ -9,8 +9,8 @@ baseline_revision: '08ec674ed5185e9a6b7d38d89e6e56dd9ba7c8ac'
 review_loop_iteration: 0
 story_key: '1-2-set-up-a-new-installation'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-2-set-up-a-new-installation/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/brownfield.md'
   - '{project-root}/site-studio/AGENTS.md'
 ---
 

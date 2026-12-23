@@ -6,7 +6,7 @@ Date: 2026-11-17. Accepted guided-refinement decision; not implementation eviden
 
 Kevin accepted the spreadsheet formats/column-mapping recommendation and asked about remaining acceptance decisions next. This resolves OQ-10; OQ-9 acceptance remains pending.
 
-Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), FR-56–59 and OQ-10 in [draft 0.23 PRD](../prd.md), the pending spreadsheet-format block in the [addendum](../addendum.md), and the latest [conversation context](conversation-context.md). The latest explicit confirmation supersedes that block's pending labels. Checked all 148 inventory fingerprints: 147 unchanged, only the documented .gitignore drift remains. No application edits or tests.
+Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), FR-56–59 and OQ-10 in [draft 0.23 PRD](../prd-PhySecDesign-2026-11-16.md), the pending spreadsheet-format block in the [addendum](../addendum.md), and the latest [conversation context](conversation-context.md). The latest explicit confirmation supersedes that block's pending labels. Checked all 148 inventory fingerprints: 147 unchanged, only the documented .gitignore drift remains. No application edits or tests.
 
 ## Accepted capability mapping
 

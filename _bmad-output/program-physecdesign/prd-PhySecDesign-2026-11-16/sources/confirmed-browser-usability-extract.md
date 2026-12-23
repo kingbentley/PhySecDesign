@@ -6,7 +6,7 @@ Date: 2026-11-17. Accepted acceptance scope during guided PRD refinement; no cla
 
 Kevin accepted the proposed browser/device/task and usability matrix. This confirms one part of OQ-9; numerical responsiveness/analysis fidelity and media/report/backup/recovery decisions remain pending.
 
-Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), NFR-2/3/4, SM-4/5 and OQ-9 in [draft 0.24 PRD](../prd.md), and the latest matrix in the [addendum](../addendum.md). The new explicit confirmation supersedes that matrix's pending label, not the still-pending numerical targets. No application testing was performed.
+Read the current [source index](../source-index.md) and [canonical log](../.memlog.md), NFR-2/3/4, SM-4/5 and OQ-9 in [draft 0.24 PRD](../prd-PhySecDesign-2026-11-16.md), and the latest matrix in the [addendum](../addendum.md). The new explicit confirmation supersedes that matrix's pending label, not the still-pending numerical targets. No application testing was performed.
 
 ## Accepted matrix
 

@@ -8,10 +8,10 @@ route: 'dispatch'
 baseline_revision: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/brownfield.md'
 ---
 
 > **Implementer: touches the access rule and the gate — build with an Opus implementer.** Builds to D-1, D-2, D-3 (data), D-4, D-6, D-7 (export), D-9, D-10 (data), D-19. Owns criteria 2, 3, 7, 8, 12, 13, 14; supports 4, 5, 15. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**

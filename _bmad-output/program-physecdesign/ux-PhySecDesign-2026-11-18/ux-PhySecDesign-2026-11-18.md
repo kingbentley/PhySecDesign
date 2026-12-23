@@ -9,7 +9,7 @@ method: BMAD Create UX, followed by hand (the BMAD skills are not installed in t
 
 # Site Survey Design — UX Design Specification
 
-This document turns the [PRD](../../prds/prd-PhySecDesign-2026-11-16/prd.md) into screens, flows and interface rules. It covers FR-1–65, in section 17 FR-66–72, in section 18 FR-73–77, and in section 19 FR-78. It adds no product scope. Where it makes a choice the PRD leaves open, the choice is listed under [Confirmed design decisions](#12-confirmed-design-decisions). Kevin confirmed all of them, D1 to D14, on 2026-11-18.
+This document turns the [PRD](../prd-PhySecDesign-2026-11-16/prd-PhySecDesign-2026-11-16.md) into screens, flows and interface rules. It covers FR-1–65, in section 17 FR-66–72, in section 18 FR-73–77, and in section 19 FR-78. It adds no product scope. Where it makes a choice the PRD leaves open, the choice is listed under [Confirmed design decisions](#12-confirmed-design-decisions). Kevin confirmed all of them, D1 to D14, on 2026-11-18.
 
 Three kinds of statement are kept apart throughout:
 
@@ -59,7 +59,7 @@ These settle disagreements between screens. Each comes from a rule the PRD repea
 
 ## 4. Prototype audit
 
-Observed on the running prototype at 1440 × 900, 820 × 1180 and 390 × 844 on 2026-11-18. Captures are in [audit/](audit/).
+Observed on the running prototype at 1440 × 900, 820 × 1180 and 390 × 844 on 2026-11-18. Captures are in [audit/](../../planning-artifacts/ux/ux-PhySecDesign-2026-11-18/audit/).
 
 ### What works and is kept
 
@@ -613,7 +613,7 @@ Other signed-in users see a banner before the update starts ("An update starts i
 
 ## 18. Agent access (amendment 1.3)
 
-PRD amendment 1.3 lets AI agents act for a person through an API and an MCP endpoint (FR-73–77; architecture AD-22). Agents have no screens of their own; people need three places to control them, and every place that shows who did something must show when an agent did it. The screens and the rules below were approved with the [sprint change proposal](../../sprint-change-proposal-2026-11-19.md) on 2026-11-19; their layout is proposed and open to review on the canvas, where they are not yet drawn.
+PRD amendment 1.3 lets AI agents act for a person through an API and an MCP endpoint (FR-73–77; architecture AD-22). Agents have no screens of their own; people need three places to control them, and every place that shows who did something must show when an agent did it. The screens and the rules below were approved with the [sprint change proposal](../sprint-change-proposal-2026-11-19/sprint-change-proposal-2026-11-19.md) on 2026-11-19; their layout is proposed and open to review on the canvas, where they are not yet drawn.
 
 ### 18.1 My account: Access tokens (S-38, FR-73)
 
@@ -659,7 +659,7 @@ PRD amendment 1.3 lets AI agents act for a person through an API and an MCP endp
 
 ## 19. External tickets (amendment 1.4)
 
-PRD amendment 1.4 (FR-78) lets issues, service visits and warranties carry references to tickets in other systems, such as a customer's service desk or the organisation's own tracker. Approved with the [sprint change proposal](../../sprint-change-proposal-2026-11-19-external-tickets.md) on 2026-11-19; the layout is proposed and open to review. No new screen is needed.
+PRD amendment 1.4 (FR-78) lets issues, service visits and warranties carry references to tickets in other systems, such as a customer's service desk or the organisation's own tracker. Approved with the [sprint change proposal](../sprint-change-proposal-2026-11-19-external-tickets/sprint-change-proposal-2026-11-19-external-tickets.md) on 2026-11-19; the layout is proposed and open to review. No new screen is needed.
 
 - **Name.** "External ticket", with the hint "A ticket in another system, such as your customer's service desk or your own tracker".
 - **S-18 Issues and S-19 visits and warranties.** An "External tickets" list with Add. Add asks for the ticket number and an optional link. Each entry shows the number, the link's host beside a link icon that opens the tracker in a new tab without sending the project's address, the agent mark when an agent added it, and "also on" naming other records in the same project with the same number (archived ones labelled; never shown in exports or packages). The Add form notes that a link may carry the tracker's own access. Removing one asks for confirmation and leaves it in the record's history.

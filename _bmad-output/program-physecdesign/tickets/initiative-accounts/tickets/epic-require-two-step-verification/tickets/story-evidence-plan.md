@@ -8,9 +8,9 @@ route: 'dispatch'
 baseline_revision: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-16-require-two-step-verification-for-everyone/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-require-two-step-verification/deferred-intake.md'
 ---
 
 > **Implementer: evidence only; changes no product code, secret, access rule or gate — Sonnet-eligible.** If a criterion fails, stop and report: the fix goes to the owning spec's implementer kind. Needs spec 4. Owns criterion 16. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**

@@ -9,11 +9,11 @@ route: 'dispatch'
 review_loop_iteration: 0
 story_key: '1-5-two-step-verification'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/stories/7-my-account-set-up-and-offer.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-5-two-step-verification/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-my-account-set-up-and-offer-plan.md'
 ---
 
 > Builds to D-3, D-13, D-20 (as amended by finding 20) and D-21 in `decisions.md` ("Claude, accepted on Kevin's instruction, 2026-11-22"). Needs specs 1 to 5, and spec 7's `browser-tests/two-step-helpers.mjs` and per-run key. Amended after the spec review (`review-spec.md`); each change names its finding.

@@ -8,9 +8,9 @@ route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 baseline_revision: '4fe29b0cf599a120a155ec0564365827495bbf74'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-6-my-account-and-sessions/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-6-my-account-and-sessions/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/brownfield.md'
 ---
 
 > Builds to D-1 (store side), D-2, D-3 and D-4 (store side) as ruled 2026-11-26 (Claude, accepted on Kevin's instruction; amended for review findings 3, 9, 10, 12, 29). Spec 2 was split into 2a and 2b by the orchestrator's ruling of 2026-11-26 (size, as for 7a). Needs spec 1. Takes `deferred-intake.md` rows 3, 4 (store), 19 (the idle limit).

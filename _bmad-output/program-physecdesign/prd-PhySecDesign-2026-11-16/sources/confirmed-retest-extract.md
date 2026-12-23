@@ -1,6 +1,6 @@
 # Confirmed targeted retesting decision extract
 
-Recorded 2026-11-17 for guided PRD refinement. Sources: the presented OQ-4 recommendation in the [addendum](../addendum.md), [current PRD](../prd.md), and Kevin's latest Looks good response supplied for this task.
+Recorded 2026-11-17 for guided PRD refinement. Sources: the presented OQ-4 recommendation in the [addendum](../addendum.md), [current PRD](../prd-PhySecDesign-2026-11-16.md), and Kevin's latest Looks good response supplied for this task.
 
 **Decision status:** Kevin accepted the presented targeted review/retest approach. Its pending labels are superseded at the product-behavior level. Keep the PRD draft and preserve stable FR numbering. OQ-5 scope/issue disposition remains open, as do OQ-6–OQ-9; the OQ-4 confirmation does not authorize a failure waiver, new implementation work, finalization, or compliance claims.
 

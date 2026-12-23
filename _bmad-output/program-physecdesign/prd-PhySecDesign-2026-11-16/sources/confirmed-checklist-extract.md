@@ -1,6 +1,6 @@
 # Confirmed checklist and pass-criteria decision extract
 
-Recorded 2026-11-17 for guided PRD refinement. Sources: the presented OQ-3 recommendation in the [addendum](../addendum.md), [PRD draft 0.3](../prd.md), and Kevin's latest affirmative response supplied for this task.
+Recorded 2026-11-17 for guided PRD refinement. Sources: the presented OQ-3 recommendation in the [addendum](../addendum.md), [PRD draft 0.3](../prd-PhySecDesign-2026-11-16.md), and Kevin's latest affirmative response supplied for this task.
 
 **Decision status:** The Yes accepts the presented OQ-3 approach. Its pending/proposed labels are superseded at the product-behavior level. Preserve draft status, stable existing FR IDs, and subsequent guided discussion. OQ-4 retest triggers and OQ-5 scope/defect disposition are not resolved by this acceptance; OQ-4–OQ-9 remain open. Exact final checklist wording remains downstream implementation/domain refinement within the accepted structure. This is not implementation, a fresh test pass, or finalization.
 

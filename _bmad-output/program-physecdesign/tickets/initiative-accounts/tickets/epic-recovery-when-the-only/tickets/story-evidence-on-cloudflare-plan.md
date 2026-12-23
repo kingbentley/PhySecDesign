@@ -8,9 +8,9 @@ route: 'dispatch'
 baseline_revision: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-recovery-when-the-only/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-recovery-when-the-only/acceptance-trace.md'
 ---
 
 > Builds to D-14 as ruled. Needs specs 1 to 4 merged into the story branch. Owns criterion 14. Kevin's decision built here: D-14. **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.** As ruled, the deployed run is part of the story; it still happens only with Kevin's go-ahead at the time, from his workstation, on the "PhySec Site Studio" test account.

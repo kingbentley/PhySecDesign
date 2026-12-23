@@ -1,6 +1,6 @@
 # Story 1.7: deferred-work intake
 
-Every open entry of `_bmad-output/implementation-artifacts/deferred-work.md` (read in full on 2026-11-30, 630 lines), checked against story 1.7 "Projects list and creating a project". Line ranges are as read today, before this spec adds any dated lines; they move once dated lines are added. An entry with several items that need separate verdicts gets one row per item. Verdicts are proposals for the orchestrator's ruling. Each Taken row has a dated line "2026-11-30, story 1.7 spec, draft" under its entry in `deferred-work.md`; deferred-again and not-applicable rows were given none, owner unchanged. Where a Taken row goes (the build specs' header lines point here; this table is the one source, review finding S3):
+Every open entry of `_bmad-output/program-physecdesign/deferred-work.md` (read in full on 2026-11-30, 630 lines), checked against story 1.7 "Projects list and creating a project". Line ranges are as read today, before this spec adds any dated lines; they move once dated lines are added. An entry with several items that need separate verdicts gets one row per item. Verdicts are proposals for the orchestrator's ruling. Each Taken row has a dated line "2026-11-30, story 1.7 spec, draft" under its entry in `deferred-work.md`; deferred-again and not-applicable rows were given none, owner unchanged. Where a Taken row goes (the build specs' header lines point here; this table is the one source, review finding S3):
 
 | Row | Spec |
 |---|---|

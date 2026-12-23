@@ -8,12 +8,12 @@ route: 'dispatch'
 baseline_revision: 'ad15532'
 story_key: '1-10-administration-users'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/decisions.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/acceptance-trace.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/brownfield.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/wording.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-10-administration-users/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/decisions.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/acceptance-trace.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/wording.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/deferred-intake.md'
 ---
 
 > Builds to D-1 (the detail address), D-5 (the detail's memberships), D-10, D-15, D-17 to D-20 as ruled on 2026-12-03. Needs spec 5. Owns criteria 7, 11, 12 and 13; supports 5. Takes deferred rows A2, A7, B1 (in part), B2. **Built on Kevin's ruling of 2026-12-03 (option (a)) D-17** (rows marked ‡). Email change and sign out everywhere are spec 7's.

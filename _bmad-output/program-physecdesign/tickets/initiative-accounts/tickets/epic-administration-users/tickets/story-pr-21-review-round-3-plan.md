@@ -6,7 +6,7 @@ created: '2026-12-04'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/decisions.md', '{project-root}/_bmad-output/implementation-artifacts/spec-pr-21-review-round-2.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/decisions.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/tickets/story-pr-21-review-round-2-plan.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

@@ -1,6 +1,6 @@
 # Remaining POC acceptance refinement
 
-Prepared 2026-11-17 as focused guided-discovery extraction, not a formal reviewer gate, accepted new requirement, software test result or PRD finalization. Read the current [source index](../source-index.md) and [decision log](../.memlog.md) first, then [PRD](../prd.md) NFRs/SMs/OQ-9, the [addendum](../addendum.md) acceptance section, and the [prior readiness](prd-finalization-readiness.md), [acceptance baseline](poc-acceptance-baseline.md) and [reference](poc-acceptance-reference.md) extracts.
+Prepared 2026-11-17 as focused guided-discovery extraction, not a formal reviewer gate, accepted new requirement, software test result or PRD finalization. Read the current [source index](../source-index.md) and [decision log](../.memlog.md) first, then [PRD](../prd-PhySecDesign-2026-11-16.md) NFRs/SMs/OQ-9, the [addendum](../addendum.md) acceptance section, and the [prior readiness](prd-finalization-readiness.md), [acceptance baseline](poc-acceptance-baseline.md) and [reference](poc-acceptance-reference.md) extracts.
 
 At read time the files were draft 0.23 and still marked spreadsheet formats/mapping as pending. The parent supplies the user's latest acceptance of those details; do not ask that decision again. This note concerns remaining OQ-9 acceptance only and leaves recording the latest importer decision to the parent.
 

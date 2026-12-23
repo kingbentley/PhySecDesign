@@ -4,7 +4,7 @@ Every piece of deferred work found for story 1.9, with a verdict. Verdicts were 
 
 ## What was searched
 
-- `_bmad-output/implementation-artifacts/deferred-work.md`, all 809 lines: read in full by a sweep for open entries owned by story 1.9 or touching its subjects, then searched entry by entry for `1.9`, `installation role`, `last administrator`, `deactivat`, `inactive`, `sessions ended`, `ends all`, `rename`, `standing rule 1`, `administrator`. `1.9` matches 5 entries (218, 249, 487, 746, 775; 11 lines); the subject terms add 172, 797, 56, 65, 245, 260, 268, 277, 751, 768, all checked (not applicable or closed, below).
+- `_bmad-output/program-physecdesign/deferred-work.md`, all 809 lines: read in full by a sweep for open entries owned by story 1.9 or touching its subjects, then searched entry by entry for `1.9`, `installation role`, `last administrator`, `deactivat`, `inactive`, `sessions ended`, `ends all`, `rename`, `standing rule 1`, `administrator`. `1.9` matches 5 entries (218, 249, 487, 746, 775; 11 lines); the subject terms add 172, 797, 56, 65, 245, 260, 268, 277, 751, 768, all checked (not applicable or closed, below).
 - Every earlier spec folder under `_bmad-output/specs/` (stories 1.2 to 1.8: `SPEC.md`, `decisions.md`, `deferred-intake.md`, `review-*.md`, `.memlog.md`, `stories/*.md` build records) for `1.9`: 19 files, 37 lines. Each mention is either one of the entries above or listed under "Found only in spec folders".
 
 Counts: **14 distinct items** (10 entries in `deferred-work.md`, 4 found only in spec folders). **Taken: 12**, **taken in part: 1** (A2), **not applicable: 1** (C3), **deferred again: 0**. 14 further `deferred-work.md` entries checked and judged not applicable are listed last; duplicates of an item are named with it.

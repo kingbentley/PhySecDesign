@@ -2,7 +2,7 @@
 
 Recorded 2026-11-17 against draft 0.17. This is a readiness note, not finalization, a new full rubric review, implementation verification, or acceptance approval.
 
-Inputs: [source index](../source-index.md), [canonical decision log](../.memlog.md), [current PRD](../prd.md), [addendum](../addendum.md), [review disposition](../review-disposition.md), and the installed BMAD PRD finalization instructions. The latest user confirmation supplied for this extraction accepts the small functional fixture plus the larger real-site scale fixture; it does not approve the remaining numerical metrics or limits.
+Inputs: [source index](../source-index.md), [canonical decision log](../.memlog.md), [current PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [review disposition](../review-disposition.md), and the installed BMAD PRD finalization instructions. The latest user confirmation supplied for this extraction accepts the small functional fixture plus the larger real-site scale fixture; it does not approve the remaining numerical metrics or limits.
 
 ## Verdict
 

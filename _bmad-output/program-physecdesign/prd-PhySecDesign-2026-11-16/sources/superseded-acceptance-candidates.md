@@ -1,6 +1,6 @@
 # Superseded acceptance candidates
 
-Preserved from PRD addendum draft0.26 on2026-11-17. These are historical, unapproved smaller-fixture candidates, not current acceptance criteria. The confirmed policy is in [PRD draft0.27](../prd.md) and the [current addendum](../addendum.md). Numerical acceptance was resolved through subsequent user confirmations; retain this source only to explain the prior discussion.
+Preserved from PRD addendum draft0.26 on2026-11-17. These are historical, unapproved smaller-fixture candidates, not current acceptance criteria. The confirmed policy is in [PRD draft0.27](../prd-PhySecDesign-2026-11-16.md) and the [current addendum](../addendum.md). Numerical acceptance was resolved through subsequent user confirmations; retain this source only to explain the prior discussion.
 
 ### Earlier timing candidates — to be re-evaluated for the larger fixture
 

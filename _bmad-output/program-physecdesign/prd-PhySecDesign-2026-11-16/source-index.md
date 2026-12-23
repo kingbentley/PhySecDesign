@@ -2,11 +2,11 @@
 
 Implementation snapshot date: **2026-11-16**. Planning began with **guided vision and feature discovery**; **PRD 1.0 was finalized on 2026-11-17**. Intended POC scope now extends through **design, optional installer handoff, installation, commissioning, and lifecycle records**. The implementation snapshot remains the earlier baseline; new user direction is recorded separately below.
 
-This index gives the PRD workflow a durable starting point for everything built in this workspace. It connects user intent, implementation, design references, and evidence. It is an inventory of the current baseline, not an approved requirements document. The [final PRD 1.0](prd.md) consolidates the confirmed decisions and existing capabilities. All known product choices in OQ-1–10 and PM-1/PM-2 are resolved. Decision/source reconciliation, current-document review, finding disposition and structural/prose consolidation are complete. Technical context and limits are in the [addendum](addendum.md).
+This index gives the PRD workflow a durable starting point for everything built in this workspace. It connects user intent, implementation, design references, and evidence. It is an inventory of the current baseline, not an approved requirements document. The [final PRD 1.0](prd-PhySecDesign-2026-11-16.md) consolidates the confirmed decisions and existing capabilities. All known product choices in OQ-1–10 and PM-1/PM-2 are resolved. Decision/source reconciliation, current-document review, finding disposition and structural/prose consolidation are complete. Technical context and limits are in the [addendum](addendum.md).
 
 ## How to resume
 
-1. Read [workspace instructions](../../../../AGENTS.md), [app instructions](../../../../site-studio/AGENTS.md), and this index.
+1. Read [workspace instructions](../../../AGENTS.md), [app instructions](../../../site-studio/AGENTS.md), and this index.
 2. Read the [conversation context](sources/conversation-context.md) and the canonical [decision log](.memlog.md). The user authorized finalization, which is complete. Use the [planning handoff](handoff.md) for UX, architecture and implementation planning; reopen a product decision only for an explicit change or concrete new conflict.
 3. Use the source digests below to locate relevant evidence. Open the cited current files when defining a requirement or resolving a conflict.
 4. Check whether the source files have changed since this snapshot. The [file inventory](sources/file-inventory.json) records paths, sizes, and SHA-256 hashes. Refresh affected extracts when the app changes.
@@ -110,13 +110,13 @@ Paths abbreviated to `src/` or `tests/` in this table are relative to `site-stud
 
 ## Design references and visual evidence
 
-The selected design source is [04-map-overlay-studio.png](../../../../design-mockups/04-map-overlay-studio.png), inspected for this discovery. It establishes the white/teal map-first workspace: project/floors/layers on the left, map and aligned drawing in the center, contextual properties on the right, and direct placement tools. Preserve this user-selected direction when eliciting UX requirements.
+The selected design source is [04-map-overlay-studio.png](../../../design-mockups/04-map-overlay-studio.png), inspected for this discovery. It establishes the white/teal map-first workspace: project/floors/layers on the left, map and aligned drawing in the center, contextual properties on the right, and direct placement tools. Preserve this user-selected direction when eliciting UX requirements.
 
 The earlier mockups remain available as alternatives and history, not equal authorities for the current UI:
 
-- [01-site-studio.png](../../../../design-mockups/01-site-studio.png)
-- [02-coverage-lab.png](../../../../design-mockups/02-coverage-lab.png)
-- [03-risk-to-design.png](../../../../design-mockups/03-risk-to-design.png)
+- [01-site-studio.png](../../../design-mockups/01-site-studio.png)
+- [02-coverage-lab.png](../../../design-mockups/02-coverage-lab.png)
+- [03-risk-to-design.png](../../../design-mockups/03-risk-to-design.png)
 
 `design-references/` retains four competitor screenshots. They are historical visual references; the reference-context digest supplies dated current-page context.
 

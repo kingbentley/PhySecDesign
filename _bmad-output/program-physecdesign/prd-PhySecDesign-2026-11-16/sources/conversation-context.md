@@ -4,7 +4,7 @@ Recorded 2026-11-16. This is a condensed record of the user's instructions visib
 
 
 
-**Current status — 2026-11-17:** [PRD 1.0 is final](../prd.md). The dated discussion below preserves historical proposal states; later confirmations and the final PRD supersede them. See the [review disposition](../review-disposition.md) and [planning handoff](../handoff.md).
+**Current status — 2026-11-17:** [PRD 1.0 is final](../prd-PhySecDesign-2026-11-16.md). The dated discussion below preserves historical proposal states; later confirmations and the final PRD supersede them. See the [review disposition](../review-disposition.md) and [planning handoff](../handoff.md).
 
 ## Original purpose and audience
 

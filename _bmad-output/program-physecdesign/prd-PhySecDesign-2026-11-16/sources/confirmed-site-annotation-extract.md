@@ -4,7 +4,7 @@ Prepared 2026-11-17 for guided refinement of PRD draft 0.10. Narrow extraction o
 
 ## Decision authority and scope
 
-The latest user confirmation accepts the site-annotation recommendation and asks for network closets/port assignments next. It supersedes the pending labels in the inspected draft-0.10 [PRD](../prd.md), [addendum](../addendum.md), [source index](../source-index.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md). Those files recorded the proposal before this confirmation.
+The latest user confirmation accepts the site-annotation recommendation and asks for network closets/port assignments next. It supersedes the pending labels in the inspected draft-0.10 [PRD](../prd-PhySecDesign-2026-11-16.md), [addendum](../addendum.md), [source index](../source-index.md), [canonical log](../.memlog.md) and [conversation context](conversation-context.md). Those files recorded the proposal before this confirmation.
 
 Accepted markup: named lines/polylines; entrance markers and direction arrows; named areas using existing security-zone polygons with optional DORI targets; short text/callouts, optional leaders and simple two-point dimensions. Include floor/site-plan ownership, stable identity, basic editing/style/locking/visibility, existing save/conflict/undo/history behavior, survey-evidence references and plan exports/backups. Do not promote the separate closet/port or expanded cable proposals by this confirmation. OQ-8 archive/dependency edge cases and OQ-9 acceptance/limits remain open.
 

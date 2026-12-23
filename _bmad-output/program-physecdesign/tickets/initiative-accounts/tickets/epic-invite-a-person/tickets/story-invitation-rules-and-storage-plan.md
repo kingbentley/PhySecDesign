@@ -9,9 +9,9 @@ baseline_revision: '802424cdc404d8f23f28e238c43dad759133016a'
 review_loop_iteration: 0
 story_key: '1-4-invite-a-person'
 context:
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/SPEC.md'
-  - '{project-root}/_bmad-output/specs/spec-story-1-4-invite-a-person/brownfield.md'
-  - '{project-root}/_bmad-output/implementation-artifacts/epic-1-context.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-4-invite-a-person/SPEC.md'
+  - '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-invite-a-person/brownfield.md'
+  - '{project-root}/_bmad-output/program-physecdesign/archive-v6/epic-1-context.md'
 ---
 
 > Builds to Kevin's decisions D-3, D-4, D-6, D-9, D-10 and D-11 (the refusal wordings) in SPEC.md. Amended on 2026-11-21 after the spec review (`review-spec.md`), with Kevin's agreement ("Apply all 29"); each change names its finding.
