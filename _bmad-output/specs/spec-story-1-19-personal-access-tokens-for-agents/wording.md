@@ -191,3 +191,19 @@ Change sentences:
 ## README (build 14)
 
 Not shown in the app. A short section, "Access tokens", says: how to turn agent access on, that a token goes in the `Authorization: Bearer` header only, that a sign-in proxy must not send its own bearer header on, the form of `operationId`, the limits, the refusal codes, and the `TRUSTED_PROXIES` value for a self-hosted server, with the warning that it must name proxies only.
+
+### Three more README texts (approved by the product owner, 2026-12-22, "Yes to both"; not written yet)
+
+To be written in `site-studio/README.md` with the whole-story review's fixes, exactly as here.
+
+1. In "When the only administrator is locked out":
+
+   > Using the code sets the new password, turns the account's two-step verification off, ends every session of the account, revokes its access tokens and clears its sign-in wait.
+
+2. In "Access tokens", a paragraph "Making a token.":
+
+   > While agent access is on, a person makes a token in **My account**, under **Access tokens**, with **Create token**. They give it a name and choose what it may do: **Read only**, or **Read and draft**, which can also prepare changes in projects where they are an Editor. They choose **All of my projects**, which follows the projects they join and leave, or **Chosen projects**. An administrator's token also reaches only projects they are a member of. The token lasts 90 days unless they enter another number, or the longest lifetime set in **Settings** if that is shorter. Creating it needs their current password. The token is shown once and cannot be shown again, so copy it at once.
+
+3. In "Access tokens", a paragraph "What ends a token.":
+
+   > A token ends when it expires, or when its owner revokes it in **My account** or an administrator does in the person's details under **Users**. All of a person's tokens are revoked when their account is deactivated, when a password reset link for it is used, and when an administrator recovery code for it is used. None of these can be undone; reactivating the account does not bring its tokens back. Lowering the longest lifetime in **Settings** shortens the tokens that would last longer, counted from when each was made, and ends those already past it. A person removed from a project loses it from their tokens' chosen projects for good. These leave tokens working: changing one's own password, signing out everywhere, and a change of email, role or two-step verification, though a token can never do more than its owner's role allows. Turning agent access off ends no token: all are refused until it is on again.

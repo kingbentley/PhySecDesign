@@ -277,6 +277,7 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 12b, the rest (Claude, accepted on the product owner's instruction, 2026-12-22):** the verdicts are in `stories/12b-wording-after-build-12.md`.
 - **Build 14, question 1 (the product owner, 2026-12-22, "Approve the texts", typed in the building session).** The README's section "Access tokens", its text on `TRUSTED_PROXIES` and the two command lines stand as written.
 - **Build 14, questions 5 and 6 (Claude, accepted on the product owner's instruction, 2026-12-22).** A request with a bearer header before set-up answers `agent_access_off`, not 500: fixed with the whole-story review's fixes. The style capture's states 21, 41 and 42 are left to the next story that uses that file.
+- **Build 14, questions 2 to 4 (the product owner, 2026-12-22, "Yes to both").** The three further README texts are approved as proposed; they stand in `wording.md` and are written with the whole-story review's fixes.
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
 1. In Epic 1 a token can only list projects and read a project's name. "Read and draft" has no real route to change before story 2.1.
