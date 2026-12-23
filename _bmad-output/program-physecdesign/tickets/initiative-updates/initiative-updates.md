@@ -54,7 +54,7 @@ All eighteen constraints of the parent bind this initiative: _bmad-output/progra
 
 ## Notes
 
-- Assumption: the `Done when` list was proposed on 2026-12-23 from the requirement lines and waits for the product owner to confirm it.
+- Decision: 2026-12-23, the product owner confirmed the `Done when` list, which was proposed from the requirement lines during the migration from BMAD version 6.
 - Waits on initiative-accounts because: it needs stories 1.1, 1.2, 1.5, 1.10, 1.13, 1.14 and 1.15.
 - Waits on initiative-shared-project because: it needs stories 2.21 to 2.26.
 - Waits on initiative-design-and-issue because: it needs story 4.10.

@@ -48,6 +48,6 @@ All eighteen constraints of the parent bind this initiative: _bmad-output/progra
 
 ## Notes
 
-- Assumption: the `Done when` list was proposed on 2026-12-23 from the requirement lines and waits for the product owner to confirm it.
+- Decision: 2026-12-23, the product owner confirmed the `Done when` list, which was proposed from the requirement lines during the migration from BMAD version 6.
 - Waits on initiative-accounts because: it needs all of Epic 1.
 - Decision: 2026-12-23, story 12.1 is built before story 2.1, and story 12.2 alongside Epic 2.

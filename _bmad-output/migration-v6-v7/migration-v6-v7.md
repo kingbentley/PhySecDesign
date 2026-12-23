@@ -1,7 +1,7 @@
 ---
 type: migration
 title: "BMAD version 6 to version 7: planning and build records into a ticket tree"
-status: draft
+status: done
 created: 2026-12-23
 ---
 
@@ -203,9 +203,9 @@ Each item of the migration's checklist is recorded here with its result when the
 
 The checks were run on 2026-12-23 with `scripts/step8_verify.py`, `scripts/check_thin.py` and `scripts/check_find.py`, and can be repeated.
 
-### Proposed `Done when` lists, waiting for the product owner
+### `Done when` lists, confirmed by the product owner on 2026-12-23
 
-Each list is in its initiative's file with a note that it is not confirmed. This plan stays `draft` until they are.
+Each list is in its initiative's file, with the confirmation recorded under Notes. The plan was `draft` until then.
 
 **Initiative 1, Epic 1: Install, sign in and manage people**
 

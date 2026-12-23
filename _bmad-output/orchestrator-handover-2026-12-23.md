@@ -44,18 +44,17 @@ The orchestrator plans, delegates and checks. It does not implement stories. The
 
 - Plan, rulings and verification record: `_bmad-output/migration-v6-v7/migration-v6-v7.md`. The scripts that ran it are beside it in `scripts/`.
 - Checked by the orchestrator after the run: the ticket checker exits 0 on the program; 12 initiatives, 179 epics, 197 stories (195 done, 2 dropped); 554 of the 555 files were moved by rename and one stayed in place, with none deleted; the body of every one of the 200 plan files is unchanged; the backup is in no commit.
-- The plan stays `status: draft` until the product owner confirms the twelve proposed "Done when" lists in it. Each initiative file marks its list unconfirmed.
+- The product owner confirmed the twelve "Done when" lists on 2026-12-23, and the plan is `status: done`.
 - Known and accepted: `trace` reports `clean: false` for the program and initiative 1, because finished plans do not carry the new requirement ids; 37 finished plans have no baseline revision, because version 6 never recorded one; three links inside the story 1.13 build 5 plan are dead, because plan bodies were not edited.
 - Two backups exist and are not in git: `E:\dev\bmad-backups\PhySecDesign-2026-12-23-before-v7\` and `.v6-v7-migration-backup-20261223-0925\` at the repository root. Do not move, edit or delete them without asking.
 - Not verified: no version 7 workflow has been run end to end on this tree, and the Codex side has not been tried.
 
 ## Decisions waiting for the product owner
 
-1. Confirm the twelve "Done when" lists.
-2. Jira store settings before Sofia is first used. Jira here has Epic, Story and Subtask. The version 6 work used Epic for an epic, Story for a story and one Subtask per build. With the tree shifted one level, the matching map is initiative to Epic, epic to Story and story to Subtask, published when a story starts and not at inception. Until this is set, Sofia may try to create issues that already exist; the existing keys are recorded as `tracker_id`.
-3. The cloud environment's setup script still installs BMAD 6.12.4. It is the product owner's to change.
-4. The global instructions file on the workstation still points at catalog files that version 7 removed and names `bmad-quick-dev` and `bmad-help`. Wording has been proposed; the file is the product owner's.
-5. Before story 2.13: whether zones use the 2014 image-detail levels, those of 2025, or both.
+1. Jira store settings before Sofia is first used. Jira here has Epic, Story and Subtask. The version 6 work used Epic for an epic, Story for a story and one Subtask per build. With the tree shifted one level, the matching map is initiative to Epic, epic to Story and story to Subtask, published when a story starts and not at inception. Until this is set, Sofia may try to create issues that already exist; the existing keys are recorded as `tracker_id`.
+2. The cloud environment's setup script still installs BMAD 6.12.4. It is the product owner's to change.
+3. The global instructions file on the workstation still points at catalog files that version 7 removed and names `bmad-quick-dev` and `bmad-help`. Wording has been proposed; the file is the product owner's.
+4. Before story 2.13: whether zones use the 2014 image-detail levels, those of 2025, or both.
 
 ## Work in order
 
