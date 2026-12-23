@@ -619,6 +619,76 @@ test("Last administrator, after a change: when the Users read that follows a dea
   await expect(section(page, "Account")).toContainText(LAST_ADMINISTRATOR);
 });
 
+test("One Users read after a deactivation: with the person read again answering before it, Users is not asked for a second time (story 1.19, pull request 39 round 2; D-19)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("onereadadmin", testInfo), name: "Una Once", role: "administrator" });
+  const other = await accountThroughApi(playwright, origin, { email: emailFor("onereadother", testInfo), name: "Obi Other", role: "administrator" });
+  // The first Users read is the real one, every later one answers a count of 1. The second, asked for
+  // by the deactivation, is held until the person read after it is shown: until then the page's entry
+  // still says active, which is what deferred row R14 reads Users again for.
+  let reads = 0;
+  let releaseUsers;
+  const usersHeld = new Promise((resolve) => { releaseUsers = resolve; });
+  await page.route(usersReadMatcher, async (route) => {
+    reads += 1;
+    const mine = reads;
+    if (mine === 2) await usersHeld;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: mine === 1 ? body : { ...body, activeAdministrators: 1 } });
+  });
+  const firstUsers = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  await openDetail(page, origin, admin, other);
+  await (await firstUsers).finished();
+  const requests = watchAccountRequests(page);
+  await deactivateButton(page).click();
+  const personRead = page.waitForResponse((response) => detailReadMatcher(response.url()));
+  await step(page, "Deactivate Obi Other?").getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Deactivated.");
+  await personRead;
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  const heldUsers = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  releaseUsers();
+  await (await heldUsers).finished();
+  // Reactivated, Obi is an active administrator again: the controls turn disabled once the Users read
+  // that follows is applied, so by then every read the deactivation could cause has been sent.
+  await reactivateButton(page).click();
+  await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
+  await expect(deactivateButton(page)).toHaveAttribute("aria-disabled", "true");
+  expect(requests, "one Users read after each change").toEqual([
+    `POST ${DEACTIVATE_PATH}`, "GET /api/v1/accounts", `GET ${DETAIL_PATH}`, "POST /api/v1/accounts/reactivate", "GET /api/v1/accounts",
+  ]);
+});
+
+test("R14 after a change made here: with the person's role changed elsewhere before the read after a deactivation answers, Users is read once more (story 1.19, pull request 39 round 2; D-19)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("askagainadmin", testInfo), name: "Ana Again", role: "administrator" });
+  const other = await accountThroughApi(playwright, origin, { email: emailFor("askagainother", testInfo), name: "Ott Again", role: "administrator" });
+  const firstUsers = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  await openDetail(page, origin, admin, other);
+  await (await firstUsers).finished();
+  let releasePerson;
+  const personHeld = new Promise((resolve) => { releasePerson = resolve; });
+  await page.route(detailReadMatcher, async (route) => {
+    await personHeld;
+    await route.continue();
+  });
+  const requests = watchAccountRequests(page);
+  const usersReads = () => requests.filter((request) => request === "GET /api/v1/accounts").length;
+  await deactivateButton(page).click();
+  const usersRead = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  await step(page, "Deactivate Ott Again?").getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Deactivated.");
+  await (await usersRead).finished();
+  expect(usersReads(), "the read the deactivation asked for").toBe(1);
+  // The Users read that just answered cannot know of this later change.
+  await asSecond(playwright, origin, (api) => api.setRole(other.email, "standard"));
+  releasePerson();
+  await expect(summary(page)).toContainText("Standard user");
+  await expect.poll(usersReads, { message: "Users read once more" }).toBe(2);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("R14: a person made administrator elsewhere, read in place while the Users read still says standard with activeAdministrators 1, has the Users read run again, so their controls are enabled (story 1.11, spec 5, deferred row R14; D-19)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("r14admin", testInfo), name: "Ada R-Fourteen", role: "administrator" });
