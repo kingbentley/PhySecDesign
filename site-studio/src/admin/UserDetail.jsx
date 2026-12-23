@@ -75,8 +75,9 @@ import { AccessTokenList, CreatedText, RevokedText } from '../account/AccessToke
 // list's name and Revoke's text speak to the person themselves (build 12b).
 //
 // Deferred row R14: when a read installs a person whose role or active state differs from the Users
-// read's entry for them (`usersEntry`), Users is read again, and until the two agree the last
-// administrator's check is not applied, so an older count never disables the controls.
+// read's entry for them (`usersEntry`), Users is read again, unless it was already asked for that
+// version, and until the two agree the last administrator's check is not applied, so an older count
+// never disables the controls.
 
 const NO_LINES = { name: null, email: null, role: null, sessions: null, tokens: null, password: null, twoStep: null, account: null };
 
@@ -285,7 +286,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   countMayChangeNow.current = onCountMayChange;
   const usersEntryNow = useRef(usersEntry);
   usersEntryNow.current = usersEntry;
-  // The person (id and version) a Users read was last asked for by R14, so each is asked once.
+  // The person (id and version) a Users read was last asked for, by R14 or after a change made here: R14
+  // does not ask for that version again.
   const usersAskedFor = useRef(null);
 
   useEffect(() => {
@@ -322,8 +324,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       setEmailValue(next.email);
     }
     // Deferred row R14: a person whose role or active state differs from the Users read's entry has
-    // the Users read run again (once per version installed), so the last administrator's check uses
-    // a count that knows of them.
+    // the Users read run again (once per version, and not for one a change made here asked for), so the
+    // last administrator's check uses a count that knows of them.
     const entry = usersEntryNow.current;
     const asked = `${next.id}:${next.version}`;
     if (entry && entry.id === next.id && (entry.role !== next.role || entry.active !== next.active) && usersAskedFor.current !== asked) {
@@ -540,7 +542,12 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     const selfChanged = result.kind === 'changed' && result.entry.id === account.accountId;
     if (result.kind === 'changed') {
       if (selfChanged) accountChangedNow.current?.();
-      if (change !== 'rename' && !(selfChanged && endsOwnSession)) onCountMayChange?.();
+      if (change !== 'rename' && !(selfChanged && endsOwnSession)) {
+        // This Users read already knows the version the reply gives, so R14 does not ask for it again, as it
+        // did when the person read after a deactivation answered first (story 1.19, pull request 39 round 2).
+        usersAskedFor.current = `${result.entry.id}:${result.entry.version}`;
+        onCountMayChange?.();
+      }
     }
     if (!live.current) return;
     switch (result.kind) {
