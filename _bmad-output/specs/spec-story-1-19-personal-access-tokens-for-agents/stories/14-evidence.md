@@ -142,7 +142,7 @@ Built on branch `claude/story-1-19-build-14-2a18ce`, from `story/1.19` at `5726a
 - **The seven route summaries** of `wording.md`, in `shared/routes.ts`. Each clause was checked against its handler and store by the implementer and again by the building session; all are true, so none is raised.
 - **`tests/outgoing-requests.test.mjs`** does not enter `browser-tests/.local/`.
 - **The smoke test** turns agent access on, makes a read-only token, lists the projects with it and no cookie, and searches workerd's output for the token's random part.
-- **Comments and documents**: the client's address in `smoke.mjs` and `account-routes.test.ts`; the header of `recover-administrator.mjs`; `site-studio/AGENTS.md`, "Known exceptions"; the README's section "Access tokens", its text on `TRUSTED_PROXIES` and two command lines. The README's texts await the product owner's approval as written.
+- **Comments and documents**: the client's address in `smoke.mjs` and `account-routes.test.ts`; the header of `recover-administrator.mjs`; `site-studio/AGENTS.md`, "Known exceptions"; the README's section "Access tokens", its text on `TRUSTED_PROXIES` and two command lines. The product owner approved the README's texts as written on 2026-12-22, after the build's first commit.
 
 ### Seen failing first
 

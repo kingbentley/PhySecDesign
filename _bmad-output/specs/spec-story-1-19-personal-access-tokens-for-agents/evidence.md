@@ -235,8 +235,9 @@ This build leaves four more, each with a proposed entry for the orchestrator to 
 - By measurement: that the hashes are compared in constant time (row 4), and that refusals take the same time (row 31).
 - The fixes made after each build's review were read by the building session, not by a reviewer.
 - The line beside the Name column (build 12b), looked at by a person.
-- The README's new texts are written and await the product owner's approval as written: the section "Access tokens", the text on `TRUSTED_PROXIES`, and the command lines of the self-hosted checks.
 - The README's sentence on access tokens for "When the only administrator is locked out": proposed, not written.
+
+The README's new texts (the section "Access tokens", the text on `TRUSTED_PROXIES`, and the command lines of the self-hosted checks) were approved as written by the product owner on 2026-12-22, after this build's first commit.
 
 ## Accepted limits
 
