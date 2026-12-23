@@ -51,3 +51,13 @@ One pass, the route's only layer (blind hunter), on Opus 5.6 at high effort. The
 - 9 The mark's key is built in two places: low, rejected. Both are in one file, and the first new test fails if they differ.
 - 10 The note had no results with the fix: it was still being written. Filled in.
 - 11 The failed test can still miss this fault: true, rejected. The new test beside it cannot.
+
+## The orchestrator's verdicts (2026-12-23)
+
+Checked by reading the session's report and the whole diff of `UserDetail.jsx`; a scan for token-shaped text found none. No check was run again: the merged tree is the tree the session tested.
+
+- The cause (the person's read answering before the Users read after a deactivation, so that R14 asked for Users a second time; brought in by build 12) and the fix: accepted. Nothing a person sees changed.
+- The failed test left unchanged, with two tests added beside it: accepted.
+- The three review findings not changed: accepted for the reasons recorded.
+- R14's three rarer cases of one extra Users read: left as they are, an older behaviour that costs one request. (Claude, accepted on the product owner's instruction, 2026-12-23.)
+- Not verified by anyone: CI and the bots on this commit; that this order of answers caused CI's failure is concluded from the identical error, not seen in CI's trace.
