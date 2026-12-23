@@ -10,6 +10,7 @@
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
+import { dateTimeText } from '../dateTimeText.js';
 
 export const PROJECTS_URL = '/api/v1/projects';
 
@@ -86,25 +87,9 @@ export function scopeText(scope) {
   return `${scope.name} · ${PROJECTS_MESSAGES.scopeStates[scope.state]}`;
 }
 
-/** One formatter per time zone, made on first use and reused, so a list of many rows does not build one per row. */
-const activityFormatters = new Map();
-
-/** A last activity's date and 24-hour time in the viewer's time zone: "6 December 2026, 14:05". `timeZone` is for tests. */
-export function activityTime(lastActivityAt, timeZone) {
-  const key = timeZone ?? '';
-  if (!activityFormatters.has(key)) {
-    activityFormatters.set(key, new Intl.DateTimeFormat('en-GB', {
-      day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone,
-    }));
-  }
-  const parts = activityFormatters.get(key).formatToParts(new Date(lastActivityAt));
-  const part = (type) => parts.find((item) => item.type === type)?.value ?? '';
-  return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')}`;
-}
-
 /** "Last activity ‹date and time›" (story 2.1). `timeZone` is for tests. */
 export function lastActivityLine(lastActivityAt, timeZone) {
-  return `Last activity ${activityTime(lastActivityAt, timeZone)}`;
+  return `Last activity ${dateTimeText(lastActivityAt, timeZone)}`;
 }
 
 /**

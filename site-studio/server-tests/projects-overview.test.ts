@@ -19,6 +19,7 @@ import {
   type Installed,
   type Wrap,
 } from "./signin-helpers";
+import { bearer, send, setAgentAccess, tokenOf, type Seed } from "./token-helpers";
 
 // The administrator's read of every project (story 1.12, spec 1; D-2, D-9, D-13): `allProjects`
 // through the router, answering each project's identifier, name, creation time and member count,
@@ -256,6 +257,30 @@ describe("the projects list and this read together (story 2.1: E01-REQ-05 to 08)
     expect(full.projects).toHaveLength(2000);
     expect(full.projectsTruncated).toBe(false);
     expect((await listOf(admin)).projectsTruncated).toBe(true);
+  });
+
+  it("an access token's list is cut after the token's own projects are chosen: one late-sorting project is answered whole, every project of its owner is cut at 2,000", async () => {
+    const admin = await gateAdministrator("lists:tokens");
+    const member = await gateAccountOn(admin.installed, { email: "ed@acme.test", name: "Ed Editor" });
+    const named = Array.from({ length: PROJECTS_READ_LIMIT + 1 }, (_, index) => ({ id: uuid(index + 1), name: `Project ${String(index + 1).padStart(4, "0")}`, createdAt: T0 }));
+    await insertProjects(admin.installed, named);
+    await runInDurableObject(admin.installed.stub, (_instance, state) =>
+      void state.storage.sql.exec(
+        `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_at)
+         SELECT id, ?, 'editor', 1, 'x', 'x', 1 FROM ${PROJECTS_TABLE}`,
+        member.accountId,
+      ),
+    );
+    await setAgentAccess(admin.installed, true);
+    const listWith = async (seed: Seed) => {
+      const response = await send(admin.installed, ROUTES.projects.path, { authorization: bearer(await tokenOf(member, seed)) });
+      expect(response.status).toBe(200);
+      const body = projectsReply.parse(await response.json());
+      return { names: body.projects.map((project) => project.name), projectsTruncated: body.projectsTruncated };
+    };
+    const last = named[PROJECTS_READ_LIMIT]!;
+    expect(await listWith({ projects: [last.id] })).toEqual({ names: [last.name], projectsTruncated: false });
+    expect(await listWith({})).toEqual({ names: named.slice(0, 2000).map((project) => project.name), projectsTruncated: true });
   });
 });
 

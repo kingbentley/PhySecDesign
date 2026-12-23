@@ -16,14 +16,14 @@ Paths are under `site-studio/`. Development installations made before this chang
 
 | ID | Implementation (file:line) | Executed Test / Command | Observed Result |
 | --- | --- | --- | --- |
-| E01-REQ-01 | `src/projects/CreateProjectForm.jsx:155`, `src/projects/projectsClient.js:43` | `browser-tests/projects.spec.mjs:460`; `admin-projects.spec.mjs:372` (Administration's form); `projects-standard-create.spec.mjs:146` (allowed standard user) | Pass, chromium and webkit-iphone |
+| E01-REQ-01 | `src/projects/CreateProjectForm.jsx:155`, `src/projects/projectsClient.js:44` | `browser-tests/projects.spec.mjs:460`; `admin-projects.spec.mjs:372` (Administration's form); `projects-standard-create.spec.mjs:146` (allowed standard user) | Pass, chromium and webkit-iphone |
 | E01-REQ-02 | `server/installation/projectStore.ts:233` (one insert) | `server-tests/project-store.test.ts:161`, `project-routes.test.ts:146` | Pass |
 | E01-REQ-03 | `server/installation/projectStore.ts:233` | `server-tests/project-store.test.ts:161` and `:219` (creator renamed later), `project-creation-setting.test.ts:159` (standard user) | Pass |
 | E01-REQ-04 | `shared/projects.ts:39`, `shared/routes.ts` `projectCreateInput`, `src/projects/CreateProjectForm.jsx:155` | `server-tests/project-routes.test.ts:153` (0, 1, 80, 81, spaces only, a character outside the basic plane; no project made); `browser-tests/projects.spec.mjs:460`; both other form tests above | Pass |
-| E01-REQ-05 | `server/installation/projectStore.ts:154`, `src/projects/ProjectsPage.jsx:283` | `server-tests/projects-overview.test.ts:192`; `browser-tests/projects.spec.mjs:671` | Pass |
-| E01-REQ-06 | `src/admin/ProjectsAdmin.jsx:308` | `server-tests/projects-overview.test.ts:192` (two projects, different scopes, the same values in both lists); `browser-tests/admin-projects.spec.mjs:408` | Pass |
-| E01-REQ-07 | `server/installation/projectStore.ts:233` | `server-tests/projects-overview.test.ts:192`, `project-store.test.ts:161` | Pass |
-| E01-REQ-08 | `server/installation/projectStore.ts:177`, `src/projects/ProjectsPage.jsx:289`, `src/admin/InvitePanel.jsx` | `server-tests/projects-overview.test.ts:192` (2,001 and 2,000, administrator and member); `browser-tests/projects.spec.mjs:505`; `users-invite.spec.mjs:229` | Pass |
+| E01-REQ-05 | `server/installation/projectStore.ts:154`, `src/projects/ProjectsPage.jsx:290` | `server-tests/projects-overview.test.ts:193`; `browser-tests/projects.spec.mjs:724` | Pass |
+| E01-REQ-06 | `src/admin/ProjectsAdmin.jsx:309` | `server-tests/projects-overview.test.ts:193` (two projects, different scopes, the same values in both lists); `browser-tests/admin-projects.spec.mjs:408` | Pass |
+| E01-REQ-07 | `server/installation/projectStore.ts:233` | `server-tests/projects-overview.test.ts:193`, `project-store.test.ts:161` | Pass |
+| E01-REQ-08 | `server/installation/projectStore.ts:177`, `src/projects/ProjectsPage.jsx:296`, `src/admin/InvitePanel.jsx` | `server-tests/projects-overview.test.ts:193` (2,001 and 2,000, administrator and member) and `:262` (access tokens); `browser-tests/projects.spec.mjs:505` and `:546`; `users-invite.spec.mjs:229` | Pass |
 | INV-1 | `server/installation/projectStore.ts:246` (gate decides in the same transaction; the scope's starter is the gate's actor) | `server-tests/project-store.test.ts:277`, `:285`, `:304`; `token-gate.test.ts`; `two-step-everyone.test.ts` | Pass |
 | INV-4 | Unchanged router check | `server-tests/project-routes.test.ts` (own origin and app header) | Pass |
 
@@ -41,7 +41,18 @@ Commands, run in `site-studio/`:
 | The same, `projects.spec.mjs` with `-g "Long list\|first work scope"` | 4 passed |
 | Style capture, chromium | States 01 to 20 passed, then state 21 failed; states 12, 34 and 43 passed when run alone. State 45's masking counts matched when run alone, but that partial run ended in the file's own end-of-run check, which needs every state |
 
-NOT VERIFIED: the whole browser suite (it runs in CI); `two-step-everyone.spec.mjs`, `project-members.spec.mjs` and `signin.spec.mjs`, which read the projects list and were not changed; the self-hosted smoke run in Docker (its reply check has unit tests); style-capture states 21 to 47 other than 34, 43 and 45. State 21 fails because `.settings-key-state` matches two elements in Settings; this story does not change that screen or that locator.
+Not run by this build: `two-step-everyone.spec.mjs`, `project-members.spec.mjs` and `signin.spec.mjs`. The orchestrator ran all three on commit `6d583a46`, in chromium and webkit-iphone; its own record holds the counts.
+
+After review round 2:
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck`, `npm run build` | exit 0 each |
+| `npm test` | 1697 pass, 0 fail |
+| `npx vitest run --config server-tests/vitest.config.mjs projects-overview` | 15 passed |
+| Playwright, chromium and webkit-iphone: `projects`, `admin-projects`, `administration`, `users-links`, `user-detail-security`, `settings` | 250 passed, 0 failed |
+
+NOT VERIFIED: the whole browser suite (it runs in CI); the self-hosted smoke run in Docker (its reply check has unit tests); style-capture states 21 to 47 other than 34, 43 and 45. State 21 fails because `.settings-key-state` matches two elements in Settings; this story does not change that screen or that locator.
 
 ## Rulings
 
@@ -58,6 +69,8 @@ NOT VERIFIED: the whole browser suite (it runs in CI); `two-step-everyone.spec.m
 
 ## Review
 
+### Round 1
+
 Level medium: one fresh reviewer, asked for on `opus` at medium effort. It reported Opus 5.6 as its model; the effort it ran at is not confirmed. Verdict: no blocking defect. Coverage gap: the reviewer ran no tests and did not open the architecture document.
 
 | Finding | Severity | Outcome |
@@ -67,3 +80,16 @@ Level medium: one fresh reviewer, asked for on `opus` at medium effort. It repor
 | `tests/shared-class-pairs.test.mjs` said the `projects-status` line is drawn through `Line` | Low | Fixed: comment corrected and `projects-status` added to the checked status lines |
 
 No finding was rejected.
+
+### Round 2
+
+A separate `bmad-code-review` of commit `6d583a46`, run by the orchestrator. All three findings were confirmed in the code and fixed.
+
+| Finding | Severity | Outcome |
+| --- | --- | --- |
+| No test of the 2,000 limit with an access token | Medium | Test added (`server-tests/projects-overview.test.ts:262`). Seen failing with the cut moved before the token's filter: the token limited to one late-sorting project got an empty list. The code was already right and is unchanged |
+| With the list over 2,000, a create whose list read was replaced by a newer read never moved focus to the status line | Low | Fixed in `src/projects/ProjectsPage.jsx`. Two browser tests, one for each order in which the two reads answer (`browser-tests/projects.spec.mjs:546`), each seen failing before the fix |
+| `activityTime` repeated the date and time code of `src/admin/usersClient.js` | Low | Fixed: one implementation in `src/dateTimeText.js`, used by both |
+
+- Ruling: the shared date code is in `src/dateTimeText.js`, not `src/ui/` - `tests/ui-boundary.test.mjs` refuses the module-level formatter cache there - a move later if that rule changes.
+- Ruling: focus goes to the status line only when the create has been announced and a list has answered, in either order - the status line is not drawn while it is empty, so clearing the wait alone would lose the focus when the newer read answers first - none known.

@@ -542,6 +542,59 @@ test("Long list (mocked): a cut list keeps its order and says more exist; a proj
   }
 });
 
+for (const newerFirst of [true, false]) {
+  test(`Long list (mocked), read replaced: an earlier create's late success replaces the read after a create beyond the cut; with the ${newerFirst ? "newer" : "replaced"} read answered first, focus still goes to the status line (story 2.1, review round 2)`, async ({ page }, testInfo) => {
+    const [first] = servers(testInfo);
+    await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
+    const beyond = { id: "99999999-9999-4999-8999-999999999999", name: "Zeta", scope: ONE.scope };
+    const late = { ...beyond, id: "88888888-8888-4888-8888-888888888888", name: "Zulu" };
+    const hold = () => {
+      let release;
+      const held = new Promise((resolve) => { release = resolve; });
+      return { held, release };
+    };
+    const [lateReply, ...listReplies] = [hold(), hold(), hold()];
+    let creates = 0;
+    let created = false;
+    let reads = 0;
+    await page.route(isPath(PROJECTS_PATH), async (route) => {
+      if (route.request().method() === "POST") {
+        creates += 1;
+        if (creates === 1) {
+          await lateReply.held;
+          return route.fulfill(jsonReply({ project: late }));
+        }
+        created = true;
+        return route.fulfill(jsonReply({ project: beyond }));
+      }
+      // The two reads after the second create are held: its own, then the late success's.
+      if (created) await listReplies[reads++].held;
+      return route.fulfill(jsonReply({ canCreate: true, projects: TWO, projectsTruncated: true }));
+    });
+    await page.goto(`${first.origin}/projects`);
+    await createButton(page).click();
+    await nameField(page).fill(late.name);
+    const send = page.getByRole("button", { name: "Create", exact: true });
+    await send.click();
+    await expect(page.locator(".projects-form").getByRole("alert")).toHaveText(NO_ANSWER, { timeout: 25_000 });
+    await nameField(page).fill(beyond.name);
+    await send.click();
+    await expect.poll(() => reads, { message: "the read after the create is held" }).toBe(1);
+    lateReply.release();
+    await expect.poll(() => reads, { message: "the late success's read is held" }).toBe(2);
+    const answered = () => page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === PROJECTS_PATH);
+    for (const index of newerFirst ? [1, 0] : [0, 1]) {
+      const reply = answered();
+      listReplies[index].release();
+      await (await reply).finished();
+    }
+    await expect(projectsStatus(page)).toHaveText("Project created.");
+    await expect(projectsStatus(page)).toBeFocused();
+    await expect(projectLink(page, beyond.id)).toHaveCount(0);
+    expect(creates).toBe(2);
+  });
+}
+
 test("Create, refused: administrator_only and account_changed are shown by the form, then each reads the session (criterion 9, E11; story 1.9's D-10)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);

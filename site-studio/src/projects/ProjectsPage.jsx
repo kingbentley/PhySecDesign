@@ -104,6 +104,8 @@ export default function ProjectsPage({
     }
     if (first && currentPath() !== LIST_PATH) replaceAddress(LIST_PATH);
     if (outcome.kind === 'list') {
+      // Whichever read it was, a list has answered a create still waiting for its project's link.
+      if (focusAfter.current?.project) focusAfter.current.answered = true;
       lastList.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
       setList({ state: 'loaded', ...lastList.current });
       setCanCreate(outcome.canCreate);
@@ -199,15 +201,16 @@ export default function ProjectsPage({
   }, [held, read]);
 
   // Focus after a change of view: the new project's link, the Create project button, or the heading. A
-  // new project whose link is not drawn is waited for while its list read is out (`waiting`); once the
-  // read has answered without it, focus goes to the status line (story 2.1).
+  // new project whose link is not drawn is waited for until its create is announced and a list read has
+  // answered (`announced`, `answered`: in either order, as a newer read may replace the create's own);
+  // then, with no link for it, focus goes to the status line, which is not drawn while empty (story 2.1).
   useLayoutEffect(() => {
     const target = focusAfter.current;
     if (!target) return;
     let element = null;
     if (target.project) {
       element = document.querySelector(`.projects-list a[href="${projectPath(target.project)}"]`);
-      if (!element && !target.waiting) element = statusLine.current;
+      if (!element && target.announced && target.answered) element = statusLine.current;
     } else if (target.create) element = createButton.current;
     else if (target.retry) element = retryButton.current;
     else if (target.heading) element = heading.current;
@@ -244,13 +247,17 @@ export default function ProjectsPage({
     // Editor row made with it (story 1.15, D-8).
     const createdAt = new Date().toISOString();
     const added = { id: project.id, name: project.name, createdAt, role: 'editor', scope: project.scope, lastActivityAt: createdAt };
-    focusAfter.current = { project: project.id, waiting: true };
+    focusAfter.current = { project: project.id, announced: false, answered: false };
     const outcome = await read({ added });
     if (!live.current) return;
     setFormOpen(false);
     setStatus({ message: TEXT.created, at: Date.now() });
     // A read replaced by a newer one, or refused as signed out, leaves the list still to be read.
-    if (focusAfter.current) requestFocus({ project: project.id, waiting: !outcome || outcome.kind === 'signedOut' });
+    const waiting = focusAfter.current;
+    if (waiting) {
+      const answered = Boolean(waiting.answered) || (outcome !== null && outcome.kind !== 'signedOut');
+      requestFocus({ project: project.id, announced: true, answered });
+    }
   }
 
   let body;

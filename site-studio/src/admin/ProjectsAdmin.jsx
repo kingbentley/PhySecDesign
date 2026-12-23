@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Plus } from '@phosphor-icons/react';
 import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
-import { activityTime, scopeText } from '../projects/projectsClient.js';
+import { dateTimeText } from '../dateTimeText.js';
+import { scopeText } from '../projects/projectsClient.js';
 import { projectAdminPath } from './administrationAddress.js';
 import {
   PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects, withCreatedProject,
@@ -307,7 +308,7 @@ function ProjectsTable({ projects }) {
               <th scope="row"><a href={projectAdminPath(project.id)} className="ui-focus-ring">{project.name}</a></th>
               <td className="projects-admin-scope">{scopeText(project.scope)}</td>
               <td>{membersText(project.memberCount)}</td>
-              <td>{activityTime(project.lastActivityAt)}</td>
+              <td>{dateTimeText(project.lastActivityAt)}</td>
               <td>{createdDate(project.createdAt)}</td>
             </tr>
           ))}
