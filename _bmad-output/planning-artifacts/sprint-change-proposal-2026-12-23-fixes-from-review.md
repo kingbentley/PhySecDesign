@@ -14,6 +14,8 @@ This proposal changes plans only. It adds one epic of two stories, writes the ot
 
 **Trigger.** On 2026-12-23 Kevin asked for a new epic to hold the fixes found by the [app review](research/app-review-2026-12-23.md) and the [coverage accuracy study](../../experiments/coverage-accuracy/README.md), so that work can move on from Epic 1 to Epic 2. Story 1.19, the last story of Epic 1, is in its final review.
 
+**Not Epic 12.** Epic 12 exists in Jira only (SCRUM-311, "Known limits to revisit after the proof of concept"). It holds behaviour knowingly accepted for now. The faults here were not known when it was filled and should not wait, so they take the next number, 13. This follows Kevin's rule of 2026-12-04: work due during the proof of concept is done in the story that owns it, and only limits that no later story will fix go to Epic 12.
+
 **The problem.** The findings are of three kinds, and only the first belongs in an epic of fixes:
 
 1. Faults in finished work that no later story touches.
@@ -26,9 +28,9 @@ This proposal changes plans only. It adds one epic of two stories, writes the ot
 
 | Finding | Goes to | Why there |
 | --- | --- | --- |
-| A change can be made twice, or reported as failed after it was saved, during an update | **Story 12.1** | Finished server code |
-| One failing background job stops the others in the same object | **Story 12.1** | Finished server code. Until now there was one kind of job. Story 1.19 plans a second, token expiry, and more follow from story 2.9 |
-| Common passwords are accepted | **Story 12.2** | Finished screens |
+| A change can be made twice, or reported as failed after it was saved, during an update | **Story 13.1** | Finished server code |
+| One failing background job stops the others in the same object | **Story 13.1** | Finished server code. Until now there was one kind of job. Story 1.19 plans a second, token expiry, and more follow from story 2.9 |
+| Common passwords are accepted | **Story 13.2** | Finished screens |
 | Small zones measured wrongly; CB-15 does not work | Stories 2.13 and 2.14, tested again in 10.1 | They build zone results |
 | No warning for a wall at the lens; a camera that sees no floor; the near area drawn too small | Story 2.12 | It rebuilds the coverage calculation |
 | Survey notes and photos lost when something else is selected | Stories 2.16 and 2.17 | They rebuild survey notes |
@@ -47,23 +49,23 @@ This proposal changes plans only. It adds one epic of two stories, writes the ot
 | --- | --- |
 | 1.1 to 1.3 Trigger and evidence | Section 1 |
 | 2.1 Current epic | Epic 1 finishes as planned with story 1.19. Nothing in it is changed or reopened |
-| 2.2 Epic-level change | One epic added, Epic 12, with two stories. It is numbered last so that no number, link or Jira key changes |
+| 2.2 Epic-level change | One epic added, Epic 13, with two stories. No number, link or Jira key changes. Nothing in Jira's Epic 12 is moved |
 | 2.3 Later epics | Criteria added to thirteen stories in Epics 2, 4, 7 and 10 |
 | 2.4 Epics invalidated | None |
-| 2.5 Order | Story 12.1 before story 2.1; story 12.2 alongside Epic 2; everything else unchanged |
+| 2.5 Order | Story 13.1 before story 2.1; story 13.2 alongside Epic 2; everything else unchanged |
 | 3.1 PRD | No change. Setting scale from a known length goes beyond FR-5 and is marked as a decision, as earlier additions were |
 | 3.2 Architecture | Version 3.5: one sentence in AD-9 (section 5.3) and experiment R12 widened to files |
 | 3.3 UX | No new screen. Story 2.13's result line shows two percentages when uncertain, as it already did |
-| 3.4 Other artifacts | `sprint-status.yaml` regenerated; `AGENTS.md` brought up to date (section 5.4); `accepted-limits.md` corrected when story 12.1 is built |
+| 3.4 Other artifacts | `sprint-status.yaml` regenerated; `AGENTS.md` brought up to date (section 5.4); `accepted-limits.md` corrected when story 13.1 is built |
 | 4.1 Direct adjustment | Chosen |
 | 4.2 Rollback | Not needed |
 | 4.3 Scope review | Not affected |
 
-**Effort and risk.** Story 12.1 is small to medium and touches the code every server call uses, so its tests matter more than its size. Story 12.2 is small. The added criteria are mostly one line each. The new zone rule replaces work of about the same size.
+**Effort and risk.** Story 13.1 is small to medium and touches the code every server call uses, so its tests matter more than its size. Story 13.2 is small. The added criteria are mostly one line each. The new zone rule replaces work of about the same size.
 
-**Why story 12.1 comes first.** Kevin accepted a related limit in decision D-11 because a stop was believed always to come before anything was written. The review showed that this is not so for a change already in progress. Saves of project items in Epic 2 are not affected, because each carries an identifier that stops it being applied twice. The job fault is the more pressing half: story 1.19 plans a timer for token expiry in the same object as the email job.
+**Why story 13.1 comes first.** Kevin accepted a related limit in decision D-11, filed as SCRUM-276, because a stop was believed always to come before anything was written. The review showed that this is not so for a change already in progress. Saves of project items in Epic 2 are not affected, because each carries an identifier that stops it being applied twice. The job fault is the more pressing half: story 1.19 plans a timer for token expiry in the same object as the email job.
 
-**For the review of story 1.19.** This proposal could not see that branch, because it is not on GitHub. Its review should check that a failure in the token-expiry job cannot stop email, and the reverse. If story 1.19 already isolates its job, that part of story 12.1 shrinks to a test.
+**For the review of story 1.19.** This proposal could not see that branch, because it is not on GitHub. Its review should check that a failure in the token-expiry job cannot stop email, and the reverse. If story 1.19 already isolates its job, that part of story 13.1 shrinks to a test.
 
 ## 4. Decisions for Kevin
 
@@ -80,15 +82,15 @@ Approving the proposal accepts the recommendation on each, unless you say otherw
 
 ### 5.1 The new epic
 
-### Epic 12: Fixes from review
+### Epic 13: Fixes from review
 
 **Outcome.** Problems found in finished work are fixed in one visible place, so that an epic can close and the next can start without losing track of them.
 
 **Depends on.** Epic 1 complete. Each story names anything else it needs.
 
-**Why here.** It is numbered last so that no other epic or story changes number, but it is not built last: story 12.1 is built before story 2.1, and story 12.2 alongside Epic 2. A problem in a screen that a planned story rebuilds is not listed here; it is written into that story instead, so that nothing is fixed twice. Later findings in finished work are added here through a sprint change proposal.
+**Why here.** Epic 12 exists in Jira only (SCRUM-311) and holds limits accepted until after the proof of concept, so this epic takes the next number. It is not built last: story 13.1 is built before story 2.1, and story 13.2 alongside Epic 2. A problem in a screen that a planned story rebuilds is not listed here; it is written into that story instead, so that nothing is fixed twice. Later findings in finished work are added here through a sprint change proposal.
 
-#### Story 12.1: Changes made during an update are kept once, and one failing job does not stop the others
+#### Story 13.1: Changes made during an update are kept once, and one failing job does not stop the others
 
 As an administrator, I want a change made while the software updates to happen once and be reported truthfully, and background work to carry on when one job fails, so that an update or a fault never leaves duplicates or silent gaps.
 
@@ -118,7 +120,7 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 
 Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
 
-#### Story 12.2: Common passwords are refused
+#### Story 13.2: Common passwords are refused
 
 As an administrator, I want passwords that attackers try first to be refused, so that a person cannot protect an account with one of them.
 
@@ -158,7 +160,7 @@ New: CH-01 to CH-04, CB-43 to CB-49 and CC-35. Each is marked on its criterion i
 
 ### 5.4 AGENTS.md
 
-- "Start new work from `main`" becomes "start new work from `develop`". The open items, which still say that story 1.1 is next, are replaced by the present state: Epic 1 finishing, then story 12.1, then Epic 2.
+- "Start new work from `main`" becomes "start new work from `develop`". The open items, which still say that story 1.1 is next, are replaced by the present state: Epic 1 finishing, then story 13.1, then Epic 2.
 - `main` and `develop` have drifted apart: pull request 10 (the README rewrite and an AGENTS.md update) is only on `main`. A trial merge of `main` into `develop` conflicts in `AGENTS.md` alone. This proposal does not merge them.
 
 ### 5.5 Left out
@@ -317,9 +319,9 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 
 **Scope: moderate.** A backlog change, with no change to requirements.
 
-1. After approval, the edits are applied to the parts, `epics.md` is reassembled, and `sprint-status.yaml` is regenerated with `bmad-sprint-planning`. A trial run on a copy passed every check: 12 epics, 179 stories, no problems, and no story renumbered.
+1. After approval, the edits are applied to the parts, `epics.md` is reassembled, and `sprint-status.yaml` is regenerated with `bmad-sprint-planning`. A trial run on a copy passed every check: 12 epics (1 to 11 and 13), 179 stories, no problems, and no story renumbered. A trial of the tracking script added only the new epic, its stories and its retrospective.
 2. If story 1.19 changes `sprint-status.yaml` or the epics before this is merged, the parts are reassembled and the tracking file regenerated on top of it.
-3. Jira items for Epic 12 and its two stories are created only when Kevin asks.
-4. Story 12.1 starts in a fresh session with `bmad-build` once story 1.19 is merged. Epic 2 follows.
+3. Jira items for Epic 13 and its two stories, and a note on SCRUM-276 that its reasoning has changed, are made only when Kevin asks.
+4. Story 13.1 starts in a fresh session with `bmad-build` once story 1.19 is merged. Epic 2 follows.
 
-**Done when** Epic 12 and the changed criteria are in `epics.md`, the tracking file lists both stories as backlog, and story 12.1 can start without a further decision.
+**Done when** Epic 13 and the changed criteria are in `epics.md`, the tracking file lists both stories as backlog, and story 13.1 can start without a further decision.
