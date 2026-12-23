@@ -6,11 +6,12 @@ import { appZone } from './app.mjs';
 import { measure, zoneModels } from './bounded.mjs';
 const read = f => JSON.parse(readFileSync(new URL(f, import.meta.url)));
 const bound = width => c => measure(c.zone, zoneModels(c), { done: (low, high) => high - low <= width });
+const grid = asked => c => { const { grid: percent, spacing } = appZone(c, asked); return { percent, asked, spacing }; };
 const methods = {
-  'app, 1 m': c => appZone(c, 1).grid,
-  'app, 0.75 m (today)': c => appZone(c, 0.75).grid,
-  'app, 0.5 m': c => appZone(c, 0.5).grid,
-  'app, 0.25 m': c => appZone(c, 0.25).grid,
+  'app, 1 m': grid(1),
+  'app, 0.75 m (today)': grid(0.75),
+  'app, 0.5 m': grid(0.5),
+  'app, 0.25 m': grid(0.25),
   'map outlines, 0.75 m': c => appZone(c, 0.75, true).outline,
   'map outlines, 0.25 m': c => appZone(c, 0.25, true).outline,
   'bounded, to 1 point': bound(1),
@@ -37,6 +38,11 @@ if (!isMainThread) {
     const cell = list => ((100 * list.filter(e => e > 2).length / list.length).toFixed(1) + '% (' + Math.max(...list).toFixed(1) + ')').padStart(14);
     console.log(name.padEnd(24), ...groups.map(g => cell(err.filter(e => e[0] === g).map(e => e[1]))), cell(err.map(e => e[1])));
   });
+  // The app stops at 20,000 squares and uses larger ones instead.
+  for (const [m, name] of Object.keys(methods).entries()) {
+    const larger = cases.map(c => results.get(c.id)[m]).filter(r => r.spacing > r.asked * 1.0001);
+    if (larger.length) console.log(`${name}: ${larger.length} zones ran at a larger spacing, up to ${Math.max(...larger.map(r => r.spacing)).toFixed(3)} m`);
+  }
   for (const [m, name] of Object.keys(methods).entries()) if (name.startsWith('bounded')) {
     const all = cases.map(c => ({ id: c.id, exact: exact[c.id], ...results.get(c.id)[m] })), out = all.filter(r => r.exact < r.low - 1e-3 || r.exact > r.high + 1e-3);
     const looked = all.map(r => r.looked).sort((a, b) => a - b);

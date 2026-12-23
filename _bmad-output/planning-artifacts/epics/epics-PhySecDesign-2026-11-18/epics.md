@@ -12,7 +12,7 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 
 ## Status
 
-- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 12 epics, 179 stories, 2508 acceptance criteria. Nothing here has been built.
+- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 12 epics, 179 stories, 2507 acceptance criteria. Nothing here has been built.
 - **Confirmed by Kevin:** the epic order, and the twelve decisions listed under [Decisions made](#decisions-made).
 - **Ruled on Kevin's instruction:** on 2026-11-19 Kevin asked Claude to recommend a ruling on every open choice and to proceed with its recommendations. Every choice below now carries one in its decision column, marked as Claude's and accepted on that instruction: all 16 decisions yes, 207 values and readings as written, and two values changed (CB-07 and CB-17). Kevin can overrule any of them.
 - **Not confirmed:** the story boundaries and the acceptance criteria.
@@ -81,7 +81,7 @@ Where no source document gave a rule or a value, the stories state one so that t
 
 **2. Values nobody specified (104).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
 
-**3. Readings of a source (164).** Places where a requirement could be read two ways and the stories follow one. Also listed at the end, grouped by epic, each with a column for Kevin's decision. They can be confirmed as a group or epic by epic; changing one changes only the criterion that carries its ID.
+**3. Readings of a source (163).** Places where a requirement could be read two ways and the stories follow one. Also listed at the end, grouped by epic, each with a column for Kevin's decision. They can be confirmed as a group or epic by epic; changing one changes only the criterion that carries its ID.
 
 **4. Open points.**
 
@@ -1228,10 +1228,10 @@ Covers: FR-14, FR-15, FR-16, NFR-4. Screens: S-05.
 - A zone with a target shows its achieved percentage, its deficient area, and one of four results: Target met, Shortfall, Not demonstrated or Uncertain near target.
 - A zone's result uses its full polygon, and any part of the zone that was not assessed stays in the denominator.
 - A zone's result is calculated as two percentages: the least and the most the zone can achieve, given the cameras, walls and target height entered. A part of the zone counts towards the least only when all of it is shown to qualify, and is left out of the most only when none of it does. A square cut by the zone's edge counts for the part inside the zone. (CB-15 · reading)
-- Target met is shown only when the least reaches the target, and Shortfall only when the most is below it.
-- While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other.
+- Target met is shown only when the least reaches the target, and Shortfall only when the most is below it. A target of 100% has its own rule below.
+- While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other. For a target of 100%, dividing goes on down to squares 1 mm across.
 - If the result is still undecided, it is shown as Uncertain near target with both percentages.
-- A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. (CB-43 · value)
+- A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. If dividing stops before that size, the result is Uncertain near target. (CB-43 · value)
 - The percentage shown for a zone comes from a least and a most no more than 0.5 percentage points apart. (CB-44 · value)
 - Zone results stay visible while a camera is adjusted.
 **Refusals and edge cases**
@@ -1862,7 +1862,6 @@ Covers: FR-17, FR-18, FR-22 (estimate lines in revisions and in the prototype fi
 - Manual accessory lines and labour lines can be added with a quantity, a unit and a rate.
 - Every line has an inclusion tick.
 - Equipment lines are grouped by type and model, so devices of different models are never counted under one name.
-- A cable route marked existing is listed and not priced as new. (CC-35 · reading)
 - The estimate states how many devices that need a cable have no route.
 - Excluding labour lowers the included total by the labour amount and keeps the entered rates and quantities.
 - A percentage line states its percentage and the categories it applies to, and shows its base and its amount.
@@ -5118,7 +5117,7 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 - A failed job is tried again after 1 minute, and the wait doubles after each failure up to 1 hour. (CH-02 · value)
 
 **Evidence to record**
-- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change is found made exactly once, and every reply is true.
+- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change reported as saved is found made exactly once, every change refused with "Updating, try again shortly" is found not made, and every change reported as possibly saved is found made once or not at all. The test sends each change once and repeats nothing itself.
 - Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
 
 Notes: Found by the [app review of 2026-12-23](../../research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
@@ -5477,7 +5476,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CH-03 | 12.2 | At least 10,000 common passwords of 12 characters or more | A longer list, or an online breach check | Shorter ones are refused by length already; an online check would call an outside service | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CH-04 | 12.2 | The shortest password stays 12 characters | 15 characters | Published summaries of NIST SP 800-63B revision 4 ask for 15 where a password is the only step; the NIST text could not be opened, and an administrator can already require two-step verification | Yes (Kevin, sprint change proposal, 2026-12-23) |
 
-**Readings of a source (164).**
+**Readings of a source (163).**
 
 *Epic 1: Install, sign in and manage people (29)*
 
@@ -5550,7 +5549,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CB-38 | 3.1 | Until field recording exists, the Installation view only sets the default basis | Hide the view switch until Epic 5 | UX 5.3 describes the switch as a change of emphasis, not of permission | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-39 | 3.3 | Approval state has five values: Approved, Changes requested, Bypassed, Awaiting decision, No review | Three values, without Changes requested and No review | FR-23 to FR-25 allow a request for changes and a design with no reviewer; the UX status table lists no approval family | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 
-*Epic 4: Design, estimate and issue (21)*
+*Epic 4: Design, estimate and issue (20)*
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -5560,7 +5559,6 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CC-08 | 4.4 | A camera whose template was edited shows that the template has changed and takes new values only when an Editor applies them | Ask on every template edit which cameras to update | FR-47 forbids silent change and speaks of explicitly applying changed values | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CC-09 | 4.4 | A result that needs a missing optical value shows as not assessed with the input named | Hide the result | FR-47 says incomplete templates must not silently become generic specifications | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CC-10 | 4.4 | A revision restore leaves templates unchanged; a restored camera holds the optical values recorded in the revision | Restore templates to their state at the revision | FR-47 says a template edit leaves saved revisions unchanged, so the revision carries the camera's own values | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
-| CC-35 | 4.5 | An existing cable is listed and not priced | Price every route | Equipment being kept is not bought again, and the prototype charged for cable already in place | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CC-11 | 4.6 | With a camera that has no bitrate, the storage and bandwidth totals read Incomplete with a count | Show a total of the known cameras with a footnote | FR-19 says missing data is never zero; same wording as the estimate's unpriced lines in the UX | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CC-12 | 4.6 | Bitrate, recording percentage and retention are design content: a revision holds them and a restore returns them | Treat them as project settings a restore leaves alone | FR-22 restores a prior design, and the capacity summary printed from a revision must match it | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CC-15 | 4.8 | A Viewer whose assignment was reassigned while their page was open has the decision refused, with their text kept | Accept it and label it as made after reassignment | FR-24 lets a Viewer decide only as the assignee | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |

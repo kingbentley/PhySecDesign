@@ -38,7 +38,8 @@ This proposal changes plans only. It adds two stories in Epic 12, writes the oth
 | Two tabs overwrite each other; an edit lost when the tab closes; a damaged draft stops saving | Already covered by stories 2.2 to 2.5 | Saving moves to the server |
 | Opening a project file replaces the design | Already covered by story 2.20 | An import creates a new project |
 | Uploaded files can be lost in a power cut on a self-hosted server | Story 2.26 | It runs experiment R12, which covered records only |
-| Estimate loses camera models, prices existing cable and is silent about missing cable | Story 4.5 | It replaces the estimate |
+| Estimate loses camera models and is silent about missing cable | Story 4.5 | It replaces the estimate |
+| Estimate prices existing cable as new | Already covered by stories 6.1 and 6.8 | They define existing and retained cable |
 | Printed labels collide; no camera aim in the schedule; the old product name on each page | Stories 4.15 and 4.16 | They replace the printed report |
 | A camera on two switches uses no port on either | Story 7.7 | It builds port claims |
 | No way to set a plan's scale from a known length | Story 2.8 (decision 2) | It builds plan alignment |
@@ -115,7 +116,7 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 - A failed job is tried again after 1 minute, and the wait doubles after each failure up to 1 hour. (CH-02)
 
 **Evidence to record**
-- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change is found made exactly once, and every reply is true.
+- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change reported as saved is found made exactly once, every change refused with "Updating, try again shortly" is found not made, and every change reported as possibly saved is found made once or not at all. The test sends each change once and repeats nothing itself.
 - Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
 
 Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
@@ -148,7 +149,7 @@ Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md
 
 ### 5.2 Choices
 
-New: CH-01 to CH-04, CB-43 to CB-49 and CC-35. Each is marked on its criterion in section 6 or above. CB-15 is replaced:
+New: CH-01 to CH-04 and CB-43 to CB-49. Each is marked on its criterion in section 6 or above. CB-15 is replaced:
 
 - **Old:** Target met and Shortfall are decided by bounding with edge cells, then one refinement at half spacing, then Uncertain near target.
 - **New:** Target met and Shortfall are decided by the least and the most the zone can achieve, dividing undecided parts until decided or within 0.1 points, then Uncertain near target.
@@ -183,10 +184,10 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 **with**
 
 > - A zone's result is calculated as two percentages: the least and the most the zone can achieve, given the cameras, walls and target height entered. A part of the zone counts towards the least only when all of it is shown to qualify, and is left out of the most only when none of it does. A square cut by the zone's edge counts for the part inside the zone. (CB-15)
-> - Target met is shown only when the least reaches the target, and Shortfall only when the most is below it.
-> - While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other.
+> - Target met is shown only when the least reaches the target, and Shortfall only when the most is below it. A target of 100% has its own rule below.
+> - While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other. For a target of 100%, dividing goes on down to squares 1 mm across.
 > - If the result is still undecided, it is shown as Uncertain near target with both percentages.
-> - A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. (CB-43)
+> - A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. If dividing stops before that size, the result is Uncertain near target. (CB-43)
 > - The percentage shown for a zone comes from a least and a most no more than 0.5 percentage points apart. (CB-44)
 
 **Story 2.13 (part id 2.8b): replace**
@@ -300,7 +301,6 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 **Story 4.5 (part id 4.4): add after** "Every line has an inclusion tick."
 
 > - Equipment lines are grouped by type and model, so devices of different models are never counted under one name.
-> - A cable route marked existing is listed and not priced as new. (CC-35)
 > - The estimate states how many devices that need a cable have no route.
 
 **Story 4.15 (part id 4.10a): add after** "Every device identifier on a plan sheet matches its row in the equipment schedule."
@@ -329,7 +329,8 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 
 ## 8. Applied on 2026-12-23
 
-- `epics.md` reassembled from the parts: 12 epics, 179 stories, 2,508 criteria, no problems, no story renumbered.
+- `epics.md` reassembled from the parts: 12 epics, 179 stories, 2,507 criteria, no problems, no story renumbered.
 - `sprint-status.yaml` regenerated: Epic 12, its two stories and its retrospective added; the other 199 entries unchanged.
 - `architecture.md` 3.5 and `AGENTS.md` updated.
+- Corrected the same day in the review of pull request 40: the rule for a 100% target and story 12.1's test were made exact, and a criterion on existing cable was removed from story 4.5 because stories 6.1 and 6.8 already cover it.
 - Not done: anything in Jira, any change under `site-studio/`, and the merge of `main` into `develop`.

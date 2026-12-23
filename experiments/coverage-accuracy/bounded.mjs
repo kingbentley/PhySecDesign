@@ -1,7 +1,8 @@
 // A way of measuring a zone that states how sure it is. In the app's model every edge that matters
 // is a straight line on the floor (the sides of a view, a detail level, the outline of a shadow)
 // or the range circle. So a square of the grid, cut to the zone, can be PROVED to qualify, or proved
-// not to, from its corners alone. Only squares that are neither are split into four.
+// not to: inside a view when all its corners are, clear of a shadow when one edge of the shadow has
+// the whole square on its far side. Only squares that are neither are split into four.
 // The result is a lower and an upper percentage that the model's true value cannot lie outside.
 const RAD = Math.PI / 180;
 export const PX_PER_M = { detect: 25, observe: 63, recognize: 125, identify: 250 };

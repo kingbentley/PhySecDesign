@@ -26,7 +26,7 @@ The app tests one point in each 0.75 m square and gives the whole square that an
 Every edge that matters in this model is a straight line on the floor: the sides of the view, the distance at which a detail level ends, and the outline of a shadow. Only the range limit is a circle. Two things follow.
 
 - **The exact answer can be calculated.** `reference.py` builds each view and shadow as polygons with the GEOS geometry library, in Python, without using the app's code. It matches 20 answers worked out by hand to 13 decimal places. A second calculation in the same file crosses 3D sight lines with walls by brute force; over 1,520 layouts the two differ by at most 0.21 points, which is the coarseness of the second one.
-- **A square can be proved, not sampled.** If every corner of a square is inside a view and clear of its shadows, the whole square is. `bounded.mjs` settles squares this way, starting at 1 m or finer, and splits only the ones it cannot settle. It returns the least and the most the zone can achieve.
+- **A square can be proved, not sampled.** A view has no inward corners, so a square whose corners are all inside it lies wholly inside it. Clear corners do not show that a square is clear of a shadow, since a narrow one can cross its middle; it is clear only when one straight edge of the shadow has the whole square on its far side. `bounded.mjs` settles squares this way, starting at 1 m or finer, and splits only the ones it cannot settle. It returns the least and the most the zone can achieve.
 
 The layouts in `make-cases.mjs` are 20 hand-worked cases and 1,500 generated ones: entrances, rooms, halls, outdoor areas, awkward ones (thin, L-shaped, notched and triangular zones, walls through the zone, walls almost as tall as the camera), and cameras mounted from 2 mm to 30 cm off a wall or building. Plans are turned to random angles, as they are when laid over a map.
 
@@ -43,6 +43,8 @@ Share of partly covered zones more than 2 points out, with the largest error in 
 | Area of the outlines drawn on the map, 0.75 m | 8.1% (11.9) | 1.1% (2.3) | 0% (1.0) | 0% (0.9) | 2.7% (3.6) | 0% (1.8) | 1.6% |
 | Area of the outlines, 0.25 m | 0% (0.8) | 0% (0.3) | 0% (0.2) | 0% (0.1) | 0% (1.0) | 0% (0.9) | 0% |
 | **Bounded, limits 1 point apart** | **0% (0.4)** | **0% (0.3)** | **0% (0.3)** | **0% (0.0)** | **0% (0.4)** | **0% (0.4)** | **0%** |
+
+In the 0.25 m rows, 3 outdoor zones ran at up to 0.264 m, because the app stops at 20,000 squares.
 
 The bounded method stops when its limits are close enough, so its small error is by design. What had to be shown is that the limits are true: the exact answer was inside them in all 1,520 layouts.
 
@@ -96,9 +98,9 @@ The first run after starting took 40 to 138 ms for the verdicts. The new method 
 
 The whole-floor percentage from the app's grid at 1 m was inside the proved limits on all three floors, so the floor total does not need the new method. Proving it to 1 point took 0.6 to 2.9 s, against 0.04 to 0.13 s for the grid.
 
-## Proposed changes, for Kevin to decide
+## Proposed changes
 
-None of these has been applied to the epics.
+Kevin approved these on 2026-12-23 through the [sprint change proposal](../../_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-23-fixes-from-review.md), and they are in the epics. The text below is the study's proposal, kept as written; `epics.md` has the wording in force.
 
 **Story 2.13.** Replace the four criteria from "Target met is shown only when" to "with both percentages" with:
 

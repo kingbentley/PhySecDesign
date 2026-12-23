@@ -131,7 +131,6 @@ Covers: FR-17, FR-18, FR-22 (estimate lines in revisions and in the prototype fi
 - Manual accessory lines and labour lines can be added with a quantity, a unit and a rate.
 - Every line has an inclusion tick.
 - Equipment lines are grouped by type and model, so devices of different models are never counted under one name.
-- A cable route marked existing is listed and not priced as new. (CC-35)
 - The estimate states how many devices that need a cable have no route.
 - Excluding labour lowers the included total by the labour amount and keeps the entered rates and quantities.
 - A percentage line states its percentage and the categories it applies to, and shows its base and its amount.

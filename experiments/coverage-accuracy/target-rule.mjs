@@ -31,7 +31,8 @@ function rules(c) {
   // met when at least 99.9% is proved and nothing, down to 1 mm squares, is proved to fail.
   const proposed = t => {
     const m = measure(c.zone, models, { done: (low, high) => verdict(low, high, t) !== 'uncertain' || (t < 100 && high - low <= 0.1) });
-    return t >= 100 && m.low >= 99.9 && m.high >= 100 - 1e-6 ? 'met' : verdict(m.low, m.high, t);
+    const finished = m.smallest <= 1e-3; // false when the limit on squares stopped it first
+    return t >= 100 && finished && m.low >= 99.9 && m.high >= 100 - 1e-6 ? 'met' : verdict(m.low, m.high, t);
   };
   return {
     'App today: grid at 0.75 m': t => verdict(coarse, coarse, t),
@@ -68,7 +69,7 @@ if (!isMainThread) {
   const parts = availableParallelism();
   const tallies = await Promise.all(Array.from({ length: parts }, (_, part) => new Promise((resolve, reject) => new Worker(new URL(import.meta.url), { workerData: { part, parts } }).once('message', resolve).once('error', reject))));
   for (const set of Object.keys(sets)) {
-    const names = Object.keys(tallies[0][set]), sum = (name, k) => tallies.reduce((s, t) => s + (t[set]?.[name][k] ?? 0), 0), kinds = ['right', 'false met', 'false short', 'uncertain'];
+    const names = [...new Set(tallies.flatMap(t => Object.keys(t[set] ?? {})))], sum = (name, k) => tallies.reduce((s, t) => s + (t[set]?.[name]?.[k] ?? 0), 0), kinds = ['right', 'false met', 'false short', 'uncertain'];
     console.log(`\n${set}: ${kinds.reduce((s, k) => s + sum(names[0], k), 0)} verdicts`);
     console.log(''.padEnd(36), ...kinds.map(k => k.padStart(16)));
     for (const name of names) { const n = kinds.map(k => sum(name, k)), all = n.reduce((a, b) => a + b); console.log(name.padEnd(36), ...n.map(v => `${(100 * v / all).toFixed(1)}% (${v})`.padStart(16))); }

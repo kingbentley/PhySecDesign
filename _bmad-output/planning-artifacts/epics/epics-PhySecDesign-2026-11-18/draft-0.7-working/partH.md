@@ -31,7 +31,7 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 - A failed job is tried again after 1 minute, and the wait doubles after each failure up to 1 hour. (CH-02)
 
 **Evidence to record**
-- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change is found made exactly once, and every reply is true.
+- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change reported as saved is found made exactly once, every change refused with "Updating, try again shortly" is found not made, and every change reported as possibly saved is found made once or not at all. The test sends each change once and repeats nothing itself.
 - Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
 
 Notes: Found by the [app review of 2026-12-23](../../research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2a).
