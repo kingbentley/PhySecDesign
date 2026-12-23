@@ -145,7 +145,7 @@ describe("an administrator ends a person's token", { timeout: 120_000 }, () => {
       expect(answered, name).toMatchObject({ id: tokenId, name, kind: "draft", reach: "all", state: "revoked", reason: "administrator" });
       expect(entries.map((entry) => entry.kind)).toEqual(["token_revoked"]);
       expect(entries[0]).toMatchObject({ actor: actorOf(admin), subject: subjectOf(who) });
-      expect(entries[0]!.detail).toEqual({ name, reason: "administrator", viaAdministration: true });
+      expect(entries[0]!.detail).toEqual({ tokenId, name, reason: "administrator", viaAdministration: true });
       expect(marksOf(entries[0]!)).toEqual(["administrative"]);
       expect(describeEntry(entries[0]!, (iso) => iso).detail).toBe(`Account: ${who.name} (${who.email}). "${name}". Revoked by an administrator.`);
       expect((await rows(world))[tokenId]).toMatchObject({ has_hash: 0, ended_reason: "administrator", ended_at: Date.parse(entries[0]!.at) });

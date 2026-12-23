@@ -184,7 +184,6 @@ export const SETTINGS_MESSAGES = {
     mcpAddress: 'MCP endpoint address',
     copyAddress: 'Copy address',
     copied: 'Copied.',
-    // Not in wording.md, whose sentence speaks of the token: a question for the product owner (build 11).
     copyFailed: 'Could not copy. Select the address and copy it yourself.',
     offHeading: 'Turn off agent access?',
     offText: 'Every token stops working at once. Tokens are kept: turning it on again brings back those that have not expired or been revoked.',

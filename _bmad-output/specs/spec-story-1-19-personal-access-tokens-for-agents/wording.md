@@ -54,7 +54,7 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | None chosen | Choose at least one project. |
 | More than 200 chosen | Choose at most 200 projects. |
 | Expires label; hint | Expires after this many days; At most ‹max› days. It would expire on ‹date and time›. With a longest lifetime of 1: At most 1 day. (approved 2026-12-22; build 12) |
-| Days not valid (page and server) | Enter a whole number of days from 1 to ‹max›. |
+| Days not valid (the page's own check; the server's refusal is `token_expiry`, below) | Enter a whole number of days from 1 to ‹max›. |
 | Password label; hint (D-2) | Your current password; A token keeps working after you sign out, so we check that it is you. |
 | Password empty (approved 2026-12-22) | Enter your current password. |
 | Projects field refused by the server (approved 2026-12-22) | Choose at least one project. |
@@ -160,7 +160,7 @@ Change sentences:
 | `agent_access_needs_https` | 409 | Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed. | 5 |
 | `agent_access_off` | 403 | Agent access is off on this installation. An administrator can turn it on in Settings. | 3 |
 | `token_not_accepted` | 401 | This access token is not accepted. | 5 |
-| `needs_a_person` | 403 | This needs a person. The token's owner can do it in Site Survey Design. | 5 |
+| `needs_a_person` | 403 | This needs a person. Someone with the right access can do it in Site Survey Design. | 5, changed by the whole-story review's fixes (ruling of 2026-12-22) |
 | `token_read_only` | 403 | This access token can only read. Nothing was changed. | 5 |
 | `too_many_requests` | 429 | Too many requests with access tokens. Wait before trying again. | 7 |
 | `operation_from_future` | 400 | Operation identifier from the future: the time in operationId is more than 5 minutes ahead of this server's clock. Nothing was changed. | 8 |
@@ -192,9 +192,9 @@ Change sentences:
 
 Not shown in the app. A short section, "Access tokens", says: how to turn agent access on, that a token goes in the `Authorization: Bearer` header only, that a sign-in proxy must not send its own bearer header on, the form of `operationId`, the limits, the refusal codes, and the `TRUSTED_PROXIES` value for a self-hosted server, with the warning that it must name proxies only.
 
-### Three more README texts (approved by the product owner, 2026-12-22, "Yes to both"; not written yet)
+### Three more README texts (approved by the product owner, 2026-12-22, "Yes to both"; written with the whole-story review's fixes)
 
-To be written in `site-studio/README.md` with the whole-story review's fixes, exactly as here.
+In `site-studio/README.md`, exactly as here.
 
 1. In "When the only administrator is locked out":
 

@@ -348,7 +348,7 @@ export class Gate {
    * though the row was found by it.
    */
   private foundToken(hash: string | null, at: number): FoundToken | null {
-    if (!this.agentAccess.group().enabled) throw new OperationRefusal("agent_access_off");
+    if (!this.agentAccess.enabled()) throw new OperationRefusal("agent_access_off");
     const token = hash === null ? null : this.tokens().presented(hash, at);
     const owner = token === null ? null : this.tokenOwner(token.accountId);
     if (hash === null || token === null || !accessTokenHashesEqual(token.hash, hash) || owner === null || !owner.active) return null;

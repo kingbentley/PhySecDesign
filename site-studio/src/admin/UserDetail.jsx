@@ -114,9 +114,9 @@ function landedCheck(change, person, extra) {
 }
 
 /**
- * A section's line (`{ message, readAgain, field, notice }`), beside its control; Read again after
+ * A section's line (`{ message, readAgain, field, notice, noAnswer }`), beside its control; Read again after
  * `user_changed`, after a Revoke without an answer, and kept when that reading fails; `notice` for a
- * line that refuses nothing (the unchanged email). `id` lets a field it names be described by it.
+ * line that refuses nothing (the unchanged email); `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
  */
 function Line({ line, lineRef, id, onReadAgain }) {
   if (!line) return null;
@@ -401,9 +401,12 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       else if (outcome.kind === 'accountChanged') message = notSaved(REFUSALS.account_changed.message);
       else if (outcome.kind === 'notFound') message = outcome.message;
       else if (outcome.kind === 'signedOut') message = lost;
-      // A read that failed to load can be tried again: the line keeps the Read again it had.
+      // A read that failed to load can be tried again: the line keeps the Read again it had. In place of the no-answer
+      // line, any line keeps its mark too, so that a later read that finds the change landed clears it.
       const again = message === TEXT.loadFailed;
-      if (message && section && !keepLine) setLines((current) => ({ ...current, [section]: { message, readAgain: again && current[section]?.readAgain } }));
+      if (message && section && !keepLine) {
+        setLines((current) => ({ ...current, [section]: { message, readAgain: again && current[section]?.readAgain, noAnswer: current[section]?.noAnswer } }));
+      }
       return null;
     }
     if (outcome.kind === 'notFound') setView({ state: 'notFound', message: outcome.message });

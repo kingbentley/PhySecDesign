@@ -39,13 +39,22 @@ export class AgentAccessStore {
     storage.sql.exec(SCHEMA);
   }
 
+  /** Whether agents may connect, read from this store's row alone, so that the gate can ask before set-up, when there is no public address yet. */
+  enabled(): boolean {
+    return this.values().enabled;
+  }
+
   /** The group as stored, or as it is with no row, with the addresses as they are now. Writes nothing. */
   group(): AgentAccessGroup {
+    return { ...this.values(), ...agentAddresses(this.settings.publicAddress(), SERVED_ROUTE_LIST) };
+  }
+
+  /** The row's values, or the defaults with no row. */
+  private values(): Pick<AgentAccessGroup, "version" | "enabled" | "maxDays"> {
     const saved = this.storage.sql
       .exec<{ version: number; enabled: number; max_days: number }>(`SELECT version, enabled, max_days FROM ${AGENT_ACCESS_TABLE} WHERE id = 1`)
       .toArray()[0];
-    const values = saved ? { version: saved.version, enabled: saved.enabled === 1, maxDays: saved.max_days } : { version: 1, ...DEFAULT_AGENT_ACCESS };
-    return { ...values, ...agentAddresses(this.settings.publicAddress(), SERVED_ROUTE_LIST) };
+    return saved ? { version: saved.version, enabled: saved.enabled === 1, maxDays: saved.max_days } : { version: 1, ...DEFAULT_AGENT_ACCESS };
   }
 
   /**

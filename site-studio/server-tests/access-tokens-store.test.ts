@@ -575,7 +575,7 @@ describe("making a token", { timeout: 120_000 }, () => {
         subject: null,
         project: null,
         networkAddress: null,
-        detail: { name, tokenKind: kind, projects: all ? "all" : ["Annex", "Harbour depot"], expiresAt: made.entry.expiresAt },
+        detail: { tokenId: made.entry.id, name, tokenKind: kind, projects: all ? "all" : ["Annex", "Harbour depot"], expiresAt: made.entry.expiresAt },
       });
       expect(words(entry)).toEqual({
         who: "Sam Standard",
@@ -1150,7 +1150,7 @@ describe("revoking a token", { timeout: 120_000 }, () => {
       actor: { kind: "account", id: sam.accountId, name: sam.name, email: sam.email, via: null },
       subject: { id: sam.accountId, name: sam.name, email: sam.email },
     });
-    expect(last.detail).toEqual({ name: entry.name, reason: "owner" });
+    expect(last.detail).toEqual({ tokenId: entry.id, name: entry.name, reason: "owner" });
     expect(words(last)).toEqual({ who: "Sam Standard", what: "Access token revoked", detail: `Account: Sam Standard (sam@acme.test). "${entry.name}".` });
     expect(marksOf(last)).toEqual([]);
 
@@ -1203,7 +1203,7 @@ describe("revoking a token", { timeout: 120_000 }, () => {
       actor: { kind: "installation", id: null, name: null, email: null, via: null },
       subject: { id: sam.accountId, name: sam.name, email: sam.email },
     });
-    expect(last.detail).toEqual({ name: entry.name, expiresAt: iso });
+    expect(last.detail).toEqual({ tokenId: entry.id, name: entry.name, expiresAt: iso });
     expect(Date.parse(last.at), "the time it was written").toBeGreaterThan(expiresAt);
     expect(words(last)).toEqual({
       who: "This installation",
@@ -1288,13 +1288,35 @@ describe("the log", { timeout: 60_000 }, () => {
     expect(tried).toEqual(["written", "refused", "refused"]);
   });
 
-  it("The read finds a person's token entries by the group and the person", async () => {
+  it("An entry written before the token's id was stored reads back as its kind, for each of the four", async () => {
+    const { sam, installed } = await people("log-without-id");
+    const time = "2026-12-19T10:00:00.000Z";
+    const before = [
+      { kind: "token_created", detail: { name: "A", tokenKind: "read", projects: "all", expiresAt: time } },
+      { kind: "token_revoked", detail: { name: "A", reason: "owner" } },
+      { kind: "token_expired", detail: { name: "A", expiresAt: time } },
+      { kind: "token_shortened", detail: { name: "A", from: time, to: time, viaAdministration: true } },
+    ] as const;
+    await runInDurableObject(installed.stub, (instance: Installation) => {
+      const actor = { kind: "account" as const, id: sam.accountId, name: sam.name, email: sam.email, via: null };
+      for (const { kind, detail } of before) instance.activityLog.append({ kind, actor, detail }, Date.now());
+    });
+    expect((await entries(installed)).map(({ kind, detail }) => ({ kind, detail }))).toEqual(before);
+  });
+
+  it("The read finds a person's token entries by the group and the person; two tokens of one name are told apart by the id in the reply's detail", async () => {
     const { admin, sam, installed } = await people("log-filter");
     const { entry } = await createOk(sam);
+    const twin = (await createOk(sam)).entry;
+    expect(twin.name).toBe(entry.name);
     await revoke(sam, entry.id);
     const response = await get(installed.env, `${ROUTES.activity.path}?group=access_tokens&person=${sam.accountId}`, { cookies: admin.cookies });
     expect(response.status).toBe(200);
-    expect(((await response.json()) as { entries: ActivityEntry[] }).entries.map((item) => item.kind)).toEqual(["token_revoked", "token_created"]);
+    expect(((await response.json()) as { entries: ActivityEntry[] }).entries.map((item) => [item.kind, (item.detail as { tokenId?: string }).tokenId])).toEqual([
+      ["token_revoked", entry.id],
+      ["token_created", twin.id],
+      ["token_created", entry.id],
+    ]);
   });
 });
 

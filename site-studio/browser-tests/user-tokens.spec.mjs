@@ -239,7 +239,7 @@ test("Rows 'One's own detail' (builds 12 and 12b): without tokens the section sa
   const admin = await person(playwright, testInfo, "own", "Ona Own", "administrator");
   await openDetail(page, origin, admin, admin);
   await expect(section(page).locator("p")).toHaveText([OWN_NONE]);
-  await makeToken(origin, admin, "My own agent");
+  const { id } = await makeToken(origin, admin, "My own agent");
   await page.reload();
   await expect(section(page).getByRole("region", { name: "Your access tokens", exact: true })).toBeVisible();
   await expect(section(page).getByRole("region", { name: "Their access tokens", exact: true })).toHaveCount(0);
@@ -255,7 +255,7 @@ test("Rows 'One's own detail' (builds 12 and 12b): without tokens the section sa
   await expect(row(page, "My own agent").getByText(BY_ADMINISTRATOR)).toBeVisible();
   const activity = await (await admin.api.get(`${origin}/api/v1/activity?person=${admin.id}`, { headers: APP })).json();
   const ended = activity.entries.find((item) => item.kind === "token_revoked");
-  expect(ended?.detail).toEqual({ name: "My own agent", reason: "administrator", viaAdministration: true });
+  expect(ended?.detail).toEqual({ tokenId: id, name: "My own agent", reason: "administrator", viaAdministration: true });
 });
 
 test("Row 'Two tokens of one name' (build 12b): each question says when its own token was made, Keep it goes back to that token's Revoke, and the one confirmed is the one sent", async ({ page, playwright }, testInfo) => {
@@ -470,6 +470,45 @@ test("Revoke, no answer, Read again fails: its line keeps Read again, with focus
   await expect(readAgain(page)).toHaveCount(0);
   await expect(line(page)).toBeFocused();
 });
+
+for (const [what, answer] of [
+  ["fails", (route) => route.abort("failed")],
+  ["is refused", (route) => route.fulfill({ status: 404, json: { error: { code: "account_not_found", message: "The page has its own text." } } })],
+]) {
+  test(`Revoke, no answer, landed, then a Read again that ${what}, then Save name: the read it makes first takes that line away too, and the token shows Revoked`, async ({ page, playwright }, testInfo) => {
+    const { origin } = server(testInfo);
+    const label = what === "fails" ? "marked" : "refused";
+    const admin = await person(playwright, testInfo, label, "Mara Marks", "administrator");
+    const owner = await person(playwright, testInfo, `${label}owner`, "Milo Owner");
+    await makeToken(origin, owner, "Landed");
+    await openDetail(page, origin, admin, owner);
+    await page.route(revokePost, async (route) => {
+      await route.fetch();
+      return route.abort("connectionreset");
+    });
+    await page.route(detailRead, (route) => route.abort("failed"));
+    await revoke(page, "Landed");
+    await expect(line(page)).toHaveText(NO_ANSWER);
+    await settled(page);
+    await page.unroute(detailRead);
+    await page.route(detailRead, answer);
+    await readAgain(page).click();
+    await expect(line(page)).not.toHaveText(NO_ANSWER);
+    await settled(page);
+    await page.unroute(detailRead);
+
+    // The first press reads the person, as after any change without an answer; the next one saves.
+    const saveName = detail(page).getByRole("button", { name: "Save name", exact: true });
+    await section(page, "Name").getByRole("textbox").fill("Milo Renamed");
+    await saveName.click();
+    await expect(section(page, "Name").getByRole("alert")).toHaveText(READ_FIRST);
+    await expect(state(page, "Landed")).toHaveText("Revoked");
+    await expect(line(page), "the line of the read that failed").toHaveCount(0);
+    await saveName.click();
+    await expect(page.getByRole("heading", { name: "Milo Renamed", exact: true, level: 2 })).toBeVisible();
+    await expect(detail(page).getByRole("alert")).toHaveCount(0);
+  });
+}
 
 test("Revoke, no answer, landed, with focus on Read again as the read after it answers: the line goes and focus moves to the heading", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);

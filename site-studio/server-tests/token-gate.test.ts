@@ -19,9 +19,11 @@ import {
   gateAdministrator,
   gateInputFor,
   insertMembership,
+  installationFor,
   ORIGIN,
   post,
   projectCreatedBy,
+  SESSION_PATH,
   signedIn,
   signOut,
   wholeReply,
@@ -356,6 +358,19 @@ describe("Which tokens are accepted", { timeout: 120_000 }, () => {
   it("Never saved: agent access is off", async () => {
     const admin = await gateAdministrator("token-gate:never-saved");
     expect(await lists(admin, await tokenOf(admin))).toBe("agent_access_off");
+  });
+
+  it("Before set-up: agent_access_off for a well-formed and a malformed token; without one, signed out; the public session read answers all the same", async () => {
+    const installed = installationFor("token-gate:before-set-up");
+    const create = { body: { accountId: crypto.randomUUID(), name: "Head office" } };
+    for (const authorization of [bearer({ token: newAccessToken() }), "Bearer something"]) {
+      expect(await codeOf(send(installed, ROUTES.projects.path, { authorization })), "the list").toBe("agent_access_off");
+      expect(await codeOf(send(installed, ROUTES.projectCreate.path, { authorization, ...create })), "the project create").toBe("agent_access_off");
+      expect(await codeOf(send(installed, SESSION_PATH, { authorization })), "the session read").toBe("ok");
+    }
+    expect(await codeOf(send(installed, ROUTES.projects.path))).toBe("not_signed_in");
+    expect(await codeOf(send(installed, ROUTES.projectCreate.path, { fromApp: true, ...create }))).toBe("not_signed_in");
+    expect(await codeOf(send(installed, SESSION_PATH))).toBe("ok");
   });
 
   it("Expiry: works one millisecond before, refused at the time, by both decisions", async () => {
@@ -753,7 +768,7 @@ describe("The refusals", () => {
         message: "Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed.",
       },
       token_not_accepted: { status: 401, message: "This access token is not accepted." },
-      needs_a_person: { status: 403, message: "This needs a person. The token's owner can do it in Site Survey Design." },
+      needs_a_person: { status: 403, message: "This needs a person. Someone with the right access can do it in Site Survey Design." },
       token_read_only: { status: 403, message: "This access token can only read. Nothing was changed." },
     });
   });

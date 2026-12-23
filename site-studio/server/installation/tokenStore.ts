@@ -47,7 +47,7 @@ import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoSt
 //   reason, called by its owner's or an administrator's revoke, a deactivation, a used reset link and a used
 //   administrator recovery code (D-3); `lowerMaximum` shortens or ends what a lower longest lifetime no longer
 //   allows; `expire` is the job's, for the others (tokenJob.ts), which also deletes a row 30 days after its end.
-//   Each writes one entry for each token.
+//   Each writes one entry for each token, which holds its id, since a person's tokens may share a name.
 // - The gate (gate.ts) accepts a token, and decides alone what it may do (build 5): this store finds it by its hash,
 //   names its chosen projects and writes its last use, at most once a minute.
 // - A project counts as the person's only by a stored membership with a role, for an administrator too (CG-10).
@@ -328,6 +328,7 @@ export class TokenStore {
           kind: "token_created",
           actor: { kind: "account", id: accountId, name: actor.name, email: account.email, via: actor.via },
           detail: {
+            tokenId: row.id,
             name: row.name,
             tokenKind: input.kind,
             projects: projects === "all" ? "all" : chosen.map((project) => project.name),
@@ -384,7 +385,7 @@ export class TokenStore {
     for (const row of rows) {
       if (this.recordExpired(row, at)) continue;
       this.writeEnd(row.id, at, reason);
-      const detail = { name: row.name, reason, ...(ADMINISTRATORS_REASONS.includes(reason) ? { viaAdministration: true as const } : {}) };
+      const detail = { tokenId: row.id, name: row.name, reason, ...(ADMINISTRATORS_REASONS.includes(reason) ? { viaAdministration: true as const } : {}) };
       this.activityLog.append({ kind: "token_revoked", actor, subject: this.subjectOf(row), detail }, at);
     }
   }
@@ -407,11 +408,11 @@ export class TokenStore {
       const entry = { actor: acting, subject: this.subjectOf(row) };
       if (lowered <= at) {
         this.writeEnd(row.id, at, EXPIRED);
-        const detail = { name: row.name, expiresAt: isoTime(at), maximumLowered: true, viaAdministration: true };
+        const detail = { tokenId: row.id, name: row.name, expiresAt: isoTime(at), maximumLowered: true, viaAdministration: true };
         this.activityLog.append({ ...entry, kind: "token_expired", detail }, at);
         counts.expired += 1;
       } else {
-        const detail = { name: row.name, from: isoTime(row.expires_at), to: isoTime(expiresAt), viaAdministration: true };
+        const detail = { tokenId: row.id, name: row.name, from: isoTime(row.expires_at), to: isoTime(expiresAt), viaAdministration: true };
         this.activityLog.append({ ...entry, kind: "token_shortened", detail }, at);
         counts.shortened += 1;
       }
@@ -474,7 +475,7 @@ export class TokenStore {
   private recordExpired(row: TokenRow, at: number): boolean {
     if (row.expires_at > at) return false;
     this.writeEnd(row.id, row.expires_at, EXPIRED);
-    const detail = { name: row.name, expiresAt: isoTime(row.expires_at) };
+    const detail = { tokenId: row.id, name: row.name, expiresAt: isoTime(row.expires_at) };
     this.activityLog.append({ kind: "token_expired", actor: { kind: "installation" }, subject: this.subjectOf(row), detail }, at);
     return true;
   }

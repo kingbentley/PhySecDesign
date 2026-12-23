@@ -36,7 +36,7 @@ import { emailSenderValue, emailServiceField, smtpEncryptionField, smtpServerVal
 // - ACTIVITY_KINDS: the 31 kinds of `wording.md`, story 1.15's two settings kinds (D-11) and story
 //   1.17's emailed reset link, owner's notice not sent and message limit (D-15); each has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
 //   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
-//   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
+//   choices and flags, a setting's value as the save stored it (story 1.15's D-11), and an access token's id.
 // - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
 //   eighth, Settings (D-11); story 1.19's ninth, Access tokens (D-18), with its four kinds.
 // - FAILURE_REASONS: the reasons a failure entry counts (D-3, D-12), by event.
@@ -213,6 +213,7 @@ const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const time = z.iso.datetime();
 const installationRoleValue = z.enum(INSTALLATION_ROLES);
 const memberRoleValue = z.enum(MEMBERSHIP_ROLES);
+const tokenIdText = z.string().max(100);
 /** D-7: set on an entry made through an administrator-only route. */
 const viaAdministration = z.literal(true).optional();
 
@@ -276,7 +277,7 @@ const EMAIL_LIMIT_WORDS = {
 export type EmailLimit = keyof typeof EMAIL_LIMIT_WORDS;
 const EMAIL_LIMITS = Object.keys(EMAIL_LIMIT_WORDS) as [EmailLimit, ...EmailLimit[]];
 
-/** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */
+/** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words, but for an access token's id, which is shown nowhere. */
 export const ACTIVITY_DETAILS = {
   signed_in: z.object({ method: z.enum(["password", "password_and_code", "password_and_recovery_code"]) }).strict(),
   signed_out: none,
@@ -346,18 +347,21 @@ export const ACTIVITY_DETAILS = {
   admin_recovery_used: z.object({ twoStepReset: z.boolean(), resetLinkCancelled: z.literal(true).optional() }).strict(),
   setting_changed: settingChanged,
   setting_secret_changed: settingSecretChanged,
-  // Story 1.19 (D-18): the token by its name, never a part of it. `projects` are the chosen ones' names.
+  // Story 1.19 (D-18): the token by its id and name, never a part of it. The id tells apart two tokens of one name,
+  // as `via` names an agent's; entries written before it was stored have none and read as before.
+  // `projects` are the chosen ones' names.
   token_created: z
     .object({
+      tokenId: tokenIdText.optional(),
       name: nameText,
       tokenKind: z.enum(ACCESS_TOKEN_KINDS),
       projects: z.union([z.literal("all"), z.array(z.string().max(ACCESS_TOKEN_PROJECT_NAME_BOUND)).min(1).max(ACCESS_TOKEN_PROJECTS_MAX)]),
       expiresAt: time,
     })
     .strict(),
-  token_revoked: z.object({ name: nameText, reason: z.enum(ACCESS_TOKEN_REVOKED_REASONS), viaAdministration }).strict(),
-  token_expired: z.object({ name: nameText, expiresAt: time, maximumLowered: z.literal(true).optional(), viaAdministration }).strict(),
-  token_shortened: z.object({ name: nameText, from: time, to: time, viaAdministration }).strict(),
+  token_revoked: z.object({ tokenId: tokenIdText.optional(), name: nameText, reason: z.enum(ACCESS_TOKEN_REVOKED_REASONS), viaAdministration }).strict(),
+  token_expired: z.object({ tokenId: tokenIdText.optional(), name: nameText, expiresAt: time, maximumLowered: z.literal(true).optional(), viaAdministration }).strict(),
+  token_shortened: z.object({ tokenId: tokenIdText.optional(), name: nameText, from: time, to: time, viaAdministration }).strict(),
 } as const satisfies Record<ActivityKind, z.ZodType>;
 
 export type ActivityDetails = { [K in ActivityKind]: z.infer<(typeof ACTIVITY_DETAILS)[K]> };
@@ -376,7 +380,7 @@ export const UNKNOWN_ACTOR_KIND = "unknown";
  * The access token an agent's entry was made with (story 1.19, D-19): its id and its name at the time. The log
  * parses its stored text (`viaText` in actor.ts) with it, and answers null for a text it refuses.
  */
-export const activityVia = z.object({ tokenId: z.string().max(100), tokenName: z.string().max(ACCESS_TOKEN_NAME_BOUND) }).strict();
+export const activityVia = z.object({ tokenId: tokenIdText, tokenName: z.string().max(ACCESS_TOKEN_NAME_BOUND) }).strict();
 
 export const activityActor = z
   .object({

@@ -222,6 +222,27 @@ describe("The matrix", { timeout: 180_000 }, () => {
     expect(await answerOf(from(HERE, installed, LIST, { authorization: unknown })), "a known address has its own").toBe("token_not_accepted");
   });
 
+  it("Self-hosted, the connection's own address counts, whatever the headers say, and behind a listed proxy the forwarded one: one count each", async () => {
+    const { installed } = await worldOf("self-hosted-address");
+    const env = { ...installed.env, TRUSTED_PROXIES: "203.0.113.9" };
+    const authorization = bearer({ token: newAccessToken() });
+    // `cf.clientIp` as workerd gives it; the headers are what the sender, or the proxy, wrote.
+    const arriving = (clientIp: string, headers: Record<string, string>) => {
+      const request = new Request(ORIGIN + LIST, { headers: { authorization, ...headers } });
+      Object.defineProperty(request, "cf", { value: { clientIp } });
+      return answerOf(handleRequest(request, env));
+    };
+    const forged = (n: number) => ({ "cf-connecting-ip": `198.51.100.${n}`, "x-forwarded-for": `198.51.100.${n + 100}` });
+    const answers: string[] = [];
+    for (let sent = 0; sent < 20; sent += 1) answers.push(await arriving(`${HERE}:${4000 + sent}`, forged(sent)));
+    expect(tally(answers), "20 from one connection's address, each with other headers").toEqual({ token_not_accepted: 20 });
+    expect(codeAlone(await arriving(`${HERE}:5000`, forged(50))), "the 21st").toBe("too_many_requests");
+    expect(codeAlone(await arriving("203.0.113.9:4000", { "cf-connecting-ip": "198.51.100.51", "x-forwarded-for": `198.51.100.52, ${HERE}` })), "the same client through the listed proxy").toBe("too_many_requests");
+    const other = { "cf-connecting-ip": HERE, "x-forwarded-for": HERE };
+    expect(await arriving(`${THERE}:4000`, other), "another address that names the first in its headers").toBe("token_not_accepted");
+    expect(await arriving("203.0.113.9:4000", { ...other, "x-forwarded-for": `${HERE}, ${THERE}` }), "and through the proxy").toBe("token_not_accepted");
+  });
+
   it("10,001 addresses, one refused each: the oldest is forgotten; memory stays bounded", () => {
     const rates = new TokenRates();
     const t = 1_000_000;
