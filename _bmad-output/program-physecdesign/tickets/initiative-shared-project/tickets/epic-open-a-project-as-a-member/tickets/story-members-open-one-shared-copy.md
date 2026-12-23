@@ -1,5 +1,6 @@
 ---
 id: 2
+tracker_id: "SCRUM-415"
 type: story
 title: "Members open one shared copy"
 parent: "epic-open-a-project-as-a-member"
