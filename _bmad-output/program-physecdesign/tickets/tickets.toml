@@ -1,0 +1,96 @@
+# The twelve version 6 epics, in build order. An id is the version 6 epic's number.
+
+[[initiative]]
+id = 1
+slug = "initiative-accounts"
+title = "Epic 1: Install, sign in and manage people"
+description = "An organisation can deploy Site Survey Design on Cloudflare, set it up, invite people, and control who can see and change each project."
+covers = ["R66", "R67", "R68", "R69", "R70", "R71", "R73", "R74", "R75", "R76", "R81", "R83"]
+
+[[initiative]]
+id = 2
+slug = "initiative-shared-project"
+title = "Epic 2: One shared project online"
+description = "The existing design tool runs as one shared project, on Cloudflare and on your own server."
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9", "R10", "R11", "R12", "R13", "R14", "R15", "R16", "R20", "R21", "R22", "R41", "R42", "R45", "R55", "R60", "R66", "R68", "R69", "R70", "R80", "R82", "R83", "R85", "R91"]
+after = [{ initiative = 1, needs = "all of Epic 1" }]
+
+[[initiative]]
+id = 3
+slug = "initiative-workspace"
+title = "Epic 3: A workspace that holds the whole job"
+description = "The app has the frame, the eight areas and the status language from the UX specification, and the prototype's measured readability problems are fixed."
+covers = ["R2", "R8", "R21", "R68", "R81", "R84"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "Epic 2 through story 2.19" }]
+
+[[initiative]]
+id = 4
+slug = "initiative-design-and-issue"
+title = "Epic 4: Design, estimate and issue"
+description = "A design can be saved as a named revision, estimated, reviewed or bypassed, issued as the fixed installation reference and exported as a retained package."
+covers = ["R1", "R7", "R17", "R18", "R19", "R22", "R23", "R24", "R25", "R26", "R33", "R34", "R47", "R55", "R60", "R61", "R69", "R70", "R71", "R79", "R83", "R84"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }]
+
+[[initiative]]
+id = 5
+slug = "initiative-field-work"
+title = "Epic 5: Install, test and close out in the field"
+description = "A technician with a phone can find a device, read what is required, record work, results and photos, and the scope can be closed honestly with a Closeout package."
+covers = ["R2", "R20", "R21", "R23", "R24", "R25", "R26", "R27", "R28", "R29", "R30", "R31", "R32", "R33", "R34", "R41", "R42", "R43", "R44", "R45", "R46", "R47", "R55", "R60", "R61", "R64", "R68", "R69", "R79", "R80", "R81", "R83", "R84"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }, { initiative = 4, needs = "all of Epic 4" }]
+
+[[initiative]]
+id = 6
+slug = "initiative-existing-sites"
+title = "Epic 6: Existing sites and return visits"
+description = "An existing building can be inventoried from a spreadsheet, surveyed, upgraded and returned to later, with its history, warranty and service visits intact."
+covers = ["R8", "R26", "R33", "R35", "R36", "R37", "R38", "R39", "R40", "R41", "R42", "R45", "R46", "R53", "R54", "R55", "R56", "R57", "R58", "R59", "R60", "R62", "R65", "R68", "R78", "R79", "R83"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }, { initiative = 4, needs = "all of Epic 4" }, { initiative = 5, needs = "all of Epic 5" }]
+
+[[initiative]]
+id = 7
+slug = "initiative-modelling"
+title = "Epic 7: Extended modelling"
+description = "The design can describe multi-view and pan/tilt/zoom cameras, doors with their components, site annotations, closets and ports, and cable that runs between floors."
+covers = ["R9", "R19", "R28", "R29", "R33", "R42", "R48", "R49", "R50", "R51", "R52", "R53", "R55", "R60", "R63", "R68"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }, { initiative = 4, needs = "all of Epic 4" }, { initiative = 5, needs = "all of Epic 5" }, { initiative = 6, needs = "all of Epic 6" }]
+
+[[initiative]]
+id = 8
+slug = "initiative-backups"
+title = "Epic 8: Backups and recovery"
+description = "Projects and the installation's own data are backed up daily, a project or a whole installation can be recovered, and a project can be moved as a portable backup."
+covers = ["R34", "R51", "R63", "R68", "R70", "R71", "R79", "R83", "R85"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }, { initiative = 4, needs = "all of Epic 4" }, { initiative = 5, needs = "all of Epic 5" }, { initiative = 6, needs = "all of Epic 6" }, { initiative = 7, needs = "all of Epic 7" }]
+
+[[initiative]]
+id = 9
+slug = "initiative-updates"
+title = "Epic 9: Install from published instructions and update from the interface"
+description = "Anyone can install Site Survey Design on either host from published instructions, and an administrator can install a new signed release with one action and get the earlier version back if it fails."
+covers = ["R21", "R66", "R70", "R71", "R72", "R80", "R85", "R86", "R92"]
+after = [{ initiative = 1, needs = "stories 1.1, 1.2, 1.5, 1.10, 1.13, 1.14 and 1.15" }, { initiative = 2, needs = "stories 2.21 to 2.26" }, { initiative = 4, needs = "story 4.10" }, { initiative = 8, needs = "all of Epic 8, because an update takes a backup first and restores it on failure" }]
+
+[[initiative]]
+id = 10
+slug = "initiative-acceptance"
+title = "Epic 10: Acceptance"
+description = "The proof of concept is measured against the PRD's acceptance profile on Cloudflare, and then on a self-hosted installation."
+covers = ["R34", "R66", "R72", "R81", "R82", "R85", "R87", "R88", "R89", "R90", "R91", "R92"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }, { initiative = 4, needs = "all of Epic 4" }, { initiative = 5, needs = "all of Epic 5" }, { initiative = 6, needs = "all of Epic 6" }, { initiative = 7, needs = "all of Epic 7" }, { initiative = 8, needs = "all of Epic 8" }, { initiative = 9, needs = "all of Epic 9" }]
+
+[[initiative]]
+id = 11
+slug = "initiative-ai-agents"
+title = "Epic 11: Work with AI agents"
+description = "An AI agent acting for a person can find, read and prepare work in Site Survey Design through a documented API or an MCP endpoint, on Cloudflare or on a private network, while approvals, issuing, closeout and field results stay with people."
+covers = ["R56", "R58", "R62", "R73", "R74", "R75", "R76", "R77", "R82", "R83", "R93"]
+after = [{ initiative = 1, needs = "all of Epic 1" }, { initiative = 2, needs = "all of Epic 2" }, { initiative = 3, needs = "all of Epic 3" }, { initiative = 4, needs = "all of Epic 4" }, { initiative = 5, needs = "all of Epic 5" }, { initiative = 6, needs = "all of Epic 6" }, { initiative = 7, needs = "all of Epic 7" }, { initiative = 8, needs = "all of Epic 8" }]
+
+[[initiative]]
+id = 12
+slug = "initiative-fixes"
+title = "Epic 12: Known limits and fixes"
+description = "Faults found in finished work are fixed, and limits accepted for now are kept in one visible place, so that an epic can close and the next can start without losing track of either."
+covers = ["R67", "R80", "R83", "R86"]
+after = [{ initiative = 1, needs = "all of Epic 1" }]

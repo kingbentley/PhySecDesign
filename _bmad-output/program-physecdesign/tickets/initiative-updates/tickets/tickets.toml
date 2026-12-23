@@ -1,0 +1,134 @@
+# The version 6 stories of Epic 9, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-published-installation"
+title = "Story 9.1: Published installation instructions"
+description = "As an organisation's administrator, I want installation instructions I can follow without help, so that I can bring up Site Survey Design on our own server or our own Cloudflare account."
+covers = ["R2", "R9"]
+v6_key = "9-1-published-installation-instructions"
+
+[[epic]]
+id = 2
+slug = "epic-signed-public-releases"
+title = "Story 9.2: Signed public releases"
+description = "As the product owner, I want a release produced the same way every time, so that installations can trust what they install."
+covers = ["R2", "R5"]
+v6_key = "9-2-signed-public-releases"
+after = [{ epic = 1, needs = "the published instructions" }]
+
+[[epic]]
+id = 3
+slug = "epic-the-update-record-and-one"
+title = "Story 9.3: The update record and one version at a time"
+description = "As an administrator, I want the server to keep one record of an update under way and let only one version act on our data, so that old and new code never both change it and an update can always be finished or undone."
+covers = ["R1", "R5", "R8"]
+v6_key = "9-3-the-update-record-and-one-version-at-a-time"
+
+[[epic]]
+id = 4
+slug = "epic-data-conversions-the-health"
+title = "Story 9.4: Data conversions, the health check and the way back to backed-up data"
+description = "As an administrator, I want stored data converted safely when a new version needs a different shape, and put back by the server itself if the update fails, so that an update never leaves projects unreadable, half converted or lost."
+covers = ["R5", "R8"]
+v6_key = "9-4-data-conversions-the-health-check-and-the-way-back-to-backed"
+after = [{ epic = 3, needs = "the update record" }]
+
+[[epic]]
+id = 5
+slug = "epic-experiment-r14-a-new-runtime"
+title = "Story 9.5: Experiment R14: a new runtime reads the previous release's data"
+description = "As the product owner, I want every release checked against data written by the one before, so that a runtime upgrade that cannot read existing data is never published."
+covers = ["R8"]
+v6_key = "9-5-experiment-r14-a-new-runtime-reads-the-previous-release-s-da"
+after = [{ epic = 2, needs = "signed releases" }, { epic = 3, needs = "the update record" }, { epic = 4, needs = "conversions, the health check and the return" }]
+
+[[epic]]
+id = 6
+slug = "epic-installed-version-and-update"
+title = "Story 9.6: Installed version and update check"
+description = "As an administrator, I want to see which version is installed and whether a newer one exists, so that I can decide when to update."
+covers = ["R4", "R5"]
+v6_key = "9-6-installed-version-and-update-check"
+after = [{ epic = 2, needs = "signed releases" }]
+
+[[epic]]
+id = 7
+slug = "epic-update-a-self-hosted"
+title = "Story 9.7: Update a self-hosted installation with one action"
+description = "As an administrator of a self-hosted installation, I want to install a new release with one action, so that updating needs no command line and loses no saved work."
+covers = ["R4", "R5", "R8"]
+v6_key = "9-7-update-a-self-hosted-installation-with-one-action"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
+
+[[epic]]
+id = 8
+slug = "epic-what-people-see-while-an-update"
+title = "Story 9.8: What people see while an update runs"
+description = "As a designer, I want to be warned before an update and to keep my unsaved work through it, so that an update interrupts me without costing me anything."
+covers = ["R1", "R5", "R6", "R8"]
+v6_key = "9-8-what-people-see-while-an-update-runs"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
+
+[[epic]]
+id = 9
+slug = "epic-self-hosted-update"
+title = "Story 9.9: Self-hosted update from the command line, and the update instructions"
+description = "As an administrator of a self-hosted installation, I want the same update available from a command line and written instructions for both ways, so that I can update when the interface is not the right tool."
+covers = ["R2", "R5"]
+v6_key = "9-9-self-hosted-update-from-the-command-line-and-the-update-inst"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
+
+[[epic]]
+id = 10
+slug = "epic-when-a-self-hosted-update-fails"
+title = "Story 9.10: When a self-hosted update fails"
+description = "As an administrator of a self-hosted installation, I want a failed update to put back the earlier version and its data and tell me so, so that a bad release never leaves us without a working system."
+covers = ["R4", "R5", "R8"]
+v6_key = "9-10-when-a-self-hosted-update-fails"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
+
+[[epic]]
+id = 11
+slug = "epic-experiment-r11-self-hosted-break"
+title = "Story 9.11: Experiment R11, self-hosted: break an update at every step"
+description = "As the product owner, I want a self-hosted update broken at each step and the outcome recorded, so that the Update control is released only when every failure returns cleanly."
+covers = ["R5", "R8"]
+v6_key = "9-11-experiment-r11-self-hosted-break-an-update-at-every-step"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
+
+[[epic]]
+id = 12
+slug = "epic-the-cloudflare-update-workflow"
+title = "Story 9.12: The Cloudflare update workflow"
+description = "As an administrator of a Cloudflare installation, I want our own deployment of a release to check it, install it and roll back by itself, so that updating on Cloudflare is as safe as on our own server."
+covers = ["R4", "R5", "R8"]
+v6_key = "9-12-the-cloudflare-update-workflow"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 10, needs = "the failure warning" }]
+
+[[epic]]
+id = 13
+slug = "epic-update-a-cloudflare-installation"
+title = "Story 9.13: Update a Cloudflare installation with one action"
+description = "As an administrator of a Cloudflare installation, I want Update to start our own deployment of the new release, so that updating needs one action and no visit to GitHub."
+covers = ["R3", "R4", "R5", "R8"]
+v6_key = "9-13-update-a-cloudflare-installation-with-one-action"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 10, needs = "the failure warning" }]
+
+[[epic]]
+id = 14
+slug = "epic-updating-on-cloudflare-by-hand"
+title = "Story 9.14: Updating on Cloudflare by hand, and the update instructions"
+description = "As an administrator of a Cloudflare installation, I want exact steps for updating without one-step deployment and clear warning when a release cannot be returned from, so that I can always update and always know the way back."
+covers = ["R2", "R5", "R7"]
+v6_key = "9-14-updating-on-cloudflare-by-hand-and-the-update-instructions"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
+
+[[epic]]
+id = 15
+slug = "epic-experiment-r11-cloudflare-break"
+title = "Story 9.15: Experiment R11, Cloudflare: break an update at every step"
+description = "As the product owner, I want a Cloudflare update broken at each step and the outcome recorded, so that the Update control is released only when every failure returns cleanly."
+covers = ["R5", "R8"]
+v6_key = "9-15-experiment-r11-cloudflare-break-an-update-at-every-step"
+after = [{ epic = 2, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 3, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 4, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 5, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }, { epic = 6, needs = "named by the epic's dependencies: an update takes a backup first and restores it on failure" }]
