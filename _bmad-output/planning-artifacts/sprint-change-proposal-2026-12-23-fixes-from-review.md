@@ -116,7 +116,7 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 - A failed job is tried again after 1 minute, and the wait doubles after each failure up to 1 hour. (CH-02)
 
 **Evidence to record**
-- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change reported as saved is found made exactly once, every change refused with "Updating, try again shortly" is found not made, and every change reported as possibly saved is found made once or not at all. The test sends each change once and repeats nothing itself.
+- With two releases calling one installation at the same moment, each of these is run at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. Every change reported as saved is found made exactly once, every change refused with "Updating, try again shortly" is found not made, and every change reported as possibly saved is found made once or not at all. An interrupted sign-in never answers that the email or password is wrong, and an interrupted acceptance never answers that the link no longer works. No other reply is accepted. The test sends each change once and repeats nothing itself.
 - Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
 
 Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
@@ -187,7 +187,7 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 > - Target met is shown only when the least reaches the target, and Shortfall only when the most is below it. A target of 100% has its own rule below.
 > - While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other. For a target of 100%, dividing goes on down to squares 1 mm across.
 > - If the result is still undecided, it is shown as Uncertain near target with both percentages.
-> - A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. If dividing stops before that size, the result is Uncertain near target. (CB-43)
+> - A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. If dividing stops before that size with the result still undecided, it is Uncertain near target; a most below 100% is a Shortfall at once. (CB-43)
 > - The percentage shown for a zone comes from a least and a most no more than 0.5 percentage points apart. (CB-44)
 
 **Story 2.13 (part id 2.8b): replace**
