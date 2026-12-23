@@ -12,7 +12,7 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 
 ## Status
 
-- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 11 epics, 177 stories, 2462 acceptance criteria. Nothing here has been built.
+- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 12 epics, 179 stories, 2510 acceptance criteria. Nothing here has been built.
 - **Confirmed by Kevin:** the epic order, and the twelve decisions listed under [Decisions made](#decisions-made).
 - **Ruled on Kevin's instruction:** on 2026-11-19 Kevin asked Claude to recommend a ruling on every open choice and to proceed with its recommendations. Every choice below now carries one in its decision column, marked as Claude's and accepted on that instruction: all 16 decisions yes, 207 values and readings as written, and two values changed (CB-07 and CB-17). Kevin can overrule any of them.
 - **Not confirmed:** the story boundaries and the acceptance criteria.
@@ -26,13 +26,14 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 - **Browser tests added (K24):** on 2026-11-20 Kevin approved the [sprint change proposal on browser tests](../../sprint-change-proposal-2026-11-20-browser-tests.md). Standing rule 15 and the definition of done now require Playwright browser tests, in desktop Chromium and in WebKit with an iPhone viewport, with an axe check on each new screen. Story 1.2 sets them up; story 1.1's wording, and the Notes of story 3.4 and story 10.6, were adjusted. No story was added or renumbered. Not independently reviewed.
 - **Theme tokens added (K25):** on 2026-12-10 Kevin approved the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md). Story 1.20 defines the tokens and converts Epic 1's stylesheets with no visual change; standing rule 16 binds later stories; the Notes of story 3.3 and story 3.4 were adjusted. Choices CA-59 to CA-61 carry Kevin's rulings. No story was renumbered. The proposal was reviewed once before approval; the applied text was not reviewed again.
 - **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.21 gives the screens of story 1.2 to story 1.15 and the account menu shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap; standing rule 17 binds later stories; the Notes of story 1.20 and of story 3.1 to story 3.7 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
+- **Fixes added in Epic 12, and the zone rule replaced:** on 2026-12-23 Kevin approved the [sprint change proposal on fixes from review](../../sprint-change-proposal-2026-12-23-fixes-from-review.md). Epic 12, until then only in Jira (SCRUM-311) for limits accepted until after the proof of concept, also takes fixes to finished work: story 12.1 and story 12.2. Findings in screens that planned stories rebuild went into those stories: story 2.8, story 2.10, story 2.12, story 2.13, story 2.14, story 2.16, story 2.17, story 2.20, story 2.26, story 4.5, story 4.15, story 7.7 and story 10.1. CB-15 was replaced after the coverage accuracy study. No story was renumbered. Not independently reviewed.
 - Stories were split and renumbered in this draft. [Numbering changes from draft 0.6](#numbering-changes-from-draft-06) maps old numbers to new.
 
 ## Decisions needed from Kevin
 
 Where no source document gave a rule or a value, the stories state one so that they can be built and tested. Each is marked on its criterion with an ID in brackets. Each now has a ruling in its decision column (see Status); the section keeps its name so that links to it still work.
 
-**1. New behaviour or restrictions that no source states (40).** Each needed a yes or a no.
+**1. New behaviour or restrictions that no source states (41).** Each needed a yes or a no.
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -52,6 +53,7 @@ Where no source document gave a rule or a value, the stories state one so that t
 | CA-64 | 1.21 | Stateless means no business or page data: the page owns open or closed, values, errors, busy; a shared component holds only mechanics of no interest to the page, such as a dialog's layer, a native dialog's open state, or a focus trap's bookkeeping | No state at all in shared components | A strict reading would make every page open and close its own dialog layer, repeating the code the story removes (proposal, section 5.5) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
 | CA-65 | 1.21 | Shared classes and components are added beside the screens' own classes, which stay; sizes stay on the screen's class; nothing changes in appearance or behaviour, apart from one approved exception (the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today; Kevin, 2026-12-11), shown by DOM, accessibility-tree and computed-style comparisons and the browser tests; whether each kind of control later gets one size is not decided here | Replace the screens' classes; or make sizes uniform now | 264 class lookups in the browser tests and two in the code depend on today's classes; deliberate size changes would make a no-change refactor unverifiable (proposal, sections 2.4, 5.7 and 5.8) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
 | CA-66 | 1.21 | Standing rule 17, checked by a case in story 1.20's style test, a boundary test over `src/ui/`, a browser-test helper on each screen, and a review question on reuse | Review only; or a lint rule over JSX | The tests are cheap and exist in kind already; class names built in code defeat a static JSX check; reuse cannot be tested (proposal, section 5.9) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
+| CB-46 | 2.8 | A plan's scale can be set from a known length | Only from the sheet's width or two map points | Coverage, image detail and cable lengths all depend on scale, and drawings usually carry a dimension; not in FR-5 | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CB-19 | 2.16 | A saved survey entry cannot be edited or deleted; a correction is a new entry | Let the author edit an entry, keeping its history | NFR-1 keeps prior evidence unchanged and FR-21 protects evidence from undo | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-26 | 2.21 | Bundled web server gets and renews its certificate automatically, or uses operator-supplied files | Operator-supplied certificate files only | The architecture leaves the certificate method open; the two ways cover public and private servers | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-35 | 2.26 | A storage-full notice naming the volume is shown to administrators in Administration | Show the reason only on the failed save | Only an administrator can free space, and Administration is their one surface at this point | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
@@ -77,9 +79,9 @@ Where no source document gave a rule or a value, the stories state one so that t
 | CG-31 | 11.2 | An agent may request a review; its assignee must be a person | Requesting a review is person only | A request decides nothing; the decision stays with a person (second review B33) | Yes (Kevin, applying the second review, 2026-11-19) |
 | CG-09 | 11.3 | Where a calculation does not fit one request, agents get it as a job with a second route for the result | Refuse the calculation to agents | FR-77 requires the same results; AD-13's job pattern already exists | Yes (Kevin, 2026-11-19) |
 
-**2. Values nobody specified (98).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
+**2. Values nobody specified (104).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
 
-**3. Readings of a source (159).** Places where a requirement could be read two ways and the stories follow one. Also listed at the end, grouped by epic, each with a column for Kevin's decision. They can be confirmed as a group or epic by epic; changing one changes only the criterion that carries its ID.
+**3. Readings of a source (163).** Places where a requirement could be read two ways and the stories follow one. Also listed at the end, grouped by epic, each with a column for Kevin's decision. They can be confirmed as a group or epic by epic; changing one changes only the criterion that carries its ID.
 
 **4. Open points.**
 
@@ -124,6 +126,7 @@ Kevin, 2026-11-18. These are no longer open and are written into the stories.
 | 9. Install from published instructions and update from the interface | Anyone can install Site Survey Design on either host from published instructions, and an administrator can install a new signed release with one action and get the earlier version back if it fails. | 15 |
 | 10. Acceptance | The proof of concept is measured against the PRD's acceptance profile on Cloudflare, and then on a self-hosted installation. Passing story 10.2 to story 10.7 is enough to accept the proof of concept on Cloudflare; a self-hosted installation is not described as supported until story 10.8 and story 10.9 pass. | 9 |
 | 11. Work with AI agents | An AI agent acting for a person can find, read and prepare work in Site Survey Design through a documented API or an MCP endpoint, on Cloudflare or on a private network, while approvals, issuing, closeout and field results stay with people. | 8 |
+| 12. Known limits and fixes | Faults found in finished work are fixed, and limits accepted for now are kept in one visible place, so that an epic can close and the next can start without losing track of either. | 2 |
 
 Each epic's own section states what it depends on.
 
@@ -132,7 +135,7 @@ Each epic's own section states what it depends on.
 - A story's criteria can be tested using only the stories before it.
 - Each story has a user-story sentence, a **Covers** line naming the requirements, architecture decisions and experiments it delivers, and **acceptance criteria** grouped under up to five labels, always in the same order. Each criterion is one observable result.
 - A **Notes** line, where present, says what the story leaves to a later story, or records an experiment's finding. It is not a criterion.
-- An ID in brackets at the end of a criterion, such as (CA-03 · value), marks a choice listed in this document and says its kind: a decision (new behaviour, yes or no), a value, or a reading. The letter after C names the part of the plan it was written in: A for Epic 1, B for Epics 2 and 3, C for Epic 4, D for Epic 5, E for Epics 6 and 7, F for Epics 8 to 10, G for agent access (story 1.19 and Epic 11).
+- An ID in brackets at the end of a criterion, such as (CA-03 · value), marks a choice listed in this document and says its kind: a decision (new behaviour, yes or no), a value, or a reading. The letter after C names the part of the plan it was written in: A for Epic 1, B for Epics 2 and 3, C for Epic 4, D for Epic 5, E for Epics 6 and 7, F for Epics 8 to 10, G for agent access (story 1.19 and Epic 11), H for Epic 12.
 - Criteria draw on each requirement's Check in the PRD, which remains the authority. Where a story lists a requirement, its full Check applies even if the criteria here summarise it.
 - **Standing rules** apply to every story and are not repeated in them.
 
@@ -1082,6 +1085,7 @@ Covers: FR-4, FR-5, FR-6, AD-10. Screens: S-03.
 - The plan's position, rotation, uniform scale, opacity and lock state can be changed, and they are the same after a floor change and after a reload.
 - Moving, aligning or replacing a plan leaves equipment and obstructions at their geographic positions.
 - Two-point alignment shows a preview of the move, rotation and scale before it is applied.
+- A plan's scale can also be set by marking a line on it and entering that line's real length, with the same preview. (CB-46 · decision)
 - A plan placed from a PDF keeps the source file name and the page number, and both are shown with the plan.
 - A PDF's password is used in the browser only and is absent from every request and record.
 **Refusals and edge cases**
@@ -1144,7 +1148,11 @@ Covers: FR-7 (base), FR-8 (base), FR-41 (Current and Proposed, base). Screens: S
 - Choosing a placed device in the equipment list opens its floor with the device selected.
 - Search by identifier, label, name, room or area, and model returns correct results.
 - An Editor can delete a Proposed device that was never recorded as existing, as the prototype allows.
+- A number used in a device's label is not given to another device in the project, even after the first is deleted. (CB-47 · reading)
+- A device's notes keep their line breaks, and text over the length limit is refused with the limit named, never cut.
+- On a touch screen, a swipe that starts on a device that is not selected moves the map and not the device. (CB-48 · reading)
 **Refusals and edge cases**
+- A device placed after moving the map past the 180 degree line is saved with a valid position.
 - Removed cannot be chosen as a lifecycle value.
 - A device that is or has been Existing has no delete control. (CB-12 · reading)
 **Access and restore**
@@ -1191,6 +1199,9 @@ Covers: FR-10, FR-11, FR-12, FR-13, NFR-4, AD-9. Screens: S-05.
 - Editing the analysis boundary changes the analysed area, and the result names the boundary and the denominator in use.
 - The floor's common target height is saved separately from each camera's own target height, and combined and zone results use it.
 - Cameras left out of the calculation are listed under the result, each with the reason.
+- A camera whose view never reaches the target plane is listed among them.
+- A camera with a wall or obstruction as tall as itself within 10 cm in front of its lens shows a warning that names the wall. (CB-45 · value)
+- The near area a camera cannot see is drawn to the edge of its view, not as a smaller sector.
 - The calculation runs in a Web Worker, and after an input changes the affected results show Updating until the calculation for the current inputs completes.
 - A single camera's percentage and the combined percentage are labelled differently and never shown in the same position.
 **Refusals and edge cases**
@@ -1216,17 +1227,22 @@ Covers: FR-14, FR-15, FR-16, NFR-4. Screens: S-05.
 - An area seen below Detect is shown differently from an unseen area.
 - A zone with a target shows its achieved percentage, its deficient area, and one of four results: Target met, Shortfall, Not demonstrated or Uncertain near target.
 - A zone's result uses its full polygon, and any part of the zone that was not assessed stays in the denominator.
-- Target met is shown only when the percentage calculated with every sampling cell on a zone or threshold edge counted as not qualifying still reaches the target. (CB-15 · reading)
-- Shortfall is shown only when the percentage with those cells counted as qualifying is still below the target.
-- When neither holds, the calculation is repeated once at half the spacing.
+- A zone's result is calculated as two percentages: the least and the most the zone can achieve, given the cameras, walls and target height entered. A part of the zone counts towards the least only when all of it is shown to qualify, and is left out of the most only when none of it does. A square cut by the zone's edge counts for the part inside the zone. (CB-15 · reading)
+- Target met is shown only when the least reaches the target, or under the rule for a 100% target below. Shortfall is shown only when the most is below the target.
+- While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other. For a target of 100%, dividing goes on down to squares 1 mm across.
 - If the result is still undecided, it is shown as Uncertain near target with both percentages.
+- A target of 100% is also met when the least is at least 99.9% and dividing down to squares 1 mm across has proved no part to fail. (CB-43 · value)
+- The percentage shown for a zone comes from a least and a most no more than 0.5 percentage points apart. (CB-44 · value)
 - Zone results stay visible while a camera is adjusted.
 **Refusals and edge cases**
 - A zone without a target shows no result.
 - When the target is not met and a camera in range of the zone was left out of the calculation, the result is Not demonstrated, not Shortfall. (CB-16 · reading)
 - Rounding for display never changes a result: 89.96% against a 90% target is not shown as Target met.
 
-Notes: Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
+**Evidence to record**
+- The zone results are compared with the independent reference in `experiments/coverage-accuracy`, and each agrees within 1 percentage point.
+
+Notes: The [coverage accuracy study](../../../../experiments/coverage-accuracy/README.md) found that sampling one point per square is more than 2 points out for most partly covered entrance zones, and that the earlier rule left almost every wholly covered zone uncertain. Its `bounded.mjs` shows one way to meet these criteria. Before this story is built, Kevin decides whether zones use the levels of IEC 62676-4:2014, those of the 2025 edition, or both. Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
 
 ### Story 2.14: Sampling no coarser than 1 m, a time allowance and saved summaries
 
@@ -1235,7 +1251,7 @@ As a designer, I want every result computed at a stated fidelity and never quiet
 Covers: NFR-4, AD-9, experiment R2. Screens: S-05.
 
 **Core behaviour**
-- Sampling is 1 m or finer on every plan, and the spacing used is shown with the result.
+- Sampling is 1 m or finer on every plan. A floor total shows the spacing used, and a zone result shows how close its percentage is, for example "within 0.5 points".
 - The prototype's fixed work budget and cell cap are removed.
 - The contour mesh has its own size limit; above it the map shows the sampled overlay instead.
 - The numbers are the same with either presentation, and the result says it is an estimate.
@@ -1291,6 +1307,7 @@ Covers: FR-20 (base), FR-45 (scope on evidence), NFR-5 (site credentials kept ou
 - Moving a device keeps its entries with it, and an entry attached to a point on the floor keeps its position.
 - Two people adding entries to the same device at the same time both succeed, and both entries are shown.
 **Refusals and edge cases**
+- An entry being written is not discarded without asking: selecting something else, pressing Escape or changing floor keeps it or asks first. (CB-49 · reading)
 - Adding an entry never changes or removes an earlier entry.
 - A saved entry has no edit or delete control; a correction is added as a new entry. (CB-19 · decision)
 - A retried addition does not create a duplicate entry.
@@ -1315,6 +1332,7 @@ Covers: FR-20 (photos), NFR-2, AD-3. Screens: S-04 Evidence tab.
 - The entry shows Uploading, then Saved only after the upload and the entry have both succeeded.
 - A photo upload interrupted by a lost connection resumes from the last accepted part.
 **Refusals and edge cases**
+- A photo added to an entry being written is kept or asked about under the same rule as the entry (story 2.16).
 - A failed upload shows Failed with Retry and is never shown as Saved.
 - A photo that is not JPEG, PNG or WebP, or is empty or unreadable, is refused with a plain reason and no entry is added.
 - A retried addition does not create a duplicate entry.
@@ -1387,6 +1405,7 @@ Covers: FR-22 (format migration), FR-20 (images from older records), AD-14.
 **Core behaviour**
 - Importing a version 1 or version 2 prototype project file creates a new shared project with its buildings, floors, plans, devices, routes, obstructions, zones, notes, analysis settings and capacity inputs.
 - Each device keeps the identifier and label it had in the file, and its Proposed or Existing status.
+- An imported project gives new devices numbers above every number used in the file, its saved revisions included.
 - Import is offered wherever Create project is, to the same people, and the importer becomes the project's Editor under the same rule.
 - The import asks for the first work scope's name as story 2.1 does, with "Initial design" as the default.
 - Before the import is confirmed, a review list names everything in the file that will not be brought in or cannot be represented exactly.
@@ -1521,7 +1540,7 @@ Notes: Left to later stories: behaviour when a disk is full (story 2.26); the fi
 
 ### Story 2.26: Records survive crashes and power loss
 
-As an organisation's administrator, I want every acknowledged save to survive a crash or a power cut on my server, so that Saved means the same as it does on Cloudflare.
+As an organisation's administrator, I want every acknowledged save and uploaded file to survive a crash or a power cut on my server, so that Saved means the same as it does on Cloudflare.
 
 Covers: FR-66 (self-hosted), NFR-2, NFR-7, AD-2, experiment R12.
 
@@ -1529,6 +1548,7 @@ Covers: FR-66 (self-hosted), NFR-2, NFR-7, AD-2, experiment R12.
 - Records are kept on a persistent volume named in the Compose file.
 - Records are still there after the containers are stopped and started, and after the containers are removed and recreated from the image.
 - After space is freed on a full volume, saves and uploads succeed again without a restart.
+- An uploaded file is acknowledged only once its contents are on the disk, not only handed to the operating system.
 **Refusals and edge cases**
 - A second application container started on a records volume that is already in use refuses to start, with an explanation, and the first keeps working. (CB-34 · reading)
 - When the records volume is full, a save is not acknowledged: the item shows Unsaved with the reason, and nothing already saved is damaged.
@@ -1536,12 +1556,12 @@ Covers: FR-66 (self-hosted), NFR-2, NFR-7, AD-2, experiment R12.
 - While either volume is full, administrators see a storage-full notice in Administration naming the volume. (CB-35 · decision)
 **Evidence to record**
 - With saves running continuously, the application container is force-killed 50 times; after each restart every acknowledged save is present and no project fails to open. (CB-36 · value)
-- Experiment R12 is run on a typical virtual-machine disk with the power cut during saves, at least 20 times; no acknowledged save is lost and no project fails to open, and the result is recorded. (CB-37 · value)
+- Experiment R12 is run on a typical virtual-machine disk with the power cut during saves and uploads, at least 20 times; no acknowledged save is lost, every acknowledged file is whole and no project fails to open, and the result is recorded. (CB-37 · value)
 - Experiment R12 is also run with the records volume on a network disk (NFS), and the result is recorded.
 - Storage that loses an acknowledged save or fails to lock is listed as unsupported in the experiment record.
 - If R12 fails on the typical virtual-machine disk, the story is not done; the fallback the architecture names is to require local disk for records.
 
-Notes: Left to later stories: a full backup disk (story 8.2); the supported kinds of server and storage, stated in the published instructions from this story's results (story 9.1).
+Notes: The app review of 2026-12-23 found that the runtime's disk service answers before a file's contents reach the disk. In one trial, mounting the files volume for synchronous writes kept the file whole, at 111 ms for 8 MiB instead of 8 ms. Left to later stories: a full backup disk (story 8.2); the supported kinds of server and storage, stated in the published instructions from this story's results (story 9.1).
 
 ## Epic 3: A workspace that holds the whole job
 
@@ -1841,6 +1861,8 @@ Covers: FR-17, FR-18, FR-22 (estimate lines in revisions and in the prototype fi
 - Equipment and cable lines carry an editable supply quantity, unit cost and allowance, and each category shows a subtotal.
 - Manual accessory lines and labour lines can be added with a quantity, a unit and a rate.
 - Every line has an inclusion tick.
+- Equipment lines are grouped by type and model, so devices of different models are never counted under one name.
+- The estimate states how many devices that need a cable have no route.
 - Excluding labour lowers the included total by the labour amount and keeps the entered rates and quantities.
 - A percentage line states its percentage and the categories it applies to, and shows its base and its amount.
 - A 10% contingency on equipment and cable changes when that base changes, and excluding it returns the total to its earlier value.
@@ -2115,6 +2137,8 @@ Covers: FR-33 (Design preset contents), FR-34 (fixed source and cutoff), FR-69 (
 - The package contains survey notes, measurements and photos.
 - The package contains the review requests, decisions and bypasses recorded on the revision.
 - Every device identifier on a plan sheet matches its row in the equipment schedule.
+- Devices, cable routes, zones and notes use different label prefixes, so no two things on a sheet share a label.
+- The camera schedule gives each camera's bearing, tilt, lens or field of view, and mounting height.
 - Design content is taken from the revision's snapshot. Review entries are separate records added over time, and the package prints those recorded up to its cutoff.
 - The cutoff is the time generation started. (CC-30 · value)
 - Survey notes, measurements and photos are printed as recorded up to the time the revision was saved. (CC-31 · reading)
@@ -3690,6 +3714,7 @@ Covers: FR-51 (conflicts, power budgets), FR-19 (ports and power), FR-28 (port o
 - The power summary shows the budget, known allocation, reservations and unknown loads.
 - With any unknown load the power summary reads Incomplete, with the count, and never shows a pass.
 - With unknown inventory on a switch, the count of available ports is shown as unknown, not as a number.
+- A device connected to more than one switch, with no port assigned, is shown on each of those switches as unsettled demand.
 - An assignment with a known type or power incompatibility shows a warning on the port.
 - Port and power capacity estimates use these assignments on the selected basis and list unassigned demand separately.
 - A recorded change to a device's current port or power connection flags its link and power checks, and the function checks that depend on them, Retest required, linked to the change.
@@ -4629,6 +4654,7 @@ Covers: acceptance profile, SM-5, NFR-4 (reference calculations).
 - A written manifest for each of the two fixtures records the plans, boundaries and geometry, zones, physical cameras against analytical views and configured streams, connections, evidence and history volumes, stored size, and the hardware, browsers and network conditions of the test.
 - The manifest declares the parser, decoded-image and page-complexity guards and the temporary space the jobs use.
 - Independent reference values are produced outside the application's code, by hand or by a separate script, for a stated set of optical, field-of-view and DORI cases and zone qualifying-area cases, and for counts, units, rounding and allowance arithmetic in the schedules and estimate.
+- The zone cases include those of the coverage accuracy study, and its exact calculation is one of the references.
 - Kevin confirms in writing that the larger fixture is representative, and both manifests are fixed at that point, before any acceptance run.
 
 **Refusals and edge cases**
@@ -5058,6 +5084,73 @@ Covers: SM-7, FR-73, FR-74, FR-75, FR-76, FR-77.
 **Evidence to record**
 - Each run's tool calls, results and refusals, and the activity log filtered to agent actions, are kept with the acceptance record.
 
+## Epic 12: Known limits and fixes
+
+**Outcome.** Faults found in finished work are fixed, and limits accepted for now are kept in one visible place, so that an epic can close and the next can start without losing track of either.
+
+**Depends on.** Epic 1 complete. Each story names anything else it needs.
+
+**Why here.** This is the Epic 12 that Jira already holds (SCRUM-311) for limits accepted until after the proof of concept. On 2026-12-23 Kevin decided that fixes to finished work go in it too. The accepted limits stay in Jira and in `accepted-limits.md`, and only the fixes are stories here. They are not built last: story 12.1 is built before story 2.1, and story 12.2 alongside Epic 2. A problem in a screen that a planned story rebuilds is not listed here; it is written into that story instead, so that nothing is fixed twice. Later findings in finished work are added here through a sprint change proposal.
+
+### Story 12.1: Changes made during an update are kept once, and one failing job does not stop the others
+
+As an administrator, I want a change made while the software updates to happen once and be reported truthfully, and background work to carry on when one job fails, so that an update or a fault never leaves duplicates or silent gaps.
+
+Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
+
+**Core behaviour**
+- A change to an account, an invitation, a project or its members that was saved just before its object stopped for an update is not made a second time.
+- When the server cannot tell whether such a change was saved, the person is told that it may have been, and the page shows the current state from the server. (CH-01 · reading)
+- "Updating, try again shortly" is shown only when nothing was saved.
+- A sign-in interrupted this way asks the person to sign in again and does not say that the email or password is wrong.
+- Accepting an invitation interrupted this way says that the account may already exist and offers sign-in, and does not say that the link no longer works.
+- When a background job fails, every other job due in the same object still runs at its time.
+- A failed job is tried again later without anyone doing anything.
+- An object that starts with jobs recorded and no alarm set sets its alarm again.
+
+**Refusals and edge cases**
+- A read interrupted by an update is repeated once, as today.
+- An email message is still never sent twice, as story 1.17 requires.
+- Each failure of a job is recorded in the runtime log with the kind of job and no personal data.
+
+**Limits and values**
+- A failed job is tried again after 1 minute, and the wait doubles after each failure up to 1 hour. (CH-02 · value)
+
+**Evidence to record**
+- Two releases call one installation so that an update interrupts each of these at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. For each, some runs are interrupted before the change is saved and some after it is saved but before its reply. A run with no interruption does not count, and the test sends each request once and repeats nothing itself.
+- Whatever the reply, every change is found made at most once, and exactly once when it was saved before the interruption.
+- Every reply is one of three, and is true: success, when the change was made; "Updating, try again shortly", when it was not; or, when the server cannot tell, that it may have been saved, with the current state shown.
+- For signing in and accepting an invitation, the third reply is the one given for each under Core behaviour.
+- Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
+
+Notes: Found by the [app review of 2026-12-23](../../research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
+
+### Story 12.2: Common passwords are refused
+
+As an administrator, I want passwords that attackers try first to be refused, so that a person cannot protect an account with one of them.
+
+Covers: FR-67, NFR-5 (accounts).
+
+**Core behaviour**
+- A new password found in a list of common passwords is refused at set-up, when accepting an invitation, when changing a password, when using a reset link and in administrator recovery.
+- The refusal reads "This password is too easy to guess. Choose another."
+- A password made of one repeated character, or of a simple run such as 123456789012, is refused in the same way.
+- The comparison ignores the difference between capital and small letters.
+- The check runs on the server with a list held in the build, and nothing about the password is sent to another service.
+
+**Refusals and edge cases**
+- A password already in use keeps working until it is changed.
+- A refused password is not repeated in the reply and is not logged.
+
+**Limits and values**
+- The list holds at least 10,000 common passwords of 12 characters or more. (CH-03 · value)
+- The shortest password allowed stays 12 characters, whether or not two-step verification is on. (CH-04 · value)
+
+**Evidence to record**
+- The source and licence of the list, and the size it adds to the server build.
+
+Notes: Found by the [app review of 2026-12-23](../../research/app-review-2026-12-23.md): the finished screens accept passwordpassword and 123456789012.
+
 ## Order and validation
 
 **Checks run on draft 0.7.**
@@ -5071,7 +5164,7 @@ Covers: SM-7, FR-73, FR-74, FR-75, FR-76, FR-77.
 | No criterion silently needs a later story | Revised after the second review found 14 that did. A script cannot check this; only another independent read can. |
 | Every choice ID on a criterion is listed, and every listed choice is on at least one criterion | Pass, by script. |
 | Starter template | Not applicable. The architecture names none; story 1.1 sets up the project around the existing prototype. |
-| Epics deliver user value | Pass for Epics 1 to 9. Epic 10 is a verification milestone, kept deliberately. |
+| Epics deliver user value | Pass for Epics 1 to 9 and 11. Epic 10 is a verification milestone and Epic 12 holds fixes; both are kept deliberately. |
 | Repeated changes to the same files across epics | Considered. Epics 4 to 7 all extend the device record and the plan workspace. They are kept separate because each ends in a different demonstrable outcome. |
 
 ## Requirement coverage
@@ -5146,7 +5239,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | FR-64 | 5.19, 5.20, 5.21, 5.22, 5.23, 5.24, 5.27 |
 | FR-65 | 6.17, 6.18, 6.19, 6.20 |
 | FR-66 | 1.2, 1.7, 2.21, 2.22, 2.23, 2.25, 2.26, 9.1, 9.2, 9.9, 9.14, 10.7, 10.8 |
-| FR-67 | 1.3, 1.4, 1.5, 1.6, 1.9, 1.10, 1.11, 1.15, 1.16, 1.17 |
+| FR-67 | 1.3, 1.4, 1.5, 1.6, 1.9, 1.10, 1.11, 1.15, 1.16, 1.17, 12.2 |
 | FR-68 | 1.7, 1.8, 1.9, 1.12, 1.15, 2.1, 2.3, 3.6, 5.18, 6.12, 6.16, 7.8, 8.10, 8.11, 8.12 |
 | FR-69 | 1.8, 2.1, 2.4, 4.7, 4.8, 4.9, 4.10, 4.15, 5.26, 5.27 |
 | FR-70 | 1.10, 1.11, 1.12, 1.13, 1.15, 1.16, 1.17, 2.7, 2.23, 4.11, 8.3, 8.4, 8.5, 8.12, 8.14, 9.13 |
@@ -5159,13 +5252,13 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | FR-77 | 11.3, 11.4, 11.8 |
 | FR-78 | 6.20 |
 | NFR-1 Record integrity | 4.1, 5.24, 6.11, 6.12, 6.13, 8.4, 8.5, 8.11 |
-| NFR-2 Shared-save clarity | 2.2, 2.3, 2.9, 2.17, 2.25, 2.26, 5.11, 5.12, 5.28, 9.8 |
+| NFR-2 Shared-save clarity | 2.2, 2.3, 2.9, 2.17, 2.25, 2.26, 5.11, 5.12, 5.28, 9.8, 12.1 |
 | NFR-3 Browser, field and accessibility | 1.20, 1.21, 3.3, 3.4, 5.1, 5.2, 5.9, 5.11, 5.12, 5.28, 10.6 |
 | NFR-4 Honest analysis and responsiveness | 2.11, 2.12, 2.13, 2.14, 10.1, 10.2, 10.3, 10.4, 11.3 |
-| NFR-5 Access boundary | 1.2, 1.3, 1.8, 1.9, 1.19, 2.16, 2.22, 4.10, 4.11, 5.11, 6.20, 8.1, 8.7, 8.8, 8.10, 11.5 |
+| NFR-5 Access boundary | 1.2, 1.3, 1.8, 1.9, 1.19, 2.16, 2.22, 4.10, 4.11, 5.11, 6.20, 8.1, 8.7, 8.8, 8.10, 11.5, 12.2 |
 | NFR-6 Consistent deliverables | 3.6, 4.16, 4.17, 5.27 |
 | NFR-7 Same product on either host | 2.21, 2.23, 2.24, 2.25, 2.26, 8.9, 8.11, 8.13, 9.14, 10.8, 10.9 |
-| NFR-8 Safe updates | 9.3, 9.4, 9.5, 9.7, 9.8, 9.10, 9.11, 9.12, 9.13, 9.15 |
+| NFR-8 Safe updates | 9.3, 9.4, 9.5, 9.7, 9.8, 9.10, 9.11, 9.12, 9.13, 9.15, 12.1 |
 | SM-1 | 10.5, 10.8 |
 | SM-2 | 10.5, 10.8 |
 | SM-3 | 10.5, 10.8 |
@@ -5205,7 +5298,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | AD-2 | 2.1, 2.26 |
 | AD-3 | 2.9, 2.17, 2.25, 9.4 |
 | AD-4 | 2.9, 2.25, 4.17, 5.10 |
-| AD-5 | 1.19, 2.1, 2.2 |
+| AD-5 | 1.19, 2.1, 2.2, 12.1 |
 | AD-6 | 2.4 |
 | AD-7 | 2.4, 2.18, 4.2 |
 | AD-8 | 4.1 |
@@ -5219,13 +5312,13 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | AD-17 | 1.1, 1.5, 1.8, 1.15, 1.19, 2.21, 2.22, 2.23, 9.3, 9.13 |
 | AD-18 | 1.17, 1.18 |
 | AD-19 | 9.2 |
-| AD-20 | 1.1, 9.3, 9.4, 9.5, 9.7, 9.8, 9.10, 9.12, 9.13, 9.14, 9.15 |
+| AD-20 | 1.1, 9.3, 9.4, 9.5, 9.7, 9.8, 9.10, 9.12, 9.13, 9.14, 9.15, 12.1 |
 | AD-21 | 1.2, 1.5, 9.6, 9.7, 9.9, 9.10, 9.12, 9.13, 9.14 |
 | AD-22 | 1.1, 1.8, 1.19, 6.20, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 11.7 |
 
 ## Values and readings
 
-**Values nobody specified (98).**
+**Values nobody specified (104).**
 
 *Epic 1: Install, sign in and manage people (36)*
 
@@ -5268,7 +5361,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CA-59 | 1.20 | One token file, `src/theme/tokens.css`, holding 36 colour tokens (every distinct colour of the Epic 1 stylesheets, near-duplicates kept apart), 4 shadows, 6 radii, 7 type sizes, the focus ring, 3 target sizes and 6 layers, named by role, with today's values; no spacing tokens | Spacing tokens too; or merge near-duplicates now | Exact values keep every screen as it is; Epic 1 spacing is not on a scale (sprint change proposal 2026-12-10, section 5.3) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
 | CA-60 | 1.20 | "No visual change" is shown by a static equivalence check of the built CSS and a one-off computed-style comparison in desktop Chromium; no screenshot tests | Screenshot comparison | Screenshots differ between Windows and CI fonts and must be maintained; the two checks are exact (proposal, section 5.5) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
 
-*Epic 2: One shared project online (12)*
+*Epic 2: One shared project online (15)*
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -5276,6 +5369,9 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CB-06 | 2.9 | Unfinished upload discarded after 7 days | 24 hours | Matches Cloudflare's own multipart behaviour seen in experiment R6, so both hosts agree | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-07 | 2.9 | Unreferenced completed file removed by a daily clean-up once 7 days old | 24 hours | Matches CB-06 and outlasts pending input held until its account signs in again | Changed to 7 days (Claude, accepted on Kevin's instruction, 2026-11-19): pending input can wait longer than 24 hours for its account to sign in again (CA-18, CA-20) |
 | CB-13 | 2.11 | Fixture has 25 plans and 20 targeted zones on the busiest plan | 30 plans and 10 zones | PRD acceptance profile allows 20 to 30 plans; 20 zones is the workload of experiment R2 | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
+| CB-45 | 2.12 | Warn about a wall within 10 cm in front of a lens | Move the camera automatically | A wall traced 5 cm in front of a wall-mounted camera hides everything, with no warning | Yes (Kevin, sprint change proposal, 2026-12-23) |
+| CB-43 | 2.13 | A 100% target is met when at least 99.9% is proved and nothing is proved to fail | Never show 100% as met where a wall crosses the zone | A sliver under 1 mm wide beside a wall can never be settled | Yes (Kevin, sprint change proposal, 2026-12-23) |
+| CB-44 | 2.13 | A zone's percentage is within 0.5 points | Within 2 points, as NFR-4 allows | Took under half a second for 20 zones in the study | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CB-17 | 2.14 | Time allowance for one calculation is 30 seconds; 10 seconds stays the measured target | 10 seconds | The PRD target for the busiest plan is measured, not enforced as a cut-off | Changed to 30 seconds (Claude, accepted on Kevin's instruction, 2026-11-19): at 10 seconds a plan that misses the PRD target never shows a result |
 | CB-20 | 2.16 | Form wording "Do not enter passwords or access codes for the site's systems." | A longer explanation behind a help link | NFR-5 keeps site credentials out of notes; free text can only be guided | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-21 | 2.18 | Undo and redo cover the last 40 edits in the open page | 100 edits | 40 is the prototype's limit; FR-21 limits undo to the current session | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
@@ -5375,7 +5471,15 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CG-32 | 11.4 | Upload address: single use, valid 10 minutes, bound to the token and project | A longer life, or reuse | Short enough not to become a standing credential (second review B15, F25) | Yes (Kevin, applying the second review, 2026-11-19) |
 | CG-36 | 11.7 | Client registration: 20 an hour per address; unused registrations removed after 30 days | No limits | Open registration needs abuse limits (second review B20) | Yes (Kevin, 2026-11-19) |
 
-**Readings of a source (159).**
+*Epic 12: Known limits and fixes (3)*
+
+| ID | Story | Choice | Alternative | Why | Kevin's decision |
+| --- | --- | --- | --- | --- | --- |
+| CH-02 | 12.1 | A failed job is retried after 1 minute, doubling to 1 hour | A fixed delay | Recovers quickly from a short fault without filling the log during a long one | Yes (Kevin, sprint change proposal, 2026-12-23) |
+| CH-03 | 12.2 | At least 10,000 common passwords of 12 characters or more | A longer list, or an online breach check | Shorter ones are refused by length already; an online check would call an outside service | Yes (Kevin, sprint change proposal, 2026-12-23) |
+| CH-04 | 12.2 | The shortest password stays 12 characters | 15 characters | Published summaries of NIST SP 800-63B revision 4 ask for 15 where a password is the only step; the NIST text could not be opened, and an administrator can already require two-step verification | Yes (Kevin, sprint change proposal, 2026-12-23) |
+
+**Readings of a source (163).**
 
 *Epic 1: Install, sign in and manage people (29)*
 
@@ -5411,7 +5515,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CG-24 | 1.19 | A token cannot create a project | A read-and-draft token may create one | Creating a project adds a membership and a place for data; a person should decide (review A12) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 | CG-25 | 1.19 | Recovering the whole installation revokes every token | Tokens return to the recovery point | Matches ending every session on recovery and cannot resurrect a revoked token (review E30) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 
-*Epic 2: One shared project online (22)*
+*Epic 2: One shared project online (25)*
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -5424,10 +5528,13 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CB-10 | 2.10 | "Room or area" is an optional free-text field on every device | Location means floor and map position only | FR-7 lists location among device details and the UX field search covers room | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-11 | 2.10 | Current installation shows Existing; Proposed design shows Existing and Proposed | Proposed design shows Proposed only | PRD state model, before planned actions exist | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-12 | 2.10 | A device that is or has been Existing has no delete control until correction exists | Keep the prototype's free deletion for every device | FR-55 allows deletion only of drafts never surveyed as existing | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
+| CB-47 | 2.10 | A device number is never used twice in a project | Reuse the number of a deleted device | The PRD gives each device a stable identity; the prototype reused numbers, and a comparison then showed a change | Yes (Kevin, sprint change proposal, 2026-12-23) |
+| CB-48 | 2.10 | On touch, only a selected device can be dragged | Ask before saving any move by touch | A swipe across the map moved a camera about 20 m with no message | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CB-14 | 2.12 | "Controls stay usable" means feedback within 250 ms while a calculation runs | A longest-task bound of 50 ms | 250 ms is the PRD's target for selection and direct-edit feedback | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
-| CB-15 | 2.13 | Target met and Shortfall are decided by bounding with edge cells, then one refinement at half spacing, then Uncertain near target | Flag any result within 2 points of the target | NFR-4 requires refine or flag; bounding by edge cells is the conservative method | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
+| CB-15 | 2.13 | Target met and Shortfall are decided by the least and the most the zone can achieve, dividing undecided parts until decided or within 0.1 points, then Uncertain near target | Flag any result within 2 points of the target | NFR-4 requires refine or flag. Replaces the rule of 2026-11-19, which left 283 of 284 wholly covered zones uncertain in the coverage accuracy study | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CB-16 | 2.13 | Not demonstrated when the target is unmet and a camera in range was left out | Show Shortfall with a note | FR-15 separates an unmet target from one that was not fully assessed | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-18 | 2.15 | A route with an unassigned end stays in cable totals and is listed for review | Leave it out of totals until reassigned | FR-55 keeps cable records and marks unassigned ends; nothing is dropped silently | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
+| CB-49 | 2.16 | An unsaved entry is kept or asked about | Save it automatically as a draft | An entry cannot be edited once saved (CB-19), so saving it unasked would leave half-written evidence | Yes (Kevin, sprint change proposal, 2026-12-23) |
 | CB-22 | 2.19 | A route is deleted with a draft device only if selected, with no survey entry and no other assigned end | Never delete a route with a device | FR-55 allows a disposable draft cable only when explicitly selected and independently eligible | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-23 | 2.19 | A floor whose only devices are deleted drafts counts as unused, and undoing such a deletion is refused once the floor is gone | A deleted draft blocks floor deletion while its Undo is available | FR-55 says not to recreate deleted floors | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-24 | 2.20 | Importing the same prototype file twice creates two projects | Refuse or warn on a second import | The old file carries no project identity that can be trusted | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
@@ -5590,6 +5697,12 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CG-23 | 11.1 | The API description is served only while agent access is on, without the server's version | Always served, with the version | Avoids revealing the route surface and version of an installation that does not use agents (review A24) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 | CG-35 | 11.2 | Refusal order on /mcp: preflight answered without a token, then 405, access off, 401 from any origin, protocol 400; no Origin refusal, because /mcp accepts no cookie and runs nothing without a token | Any order | Makes tests deterministic and lets OAuth discovery see 401 first (second review B11) | Yes (Kevin, 2026-11-19); Origin step removed after CodeRabbit's review of pull request 3 found it blocked browser preflight and OAuth discovery |
 | CG-21 | 11.5 | Text a member copies from an entered-text field becomes that member's text | Copied text stays marked | The member who copies it vouches for it (review E15) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
+
+*Epic 12: Known limits and fixes (1)*
+
+| ID | Story | Choice | Alternative | Why | Kevin's decision |
+| --- | --- | --- | --- | --- | --- |
+| CH-01 | 12.1 | A change whose outcome is unknown is never repeated; the person is told it may have been saved and shown the current state | Store an identifier with every account and project change, so that a repeat returns the first result | Small, already used for email sending, and safe for replies that hold a one-time link, which cannot be stored | Yes (Kevin, sprint change proposal, 2026-12-23) |
 
 ## Numbering changes from draft 0.6
 
@@ -5772,3 +5885,4 @@ Stories that were split, added or moved down by a split. A story not listed kept
 - **Draft 0.7, revised 2026-11-20 for browser tests:** through `bmad-correct-course` Kevin approved automated browser tests with Playwright (architecture K24): standing rule 15, the definition of done, and evidence in story 1.2 that sets them up.
 - **Draft 0.7, revised 2026-12-10 for theme tokens:** through `bmad-correct-course` Kevin approved shared theme tokens (architecture K25): story 1.20, standing rule 16, and Notes in story 3.3 and story 3.4.
 - **Draft 0.7, revised 2026-12-11 for shared classes and components:** through `bmad-correct-course` Kevin approved shared classes and stateless shared components (architecture K26): story 1.21, standing rule 17, and Notes in story 1.20 and story 3.1 to story 3.7.
+- **Draft 0.7, revised 2026-12-23 for fixes from review:** through `bmad-correct-course` Kevin approved Epic 12 (story 12.1 and story 12.2), a new rule for zone targets (CB-15), and criteria in thirteen planned stories.

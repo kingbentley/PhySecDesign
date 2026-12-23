@@ -1,6 +1,6 @@
 ---
 title: "Site Survey Design — Architecture"
-status: 3.0, revised on 2026-11-18 after the early experiments and on 2026-11-19 for password hashing (K19); and for updates (K20, AD-20 and AD-21); decisions K1-K3 and K5-K21 confirmed by Kevin, K20 with seven fixes and K21 refining it after the epics review; K22 added on his instruction to proceed with Claude's recommendations; version 3.1 on 2026-11-19 adds agent access (AD-22, K23) for PRD amendment 1.3, and one rule for external tickets (PRD amendment 1.4); version 3.2 on 2026-11-20 adds automated browser tests (K24); version 3.3 on 2026-12-10 adds theme tokens (K25); version 3.4 on 2026-12-11 adds shared classes and components (K26); story 1.1 built
+status: 3.0, revised on 2026-11-18 after the early experiments and on 2026-11-19 for password hashing (K19); and for updates (K20, AD-20 and AD-21); decisions K1-K3 and K5-K21 confirmed by Kevin, K20 with seven fixes and K21 refining it after the epics review; K22 added on his instruction to proceed with Claude's recommendations; version 3.1 on 2026-11-19 adds agent access (AD-22, K23) for PRD amendment 1.3, and one rule for external tickets (PRD amendment 1.4); version 3.2 on 2026-11-20 adds automated browser tests (K24); version 3.3 on 2026-12-10 adds theme tokens (K25); version 3.4 on 2026-12-11 adds shared classes and components (K26); version 3.5 on 2026-12-23 changes how a zone's result is found (K27); story 1.1 built
 created: 2026-11-18
 inputs: "final PRD 1.2 with amendments 1.3 and 1.4; UX design specification; the site-studio prototype; experiments R1, R2, R6, R7, R8 and R10"
 method: BMAD Create Architecture, followed by hand (the BMAD skills were not installed in the cloud checkout when this was first written)
@@ -17,6 +17,8 @@ This document decides how Site Survey Design is built, hosted and updated so tha
 3. **A Cloudflare update is started through a GitHub Actions run**, because it can name the release to install.
 
 Versions 1.0 to 2.1 are in the repository history.
+
+**Version 3.5 (2026-12-23).** A zone's result is given as the least and the most it can achieve (K27, one sentence in AD-9), and experiment R12 covers uploaded files as well as records. Kevin approved the change through the [sprint change proposal on fixes from review](../../sprint-change-proposal-2026-12-23-fixes-from-review.md).
 
 **Records of 2026-12-19 (still version 3.4).** AD-16, AD-18 and experiment R13 record the result of story 1.18 (email by SMTP on both hosts). They are records of what was built and shown, not a new decision.
 
@@ -199,7 +201,7 @@ Results carry a fingerprint of their inputs; a mismatch shows Updating. The last
 
 Experiment R2 found that the prototype's fixed work budget coarsens sampling to 6 to 12 m on the acceptance workload, which does not meet NFR-4, and that with the budget lifted the same workload finishes in under half a second at 0.5 m sampling. Therefore:
 
-- The fixed work budget and cell cap are removed. Sampling is 1 m or finer, as NFR-4 requires.
+- The fixed work budget and cell cap are removed. Sampling is 1 m or finer, as NFR-4 requires. A zone's result is given as the least and the most it can achieve, found by dividing only the squares that are not settled ([coverage accuracy study](../../../../experiments/coverage-accuracy/README.md), 2026-12-23).
 - The calculation runs in a Web Worker and is cancelled and restarted when inputs change.
 - If a calculation would exceed its time allowance, the result is shown as incomplete with the reason. Sampling is never coarsened silently to finish in time.
 - The calculation itself lives in `shared/`, so that the server can run the same code for an agent (AD-22, FR-77).
@@ -594,7 +596,7 @@ The record and the code are in [experiments/README.md](../../../../experiments/R
 | R4 | Large photo uploads on phones over poor connections. | Test on a real iPhone and Android phone, throttled. | Smaller parts; resume; warn before very large files. |
 | R5 | Building and validating a 10 GiB ZIP in alarm-driven steps. | Build, validate and restore one on each host. | Numbered parts with a manifest. |
 | R11 | An update that fails half-way must return cleanly on both hosts. | Break an update at each step on a test server and a test Cloudflare account. Confirm Cloudflare's rollback command behaves as documented (it accepts the `immediate` mode, shown in the second part). Measure how long changes stay stopped at the acceptance size. | Block the release of the Update control until it does. |
-| R12 | Durability and locking of the runtime's SQLite files on real server disks, including power loss. | Test on a typical virtual-machine disk and a network disk; document unsupported storage. | Require local disk for records. |
+| R12 | Durability and locking of the runtime's SQLite files, and durability of uploaded files, on real server disks, including power loss. | Test on a typical virtual-machine disk and a network disk; document unsupported storage. | Require local disk for records. |
 | R13 | SMTP through the runtime's outbound sockets. | Send a message through a test SMTP server on both hosts. Run on 2026-11-19 on both hosts; a complete delivery from Cloudflare remains. Completed on 2026-12-19 by story 1.18 (above). | HTTP email services only. |
 | R14 | The runtime's on-disk storage format across a runtime upgrade. | Start a newer runtime against data written by an older one; repeat in every release. First run passed on 2026-11-19. | Hold the runtime version; move data by portable backup. |
 | R15 | The legibility of smaller package pages. | Print plan and photo pages at JPEG quality 0.94, 0.85 and 0.75; have a person compare them. | Keep higher quality and accept more volumes. |
@@ -633,6 +635,7 @@ All confirmed by Kevin on 2026-11-18.
 | K24 | **Automated browser tests.** Playwright against the built bundle served locally by Cloudflare's runtime, in desktop Chromium and in WebKit with an iPhone viewport, on every push and pull request, with an axe check on each new screen. Set up in story 1.2; required of every later story that adds or changes a screen. Approved by Kevin on 2026-11-20 through the [sprint change proposal on browser tests](../../sprint-change-proposal-2026-11-20-browser-tests.md). |
 | K25 | **Theme tokens.** One token file of CSS custom properties holds the app's colours, shadows, radii, type sizes, focus ring, target sizes and layers; stylesheets use it, checked by a unit test. Chosen for one place to change a value and for consistency; it does not make the app smaller or faster. Set up in story 1.20 (epics part id 1.10f); required of every later stylesheet. Approved by Kevin on 2026-12-10 through the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md). |
 | K26 | **Shared classes and components.** One stylesheet of `ui-` classes styles every button, field, chip, panel, notice, alert and dialog, with shared focus rules; a folder of stateless components writes the repeated mechanics once (field wiring, the two kinds of dialog and their focus traps, the page frame, the alert hidden while empty, focus on arrival, the page title). Shared parts carry generic mechanics, never business rules; they hold no page data; a part is shared only once two screens need it. Chosen for consistency and correctness; it does not make the app measurably smaller or faster. Set up in story 1.21 (epics part id 1.10g); required of every later screen. Approved by Kevin on 2026-12-11 through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md); its scope, the meaning of "stateless", sharing only what repeats and its placement were his rulings of 2026-12-11. |
+| K27 | **Zone results with proved limits.** A zone's result is the least and the most it can achieve; Target met needs the least to reach the target; a 100% target is met when at least 99.9% is proved and nothing is proved to fail (CB-43). Replaces sampling one point per square, and the first reading of CB-15, for zones only. |
 
 K4, the permanent administrator key of version 1.0, was replaced in version 2.0 by administrator accounts and a one-time set-up code.
 

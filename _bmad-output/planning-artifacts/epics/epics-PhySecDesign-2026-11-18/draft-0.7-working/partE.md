@@ -761,6 +761,7 @@ Covers: FR-51 (conflicts, power budgets), FR-19 (ports and power), FR-28 (port o
 - The power summary shows the budget, known allocation, reservations and unknown loads.
 - With any unknown load the power summary reads Incomplete, with the count, and never shows a pass.
 - With unknown inventory on a switch, the count of available ports is shown as unknown, not as a number.
+- A device connected to more than one switch, with no port assigned, is shown on each of those switches as unsettled demand.
 - An assignment with a known type or power incompatibility shows a warning on the port.
 - Port and power capacity estimates use these assignments on the selected basis and list unassigned demand separately.
 - A recorded change to a device's current port or power connection flags its link and power checks, and the function checks that depend on them, Retest required, linked to the change.

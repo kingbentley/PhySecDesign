@@ -11,7 +11,7 @@
 | No criterion silently needs a later story | Revised after the second review found 14 that did. A script cannot check this; only another independent read can. |
 | Every choice ID on a criterion is listed, and every listed choice is on at least one criterion | Pass, by script. |
 | Starter template | Not applicable. The architecture names none; story 1.1 sets up the project around the existing prototype. |
-| Epics deliver user value | Pass for Epics 1 to 9. Epic 10 is a verification milestone, kept deliberately. |
+| Epics deliver user value | Pass for Epics 1 to 9 and 11. Epic 10 is a verification milestone and Epic 12 holds fixes; both are kept deliberately. |
 | Repeated changes to the same files across epics | Considered. Epics 4 to 7 all extend the device record and the plan workspace. They are kept separate because each ends in a different demonstrable outcome. |
 
 ## Requirement coverage
@@ -57,3 +57,4 @@ Stories that were split, added or moved down by a split. A story not listed kept
 - **Draft 0.7, revised 2026-11-20 for browser tests:** through `bmad-correct-course` Kevin approved automated browser tests with Playwright (architecture K24): standing rule 15, the definition of done, and evidence in story 1.2 that sets them up.
 - **Draft 0.7, revised 2026-12-10 for theme tokens:** through `bmad-correct-course` Kevin approved shared theme tokens (architecture K25): story 1.10f, standing rule 16, and Notes in story 3.2 and story 3.3.
 - **Draft 0.7, revised 2026-12-11 for shared classes and components:** through `bmad-correct-course` Kevin approved shared classes and stateless shared components (architecture K26): story 1.10g, standing rule 17, and Notes in story 1.10f and story 3.1a to story 3.6.
+- **Draft 0.7, revised 2026-12-23 for fixes from review:** through `bmad-correct-course` Kevin approved Epic 12 (story 12.1 and story 12.2), a new rule for zone targets (CB-15), and criteria in thirteen planned stories.
