@@ -1,0 +1,111 @@
+# The builds of story 1.17, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Email settings in the store"
+description = "The Email group's storage, rules, versioned save and read, with its key encrypted as a settings secret. Owns criteria 2 and 22."
+verify = "Criteria 2, 22 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Sending a message, and the test message"
+description = "The sender interface, the two services, the one outside request and its guards, the 100 an hour, and the test message. Owns criteria 3, 20 and 23."
+verify = "Criteria 3, 20, 23 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3", "R7"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "Emailed reset links: issue, read and use"
+description = "A reset link without an issuer, for one hour, cancelling earlier links only on acceptance. Owns criteria 9, 11, 17, 18 and 19."
+verify = "Criteria 9, 11, 17, 18, 19 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R5"]
+after = []
+
+[[entry]]
+id = 4
+type = "story"
+title = "The job that sends reset messages"
+description = "The installation object's first alarm work, run on waiting rows its tests write: send, limits, retries, restarts and entries. Owns criteria 5, 7, 8, 11a, 14, 19a and 24."
+verify = "Criteria 5, 7, 8, 11a, 14, 19a, 24 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R4", "R5", "R7"]
+after = []
+
+[[entry]]
+id = 5
+type = "story"
+title = "The Forgot password request"
+description = "The public request, the same for every email, with the address limit, the signed-out session boolean, and waiting requests dropped when something newer overtakes them. Owns criteria 6, 11b, 12, 16, 19b and 21."
+verify = "Criteria 6, 11b, 12, 16, 19b, 21 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R5", "R7"]
+after = []
+
+[[entry]]
+id = 6
+type = "story"
+title = "Emailing an invitation, and the owner's notice"
+description = "The administrator-only send of a live invitation's link, and the notice that a reset was issued. Owns criteria 10 and 14a."
+verify = "Criteria 10, 14a of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R6", "R8"]
+after = []
+
+[[entry]]
+id = 7
+type = "story"
+title = "The Email group on the Settings page"
+description = "The group, its test message and the browser tests' stand-in service. Owns criterion 1."
+verify = "Criterion 1 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R1"]
+after = []
+
+[[entry]]
+id = 8
+type = "story"
+title = "Forgot password on the sign-in and reset pages"
+description = "The sign-in page's third view, with and without email, and the refused reset page's link. Owns criterion 13."
+verify = "Criterion 13 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R8"]
+after = []
+
+[[entry]]
+id = 9
+type = "story"
+title = "Email it in the invite panel, and Users"
+description = "The invite panel's second button and the words for a link nobody issued. Owns criteria 4 and 15."
+verify = "Criteria 4, 15 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3"]
+after = []
+
+[[entry]]
+id = 10
+type = "story"
+title = "Evidence"
+description = "Every criterion with its test and result, the self-hosted runtime included, and the optional real-service run as steps only. Owns criterion 25."
+verify = "Criterion 25 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R9"]
+after = []
+
+[[entry]]
+id = 11
+type = "story"
+title = "Story 1.17: pull request 34, review round 1"
+description = "CodeRabbit left ten open threads on pull request 34 and Codacy reports 19 issues. One is a fault on the Settings page: a read that began before a later test message was answered can overwrite that test's state. The rest are gaps in the README, in tests or their set-up, and in one record."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "11-pull-request-34-round-1"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Story 1.17: pull request 34, review round 2"
+description = "On the Settings page a read that started before a test message was refused for the limit, refused as stale, or not answered can remove that test's line (CodeRabbit, pull request 34)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "12-pull-request-34-round-2"

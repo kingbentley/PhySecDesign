@@ -1,0 +1,178 @@
+# The builds of story 1.6, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The deciding clock in the stores"
+description = "raiseCount never moves a failure's time backward, and SignInStore.attempt and complete, the two-step account check, startTwoStep, confirmTwoStep, turnOffTwoStep and renewRecoveryCodes decide with one clock reading taken in their deciding step, as secondStep does, with the real clock wired and tested at operation level. Owns no criterion; takes deferred-intake.md row 30 (D-15)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R9"]
+after = []
+
+[[entry]]
+id = "2a"
+type = "story"
+title = "Session limits, use and details in the store"
+description = "The 24-hour idle limit beside the 30-day limit, recording use on a live session on every counted use, the session_details table with one delete helper and an orphan sweep, the idle prune, device labels, canonical addresses and validated places. Owns criteria 8, 9, 18 and 19."
+verify = "Criteria 8, 9, 18, 19 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R5", "R6", "R9"]
+after = [1]
+
+[[entry]]
+id = "2b"
+type = "story"
+title = "The session list, ending others, rotation and the tombstone"
+description = "The account's session list, ending its other sessions with the current token rotated, the 60-second session_rotations tombstone written by every replacing step, and account_changed. Owns no criterion; supports criteria 4, 5, 7, 14 and 19."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R3", "R4", "R9"]
+after = ["2a"]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Name and password change in the store"
+description = "The name change, the password change through the counted account check with purpose change_password and its own ticket table, ending the account's other sessions, pending sign-ins and tickets, and marker floors. Owns criterion 4 and standing rule 9's restore statement."
+verify = "Criterion 4 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R1", "R2", "R9"]
+after = ["2b"]
+
+[[entry]]
+id = "4a"
+type = "story"
+title = "Use recording and the account read"
+description = "A required countsAsUse on every non-GET session-reading declaration, the router's use call and its failure path, the use route, client details on every session-making route, the account read, and the session read honouring the tombstone. Owns criteria 6 and 10."
+verify = "Criteria 6, 10 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R6", "R9"]
+after = [3]
+
+[[entry]]
+id = "4b"
+type = "story"
+title = "Name, password and sign-out-others routes"
+description = "The name, password and sign-out-others routes with the account binding, the queue tests, the fresh-codes reply's email, the rotation and tombstone route rows, and the smoke suite step. Owns criteria 3 and 7."
+verify = "Criteria 3, 7 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R4", "R9"]
+after = ["4a"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "The sign-in page's leftovers from story 1.5"
+description = "The untested paths, the sign-out body test, the stale-read tests and the four small fixes story 1.5's review rounds 4 and 5 left to this story, with round 3's reloads narrowed. Owns no criterion; takes deferred-intake.md rows 22 to 29."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R7", "R9"]
+after = []
+
+[[entry]]
+id = 6
+type = "story"
+title = "My account's profile, password and sessions"
+description = "My account's Profile, Password and Where you're signed in sections beside two-step verification, the account binding on its forms, the pending labels and zero-codes line, the fresh-codes file's account, and their Playwright and axe tests. Owns criteria 1, 2 and 5."
+verify = "Criteria 1, 2, 5 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R3", "R4", "R9"]
+after = ["4b", 5]
+
+[[entry]]
+id = "7a1"
+type = "story"
+title = "The session-ended state and the dialog"
+description = "The ended session kind that keeps the app mounted, inert and hidden under a sign-in dialog, the dialog variant of the sign-in page with no reload paths, the dialog stack, the deferred checks, and the visibility trigger. Owns criteria 12 and 13."
+verify = "Criteria 12, 13 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R7", "R9"]
+after = [5, 6]
+
+[[entry]]
+id = "7a2"
+type = "story"
+title = "Refused requests reach the dialog"
+description = "Every form and read refused as not signed in runs a session read first, through a new onSessionLost callback, and reaches the dialog only when the session is gone; account_changed handled. Supports criterion 12."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R7", "R9"]
+after = ["7a1"]
+
+[[entry]]
+id = "7b"
+type = "story"
+title = "The use ping and the cross-tab message"
+description = "The page's throttled use ping on a visible page open, a sign-in in place and deliberate openings, and one BroadcastChannel per tab with session-changed and signed-out messages, posted only for the tab's own changes. Owns criterion 11."
+verify = "Criterion 11 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R6", "R7", "R9"]
+after = ["7a2"]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Pending input bound to its account"
+description = "My account's unsaved name held in memory and mirrored to localStorage per account, offered again to its own account, hidden from another, removed in every tab on a deliberate sign-out after a warning, and purged at the first load or show after 7 days. Owns criteria 14, 15, 16 and 17."
+verify = "Criteria 14, 15, 16, 17 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R8", "R9"]
+after = ["7a1", "7a2", "7b"]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Acceptance on Cloudflare (optional)"
+description = "With the product owner's explicit go-ahead only: a fresh test Worker on the PhySec Site Studio account, two sign-ins, the session list's place and address as Cloudflare itself supplies them, and story 1.5's failed-put check. Owns no criterion; supporting evidence for criterion 6 and deferred-intake.md row 11."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R3", "R9"]
+after = []
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.6: three unsteady browser tests (CI on 1110f9c, and a local whole-suite run)"
+description = "CI ran twice on `1110f9c`, and each browser job failed in one run and passed in the other. Chromium failed `session-in-place.spec.mjs:1357` (\"one session read for both refusals\", 2 instead of 1); WebKit iPhone failed `session-use.spec.mjs:799` (the renewed-meanwhile line not shown)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "ci-unsteady-tests-2026-11-29"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Pull request 14, CodeRabbit review round 1: story 1.6 (my account and sessions)"
+description = "CodeRabbit reviewed pull request 14 (branch `story/1.6`, at `0237d1a8b2cbcb5af8db8e880871450c64f9312f`) on 2026-11-28 and posted 31 findings: 3 Major as line comments, and in the review body 2 \"outside the diff\" and 26 Minor."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-1"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Pull request 14, CodeRabbit review round 2: story 1.6 (my account and sessions)"
+description = "CodeRabbit reviewed commit `279ffe2` of pull request 14 (branch `story/1.6`) and left 7 open line comments, all Minor (created 2026-11-29 in GitHub's time). The product owner approved starting fixes for them; the orchestrator session passed them on."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-2"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Pull request 14, CodeRabbit review round 3: story 1.6 (my account and sessions)"
+description = "CodeRabbit reviewed commit `de89408` of pull request 14 (branch `story/1.6`) and left one new line comment, Minor (Security & Privacy), created 2026-11-29T05:38:53Z on `site-studio/server/installation/signInStore.ts` line 1507."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-3"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Pull request 14, CodeRabbit review round 4: story 1.6 (my account and sessions)"
+description = "CodeRabbit left one Minor comment on `site-studio/src/main.jsx:615` (thread PRRT_kwDOVyOxgc69Rt5M, comment 4732940863) about the overlapping-reads fix of `d13dc94`."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-4"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Pull request 14, CodeRabbit review round 5: story 1.6 (my account and sessions)"
+description = "CodeRabbit left one Minor comment on `site-studio/browser-tests/session-use.spec.mjs:1102` (thread PRRT_kwDOVyOxgc69T29k, comment 4733850114). Round 4's control test expects the refusal's read to be confirmed by a second read."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-5"

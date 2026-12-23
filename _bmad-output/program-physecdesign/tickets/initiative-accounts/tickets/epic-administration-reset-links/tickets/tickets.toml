@@ -1,0 +1,64 @@
+# The builds of story 1.11, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Reset links and cancelling in the store"
+description = "password_resets with issuing, link ids and cancelling for both kinds; deactivation, demotion and an email change cancel reset links, and cancelled links get their own refusals. Owns criteria 4, 17 and 20; supports 1, 2, 3, 13, 16, 18 and 21."
+verify = "Criteria 4, 17, 20 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R6", "R7"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Using a reset link"
+description = "The public reset read and use, which end every session and ticket, clear the email's wait, set the marker floor and store the once-only notice; hash_identity compared. Owns criteria 3, 5, 7, 14, 15 and 18; supports 2 and 6."
+verify = "Criteria 3, 5, 7, 14, 15, 18 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3"]
+after = [1]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Two-step reset and requirement in the store"
+description = "accountTwoStepReset and accountTwoStepRequire, the gate's set-up-only refusal and turning off refused while required. Owns criteria 9 and 19; supports 8, 10, 11, 12 and 21."
+verify = "Criteria 9, 19 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R5"]
+after = [2]
+
+[[entry]]
+id = 4
+type = "story"
+title = "The reset page and the sign-in notice"
+description = "/reset with its address clearing, the reset page and every refused view, and the notice shown once after the next sign-in on either path. Owns criteria 2 and 6; supports 5, 14 and 16."
+verify = "Criteria 2, 6 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3"]
+after = [3]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Password and two-step in a user's detail"
+description = "The detail's Password and Two-step verification sections, the table's two-step chip, and story 1.10's three UserDetail leftovers. Owns criteria 1, 10 and 12; supports 8 and 20."
+verify = "Criteria 1, 10, 12 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R4", "R5", "R8"]
+after = [4]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Unused links in Users"
+description = "The Unused links section listing invitations and reset links with Cancel. Owns criteria 13 and 16; supports 4."
+verify = "Criteria 13, 16 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R6"]
+after = [5]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Set-up-only sessions and the offer"
+description = "The set-up-only dialog over any page, the extracted offer after a reset, and My account's required state. Owns criteria 8 and 11; supports 19."
+verify = "Criteria 8, 11 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R5", "R8"]
+after = [6]

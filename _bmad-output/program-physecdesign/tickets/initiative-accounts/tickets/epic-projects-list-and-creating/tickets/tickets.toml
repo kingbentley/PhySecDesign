@@ -1,0 +1,76 @@
+# The builds of story 1.7, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The project catalogue in the store, and its routes"
+description = "A projects table in the installation object, the list, create and record operations with the stop-gap access checks and the account binding, the shared name rule, project_not_found, and three declared routes. Owns criterion 11; supports 1, 2, 9, 10 and 13 with server tests."
+verify = "Criterion 11 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R2", "R5", "R6"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "The browser project data's owner"
+description = "The owner key in the draft store, claimProjectData clearing another account's (or nobody's) draft in one transaction, the review owner keys swept at every claim, version 2, the write and read checked against the owner, and the project store given the account id. Unit tests only. Supports criterion 6."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R4", "R6"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "The projects list page"
+description = "The list page at /projects with the testing notice, Create project, the empty messages and the load failure; the landing and single-project redirect; every non-project signed-in path showing the list; the account menu's Projects link. Owns criteria 1, 2, 5, 7, 9 and 12."
+verify = "Criteria 1, 2, 5, 7, 9, 12 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R4", "R6"]
+after = [1]
+
+[[entry]]
+id = 4
+type = "story"
+title = "A project's address and clearing browser data"
+description = "The project page at /projects/<id> reading the record, waiting for the claim and mounting the prototype; not found, load and claim failures; the claim wired at every signed-in start; the two installations browser test. Owns criteria 3, 4, 6, 8, 10 and 13."
+verify = "Criteria 3, 4, 6, 8, 10, 13 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R4", "R5", "R6"]
+after = [2, 3]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Two installations on Cloudflare (optional)"
+description = "Criterion 10 repeated on two Workers of the PhySec Site Studio test account. Optional; supports criterion 10."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R5"]
+after = []
+
+[[entry]]
+id = 6
+type = "story"
+title = "Pull request 18, review round 1: story 1.7 (projects list and creating a project)"
+description = "CodeRabbit and Codacy reviewed pull request 18 (branch `story/1.7` into `develop`, at `0b3ca54c56fbae8e9963530ae3860a8710cadb91`) on 2026-11-30 and left 17 inline comments: 12 from CodeRabbit (2 Major, 10 Minor) and 5 from Codacy (1 high, 4 medium)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-1"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Pull request 18, review round 2: story 1.7 (projects list and creating a project)"
+description = "After round 1 (`ba41d2d6289f6782816db3fe0c1f7d92dd4ef1cc`, pushed; CI and Codacy pass), CodeRabbit left three threads open on pull request 18, all about the claim run again after the session-ended dialog: a reply under thread 4747915207 and two new comments, 4748854886 and 4748854894."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-2"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Pull request 18, review round 3: story 1.7 (projects list and creating a project)"
+description = "After round 2 (`9bbb31f7c2a229ec393e567a1b7db80cb86377ed`, pushed; all 15 checks pass), CodeRabbit left four minor threads open on pull request 18, all on round 2's work: 4749667811, 4749667817, 4749667822 and 4749667826."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-3"
