@@ -84,3 +84,17 @@ Three layers on the diff from `5af2d94`: Blind Hunter (B1 to B17, in its order),
 - B16, E6 (false as to the code): the rule is that of Settings; see findings 4, 5 and 7 above for what the sentence in the Intent means.
 - B17 (low, reject): `accountAdminStore.ts` still asks `group().enabled`. It is reached only by a signed-in administrator, so after set-up.
 - V2 (maybe-false, low, for the orchestrator): the link fields of the invite panel and the reset link panel select themselves on focus without the `onMouseUp` line, so a click in WebKit may drop the selection there too. Older stories' code; a click in WebKit would settle it.
+
+## The orchestrator's verdicts (2026-12-22)
+
+Checked: the report, and the whole diff of `51824d2` in `server/`, `shared/`, `src/`, the README and the two changed test helpers; the other test files by their names and counts only. No string in the form of a token or a hash in the diff. Merged into `story/1.19`, the tree the same as the session's, so no check was run again.
+
+- **Findings 1 to 9 and the three rulings:** accepted as built. The three README texts stand word for word as in `wording.md`.
+- **Finding 2 has no permanent test,** and findings 3 and 8 had nothing that failed first on the old code: accepted with the reasons the report gives.
+- **The server run's three failures** in `email-job.test.ts` are the known set-up kind; the file alone passed 70 of 70. CI decides for the whole suite.
+- **The token's id in the Activity read's reply** (`detail`), shown on no page and in no export: accepted, as an agent's token id is already carried there.
+- **Two older low faults, ruled (Claude, accepted on the product owner's instruction, 2026-12-22):** the stale "could not be loaded" line after a Revoke that did not land is deferred to the next story that changes the user's detail; the link fields of the invite and reset link panels that may lose their selection on a click in WebKit are deferred to the next story that changes the reset link panel. Both go to `deferred-work.md`.
+- **An older release shows an entry with a token id as an unknown kind after a rollback:** recorded as an accepted limit.
+- **The file `nul` made in the main checkout by a mistyped redirect** was deleted by the session; the main checkout shows only its two untracked items, which are not this work's.
+- **The small changes made after the session's review were read by no reviewer;** read here in the diff.
+- **Not run or not shown,** as the report lists: the whole browser suite, Linux and CI, Cloudflare, the two other self-hosted smoke tests, finding 1's fix on the self-hosted server itself, a real phone, Safari or a screen reader. Why the Email field was once empty is still not explained.
