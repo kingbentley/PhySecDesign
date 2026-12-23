@@ -24,8 +24,8 @@
 .settings-unit{color:var(--color-text-lead);font-weight:600}
 .settings-check input[type=checkbox]{width:20px;height:20px}
 .settings-choices{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%;margin:0;padding:0;border:0}
-.settings-choices legend{padding:0;margin-bottom:6px;font-weight:700;color:var(--color-text)}
-.settings-choice{display:flex;align-items:center;gap:8px;min-height:32px;padding-right:12px;color:var(--color-text)}
+.settings-choices legend{padding:0;margin-bottom:6px;font-weight:700}
+.settings-choice{display:flex;align-items:center;gap:8px;min-height:32px;padding-right:12px}
 .settings-choice input{width:20px;height:20px;margin:0}
 .settings-address{align-self:stretch;display:flex;flex-direction:column;gap:8px;min-width:0}
 .settings-copy-status{color:var(--color-text-lead);font-weight:600}

@@ -4,6 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { expectCreatedLines, expectNameStaysInPlace } from "./token-list-helpers.mjs";
+import { askWithToken } from "./token-request.mjs";
 import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi, emailFor, expectAccessible, signInWithPassword } from "./two-step-helpers.mjs";
 
 // My account's Access tokens and the Create token panel (story 1.19, build 10; criteria 2, 3, 20, 39 and 57; D-2, D-5,
@@ -12,7 +13,8 @@ import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi, emailFor, ex
 // answer, a refused clipboard) is answered by `page.route`. Agent access is turned on for the file and put back at its end.
 //
 // No token is ever printed. Nothing here points a locator's check, or an action, at the token's field, since a failing one
-// prints the element with its value: the field is read in the page, and only true or false is asserted. A failed test's
+// prints the element with its value: the field is read in the page, and only true or false is asserted. The token is
+// used through `askWithToken`, outside Playwright, whose own request would leave it in the report's steps. A failed test's
 // page snapshot holds every field's value, so `tokenTest` leaves the page before the test ends, also after a failure, and
 // takes anything shaped as a token out of the error. At the test's own limit Playwright takes the snapshot first, so a
 // test's body has a limit well below it: `page.evaluate` has none of its own, and one that hangs would wait for the test's.
@@ -259,19 +261,6 @@ const middleOfToken = (page) => page.evaluate(() => {
   return [left + width / 2, top + height / 2];
 });
 
-/** Calls the API with a token, from a request without cookies; the error of a request that fails names no header. */
-async function projectsWithToken(playwright, origin, token) {
-  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    const reply = await api.get(`${origin}/api/v1/projects`, { headers: { authorization: `Bearer ${token}` } });
-    return { status: reply.status(), code: (await reply.json()).error?.code ?? null };
-  } catch {
-    throw new Error("The request with the token failed.");
-  } finally {
-    await api.dispose();
-  }
-}
-
 /** Ends the browser's session from a request context of its own, the tab hidden meanwhile; the page then finds it ended. */
 async function endSessionUnderPage(page, playwright, origin) {
   const setVisibility = (state) => page.evaluate((value) => {
@@ -351,7 +340,7 @@ tokenTest("Rows 'Create, read only, all projects' and 'The token used for real' 
   await expect(panel(page).getByLabel("API address")).toHaveValue(apiAddress);
   await expect(panel(page).getByLabel("MCP endpoint address")).toHaveCount(0);
   expect(await placesOf(page, token), "the token is on the page alone").toEqual(["document"]);
-  expect(await projectsWithToken(playwright, origin, token)).toEqual({ status: 200, code: null });
+  expect(await askWithToken(origin, token)).toEqual({ status: 200, code: null });
 
   if (!chromium) await setClipboard(page, true);
   await panel(page).getByRole("button", { name: "Copy token" }).click();
@@ -375,7 +364,7 @@ tokenTest("Rows 'Create, read only, all projects' and 'The token used for real' 
   await expect(made.getByTestId("access-token-state")).toHaveText("Revoked");
   await expect(made.getByText("Never")).toHaveCount(0); // it was used
   await expect(made.getByRole("button")).toHaveCount(0);
-  expect(await projectsWithToken(playwright, origin, token)).toEqual({ status: 401, code: "token_not_accepted" });
+  expect(await askWithToken(origin, token)).toEqual({ status: 401, code: "token_not_accepted" });
   expect(said.some((text) => text.includes(token)), "a console message holds the token").toBe(false);
 });
 
@@ -432,6 +421,24 @@ tokenTest("Row 'Chosen projects', a member of none, a name that is not valid, an
   await expect(name).toBeFocused();
   await expect(name).toHaveAccessibleDescription(new RegExp(NAME_LINE.replace(/\./g, "\\.")));
   await expect(name).toHaveAttribute("aria-invalid", "true");
+  expect(stub.created).toEqual([]);
+});
+
+tokenTest("Name, the days and the password are marked required; submitted empty, each shows the panel's own line, focus is on the name, and nothing is sent", async ({ page, origin }) => {
+  const stub = await answerTokens(page);
+  await openMyAccount(page, origin);
+  await openPanel(page, { fill: false });
+  const name = panel(page).getByLabel("Name", { exact: true });
+  const days = panel(page).getByLabel("Expires after this many days");
+  const password = panel(page).getByLabel("Your current password");
+  for (const field of [name, days, password]) await expect(field).toHaveAttribute("required", "");
+  await days.fill("");
+  // The lines show only because the form was submitted: a browser's own check would have stopped it, with its bubble.
+  await submit(page);
+  await expect(name).toHaveAccessibleDescription(new RegExp(NAME_LINE.replace(/\./g, "\\.")));
+  await expect(days).toHaveAccessibleDescription(/Enter a whole number of days from 1 to 365\./);
+  await expect(password).toHaveAccessibleDescription(/Enter your current password\./);
+  await expect(name).toBeFocused();
   expect(stub.created).toEqual([]);
 });
 

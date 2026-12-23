@@ -21,8 +21,12 @@ import type { TokenStore } from "./tokenStore";
 //   only, since an error's text may hold a name.
 // - The run in a minute after a failed deletion of results may be moved by the next operation that sets the due time.
 //   The next change with a token or the next run then deletes them.
-// - `setDue` is called after every operation that may have changed when a token ends, in the same turn. Creating,
-//   revoking, a deactivation, the use of a reset link or a recovery code and the agent-access save are all there are.
+// - The due time is set after every operation that may have changed when a token ends, in the same turn
+//   (`setDueOrLog`). Creating, revoking, a deactivation, the use of a reset link or a recovery code and the
+//   agent-access save are all there are.
+// - The operation's change is stored by then, so a due time that cannot be set costs a log line, not the operation's
+//   answer. The next such operation sets the due time and the alarm again; until then a run may come late or not at
+//   all. That changes no token's use, but an expiry's activity entry and an ended token's deletion wait for it.
 
 /** The job's kind in the object's alarm schedule. */
 export const ACCESS_TOKENS_JOB_KIND = "access_tokens";
@@ -30,7 +34,7 @@ export const ACCESS_TOKENS_JOB_KIND = "access_tokens";
 const HELD_BACK_MS = 60_000;
 
 /** Writes one log line that names the event and nothing of what failed. */
-function logEvent(event: "access_token_row_failed" | "access_token_job_failed"): void {
+function logEvent(event: "access_token_row_failed" | "access_token_job_failed" | "access_token_due_failed"): void {
   console.log(JSON.stringify({ event, object: "installation" }));
 }
 
@@ -74,6 +78,18 @@ export class TokenJob {
   }
 
   /**
+   * `setDue` for an operation whose change is already stored: a fault, thrown at once or later, is logged and does not
+   * reach the caller; see the header. The run itself uses `setDue`, whose fault it handles.
+   */
+  async setDueOrLog(): Promise<void> {
+    try {
+      await this.setDue();
+    } catch {
+      logEvent("access_token_due_failed");
+    }
+  }
+
+  /**
    * The alarm's work; see the header. Only a storage that also refuses the last write here lets an error out: the
    * runtime then keeps the kind, which returning would remove with its rows still waiting.
    */
@@ -93,11 +109,11 @@ export class TokenJob {
     const now = this.clock.now();
     let done = true;
     const each = (ids: string[], work: (tokenId: string) => void) => {
-      for (const id of ids) if (!this.alone(() => work(id))) done = false;
+      for (const id of ids) if (!this.alone(() => { work(id); })) done = false;
     };
-    each(this.tokens.pastExpiry(now), (id) => this.tokens.expire(id, now));
-    each(this.tokens.longEnded(now), (id) => this.tokens.remove(id));
-    if (!this.alone(() => this.operations.prune(now))) done = false;
+    each(this.tokens.pastExpiry(now), (id) => { this.tokens.expire(id, now); });
+    each(this.tokens.longEnded(now), (id) => { this.tokens.remove(id); });
+    if (!this.alone(() => { this.operations.prune(now); })) done = false;
     return done;
   }
 

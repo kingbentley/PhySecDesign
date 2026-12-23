@@ -5,7 +5,9 @@ import { expectSettingsBackdrop } from "./backdrop-helpers.mjs";
 import { countHandledReplies } from "./handled-replies.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { routeOnce } from "./route-once.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { askWithToken } from "./token-request.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 
 // Settings' Agent access group (story 1.19, build 11; D-17, D-20; criterion 1, supporting 38), against the real
@@ -19,10 +21,10 @@ import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.m
 // for themselves. No token past a lower maximum can be made in real time, so those counts, a refusal the served
 // app cannot be brought to give, and an MCP address (no such route yet) are answered by `page.route`.
 //
-// Every password here is generated at run time. A token is held in memory only, sent in an `Authorization`
-// header, and never printed: nothing compares one with a matcher.
+// Every password here is generated at run time. A token is held in memory only, sent by `askWithToken`, outside
+// Playwright, and never printed: nothing compares one with a matcher.
 
-// No trace: a trace would hold the tokens the tests create and the `Authorization` headers that carry them, and CI uploads a failed test's trace.
+// No trace: a trace would hold the tokens the tests create, in the replies that give them, and CI uploads a failed test's trace.
 test.use({ trace: "off" });
 
 test.describe.configure({ mode: "serial", timeout: 180_000 });
@@ -151,17 +153,6 @@ async function makeToken(origin, name, expiresInDays) {
   return { id: entry.id, token };
 }
 
-/** What a request with `token` alone, as an agent sends it, is answered: its status and its refusal's code, or null. */
-async function askWithToken(playwright, origin, token) {
-  const agent = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    const reply = await agent.get(`${origin}/api/v1/projects`, { headers: { authorization: `Bearer ${token}` } });
-    return { status: reply.status(), code: (await reply.json()).error?.code ?? null };
-  } finally {
-    await agent.dispose();
-  }
-}
-
 /** Opens Settings as this file's administrator, or with `cookies`, and waits for the group. */
 async function openSettings(page, origin, cookies = owner.cookies) {
   await page.context().addCookies(cookies);
@@ -212,7 +203,7 @@ async function saveAddress(page, address) {
 }
 
 /** The next save on `path` gets no answer. */
-const loseNext = (page, path) => page.route(isPath(path), (route) => route.abort("connectionreset"), { times: 1 });
+const loseNext = (page, path) => routeOnce(page, isPath(path), (route) => route.abort("connectionreset"));
 
 /** The counts' sentences for a save's reply (wording.md), written here apart from the page's own. */
 function countsLine({ shortened, expired }) {
@@ -333,7 +324,7 @@ test("A new installation (criterion 1): the group is last, Off and 365 days, wit
   expect(overflow, "no sideways scroll").toBeLessThanOrEqual(0);
 });
 
-test("Turn on (criterion 1): saved at once, without a question; the route My account reads then answers agent access on, and a token can be made; saved again, nothing changed", async ({ page, playwright }, testInfo) => {
+test("Turn on (criterion 1): saved at once, without a question; the route My account reads then answers agent access on, and a token can be made; saved again, nothing changed", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   const before = (await readSettings(origin)).agentAccess;
   expect((await myTokens(origin)).enabled, "My account's read before").toBe(false);
@@ -350,7 +341,7 @@ test("Turn on (criterion 1): saved at once, without a question; the route My acc
   // What My account offers Create by (its section is build 10's).
   expect((await myTokens(origin)).enabled, "My account's read after").toBe(true);
   const { token } = await makeToken(origin, "Made after turning on", 90);
-  expect(await askWithToken(playwright, origin, token)).toEqual({ status: 200, code: null });
+  expect(await askWithToken(origin, token)).toEqual({ status: 200, code: null });
 
   await savedBy(page, saveButton(page));
   await expect(statusOf(page)).toHaveText(NOTHING_CHANGED);
@@ -358,7 +349,7 @@ test("Turn on (criterion 1): saved at once, without a question; the route My acc
   expect(saves[1].version).toBe(before.version + 1);
 });
 
-test("Turn off: it asks first; Keep it on and Escape send nothing and keep Off entered; confirmed, it is saved and every token stops; turned on again, without a question, the token works again", async ({ page, playwright }, testInfo) => {
+test("Turn off: it asks first; Keep it on and Escape send nothing and keep Off entered; confirmed, it is saved and every token stops; turned on again, without a question, the token works again", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await saveAgentAccess(origin, { enabled: true, maxDays: 365 });
   const { token } = await makeToken(origin, "Stopped and started", 90);
@@ -366,7 +357,7 @@ test("Turn off: it asks first; Keep it on and Escape send nothing and keep Off e
   await openSettings(page, origin);
   await choice(page, "Off").check();
   await keepTwice(page, OFF_HEADING, "Keep it on", saves, () => expect(choice(page, "Off")).toBeChecked());
-  expect(await askWithToken(playwright, origin, token)).toEqual({ status: 200, code: null });
+  expect(await askWithToken(origin, token)).toEqual({ status: 200, code: null });
 
   await saveButton(page).click();
   const question = dialog(page, OFF_HEADING);
@@ -382,12 +373,12 @@ test("Turn off: it asks first; Keep it on and Escape send nothing and keep Off e
   await expect(saveButton(page)).toBeFocused();
   expect(saves).toHaveLength(1);
   expect(saves[0]).toMatchObject({ enabled: false, maxDays: 365 });
-  expect(await askWithToken(playwright, origin, token)).toEqual({ status: 403, code: "agent_access_off" });
+  expect(await askWithToken(origin, token)).toEqual({ status: 403, code: "agent_access_off" });
 
   await choice(page, "On").check();
   await savedBy(page, saveButton(page));
   await expect(statusOf(page)).toHaveText(`Saved. ${TURNED_ON}`);
-  expect(await askWithToken(playwright, origin, token)).toEqual({ status: 200, code: null });
+  expect(await askWithToken(origin, token)).toEqual({ status: 200, code: null });
 });
 
 test("Settings, then My account (criteria 1 and 20): once agent access is turned on here, My account offers Create token; once it is turned off, it does not and says so", async ({ page }, testInfo) => {
@@ -542,6 +533,8 @@ test("0, 366, -5, spaces only, ten, 1.5 and empty days: the field's line, focus 
   const saves = watchSaves(page);
   await openSettings(page, origin);
   await choice(page, "Off").check();
+  // Marked for assistive technology alone: the lines below are the page's own, as the form is still submitted.
+  await expect(daysField(page)).toHaveAttribute("required", "");
   const line = group(page).getByText(LIFETIME_BOUNDS, { exact: true });
   for (const entered of ["0", "366", "-5", "   ", "ten", "1.5", ""]) {
     await daysField(page).fill(entered);
@@ -824,10 +817,9 @@ test("The read after a changed public address refused (stand-in reply): no addre
   const changed = `https://agents-unread-${testInfo.project.name}.example.com`;
   await openSettings(page, origin);
   await expect(addressField(page, "API address")).toHaveCount(1);
-  const replies = [];
-  await page.route(isPath(SETTINGS_READ), (route) => { replies.push(1); return route.fulfill(refusal("internal_error")); }, { times: 1 });
+  const refused = await routeOnce(page, isPath(SETTINGS_READ), (route) => route.fulfill(refusal("internal_error")));
   await saveAddress(page, changed);
-  await expect.poll(() => replies.length, { message: "the read after the save" }).toBe(1);
+  await expect.poll(refused.used, { message: "the read after the save" }).toBe(true);
   await expect(addressField(page, "API address")).toHaveCount(0);
   await expect(group(page).getByRole("button", { name: /^Copy address/ })).toHaveCount(0);
   await loseNext(page, SAVE);
@@ -964,8 +956,9 @@ test("The question open when another group's Reload is answered administrators o
   await expect(statusOf(page, "Installation")).toHaveText(NO_ANSWER);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route(isPath(SETTINGS_READ), async (route) => { await held; return route.fulfill(refusal("administrator_only")); }, { times: 1 });
+  const refused = await routeOnce(page, isPath(SETTINGS_READ), async (route) => { await held; return route.fulfill(refusal("administrator_only")); });
   await form(page, "Installation").getByRole("button", { name: "Reload", exact: true }).click();
+  await expect.poll(refused.used, { message: "the Reload is answered by the test, not by the server" }).toBe(true);
   await daysField(page).fill("30");
   await saveButton(page).click();
   await expect(dialog(page, lowerHeading("30 days"))).toBeVisible();

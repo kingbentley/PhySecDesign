@@ -1389,8 +1389,9 @@ function AgentAccessGroup({ shown, addresses, headingRef, fieldRefs, saveRef, on
       <div className="ui-field settings-field">
         <label htmlFor={ids.maxDays}>{T.maxDaysLabel}</label>
         <p id={ids.maxDaysHint} className="ui-field-hint settings-hint">{T.maxDaysHint}</p>
+        {/* Marked required for assistive technology; the form's `noValidate` keeps the page's own check and message. */}
         <input
-          ref={fieldRefs.maxDays} id={ids.maxDays} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.maxDays} autoComplete="off"
+          ref={fieldRefs.maxDays} id={ids.maxDays} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.maxDays} autoComplete="off" required
           aria-invalid={shown.errors.maxDays || undefined} aria-describedby={describedBy(ids.maxDaysHint, shown.errors.maxDays && ids.maxDaysError)}
           onChange={(event) => onEdit('maxDays', event.target.value)}
         />
