@@ -5,7 +5,7 @@ created: '2026-11-30'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['_bmad-output/implementation-artifacts/codacy-fix-2026-11-29.md']
+context: ['_bmad-output/program-physecdesign/codacy-fix-2026-11-29.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

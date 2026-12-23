@@ -59,7 +59,7 @@ These settle disagreements between screens. Each comes from a rule the PRD repea
 
 ## 4. Prototype audit
 
-Observed on the running prototype at 1440 × 900, 820 × 1180 and 390 × 844 on 2026-11-18. Captures are in [audit/](../../planning-artifacts/ux/ux-PhySecDesign-2026-11-18/audit/).
+Observed on the running prototype at 1440 × 900, 820 × 1180 and 390 × 844 on 2026-11-18. Captures are in [audit/](audit/).
 
 ### What works and is kept
 

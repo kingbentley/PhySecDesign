@@ -6,7 +6,7 @@ status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
 baseline_commit: '525c65ba669c9b1d3b57364fb79648189c6f35a2'
-context: ['{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/review-round-4.md', '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/stories/8-second-step-page.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/review-round-4.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-second-step-page-plan.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

@@ -129,6 +129,7 @@ found = [g for c, t in trace[1:] for g in gaps(t)] + gaps({k: v for k, v in trac
 item(9, f"trace exit codes {[c for c, _ in trace]}; clean {[t.get('clean') for _, t in trace]}", f"uncovered, dangling or drifting: {len(found)}", *found[:20],
      f"coverage rows with no epic: {[i for i, _, refs in REQS if not refs]}")
 why = {}
+print(json.dumps(next(e for c, x in trace[1:] for e in x["epics"] if e["folder"].endswith("sign-out")), ensure_ascii=False)[:900])
 for c, t in trace[1:]:
     for e in t.get("epics", []):
         for k, v in e.items():
@@ -140,7 +141,7 @@ item("9b", {k: (len(v), v[:3]) for k, v in why.items()})
 item(10, [f for f in files if re.search(r"(^|/)spec-[^/]+/spec-[^/]+\.md$", f) and "/archive-v6/" not in f])
 
 # 11
-dead, dead_before, left, fmdead = [], [], {}, []
+dead, dead_before, left, fmdead, odd = [], [], {}, [], []
 back = {n: o for o, n in MOVES.items()}
 for f in sorted(files):
     if not f.endswith(".md") or "/archive-v6/" in f or f.startswith(("migration-", "party-mode")):
@@ -163,7 +164,11 @@ for f in sorted(files):
         end = text.find("\n---", 4) if text.startswith("---") else -1
         k = ("plan frontmatter" if m.start() < end else "plan body") if f.endswith("-plan.md") else "history" if is_history(f) else "living"
         left.setdefault(k, []).append(f"{f}: {m[0]}")
-    fm = frontmatter(text)[0] if text.startswith("---") else {}
+    try:
+        fm = frontmatter(text)[0]
+    except yaml.YAMLError:
+        fm = {}  # some version 6 memlogs have a title line that is not valid YAML
+        odd.append(f)
     for k in ("sources", "companions", "context", "inputDocuments"):
         for v in fm.get(k) or [] if isinstance(fm.get(k), list) else []:
             v = str(v).split("#")[0].split(" (")[0].replace("{project-root}/", "")
@@ -174,7 +179,8 @@ for f in sorted(files):
             if not (ROOT / m[1]).exists():
                 fmdead.append(f"{f} [References] {m[1]}")
 item(11, f"links the migration broke: {len(dead)}", *dead, f"links already dead in version 6: {len(dead_before)}", *dead_before,
-     f"dead sources, companions, context or References: {len(fmdead)}", *fmdead[:20], f"old paths left in text: { {k: len(v) for k, v in left.items()} }", *left.get("living", []), *left.get("plan frontmatter", [])[:10])
+     f"dead sources, companions, context or References: {len(fmdead)}", *fmdead[:20], f"old paths left in text: { {k: len(v) for k, v in left.items()} }", *left.get("living", []), *left.get("plan frontmatter", [])[:10],
+     f"files whose version 6 frontmatter is not valid YAML, unchanged: {len(odd)}", *odd)
 
 # 13 to 15
 cfg = [tomllib.loads(read(ROOT / "_bmad" / p)) for p in ("config.toml", "custom/config.user.toml")]

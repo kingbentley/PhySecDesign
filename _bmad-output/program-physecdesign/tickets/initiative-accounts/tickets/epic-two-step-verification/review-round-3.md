@@ -5,7 +5,7 @@ created: '2026-11-25'
 status: 'done'
 route: 'oneshot'
 review_loop_iteration: 0
-context: ['{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/review-round-2.md', '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md', '{project-root}/_bmad-output/specs/spec-story-1-5-two-step-verification/wording.md']
+context: ['{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/review-round-2.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/decisions.md', '{project-root}/_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/wording.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

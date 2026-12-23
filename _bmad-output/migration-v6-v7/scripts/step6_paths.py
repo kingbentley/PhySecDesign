@@ -44,6 +44,9 @@ def main():
         else:
             out = relink(text, old, new)
             kind = "history" if is_history(new) else "living"
+            head = re.match(r"---\r?\n.*?\n---\r?\n", out, re.S)
+            if kind == "history" and head:  # what a record names as its context stays reachable; its prose stays as written
+                out = remention(head[0]) + out[head.end():]
             if kind == "living":
                 out = respan(remention(out), old, new, SPAN, 1)
                 m = re.match(r"---\r?\n.*?\n---\r?\n", out, re.S)

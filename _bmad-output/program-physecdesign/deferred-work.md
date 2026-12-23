@@ -347,7 +347,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
 
 Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that every note from the build sessions be acted on or deferred with a record (orchestrator's recommendations, acted on at Kevin's instruction). Two of them were already recorded and are confirmed above: two deploys at once each generating a key (spec 6, review finding 10; Epic 9's update workflow, stories 9.3 and 9.12) and the sign-in page not handling `{ secondStep: true }` (spec 4; story 1.5 spec 8).
 
-- source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/stories/` (spec files 1 to 8, their deliberate breakages)
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/` (spec files 1 to 8, their deliberate breakages)
   summary: The builders of specs 2 and 3 did not repeat their implementation subagents' deliberate breakages, and later specs have changed the same code, so a breakage recorded in an early spec may no longer be caught by its named test.
   evidence: Each spec file lists deliberate breakages with the test that caught each (review finding 34 of the story spec). Before story 1.5's pull request is opened, after spec 8 is built, one pass re-makes every deliberate breakage recorded in spec files 1 to 8, confirms that the named test (or a named successor) still fails, reverts each, and records the outcome. Status: closed 2026-11-23; the pass was made and its outcome is recorded in `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/breakage-audit.md` (status corrected 2026-11-25, when story 1.5 was marked done).
 

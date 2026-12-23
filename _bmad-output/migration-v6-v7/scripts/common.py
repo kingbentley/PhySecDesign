@@ -256,6 +256,12 @@ DIR_MOVES = {**{d: f"{PROG}/{d.rsplit('/', 1)[1]}" for d in DOC_DIRS},
              f"{PA}/epics/epics-PhySecDesign-2026-11-18": f"{PROG}/archive-v6/epics-PhySecDesign-2026-11-18",
              **{f"specs/{st['spec']}": epic_dir(*k) for k, st in STORIES.items() if "spec" in st}}
 
+DIR_MOVES.update({f"specs/{st['spec']}/stories": f"{epic_dir(*k)}/tickets" for k, st in STORIES.items() if "spec" in st})
+for _d in {posixpath.dirname(o) for o in MOVES}:  # folders inside a document folder keep their place in it
+    for _top in DOC_DIRS:
+        if _d.startswith(_top + "/"):
+            DIR_MOVES[_d] = DIR_MOVES[_top] + _d[len(_top):]
+
 
 # ---- links and paths -----------------------------------------------------------------------------------------------
 LINK = re.compile(r"(\]\()(<[^>\n]+>|[^)\s]+)((?:\s+\"[^\"]*\")?\))")
