@@ -29,8 +29,8 @@
 // printed once, on this command's own output. Running the command again replaces the secret, so
 // the earlier code stops working. Copies of the Worker take up the new secret within about a
 // minute. Using the code at /recover sets a new password for that administrator, turns their
-// two-step verification off, ends every session of the account and clears its sign-in wait. The
-// used secret may stay (it holds only a used hash) or be removed with
+// two-step verification off, ends every session of the account, revokes its access tokens and clears
+// its sign-in wait. The used secret may stay (it holds only a used hash) or be removed with
 // `wrangler secret delete ADMIN_RECOVERY --name <worker>`. Self-hosted installations get their own
 // form of this command in story 2.23.
 import { createHash, randomBytes } from "node:crypto";

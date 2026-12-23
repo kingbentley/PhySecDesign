@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
 import { parseKeyState } from "../scripts/deploy-cloudflare.mjs";
-import { accountReadProblem, codeStillAccepted, keyStateReply } from "../deploy/selfhost/smoke.mjs";
+import { accountReadProblem, codeStillAccepted, keyStateReply, tokenReadProblem } from "../deploy/selfhost/smoke.mjs";
 
 describe("deploy/selfhost/smoke.mjs account read check (story 1.6, spec 4b)", () => {
   const session = { current: true, device: null, lastUsedAt: "2026-11-26T12:00:00.000Z", address: null, city: null, country: null };
@@ -32,6 +32,32 @@ describe("deploy/selfhost/smoke.mjs account read check (story 1.6, spec 4b)", ()
       const text = accountReadProblem(status, body, "Smoke Test Renamed");
       assert.equal(text, expected);
       assert.ok(!text.includes(leaked), "a value from the reply was printed");
+    }
+  });
+});
+
+describe("deploy/selfhost/smoke.mjs access token check (story 1.19, build 14)", () => {
+  it("accepts the projects read's declared reply for a token whose owner is a member of no project", () => {
+    assert.equal(tokenReadProblem(200, { canCreate: false, projects: [] }), null);
+  });
+
+  it("refuses a refusal or any other reply, naming its status and only what is in the form of a code", () => {
+    const leaked = randomBytes(32).toString("base64url");
+    const cases = [
+      [401, { error: { code: "token_not_accepted", message: leaked } }, "answered 401 token_not_accepted"],
+      [401, { error: { code: leaked } }, "answered 401 (nothing in the form of a code)"],
+      [500, null, "answered 500 (nothing in the form of a code)"],
+      [200, null, "answered an invalid reply"],
+      [200, { canCreate: true, projects: [] }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: [{ name: leaked }] }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: leaked }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: [], extra: leaked }, "answered an invalid reply"],
+      [200, { canCreate: false }, "answered an invalid reply"],
+    ];
+    for (const [status, body, expected] of cases) {
+      const text = tokenReadProblem(status, body);
+      assert.ok(!text.includes(leaked), "a value from the reply was printed");
+      assert.equal(text, expected);
     }
   });
 });

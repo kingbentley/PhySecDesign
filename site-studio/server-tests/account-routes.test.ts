@@ -24,8 +24,10 @@ import {
 
 // Story 1.6, spec 4a (D-4, D-8): `GET /api/v1/account` and the session details every
 // session-making route and every counted use passes (device label, canonical address, place from
-// `request.cf`). Each test has its own installation object. Every value is made up for the test;
-// the addresses are documentation addresses.
+// `request.cf`). The address is the one `clientAddress` finds: here, as on Cloudflare, that of the
+// `CF-Connecting-IP` header a test sends; self-hosted it comes from the connection (story 1.19, D-11;
+// client-address.test.ts). Each test has its own installation object. Every value is made up for the
+// test; the addresses are documentation addresses.
 
 const ACCOUNT_PATH = "/api/v1/account";
 const USE_PATH = "/api/v1/session/use";

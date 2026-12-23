@@ -700,8 +700,8 @@ export const ROUTES = {
     input: resetLinkUseInput,
     reply: resetLinkUseReply,
     summary:
-      "Sets a new password with a password reset link, once: ends every session of the account, clears its sign-in wait and leaves " +
-      "two-step verification as it was. Signs nobody in.",
+      "Sets a new password with a password reset link, once: ends every session of the account, revokes its access tokens, clears " +
+      "its sign-in wait and leaves two-step verification as it was. Signs nobody in.",
     class: "public",
     appOriginOnly: true,
   }),
@@ -743,7 +743,7 @@ export const ROUTES = {
     reply: adminRecoveryUseReply,
     summary:
       "Sets a new password with an administrator recovery code, once: resets the account's two-step verification, ends every session " +
-      "of the account and clears its sign-in wait. Signs nobody in.",
+      "of the account, revokes its access tokens and clears its sign-in wait. Signs nobody in.",
     class: "public",
     appOriginOnly: true,
   }),
@@ -997,7 +997,7 @@ export const ROUTES = {
     reply: projectMemberRemoveReply,
     summary:
       "Removes a member from a project, given the version the page read, for a signed-in administrator and the account the " +
-      "page shows.",
+      "page shows. An access token of that account that names the project loses it for good.",
     class: "administratorOnly",
     projectField: "projectId",
     bindsAccount: true,
@@ -1017,7 +1017,7 @@ export const ROUTES = {
     summary:
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
       "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-      "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
+      "is on, its two-step requirement, its own and in effect, last sign-in, number of projects and number of active access tokens; each invitation's link identifier, email, name, role, expiry, inviter, " +
       "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer, if an administrator issued it, and expiry; how many active administrators " +
       "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     class: "administratorOnly",
@@ -1030,7 +1030,8 @@ export const ROUTES = {
     reply: accountDetailReply,
     summary:
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-      "the two-step requirement, whether it is required for everyone, and the account's unused password reset link.",
+      "the two-step requirement, whether it is required for everyone, the account's unused password reset link, and its access " +
+      "tokens (name, kind, projects, dates and state, never the token itself) with whether agent access is on.",
     class: "administratorOnly",
   }),
   accountRole: declareRoute({
@@ -1055,8 +1056,8 @@ export const ROUTES = {
     reply: accountEntry,
     summary:
       "Deactivates an account, given the version the page read, for a signed-in administrator and the account the page " +
-      "shows: it cannot sign in, every session it had ends, and the invitations it sent that have not been accepted are " +
-      "cancelled; refuses the last active administrator.",
+      "shows: it cannot sign in, every session it had ends, its access tokens are revoked for good, and the invitations it " +
+      "sent that have not been accepted are cancelled; refuses the last active administrator.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
@@ -1206,8 +1207,8 @@ export const ROUTES = {
     input: activityReadInput,
     reply: activityReadReply,
     summary:
-      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind and " +
-      "time, at most 500 an answer with a cursor for the next. Changes nothing.",
+      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind, " +
+      "agent actions and time, at most 500 an answer with a cursor for the next. Changes nothing.",
     class: "administratorOnly",
   }),
   // The settings read (story 1.15, D-2, D-10): administrator only, naming no project, a GET, so it
