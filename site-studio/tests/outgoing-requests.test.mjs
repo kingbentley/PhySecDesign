@@ -12,19 +12,28 @@
 //   messages can be sent elsewhere by one.
 // Comments are not read. The sweep reads text, so a `fetch` reached through another name is not seen.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Every file under a folder, as [relative path, text]. */
-function files(folder) {
-  return readdirSync(path.join(root, folder), { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
-    .map((full) => [path.relative(root, full).split(path.sep).join("/"), readFileSync(full, "utf8")]);
+/** What a browser run leaves, git-ignored. A run, or tests/browser-serve.test.mjs beside this file, may remove it at any time. */
+const RUN_STATE = "browser-tests/.local";
+
+/**
+ * Every file under a folder, as [relative path, text]. RUN_STATE is not entered at all, neither listed nor read,
+ * since what is in it may vanish between the two (story 1.19, build 14). A test gives its own `base`, `list` and `read`.
+ */
+function files(folder, options = {}) {
+  const { base = root, list = readdirSync, read = readFileSync } = options;
+  return list(path.join(base, folder), { withFileTypes: true }).flatMap((entry) => {
+    const name = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) return name === RUN_STATE ? [] : files(name, options);
+    return entry.isFile() ? [[name, read(path.join(base, name), "utf8")]] : [];
+  });
 }
 
 const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -53,6 +62,37 @@ const ALLOWED = [
 ].sort();
 
 const OTHER_WAYS_OUT = /\bnew WebSocket\b|\bEventSource\b|\bXMLHttpRequest\b|\bnode:(?:https?|net|tls|dgram)\b|\bsendBeacon\b/;
+
+describe("the reading itself (story 1.19, build 14)", () => {
+  it("does not enter browser-tests/.local/, whose files another test or a browser run may remove meanwhile", (context) => {
+    const base = mkdtempSync(path.join(tmpdir(), "outgoing-requests-"));
+    context.after(() => rmSync(base, { recursive: true, force: true }));
+    mkdirSync(path.join(base, "browser-tests", ".local", "chromium"), { recursive: true });
+    mkdirSync(path.join(base, "browser-tests", "parts"));
+    writeFileSync(path.join(base, "browser-tests", ".local", "chromium", ".dev.vars"), "left by a run");
+    writeFileSync(path.join(base, "browser-tests", "a.spec.mjs"), "a");
+    writeFileSync(path.join(base, "browser-tests", "parts", "b.mjs"), "b");
+    /** Every path listed or read, relative to `base`. */
+    const met = [];
+    const meet = (full) => met.push(path.relative(base, full).split(path.sep).join("/"));
+    const found = files("browser-tests", {
+      base,
+      list: (folder, options) => {
+        const entries = readdirSync(folder, options);
+        for (const entry of entries) meet(path.join(entry.parentPath, entry.name));
+        return entries;
+      },
+      read: (full, encoding) => {
+        meet(full);
+        return readFileSync(full, encoding);
+      },
+    });
+    assert.deepEqual(met.filter((name) => name.startsWith("browser-tests/.local/")), []);
+    // The control: it stood there to be entered, and everything else is read.
+    assert.ok(met.includes("browser-tests/.local"));
+    assert.deepEqual(found.sort(), [["browser-tests/a.spec.mjs", "a"], ["browser-tests/parts/b.mjs", "b"]]);
+  });
+});
 
 describe("the one outside fetch (D-2)", () => {
   it("is in server/email/sender.ts, every other fetch staying inside the installation", () => {
@@ -116,8 +156,8 @@ describe("the mail servers the tests name (story 1.18, D-17)", () => {
    */
   const hosts = (sources) => sources.filter(([, text]) => /smtp/i.test(text)).flatMap(([name, text]) => [...text.matchAll(/\bhost["'\]]*\s*(?::|=(?![=>]))\s*([^,;})\r\n]*)|[{,]\s*(host)\s*(?=[,}])/g)].map((use) => [name, (use[1] ?? use[2]).trim()]));
   const elsewhere = (sources) => hosts(sources).filter(([, host]) => !ONLY_HERE.test(host));
-  // This file's own planted values are not read, nor the state a browser run leaves in the git-ignored browser-tests/.local/.
-  const TESTS = ["tests", "server-tests", "browser-tests"].flatMap(files).filter(([name]) => name !== "tests/outgoing-requests.test.mjs" && !name.startsWith("browser-tests/.local/")).map(([name, text]) => [name, code(text)]);
+  // This file's own planted values are not read.
+  const TESTS = ["tests", "server-tests", "browser-tests"].flatMap((folder) => files(folder)).filter(([name]) => name !== "tests/outgoing-requests.test.mjs").map(([name, text]) => [name, code(text)]);
 
   it("are this machine or a name that cannot exist", () => {
     assert.ok(hosts(TESTS).some(([name]) => name === "server-tests/smtp.test.ts"));
@@ -157,7 +197,7 @@ describe("the mail server a browser test fills in (story 1.18, whole-story revie
     return HOST.test(quoted[2].trim().toLowerCase()) || MALFORMED.some(([file, value]) => file === name && value === quoted[2]);
   };
   const elsewhere = (sources) => values(sources).filter((one) => !readable(one));
-  const SPECS = ["browser-tests"].flatMap(files).filter(([name]) => !name.startsWith("browser-tests/.local/")).map(([name, text]) => [name, code(text)]);
+  const SPECS = files("browser-tests").map(([name, text]) => [name, code(text)]);
 
   it("is this machine or a name that cannot exist, and the sweep finds the places used today", () => {
     const found = values(SPECS);

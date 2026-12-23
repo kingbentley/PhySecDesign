@@ -686,14 +686,16 @@ describe("who may read (story 1.10, supporting criterion 8)", { timeout: 300_000
     // Story 1.11 (D-11, D-19; wording.md's amended summaries): the link ids, the reset links and the detail's reset link;
     // spec 3 adds the two-step requirement to both. Story 1.16 (whole-story review, finding 9, ruled by the
     // product owner on 2026-12-16) adds the effective requirement, each invitation's and "required for everyone".
+    // Story 1.19 (build 14; approved by the product owner on 2026-12-22) adds the access tokens to both.
     expect(route!.summary).toBe(
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-        "the two-step requirement, whether it is required for everyone, and the account's unused password reset link.",
+        "the two-step requirement, whether it is required for everyone, the account's unused password reset link, and its access " +
+        "tokens (name, kind, projects, dates and state, never the token itself) with whether agent access is on.",
     );
     expect(ROUTES.accounts.summary).toBe(
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
         "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-        "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
+        "is on, its two-step requirement, its own and in effect, last sign-in, number of projects and number of active access tokens; each invitation's link identifier, email, name, role, expiry, inviter, " +
         "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer, if an administrator issued it, and expiry; how many active administrators " +
         "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     );

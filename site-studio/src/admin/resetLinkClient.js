@@ -27,6 +27,8 @@ export const RESET_MESSAGES = {
   cannotCheckHeading: 'Reset link',
   cannotCheck: 'We could not check this reset link. Check the connection and try again.',
   updating: 'Site Survey Design is updating. Try this reset link again in a moment.',
+  // Under the form's introduction, before the link is used (story 1.19, build 14).
+  revokesTokens: "Using it revokes the account's access tokens.",
   success: 'Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.',
 };
 

@@ -110,6 +110,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
             ? `This link sets a new password for the account ${link.email} on ${link.installationName}.`
             : `${link.issuerName} issued this link to reset the password of the account ${link.email} on ${link.installationName}.`}
         </p>
+        <p className="invitation-lead" data-testid="reset-tokens">{RESET_MESSAGES.revokesTokens}</p>
       </div>
       <Message messageRef={generalRef} className="invitation-alert" empty={!general}>
         {general && <span>{general}</span>}

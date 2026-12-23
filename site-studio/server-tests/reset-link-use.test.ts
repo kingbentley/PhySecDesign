@@ -247,8 +247,8 @@ describe("the declarations and wording (D-4, D-8; wording.md)", () => {
       class: "public",
       appOriginOnly: true,
       summary:
-        "Sets a new password with a password reset link, once: ends every session of the account, clears its sign-in wait and leaves " +
-        "two-step verification as it was. Signs nobody in.",
+        "Sets a new password with a password reset link, once: ends every session of the account, revokes its access tokens, clears its " +
+        "sign-in wait and leaves two-step verification as it was. Signs nobody in.",
     });
     for (const route of [ROUTES.resetLinkRead, ROUTES.resetLinkUse]) {
       expect(isOriginChecked(route), route.id).toBe(true);

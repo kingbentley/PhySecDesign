@@ -127,6 +127,7 @@ Change sentences:
 | Email change, text, where it says that every session ends (added at the end; approved 2026-12-22; build 12b) | Their access tokens keep working; revoke them under Access tokens. |
 | Hint under "Issue a reset link" (replaces; approved 2026-12-22; build 12b) | The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens. |
 | Recovery page, introduction of its second step (replaces; approved 2026-12-22; build 12b) | This code resets the password and two-step verification of ‹name› (‹email›) on ‹installation›, and revokes the account's access tokens. It works until ‹time›. |
+| Reset page, under its introduction, before the link is used (approved 2026-12-22; build 14) | Using it revokes the account's access tokens. |
 | Reset page, after a reset (replaces) | Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password. |
 | Recovery page, after a recovery (replaces) | Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password. |
 | Members page, line about administrators (replaces) | Administrators open every project as an Editor, member or not. A role given to an administrator here decides what their access tokens may do in this project, and applies to them if they become a standard user. |
