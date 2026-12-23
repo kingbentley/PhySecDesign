@@ -117,8 +117,9 @@ Covers: NFR-2 (a save is acknowledged truthfully), NFR-8, AD-5, AD-20.
 
 **Evidence to record**
 - Two releases call one installation so that an update interrupts each of these at least 20 times: creating a project, inviting a person, adding a member, changing a role, resetting a password, signing in and accepting an invitation. For each, some runs are interrupted before the change is saved and some after it is saved but before its reply. A run with no interruption does not count, and the test sends each request once and repeats nothing itself.
-- In every such run, a change reported as saved is found made exactly once, a change refused with "Updating, try again shortly" is found not made, and a change reported as possibly saved is found made once or not at all.
-- Apart from success and "Updating, try again shortly", an interrupted sign-in answers only by asking the person to sign in again, and an interrupted acceptance only by saying that the account may already exist and offering sign-in.
+- Whatever the reply, every change is found made at most once, and exactly once when it was saved before the interruption.
+- Every reply is one of three, and is true: success, when the change was made; "Updating, try again shortly", when it was not; or, when the server cannot tell, that it may have been saved, with the current state shown.
+- For signing in and accepting an invitation, the third reply is the one given for each under Core behaviour.
 - Under the self-hosted runtime, a job that always fails and a job due just after it are scheduled together, and the second runs on time.
 
 Notes: Found by the [app review of 2026-12-23](research/app-review-2026-12-23.md). It corrects the reasoning of decision D-11 of story 1.2, which accepted this area as safe on the ground that a stop always comes before anything is written. Saves of project items are not affected, because each carries an operation identifier (AD-5, story 2.2).
@@ -331,7 +332,7 @@ Story numbers are the published ones, with the part id in brackets. Quoted text 
 
 ## 8. Applied on 2026-12-23
 
-- `epics.md` reassembled from the parts: 12 epics, 179 stories, 2,509 criteria, no problems, no story renumbered.
+- `epics.md` reassembled from the parts: 12 epics, 179 stories, 2,510 criteria, no problems, no story renumbered.
 - `sprint-status.yaml` regenerated: Epic 12, its two stories and its retrospective added; the other 199 entries unchanged.
 - `architecture.md` 3.5 and `AGENTS.md` updated.
 - Corrected the same day in the review of pull request 40: the rule for a 100% target and story 12.1's test were made exact, and a criterion on existing cable was removed from story 4.5 because stories 6.1 and 6.8 already cover it.
