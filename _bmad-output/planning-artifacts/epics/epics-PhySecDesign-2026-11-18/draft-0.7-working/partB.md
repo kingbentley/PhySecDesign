@@ -179,6 +179,7 @@ Covers: FR-4, FR-5, FR-6, AD-10. Screens: S-03.
 - The plan's position, rotation, uniform scale, opacity and lock state can be changed, and they are the same after a floor change and after a reload.
 - Moving, aligning or replacing a plan leaves equipment and obstructions at their geographic positions.
 - Two-point alignment shows a preview of the move, rotation and scale before it is applied.
+- A plan's scale can also be set by marking a line on it and entering that line's real length, with the same preview. (CB-46)
 - A plan placed from a PDF keeps the source file name and the page number, and both are shown with the plan.
 - A PDF's password is used in the browser only and is absent from every request and record.
 **Refusals and edge cases**
@@ -241,7 +242,11 @@ Covers: FR-7 (base), FR-8 (base), FR-41 (Current and Proposed, base). Screens: S
 - Choosing a placed device in the equipment list opens its floor with the device selected.
 - Search by identifier, label, name, room or area, and model returns correct results.
 - An Editor can delete a Proposed device that was never recorded as existing, as the prototype allows.
+- A number used in a device's label is not given to another device in the project, even after the first is deleted. (CB-47)
+- A device's notes keep their line breaks, and text over the length limit is refused with the limit named, never cut.
+- On a touch screen, a swipe that starts on a device that is not selected moves the map and not the device. (CB-48)
 **Refusals and edge cases**
+- A device placed after moving the map past the 180 degree line is saved with a valid position.
 - Removed cannot be chosen as a lifecycle value.
 - A device that is or has been Existing has no delete control. (CB-12)
 **Access and restore**
@@ -288,6 +293,9 @@ Covers: FR-10, FR-11, FR-12, FR-13, NFR-4, AD-9. Screens: S-05.
 - Editing the analysis boundary changes the analysed area, and the result names the boundary and the denominator in use.
 - The floor's common target height is saved separately from each camera's own target height, and combined and zone results use it.
 - Cameras left out of the calculation are listed under the result, each with the reason.
+- A camera whose view never reaches the target plane is listed among them.
+- A camera with a wall or obstruction as tall as itself within 10 cm in front of its lens shows a warning that names the wall. (CB-45)
+- The near area a camera cannot see is drawn to the edge of its view, not as a smaller sector.
 - The calculation runs in a Web Worker, and after an input changes the affected results show Updating until the calculation for the current inputs completes.
 - A single camera's percentage and the combined percentage are labelled differently and never shown in the same position.
 **Refusals and edge cases**
@@ -313,17 +321,22 @@ Covers: FR-14, FR-15, FR-16, NFR-4. Screens: S-05.
 - An area seen below Detect is shown differently from an unseen area.
 - A zone with a target shows its achieved percentage, its deficient area, and one of four results: Target met, Shortfall, Not demonstrated or Uncertain near target.
 - A zone's result uses its full polygon, and any part of the zone that was not assessed stays in the denominator.
-- Target met is shown only when the percentage calculated with every sampling cell on a zone or threshold edge counted as not qualifying still reaches the target. (CB-15)
-- Shortfall is shown only when the percentage with those cells counted as qualifying is still below the target.
-- When neither holds, the calculation is repeated once at half the spacing.
+- A zone's result is calculated as two percentages: the least and the most the zone can achieve, given the cameras, walls and target height entered. A part of the zone counts towards the least only when all of it is shown to qualify, and is left out of the most only when none of it does. A square cut by the zone's edge counts for the part inside the zone. (CB-15)
+- Target met is shown only when the least reaches the target, and Shortfall only when the most is below it.
+- While neither holds, the undecided parts are divided further, until the result is decided or the two percentages are within 0.1 percentage points of each other.
 - If the result is still undecided, it is shown as Uncertain near target with both percentages.
+- A target of 100% is met when at least 99.9% is proved and no part, down to squares 1 mm across, is proved to fail. (CB-43)
+- The percentage shown for a zone comes from a least and a most no more than 0.5 percentage points apart. (CB-44)
 - Zone results stay visible while a camera is adjusted.
 **Refusals and edge cases**
 - A zone without a target shows no result.
 - When the target is not met and a camera in range of the zone was left out of the calculation, the result is Not demonstrated, not Shortfall. (CB-16)
 - Rounding for display never changes a result: 89.96% against a 90% target is not shown as Target met.
 
-Notes: Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
+**Evidence to record**
+- The zone results are compared with the independent reference in `experiments/coverage-accuracy`, and each agrees within 1 percentage point.
+
+Notes: The [coverage accuracy study](../../../../experiments/coverage-accuracy/README.md) found that sampling one point per square is more than 2 points out for most partly covered entrance zones, and that the earlier rule left almost every wholly covered zone uncertain. Its `bounded.mjs` shows one way to meet these criteria. Before this story is built, Kevin decides whether zones use the levels of IEC 62676-4:2014, those of the 2025 edition, or both. Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
 
 ### Story 2.8c: Sampling no coarser than 1 m, a time allowance and saved summaries
 
@@ -332,7 +345,7 @@ As a designer, I want every result computed at a stated fidelity and never quiet
 Covers: NFR-4, AD-9, experiment R2. Screens: S-05.
 
 **Core behaviour**
-- Sampling is 1 m or finer on every plan, and the spacing used is shown with the result.
+- Sampling is 1 m or finer on every plan. A floor total shows the spacing used, and a zone result shows how close its percentage is, for example "within 0.5 points".
 - The prototype's fixed work budget and cell cap are removed.
 - The contour mesh has its own size limit; above it the map shows the sampled overlay instead.
 - The numbers are the same with either presentation, and the result says it is an estimate.
@@ -388,6 +401,7 @@ Covers: FR-20 (base), FR-45 (scope on evidence), NFR-5 (site credentials kept ou
 - Moving a device keeps its entries with it, and an entry attached to a point on the floor keeps its position.
 - Two people adding entries to the same device at the same time both succeed, and both entries are shown.
 **Refusals and edge cases**
+- An entry being written is not discarded without asking: selecting something else, pressing Escape or changing floor keeps it or asks first. (CB-49)
 - Adding an entry never changes or removes an earlier entry.
 - A saved entry has no edit or delete control; a correction is added as a new entry. (CB-19)
 - A retried addition does not create a duplicate entry.
@@ -412,6 +426,7 @@ Covers: FR-20 (photos), NFR-2, AD-3. Screens: S-04 Evidence tab.
 - The entry shows Uploading, then Saved only after the upload and the entry have both succeeded.
 - A photo upload interrupted by a lost connection resumes from the last accepted part.
 **Refusals and edge cases**
+- A photo added to an entry being written is kept or asked about under the same rule as the entry (story 2.10a).
 - A failed upload shows Failed with Retry and is never shown as Saved.
 - A photo that is not JPEG, PNG or WebP, or is empty or unreadable, is refused with a plain reason and no entry is added.
 - A retried addition does not create a duplicate entry.
@@ -484,6 +499,7 @@ Covers: FR-22 (format migration), FR-20 (images from older records), AD-14.
 **Core behaviour**
 - Importing a version 1 or version 2 prototype project file creates a new shared project with its buildings, floors, plans, devices, routes, obstructions, zones, notes, analysis settings and capacity inputs.
 - Each device keeps the identifier and label it had in the file, and its Proposed or Existing status.
+- An imported project gives new devices numbers above every number used in the file, its saved revisions included.
 - Import is offered wherever Create project is, to the same people, and the importer becomes the project's Editor under the same rule.
 - The import asks for the first work scope's name as story 2.1 does, with "Initial design" as the default.
 - Before the import is confirmed, a review list names everything in the file that will not be brought in or cannot be represented exactly.
@@ -618,7 +634,7 @@ Notes: Left to later stories: behaviour when a disk is full (story 2.15); the fi
 
 ### Story 2.15: Records survive crashes and power loss
 
-As an organisation's administrator, I want every acknowledged save to survive a crash or a power cut on my server, so that Saved means the same as it does on Cloudflare.
+As an organisation's administrator, I want every acknowledged save and uploaded file to survive a crash or a power cut on my server, so that Saved means the same as it does on Cloudflare.
 
 Covers: FR-66 (self-hosted), NFR-2, NFR-7, AD-2, experiment R12.
 
@@ -626,6 +642,7 @@ Covers: FR-66 (self-hosted), NFR-2, NFR-7, AD-2, experiment R12.
 - Records are kept on a persistent volume named in the Compose file.
 - Records are still there after the containers are stopped and started, and after the containers are removed and recreated from the image.
 - After space is freed on a full volume, saves and uploads succeed again without a restart.
+- An uploaded file is acknowledged only once its contents are on the disk, not only handed to the operating system.
 **Refusals and edge cases**
 - A second application container started on a records volume that is already in use refuses to start, with an explanation, and the first keeps working. (CB-34)
 - When the records volume is full, a save is not acknowledged: the item shows Unsaved with the reason, and nothing already saved is damaged.
@@ -633,12 +650,12 @@ Covers: FR-66 (self-hosted), NFR-2, NFR-7, AD-2, experiment R12.
 - While either volume is full, administrators see a storage-full notice in Administration naming the volume. (CB-35)
 **Evidence to record**
 - With saves running continuously, the application container is force-killed 50 times; after each restart every acknowledged save is present and no project fails to open. (CB-36)
-- Experiment R12 is run on a typical virtual-machine disk with the power cut during saves, at least 20 times; no acknowledged save is lost and no project fails to open, and the result is recorded. (CB-37)
+- Experiment R12 is run on a typical virtual-machine disk with the power cut during saves and uploads, at least 20 times; no acknowledged save is lost, every acknowledged file is whole and no project fails to open, and the result is recorded. (CB-37)
 - Experiment R12 is also run with the records volume on a network disk (NFS), and the result is recorded.
 - Storage that loses an acknowledged save or fails to lock is listed as unsupported in the experiment record.
 - If R12 fails on the typical virtual-machine disk, the story is not done; the fallback the architecture names is to require local disk for records.
 
-Notes: Left to later stories: a full backup disk (story 8.1b); the supported kinds of server and storage, stated in the published instructions from this story's results (story 9.1).
+Notes: The app review of 2026-12-23 found that the runtime's disk service answers before a file's contents reach the disk. In one trial, mounting the files volume for synchronous writes kept the file whole, at 111 ms for 8 MiB instead of 8 ms. Left to later stories: a full backup disk (story 8.1b); the supported kinds of server and storage, stated in the published instructions from this story's results (story 9.1).
 
 ## Epic 3: A workspace that holds the whole job
 

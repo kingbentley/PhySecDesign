@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-18-2026 17:30
-last_updated: 12-19-2026 20:30
+last_updated: 12-23-2026 05:23
 project: PhySecDesign
 project_key: NOKEY
 tracking_system: file-system
@@ -244,3 +244,8 @@ development_status:
   11-7-oauth-sign-in-for-mcp-connectors: backlog
   11-8-acceptance-an-agent-does-real-work-on-both-hosts: backlog
   epic-11-retrospective: optional
+
+  epic-12: backlog
+  12-1-changes-made-during-an-update-are-kept-once-and-one-failing: backlog
+  12-2-common-passwords-are-refused: backlog
+  epic-12-retrospective: optional

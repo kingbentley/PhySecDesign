@@ -130,6 +130,9 @@ Covers: FR-17, FR-18, FR-22 (estimate lines in revisions and in the prototype fi
 - Equipment and cable lines carry an editable supply quantity, unit cost and allowance, and each category shows a subtotal.
 - Manual accessory lines and labour lines can be added with a quantity, a unit and a rate.
 - Every line has an inclusion tick.
+- Equipment lines are grouped by type and model, so devices of different models are never counted under one name.
+- A cable route marked existing is listed and not priced as new. (CC-35)
+- The estimate states how many devices that need a cable have no route.
 - Excluding labour lowers the included total by the labour amount and keeps the entered rates and quantities.
 - A percentage line states its percentage and the categories it applies to, and shows its base and its amount.
 - A 10% contingency on equipment and cable changes when that base changes, and excluding it returns the total to its earlier value.
@@ -404,6 +407,8 @@ Covers: FR-33 (Design preset contents), FR-34 (fixed source and cutoff), FR-69 (
 - The package contains survey notes, measurements and photos.
 - The package contains the review requests, decisions and bypasses recorded on the revision.
 - Every device identifier on a plan sheet matches its row in the equipment schedule.
+- Devices, cable routes, zones and notes use different label prefixes, so no two things on a sheet share a label.
+- The camera schedule gives each camera's bearing, tilt, lens or field of view, and mounting height.
 - Design content is taken from the revision's snapshot. Review entries are separate records added over time, and the package prints those recorded up to its cutoff.
 - The cutoff is the time generation started. (CC-30)
 - Survey notes, measurements and photos are printed as recorded up to the time the revision was saved. (CC-31)

@@ -836,6 +836,7 @@ Covers: acceptance profile, SM-5, NFR-4 (reference calculations).
 - A written manifest for each of the two fixtures records the plans, boundaries and geometry, zones, physical cameras against analytical views and configured streams, connections, evidence and history volumes, stored size, and the hardware, browsers and network conditions of the test.
 - The manifest declares the parser, decoded-image and page-complexity guards and the temporary space the jobs use.
 - Independent reference values are produced outside the application's code, by hand or by a separate script, for a stated set of optical, field-of-view and DORI cases and zone qualifying-area cases, and for counts, units, rounding and allowance arithmetic in the schedules and estimate.
+- The zone cases include those of the coverage accuracy study, and its exact calculation is one of the references.
 - Kevin confirms in writing that the larger fixture is representative, and both manifests are fixed at that point, before any acceptance run.
 
 **Refusals and edge cases**
