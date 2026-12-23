@@ -872,7 +872,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.19 (tokens add a caller kind to the gate's input and the handler context), or sooner any story that changes `requestContext`.
   Status: open, deferred.
   update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 5: a token request passes no cookies on.
-  update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): closed: a token request carries no cookies past the Worker, and a gate input with both is refused; a session's cookies go only where its use is recorded (story 1.19, build 5).
+  update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): closed for tokens: a token request carries no cookies past the Worker, and a gate input with both is refused (story 1.19, build 5). Still open: a session's cookies reach every gated route's handler, GET routes that record no use among them, as the entry says.
 
 ## Deferred from: story 1.9 spec rulings (2026-12-02)
 
@@ -1889,7 +1889,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/pr-39-round-1.md` (question 2)
-  summary: If setting the email job's alarm fails after a change is stored (`Installation.ts`, `wakingAfter`, and the password reset request), the caller gets an error though the change was made; for a reset link an administrator issues, its value is lost. Found by reading, not tested; older than story 1.19. The fix is the one `settingTokenJob` got: answer the result, log the miss, let the next operation set the alarm.
+  summary: If setting the email job's alarm fails after a change is stored (`Installation.ts`, `wakingAfter`, and the password reset request), the caller gets an error though the change was made; for a reset link an administrator issues, its value is lost. Found by reading, not tested; older than story 1.19. Answering the result and logging the miss, as `settingTokenJob` now does, would spare the caller the error and keep the link's value, but would not send anything: `wake()` stores the due time before it sets the alarm, so after a failed set the waiting messages stay unsent until the next email request or token change sets the alarm again. The story that takes this also chooses how such a message is sent without that wait, and within what time.
   owner: the next story that changes the email job.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
 

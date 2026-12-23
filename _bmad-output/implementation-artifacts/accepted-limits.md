@@ -22,6 +22,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | `S116` | `_bmad-output\specs\spec-story-1-16-require-two-step-verification-for-everyone\` |
 | `S117` | `_bmad-output\specs\spec-story-1-17-optional-email-and-forgotten-passwords\` |
 | `S118` | `_bmad-output\specs\spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts\` |
+| `S119` | `_bmad-output\specs\spec-story-1-19-personal-access-tokens-for-agents\` |
 | `st\` | the `stories\` folder of the story's own spec folder |
 
 **Who ruled.**
@@ -49,16 +50,17 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
 | Story 1.6 | 64 |
 | Story 1.7 | 25 |
-| Story 1.8 | 23 |
+| Story 1.8 | 22 |
 | Story 1.9 | 18 |
-| Story 1.10 | 29 |
+| Story 1.10 | 28 |
 | Story 1.16 | 6 |
 | Story 1.17 | 25 |
 | Story 1.18 | 31 |
+| Story 1.19 | 29 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, about 379 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -403,7 +405,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 11 | A 405 on an update-secret path reveals that the path exists | | Spec 2 E1 | S8 st 2 L146, 154 | Unstated | Epic 9 | DW 837 | high |
 | 12 | The source map and the bundle still hold test-route strings | | Spec 2; spec 7 | S8 st 2 L141, 144; st 7 L97 | Unstated | Named "spec 7" but left as is | DW 818 | high |
 | 13 | A page opened before a release cannot read a strict reply that gained a field until it reloads | | Spec 7 E2 | S8 st 7 L128, 155 | Unstated | Epic 9 | Not tracked | high |
-| 14 | **Closed 2026-12-23.** Gated handlers still receive the raw session cookies | Closed by story 1.19, build 5: a token request carries no cookies, and a session's go only where its use is recorded. | Spec 6, 7 | S8 st 6 L105; st 7 L126 | Unstated | Story 1.19 | DW 861 | high |
+| 14 | **Partly closed 2026-12-23.** Gated handlers still receive the raw session cookies | Closed for tokens by story 1.19, build 5: a token request carries no cookies. Still open: a session's cookies reach every gated route's handler, GET routes that record no use among them. | Spec 6, 7 | S8 st 6 L105; st 7 L126 | Unstated | Story 1.19 | DW 861 | high |
 | 15 | **Closed 2026-12-06.** The members read shows an administrator's stored role while the gate treats them as Editor, and the removal reply has no version | Taken by story 1.12 spec 3a (`da7a823`; `deferred-intake.md` row I4): the members page shows the stored role with the Administrator chip and a line saying what it means (D-9, Kevin's), and reads the members again after every change, so the removal needs no version (D-11). | Spec 3 | S8 st 3 L136–137 | Claude/K (D-10) | Story 1.12 | DW, story 1.12 entry for rows I4, I8, I9 | medium |
 | 16 | The password change answers "account changed" before checking its ticket | Kevin may want to confirm. | Spec 5 | S8 st 5 L94–95 | Builder | None | Not tracked | medium |
 | 17 | WebKit reads "Your role:Editor" | Not checked with a screen reader. | Spec 7 | S8 st 7 L127 | Unstated | None | Not tracked | medium |
@@ -566,7 +568,7 @@ The limits are at `S118\decisions.md` ("Limits recorded", limits 1 to 17, and th
 
 ## Story 1.19: Personal access tokens for agents
 
-The limits are at `S119\decisions.md` ("Limits accepted", limits 1 to 19, and "Rulings made during the builds"), `S119\evidence.md` ("Accepted limits" and "What is not shown") and the records of pull request 39's two review rounds (`pr-39-round-1.md`, `pr-39-round-2.md`), entered here on 2026-12-23 after pull request 39 was merged. `S119` is `_bmad-output\specs\spec-story-1-19-personal-access-tokens-for-agents`. Near-duplicates are merged into one row. Left out, because later stories fix them: limit 1 (a token can only list projects and read a project's name: story 2.1), limit 5 (tokens depend on the machine's clock: story 2.26), limit 10 (cross-origin pages cannot read replies: Epic 11), and the whole-story review's findings 14 and 15, which are in `deferred-work.md`. Rows 3, 14 (story 1.8), 19, 13 (story 1.10) and 14 (story 1.9) of the older sections above were closed or reworded on the same day. Row numbers below are this file's. "Ruled" names Kevin only where the decision the limit comes from is recorded as his own, and Claude/K otherwise; it was not checked item by item. The DW column was not checked against `deferred-work.md`.
+The limits are at `S119\decisions.md` ("Limits accepted", limits 1 to 19, and "Rulings made during the builds"), `S119\evidence.md` ("Accepted limits" and "What is not shown") and the records of pull request 39's two review rounds (`pr-39-round-1.md`, `pr-39-round-2.md`), entered here on 2026-12-23 after pull request 39 was merged. `S119` is `_bmad-output\specs\spec-story-1-19-personal-access-tokens-for-agents`. Near-duplicates are merged into one row. Left out, because later stories fix them: limit 1 (a token can only list projects and read a project's name: story 2.1), limit 5 (tokens depend on the machine's clock: story 2.26), limit 10 (cross-origin pages cannot read replies: Epic 11), and the whole-story review's findings 14 and 15, which are in `deferred-work.md`. Of the older sections above, rows 19 (story 1.8) and 13 (story 1.10) were closed, row 14 (story 1.8) partly closed, and rows 3 (story 1.3) and 14 (story 1.9) reworded on the same day. Row numbers below are this file's. "Ruled" names Kevin only where the decision the limit comes from is recorded as his own, and Claude/K otherwise; it was not checked item by item. The DW column was not checked against `deferred-work.md`.
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
