@@ -1,4 +1,5 @@
 ---
+type: prd
 title: "Site Survey Design — Product Requirements"
 status: final 1.2 with amendments 1.3 and 1.4
 version: "1.4"

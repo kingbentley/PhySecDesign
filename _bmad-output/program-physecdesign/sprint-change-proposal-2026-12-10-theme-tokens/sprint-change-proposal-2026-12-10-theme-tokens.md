@@ -1,4 +1,6 @@
 ---
+type: sprint-change-proposal
+created: 2026-12-10
 title: "Sprint change proposal: theme tokens for the app's styles"
 date: 2026-12-10
 workflow: BMAD Correct Course (bmad-correct-course), batch mode, run without stopping for answers

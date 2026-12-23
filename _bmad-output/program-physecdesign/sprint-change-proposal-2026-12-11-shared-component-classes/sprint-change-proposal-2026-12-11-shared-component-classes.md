@@ -1,4 +1,6 @@
 ---
+type: sprint-change-proposal
+created: 2026-12-11
 title: "Sprint change proposal: shared classes and components for the app's screens"
 date: 2026-12-11
 workflow: BMAD Correct Course (bmad-correct-course), batch mode, run without stopping for answers

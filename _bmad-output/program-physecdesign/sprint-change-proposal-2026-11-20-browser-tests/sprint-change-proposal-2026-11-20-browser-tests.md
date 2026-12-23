@@ -1,3 +1,9 @@
+---
+type: sprint-change-proposal
+title: "Sprint change proposal: automated browser tests with Playwright"
+created: 2026-11-20
+---
+
 # Sprint change proposal: automated browser tests with Playwright
 
 - **Date:** 2026-11-20

@@ -1,4 +1,5 @@
 ---
+type: architecture
 title: "Site Survey Design — Architecture"
 status: 3.0, revised on 2026-11-18 after the early experiments and on 2026-11-19 for password hashing (K19); and for updates (K20, AD-20 and AD-21); decisions K1-K3 and K5-K21 confirmed by Kevin, K20 with seven fixes and K21 refining it after the epics review; K22 added on his instruction to proceed with Claude's recommendations; version 3.1 on 2026-11-19 adds agent access (AD-22, K23) for PRD amendment 1.3, and one rule for external tickets (PRD amendment 1.4); version 3.2 on 2026-11-20 adds automated browser tests (K24); version 3.3 on 2026-12-10 adds theme tokens (K25); version 3.4 on 2026-12-11 adds shared classes and components (K26); version 3.5 on 2026-12-23 changes how a zone's result is found (K27); story 1.1 built
 created: 2026-11-18

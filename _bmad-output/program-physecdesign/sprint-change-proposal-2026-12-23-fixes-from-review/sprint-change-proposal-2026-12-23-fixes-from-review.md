@@ -1,4 +1,6 @@
 ---
+type: sprint-change-proposal
+created: 2026-12-23
 title: "Sprint change proposal: fixes from review in Epic 12, and a new rule for zone targets"
 date: 2026-12-23
 workflow: BMAD Correct Course (bmad-correct-course), batch mode

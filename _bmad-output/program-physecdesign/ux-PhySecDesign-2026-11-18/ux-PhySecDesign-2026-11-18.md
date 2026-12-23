@@ -1,4 +1,5 @@
 ---
+type: ux
 title: "Site Survey Design — UX Design Specification"
 status: draft 0.6, 2026-11-19; draft 0.5 aligned with final PRD 1.2 after its review on 2026-11-18, design decisions D1-D14 confirmed by Kevin; section 18 added for PRD amendment 1.3 (agent access) and section 19 for amendment 1.4 (external tickets), not yet reviewed; section 10 gains theme tokens (2026-12-10); section 11 gains shared classes and components (sprint change proposal on shared component classes, 2026-12-11)
 created: 2026-11-18

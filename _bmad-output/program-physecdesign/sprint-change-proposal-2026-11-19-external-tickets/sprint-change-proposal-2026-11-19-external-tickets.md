@@ -1,4 +1,6 @@
 ---
+type: sprint-change-proposal
+created: 2026-11-19
 title: "Sprint change proposal: external tickets on issues, service visits and warranties"
 date: 2026-11-19
 workflow: BMAD Correct Course (bmad-correct-course), batch mode

@@ -1,3 +1,9 @@
+---
+type: app-review
+title: "App review, 23 December 2026"
+created: 2026-12-23
+---
+
 # App review, 23 December 2026
 
 Eight agents read the app and its plans to find useful work to do before the next epic. They read `main` by mistake, which was a month behind; the findings below were then checked again on `develop` at commit 9ce2b52. Anything already fixed there has been left out. Paths are under `site-studio/` unless they say otherwise. Nothing here has been fixed.

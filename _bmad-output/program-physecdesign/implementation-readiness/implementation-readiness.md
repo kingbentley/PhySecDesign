@@ -1,3 +1,9 @@
+---
+type: implementation-readiness
+title: "Implementation readiness — 2026-11-18"
+created: 2026-11-18
+---
+
 # Implementation readiness — 2026-11-18
 
 Result of the readiness gate in the BMAD `bmad-sprint-planning` skill (6.12.4), run in a Claude Code cloud session. The gate asks one question: could a developer implement these epics without inventing decisions nothing records?
