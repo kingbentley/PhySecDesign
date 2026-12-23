@@ -1,0 +1,121 @@
+# The builds of story 1.21, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "components.css, its import, and the guards"
+description = "src/theme/components.css as class-map.md section 1, imported right after the tokens; the style test's focus ratchet and import case, the src/ui boundary test, the shared-class helper, one backdrop-helper module, rule 17 in site-studio/AGENTS.md. Owns criteria 1, 8, 9, 10."
+verify = "Criteria 1, 8, 9, 10 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R4", "R5", "R7"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "The capture extended and the base captured"
+description = "The computed-style capture extended with 19 states, DOM and accessibility-tree files and forced states; a DOM comparer; five deferred tool fixes; the base captured twice at 8edcf38 with a zero-difference control. Owns criterion 17."
+verify = "Criterion 17 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R6", "R7"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "Field, Message, CardPage, the two hooks and copyText"
+description = "Six shared parts in src/ui/ as shared-components.md sections 1 to 6, used only where they are drop-ins that keep the DOM; every other copy listed. Owns criteria 4 and 6."
+verify = "Criteria 4, 6 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2"]
+after = []
+
+[[entry]]
+id = 4
+type = "story"
+title = "ModalDialog and PanelDialog, and the dialog tests"
+description = "The two dialog shells, the four dialogs moved onto them with page behaviour left in the pages, and the missing trap, Escape and focus-on-close tests; the approved exception (the invite panel's trap) is not observable at 8edcf38 (D-21). Owns criteria 3, 5, 12, 20."
+verify = "Criteria 3, 5, 12, 20 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3", "R6", "R7"]
+after = []
+
+[[entry]]
+id = 5
+type = "story"
+title = "Shared classes in the JSX, part A"
+description = "The class-map.md section 3 and 6 classes added in front of the screen classes in the sign-in, set-up, invitation, recovery, reset, account menu, two-step, My account, invite panel and session-ended files. No stylesheet."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1", "R3", "R4", "R6"]
+after = []
+
+[[entry]]
+id = 6
+type = "story"
+title = "Stylesheets, part A"
+description = "The moved declarations and the 32 focus rules deleted from seven stylesheets, the listed exception written, their ratchet lines removed and the helper called in their screens' browser files."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1", "R3", "R4", "R6", "R7"]
+after = []
+
+[[entry]]
+id = 7
+type = "story"
+title = "Shared classes in the JSX, part B"
+description = "The same for Administration, Activity, Settings and the projects pages. No stylesheet."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1", "R3", "R4", "R6"]
+after = []
+
+[[entry]]
+id = 8
+type = "story"
+title = "Stylesheets, part B"
+description = "The moved declarations and 36 focus rules deleted from six stylesheets; the focus ratchet ends with only the exception; the helper called. Owns criteria 2, 7, 14."
+verify = "Criteria 2, 7, 14 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1"]
+after = []
+
+[[entry]]
+id = 9
+type = "story"
+title = "Evidence"
+description = "The full comparison of 47 states against the base, sizes before and after, the helper calls and guards checked, the review question answered. Owns criteria 11, 13, 15, 16, 18, 19, 21."
+verify = "Criteria 11, 13, 15, 16, 18, 19, 21 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R3", "R4", "R6"]
+after = []
+
+[[entry]]
+id = 10
+type = "story"
+title = "Capture fixes and a new base"
+description = "Spec 2's leftover notes fixed before any markup changes: forced combinations (aria-invalid with focus, disabled with hover, aria-disabled with focus), a committed test of both comparers, a deny list for compare-dom --expect, a no-secrets script, and the base 8edcf38 captured again as v2. Runs after spec 2, before spec 3."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1"]
+after = [2]
+
+[[entry]]
+id = 11
+type = "story"
+title = "Story 1.21: whole-story review fixes"
+description = "The whole-story review of story 1.21 (`4fcca31`) kept 6 medium and 19 low findings: three stale comments, one incomplete header comment, holes in the story's new test guards and equivalence tools, two small capture risks, and record gaps in `evidence.md`."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "11-whole-story-review-fixes"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Story 1.21: pull request 32, round 1"
+description = "CodeRabbit's first review of pull request 32 (`fc9d850`) left two minor findings. `class-map.md` section 4's table has a five-column header over rows of six cells, so the last cell does not render."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "12-pull-request-32-round-1"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Story 1.21: pull request 32, round 2"
+description = "On pull request 32's second CI run (a documents-only commit), the WebKit test `session-in-place.spec.mjs:1818` (\"Story 1.21 spec 4: session-ended dialog on a page reached signed in by cookie …\") timed out in its first `page.goto(\"/\")`, waiting for `load`."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "13-pull-request-32-round-2"

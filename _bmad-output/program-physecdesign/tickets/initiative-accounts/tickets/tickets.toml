@@ -1,0 +1,171 @@
+# The version 6 stories of Epic 1, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-run-the-app-on-cloudflare"
+title = "Story 1.1: Run the app on Cloudflare with a portable server core"
+description = "As an organisation's administrator, I want Site Survey Design served by one server build that runs on Cloudflare and also starts under the self-hosted runtime, so that my organisation can use either host."
+covers = []
+v6_key = "1-1-run-the-app-on-cloudflare-with-a-portable-server-core"
+
+[[epic]]
+id = 2
+slug = "epic-set-up-a-new-installation"
+title = "Story 1.2: Set up a new installation"
+description = "As an organisation's administrator, I want a one-time set-up step that only the person who installed Site Survey Design can complete, so that I become its first administrator and nobody else can."
+covers = ["R1", "R12"]
+v6_key = "1-2-set-up-a-new-installation"
+
+[[epic]]
+id = 3
+slug = "epic-sign-in-and-sign-out"
+title = "Story 1.3: Sign in and sign out"
+description = "As an administrator, I want to sign in with my email and password and sign out again, so that only I can act as my account."
+covers = ["R2", "R12"]
+v6_key = "1-3-sign-in-and-sign-out"
+
+[[epic]]
+id = 4
+slug = "epic-invite-a-person"
+title = "Story 1.4: Invite a person"
+description = "As an administrator, I want to invite a colleague who then sets their own password, so that each person has their own account."
+covers = ["R2"]
+v6_key = "1-4-invite-a-person"
+
+[[epic]]
+id = 5
+slug = "epic-two-step-verification"
+title = "Story 1.5: Two-step verification"
+description = "As a designer, I want to protect my account with an authenticator app, so that a stolen password is not enough."
+covers = ["R2"]
+v6_key = "1-5-two-step-verification"
+
+[[epic]]
+id = 6
+slug = "epic-my-account-and-sessions"
+title = "Story 1.6: My account and sessions"
+description = "As a designer, I want to manage my password and see where I am signed in, so that I stay in control of my access."
+covers = ["R2"]
+v6_key = "1-6-my-account-and-sessions"
+
+[[epic]]
+id = 7
+slug = "epic-projects-list-and-creating"
+title = "Story 1.7: Projects list and creating a project"
+description = "As a designer, I want to land on my projects after signing in, so that I can open the property I work on."
+covers = ["R1", "R3"]
+v6_key = "1-7-projects-list-and-creating-a-project"
+
+[[epic]]
+id = 8
+slug = "epic-project-membership"
+title = "Story 1.8: Project membership and the access gate"
+description = "As an administrator, I want access decided by role and project membership on the server, so that people see and change only what they should."
+covers = ["R3", "R4", "R12"]
+v6_key = "1-8-project-membership-and-the-access-gate"
+
+[[epic]]
+id = 9
+slug = "epic-installation-roles-deactivation"
+title = "Story 1.9: Installation roles, deactivation and the last administrator"
+description = "As an administrator, I want to change a person's installation role and deactivate an account, so that access ends when it should and one administrator always remains."
+covers = ["R2", "R3", "R12"]
+v6_key = "1-9-installation-roles-deactivation-and-the-last-administrator"
+
+[[epic]]
+id = 10
+slug = "epic-administration-users"
+title = "Story 1.10: Administration: users"
+description = "As an administrator, I want one place to see and manage people, so that I can give and withdraw access without help."
+covers = ["R2", "R5"]
+v6_key = "1-10-administration-users"
+
+[[epic]]
+id = 11
+slug = "epic-administration-reset-links"
+title = "Story 1.11: Administration: reset links and two-step control"
+description = "As an administrator, I want to issue a password reset, and reset or require two-step verification for one person, so that I can get a colleague back in and keep their account protected."
+covers = ["R2", "R5"]
+v6_key = "1-11-administration-reset-links-and-two-step-control"
+
+[[epic]]
+id = 12
+slug = "epic-administration-projects"
+title = "Story 1.12: Administration: projects and members"
+description = "As an administrator, I want to see every project and manage who belongs to each, so that the right people can open the right properties."
+covers = ["R3", "R5"]
+v6_key = "1-12-administration-projects-and-members"
+
+[[epic]]
+id = 13
+slug = "epic-recovery-when-the-only"
+title = "Story 1.13: Recovery when the only administrator is locked out"
+description = "As the person who controls my organisation's Cloudflare account, I want a command that lets a locked-out administrator back in, so that losing a password or a phone does not lose the installation."
+covers = ["R5"]
+v6_key = "1-13-recovery-when-the-only-administrator-is-locked-out"
+
+[[epic]]
+id = 14
+slug = "epic-activity-log"
+title = "Story 1.14: Activity log"
+description = "As an administrator, I want a log of sign-ins and administrative changes, so that I can see what happened and when."
+covers = ["R6"]
+v6_key = "1-14-activity-log"
+
+[[epic]]
+id = 15
+slug = "epic-settings-installation-sign"
+title = "Story 1.15: Settings: installation, sign-in and maps"
+description = "As an administrator, I want to set how the installation behaves, so that it fits my organisation."
+covers = ["R2", "R3", "R5", "R6"]
+v6_key = "1-15-settings-installation-sign-in-and-maps"
+
+[[epic]]
+id = 16
+slug = "epic-require-two-step-verification"
+title = "Story 1.16: Require two-step verification for everyone"
+description = "As an administrator, I want to require two-step verification for every account, so that no account in my organisation is protected by a password alone."
+covers = ["R2", "R5"]
+v6_key = "1-16-require-two-step-verification-for-everyone"
+
+[[epic]]
+id = 17
+slug = "epic-optional-email-and-forgotten"
+title = "Story 1.17: Optional email and forgotten passwords"
+description = "As an administrator, I want Site Survey Design to send invitations and password resets by email when I connect an email service, so that I do not have to pass every link on by hand."
+covers = ["R2", "R5"]
+v6_key = "1-17-optional-email-and-forgotten-passwords"
+
+[[epic]]
+id = 18
+slug = "epic-experiment-r13-email-by-smtp"
+title = "Story 1.18: Experiment R13: email by SMTP on both hosts"
+description = "As an administrator who runs my own mail server, I want to know whether Site Survey Design can send by SMTP, so that I am offered it only if it works on my host."
+covers = []
+v6_key = "1-18-experiment-r13-email-by-smtp-on-both-hosts"
+
+[[epic]]
+id = 19
+slug = "epic-personal-access-tokens"
+title = "Story 1.19: Personal access tokens for agents"
+description = "As a designer, I want to give an AI agent its own token that acts for me, so that it can prepare work in my projects while I keep the decisions and can cut it off at any time."
+covers = ["R7", "R8", "R9", "R10", "R12"]
+v6_key = "1-19-personal-access-tokens-for-agents"
+
+[[epic]]
+id = 20
+slug = "epic-theme-tokens-for-the-app"
+title = "Story 1.20: Theme tokens for the app's styles"
+description = "As a designer, I want the app's colours and shared style values defined once, so that a change made in one place reaches every screen and new screens match the old ones."
+covers = ["R11"]
+v6_key = "1-20-theme-tokens-for-the-app-s-styles"
+after = [{ epic = 15, needs = "its stylesheets, so that they are included" }]
+
+[[epic]]
+id = 21
+slug = "epic-shared-classes-and-components"
+title = "Story 1.21: Shared classes and components for the app's screens"
+description = "As a designer, I want buttons, fields, chips, panels and dialogs drawn by one set of shared classes, and their repeated mechanics written once, so that every screen's controls look and behave alike and a new screen gets them without copying code."
+covers = ["R11"]
+v6_key = "1-21-shared-classes-and-components-for-the-app-s-screens"
+after = [{ epic = 20, needs = "the theme tokens" }]

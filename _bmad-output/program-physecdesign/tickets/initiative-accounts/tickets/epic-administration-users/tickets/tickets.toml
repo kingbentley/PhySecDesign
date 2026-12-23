@@ -1,0 +1,104 @@
+# The builds of story 1.10, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The Users read and last sign-in"
+description = "The accounts read extended with two-step, last sign-in, project counts, the active-administrator count and live invitations, each list capped at 2,000 in SQL order; a new accountDetail read; users.last_signed_in_at written by every new session. Owns no criterion; supports 2 and 8; owns deferred row A3 and part of B4."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R2"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Rename, email change and sign out everywhere"
+description = "accountRename and accountEmail with users.version, accountSignOut without one, and SignInStore.endAllSessions; the email refusals. Owns criterion 10; supports 5, 6 and 8."
+verify = "Criterion 10 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R4", "R5"]
+after = [1]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Inviting with projects"
+description = "invite gains the page binding and optional projects with a role each, stored in invitation_projects and added as memberships in the accepting step; a deactivated account's email refused with its own code. Owns criteria 4 and 9; supports 8."
+verify = "Criteria 4, 9 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3"]
+after = [2]
+
+[[entry]]
+id = 4
+type = "story"
+title = "The Administration area and the Users table"
+description = "Administration in the account menu, its addresses, the left-hand list, the Users table, the standard user's page and the page's latch on a role drop. Owns criteria 1, 2 and 8."
+verify = "Criteria 1, 2, 8 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2"]
+after = [1, 2, 3]
+
+[[entry]]
+id = 5
+type = "story"
+title = "The invite panel in Users"
+description = "The invite panel opened from Users with its projects section and the new refusal lines; the account menu's Invite a person removed and six browser files moved to the new entry. Owns criterion 3; supports 4, 9, 12 and 13."
+verify = "Criterion 3 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R3", "R7"]
+after = [4]
+
+[[entry]]
+id = 6
+type = "story"
+title = "A user's detail"
+description = "The detail at its own address with rename, role, deactivate and reactivate, their confirmations, the last administrator's disabled controls, and Not saved lines with the entry kept. Owns criteria 7, 11, 12 and 13; supports 5."
+verify = "Criteria 7, 11, 12, 13 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R6"]
+after = [5]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Email change and sign out everywhere on the page"
+description = "The detail's Change email and Sign out everywhere with their confirmations, the self-warnings, the unchanged-email line and the no-answer re-read. Owns criteria 5 and 6 (in part); supports 10."
+verify = "Criteria 5, 6 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R5"]
+after = [6]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.10 whole-story review: fix the accepted findings"
+description = "Story 1.10's whole-story review (2026-12-04) left twelve findings ruled \"fix\" (Claude's rulings, accepted on the product owner's standing instruction)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-10-whole-story-review-1"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Story 1.10, pull request 21, review round 1: twelve findings fixed, one deferred"
+description = "CodeRabbit and Codacy reviewed pull request 21 (story 1.10, SCRUM-90); the orchestrator checked each finding and ruled (Claude, accepted on the product owner's instruction, 2026-12-04)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-21-review-round-1"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.10, pull request 21, review round 2: two findings fixed"
+description = "CodeRabbit's second round on pull request 21 (story 1.10, SCRUM-90) raised two things, which the orchestrator checked and ruled to fix (Claude, accepted on the product owner's instruction, 2026-12-04)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-21-review-round-2"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Story 1.10, pull request 21, review round 3: one finding fixed"
+description = "CodeRabbit's third round on pull request 21 (story 1.10, SCRUM-90) raised one finding that follows from the round 2 fix, which the orchestrator checked and ruled to fix (Claude, accepted on the product owner's instruction, 2026-12-04)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-21-review-round-3"

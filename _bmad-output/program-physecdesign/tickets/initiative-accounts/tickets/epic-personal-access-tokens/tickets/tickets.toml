@@ -1,0 +1,146 @@
+# The builds of story 1.19, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The client's address"
+description = "One function finds a request's network address: Cloudflare's header there, the connection or a listed proxy's header self-hosted. Owns criterion 50."
+verify = "Criterion 50 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R6"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "The agent-access setting"
+description = "Agent access on or off and the longest lifetime, stored as a settings group with its own version and log entries. Supports criteria 1, 24 and 42."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1", "R2", "R4", "R7"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "Tokens in the store"
+description = "Making, listing and revoking one's own tokens. Owns criteria 4, 37, 42, 43 and 46."
+verify = "Criteria 4, 37, 42, 43, 46 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1"]
+after = [2]
+
+[[entry]]
+id = 4
+type = "story"
+title = "What ends a token"
+description = "Expiry by the object's alarm, a lower maximum, deactivation, removal from a project, a used reset link or recovery code, and the 30 days afterwards. Owns criteria 22, 29, 30, 38 and 51."
+verify = "Criteria 22, 29, 30, 38, 51 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R4"]
+after = [3]
+
+[[entry]]
+id = "4b"
+type = "story"
+title = "Tokens for administrators, on the server"
+description = "The administrator's half of the store: revoking anyone's token, the count in the Users read and the tokens in a person's detail. Supports criterion 21."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R4", "R7"]
+after = [4]
+
+[[entry]]
+id = 5
+type = "story"
+title = "The gate accepts a token"
+description = "A request with a token is found, checked and decided as its owner, within its kind and projects, in one fixed order. Owns criteria 5 to 11, 19, 24 to 28, 31 to 34 and 55."
+verify = "Criteria 5, 6, 7, 8, 9, 10, 11, 19, 24, 25, 26, 27, 28, 31, 32, 33, 34, 55 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R5"]
+after = ["4b"]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Every route, with both kinds of token"
+description = "The whole list of routes called with a read-only and a read-and-draft token, and a search for a token in everything stored. Owns criteria 12 to 14, 35, 36, 41 and 53."
+verify = "Criteria 12, 13, 14, 35, 36, 41, 53 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3", "R7"]
+after = [5]
+
+[[entry]]
+id = 7
+type = "story"
+title = "The limits"
+description = "300 requests a minute for a token, 600 for a person, 20 refused for an address, counted in the object's memory. Owns criteria 44, 45, 47 and 48."
+verify = "Criteria 40, 44, 45, 47, 48 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R6"]
+after = [1, 6]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Operation identifiers"
+description = "Each change by an agent carries an identifier with its time, and a repeat returns the first result without a second change. Owns criteria 15 to 18."
+verify = "Criteria 15, 16, 17, 18, 40 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R5"]
+after = [5]
+
+[[entry]]
+id = 9
+type = "story"
+title = "Activity shows agents"
+description = "An entry made with a token reads \"via agent\" with the token's name, on the page and in the export, and can be filtered. Owns criterion 23."
+verify = "Criterion 23 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R5"]
+after = [8]
+
+[[entry]]
+id = 10
+type = "story"
+title = "Access tokens in My account"
+description = "The section with its list, the Create panel, the token shown once, and Revoke. Owns criteria 2, 3, 20, 39 and 57."
+verify = "Criteria 2, 3, 20, 39, 57 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1"]
+after = [9]
+
+[[entry]]
+id = 11
+type = "story"
+title = "Agent access in Settings"
+description = "The group with its switch, the longest lifetime, the addresses and the two questions. Owns criterion 1."
+verify = "Criterion 1 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R4"]
+after = [10]
+
+[[entry]]
+id = 12
+type = "story"
+title = "Tokens in Administration"
+description = "A person's tokens with Revoke in their detail, a count in the Users table, and the sentences other screens need. Owns criterion 21."
+verify = "Criterion 21 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R4"]
+after = [11]
+
+[[entry]]
+id = 13
+type = "story"
+title = "The run on Cloudflare"
+description = "One short, approved run that shows the limit of 300 a minute on a deployed installation, and that a token in an address is not in Cloudflare's log. Owns criterion 54."
+verify = "Criterion 54 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R6"]
+after = [1, 2, 3, 4, "4b", 5, 6, 7, 8, 9, 10, 11, 12]
+
+[[entry]]
+id = 14
+type = "story"
+title = "Evidence"
+description = "Every criterion with its test or record and its result, the README's section and the lists for later stories. Owns criteria 52 and 56."
+verify = "Criteria 52, 56 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R7"]
+after = [1, 2, 3, 4, "4b", 5, 6, 7, 8, 9, 10, 11, 12, 13]
+
+[[entry]]
+id = "12b"
+type = "story"
+title = "Story 1.19, spec 12b: wording after build 12"
+description = "Build 12's review found six places where the approved texts did not fit, and a cut edge in the list."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "12b-wording-after-build-12"

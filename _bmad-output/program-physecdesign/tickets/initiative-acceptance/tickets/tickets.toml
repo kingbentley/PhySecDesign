@@ -1,0 +1,73 @@
+# The version 6 stories of Epic 10, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-acceptance-fixtures"
+title = "Story 10.1: Acceptance fixtures and the workload manifest"
+description = "As the product owner, I want the test workload written down and confirmed before anything is measured, so that results cannot be made to pass by changing the fixture afterwards."
+covers = ["R5", "R11"]
+v6_key = "10-1-acceptance-fixtures-and-the-workload-manifest"
+
+[[epic]]
+id = 2
+slug = "epic-measure-the-timed-operations"
+title = "Story 10.2: Measure the timed operations on Cloudflare, with one user and two"
+description = "As the product owner, I want every timed target measured at full size on Cloudflare, so that acceptance rests on recorded results."
+covers = ["R5", "R11"]
+v6_key = "10-2-measure-the-timed-operations-on-cloudflare-with-one-user-and"
+
+[[epic]]
+id = 3
+slug = "epic-check-accuracy-and-arithmetic"
+title = "Story 10.3: Check accuracy and arithmetic against the reference values"
+description = "As the product owner, I want the analysis and the schedule arithmetic compared with independent values, so that the numbers shown can be trusted."
+covers = ["R5", "R11"]
+v6_key = "10-3-check-accuracy-and-arithmetic-against-the-reference-values"
+
+[[epic]]
+id = 4
+slug = "epic-measure-the-long-jobs-and-a-full"
+title = "Story 10.4: Measure the long jobs and a full-size recovery on Cloudflare"
+description = "As the product owner, I want every long job and a whole recovery timed at full size on Cloudflare, so that the file and recovery targets are accepted on recorded results."
+covers = ["R1", "R5", "R11"]
+v6_key = "10-4-measure-the-long-jobs-and-a-full-size-recovery-on-cloudflare"
+
+[[epic]]
+id = 5
+slug = "epic-walk-the-journeys-and-show"
+title = "Story 10.5: Walk the journeys and show history and outcomes are kept honest"
+description = "As the product owner, I want the user journeys walked end to end on Cloudflare, so that the proof of concept is accepted on what people can actually do."
+covers = ["R7", "R8", "R9"]
+v6_key = "10-5-walk-the-journeys-and-show-history-and-outcomes-are-kept-hon"
+
+[[epic]]
+id = 6
+slug = "epic-show-the-tasks-on-real-devices"
+title = "Story 10.6: Show the tasks on real devices and browsers"
+description = "As the product owner, I want the desktop and field tasks shown on the real browsers and devices, so that cross-device use is accepted on hardware people carry."
+covers = ["R4", "R10"]
+v6_key = "10-6-show-the-tasks-on-real-devices-and-browsers"
+
+[[epic]]
+id = 7
+slug = "epic-show-installing-and-updating"
+title = "Story 10.7: Show installing and updating on Cloudflare"
+description = "As the product owner, I want the Cloudflare parts of the installation and update Checks shown on a fresh account, so that the proof of concept can be accepted on Cloudflare."
+covers = ["R2", "R3"]
+v6_key = "10-7-show-installing-and-updating-on-cloudflare"
+
+[[epic]]
+id = 8
+slug = "epic-repeat-the-acceptance-run"
+title = "Story 10.8: Repeat the acceptance run on a self-hosted installation"
+description = "As the product owner, I want the same acceptance run passed on a self-hosted installation, so that self-hosting can be described as supported."
+covers = ["R2", "R3", "R6", "R7", "R8", "R9", "R10", "R11"]
+v6_key = "10-8-repeat-the-acceptance-run-on-a-self-hosted-installation"
+
+[[epic]]
+id = 9
+slug = "epic-show-both-hosts-are-one-product"
+title = "Story 10.9: Show both hosts are one product"
+description = "As the product owner, I want the two hosts shown to behave as one product, so that an organisation can choose either and move between them."
+covers = ["R6", "R12"]
+v6_key = "10-9-show-both-hosts-are-one-product"

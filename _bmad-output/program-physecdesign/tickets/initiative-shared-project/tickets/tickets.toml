@@ -1,0 +1,209 @@
+# The version 6 stories of Epic 2, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-open-a-project-as-a-member"
+title = "Story 2.1: Open a project as a member and work in it together"
+description = "As a designer (an Editor), I want to open a project I belong to and have its records held on the server, so that my colleagues and I work on one copy."
+covers = ["R2", "R22", "R26", "R27"]
+v6_key = "2-1-open-a-project-as-a-member-and-work-in-it-together"
+
+[[epic]]
+id = 2
+slug = "epic-save-edits-to-the-shared-project"
+title = "Story 2.2: Save edits to the shared project and show the save state"
+description = "As a designer, I want my edits saved to the shared project automatically with a truthful status, so that I know my work is safe."
+covers = ["R18", "R29"]
+v6_key = "2-2-save-edits-to-the-shared-project-and-show-the-save-state"
+
+[[epic]]
+id = 3
+slug = "epic-keep-unsaved-edits-through"
+title = "Story 2.3: Keep unsaved edits through a lost connection, lost access or an ended session"
+description = "As a designer, I want edits that could not be saved kept in front of me with the reason, so that nothing I typed disappears without my knowing."
+covers = ["R18", "R26", "R29"]
+v6_key = "2-3-keep-unsaved-edits-through-a-lost-connection-lost-access-or"
+
+[[epic]]
+id = 4
+slug = "epic-see-other-people-s-changes"
+title = "Story 2.4: See other people's changes within seconds"
+description = "As a designer, I want changes saved by someone else to appear without reloading, so that we work from the same picture."
+covers = ["R2", "R27"]
+v6_key = "2-4-see-other-people-s-changes-within-seconds"
+
+[[epic]]
+id = 5
+slug = "epic-resolve-a-conflict-without"
+title = "Story 2.5: Resolve a conflict without losing either edit"
+description = "As a designer, I want a clash on the same item shown side by side, so that I can choose what to keep."
+covers = ["R18", "R21"]
+v6_key = "2-5-resolve-a-conflict-without-losing-either-edit"
+
+[[epic]]
+id = 6
+slug = "epic-buildings-and-floors"
+title = "Story 2.6: Buildings and floors on the server, with guarded deletion"
+description = "As a designer, I want buildings and floors kept as separate records, so that each floor's content stays independent and nothing referenced can be deleted by accident."
+covers = ["R1", "R24"]
+v6_key = "2-6-buildings-and-floors-on-the-server-with-guarded-deletion"
+
+[[epic]]
+id = 7
+slug = "epic-property-lookup-and-map-views"
+title = "Story 2.7: Property lookup and map views"
+description = "As a designer, I want to find the property by address and switch between street and aerial maps, so that I can place the design where the building really is."
+covers = ["R3", "R28"]
+v6_key = "2-7-property-lookup-and-map-views"
+
+[[epic]]
+id = 8
+slug = "epic-import-align-and-lock-a-plan"
+title = "Story 2.8: Import, align and lock a plan"
+description = "As a designer, I want to import a plan image or a PDF page and align and lock it on a floor, so that I design over the real drawing."
+covers = ["R4", "R5", "R6"]
+v6_key = "2-8-import-align-and-lock-a-plan"
+
+[[epic]]
+id = 9
+slug = "epic-plans-stored-on-the-server"
+title = "Story 2.9: Plans stored on the server with their originals"
+description = "As a designer, I want a plan's original file kept on the server with a preview, so that the drawing can be traced, shared and reused."
+covers = ["R4", "R6", "R29"]
+v6_key = "2-9-plans-stored-on-the-server-with-their-originals"
+
+[[epic]]
+id = 10
+slug = "epic-equipment-as-individual-records"
+title = "Story 2.10: Equipment as individual records, findable across the property"
+description = "As a designer, I want every device kept as its own record with a stable identity, so that it can be found, located and followed through its life."
+covers = ["R7", "R8", "R20"]
+v6_key = "2-10-equipment-as-individual-records-findable-across-the-property"
+
+[[epic]]
+id = 11
+slug = "epic-acceptance-size-test-project"
+title = "Story 2.11: Acceptance-size test project and first timings"
+description = "As the product owner, I want a repeatable test project of acceptance size and early timings against it, so that speed problems show long before acceptance."
+covers = ["R30", "R33"]
+v6_key = "2-11-acceptance-size-test-project-and-first-timings"
+
+[[epic]]
+id = 12
+slug = "epic-coverage-computed-off-the-main"
+title = "Story 2.12: Coverage computed off the main thread, with an honest status"
+description = "As a designer, I want coverage analysis to run without freezing the page and to say when a result is current, so that I never read a stale number as final."
+covers = ["R10", "R11", "R12", "R13", "R30"]
+v6_key = "2-12-coverage-computed-off-the-main-thread-with-an-honest-status"
+
+[[epic]]
+id = 13
+slug = "epic-dori-and-zone-targets"
+title = "Story 2.13: DORI and zone targets, with uncertain results flagged"
+description = "As a designer, I want image-detail levels and each zone's result against its target, so that I can see where the design falls short and where the answer is too close to call."
+covers = ["R14", "R15", "R16", "R30"]
+v6_key = "2-13-dori-and-zone-targets-with-uncertain-results-flagged"
+
+[[epic]]
+id = 14
+slug = "epic-sampling-no-coarser-than-1-m"
+title = "Story 2.14: Sampling no coarser than 1 m, a time allowance and saved summaries"
+description = "As a designer, I want every result computed at a stated fidelity and never quietly coarsened, so that the numbers mean the same on a small plan and a large one."
+covers = ["R30"]
+v6_key = "2-14-sampling-no-coarser-than-1-m-a-time-allowance-and-saved-summ"
+
+[[epic]]
+id = 15
+slug = "epic-cable-routes-on-one-floor"
+title = "Story 2.15: Cable routes on one floor"
+description = "As a designer, I want to draw and edit routes between devices on a floor, so that cable can be estimated."
+covers = ["R9"]
+v6_key = "2-15-cable-routes-on-one-floor"
+
+[[epic]]
+id = 16
+slug = "epic-survey-notes-and-measurements"
+title = "Story 2.16: Survey notes and measurements as separate entries"
+description = "As a designer, I want notes, measurements and installation constraints attached to a device or a point on the floor, so that what was found on site is kept with its place."
+covers = ["R17", "R22", "R31"]
+v6_key = "2-16-survey-notes-and-measurements-as-separate-entries"
+
+[[epic]]
+id = 17
+slug = "epic-survey-photos-kept-with-their"
+title = "Story 2.17: Survey photos kept with their originals"
+description = "As a designer, I want photos attached to a device or a point on the floor with the original kept, so that visual evidence can be trusted later."
+covers = ["R17", "R29"]
+v6_key = "2-17-survey-photos-kept-with-their-originals"
+
+[[epic]]
+id = 18
+slug = "epic-undo-and-redo-my-own-recent"
+title = "Story 2.18: Undo and redo my own recent edits"
+description = "As a designer, I want to undo and redo my own recent edits, so that slips are cheap to fix."
+covers = ["R5", "R18"]
+v6_key = "2-18-undo-and-redo-my-own-recent-edits"
+
+[[epic]]
+id = 19
+slug = "epic-delete-an-accidental-draft"
+title = "Story 2.19: Delete an accidental draft device"
+description = "As a designer, I want to remove a device I placed by mistake in one step, with a way back, so that the design stays clean without risking real records."
+covers = ["R23"]
+v6_key = "2-19-delete-an-accidental-draft-device"
+
+[[epic]]
+id = 20
+slug = "epic-bring-in-a-project-saved"
+title = "Story 2.20: Bring in a project saved by the prototype"
+description = "As an administrator, I want to import a project file exported from the prototype, so that existing work is not lost."
+covers = ["R17", "R19"]
+v6_key = "2-20-bring-in-a-project-saved-by-the-prototype"
+
+[[epic]]
+id = 21
+slug = "epic-run-site-survey-design-on-your"
+title = "Story 2.21: Run Site Survey Design on your own server over HTTPS"
+description = "As an organisation's administrator, I want to start Site Survey Design on a Linux server with Docker and reach it over HTTPS, so that our data stays on our own machine."
+covers = ["R25", "R32"]
+v6_key = "2-21-run-site-survey-design-on-your-own-server-over-https"
+
+[[epic]]
+id = 22
+slug = "epic-run-behind-your-own-https-proxy"
+title = "Story 2.22: Run behind your own HTTPS proxy"
+description = "As an organisation's administrator, I want to put Site Survey Design behind the HTTPS proxy we already run, so that it fits our network without weakening sign-in."
+covers = ["R25", "R31"]
+v6_key = "2-22-run-behind-your-own-https-proxy"
+
+[[epic]]
+id = 23
+slug = "epic-deployment-key-and-administrator"
+title = "Story 2.23: Deployment key and administrator recovery on your own server"
+description = "As an organisation's administrator, I want the key that protects stored secrets kept in a file I can copy, and a way back in if I am locked out, so that a restart or a lost password does not cost us the installation."
+covers = ["R25", "R28", "R32"]
+v6_key = "2-23-deployment-key-and-administrator-recovery-on-your-own-server"
+
+[[epic]]
+id = 24
+slug = "epic-self-hosted-smoke-suite"
+title = "Story 2.24: Self-hosted smoke suite for accounts and the shared project"
+description = "As an organisation's administrator, I want the self-hosted image put through the same automated cases on every build, so that what works on Cloudflare is shown to work on my server."
+covers = ["R32"]
+v6_key = "2-24-self-hosted-smoke-suite-for-accounts-and-the-shared-project"
+
+[[epic]]
+id = 25
+slug = "epic-files-on-the-server-s-own-disk"
+title = "Story 2.25: Files on the server's own disk"
+description = "As an organisation's administrator, I want plans and photos kept on my server's own disk and checked for damage, so that a self-hosted installation stores files as reliably as Cloudflare does."
+covers = ["R25", "R29", "R32"]
+v6_key = "2-25-files-on-the-server-s-own-disk"
+
+[[epic]]
+id = 26
+slug = "epic-records-survive-crashes"
+title = "Story 2.26: Records survive crashes and power loss"
+description = "As an organisation's administrator, I want every acknowledged save and uploaded file to survive a crash or a power cut on my server, so that Saved means the same as it does on Cloudflare."
+covers = ["R25", "R29", "R32"]
+v6_key = "2-26-records-survive-crashes-and-power-loss"

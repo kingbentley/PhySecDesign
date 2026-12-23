@@ -113,7 +113,7 @@ jobs:
     # serial inside a runner (`workers: 1`). Playwright shards by test count, one whole file per
     # group, so second-step.spec.mjs (about 11 of a project's 23 minutes) bounds the time; five is
     # the smallest count that leaves it with only one small file
-    # (_bmad-output/implementation-artifacts/ci-speedup-2026-11-29.md). The shard count is written
+    # (_bmad-output/program-physecdesign/ci-speedup-2026-11-29.md). The shard count is written
     # twice, in the list below and in the run step.
     # One shard locally: `npm run test:browser -- --project <name> --shard=<i>/5`.
     name: browser (${{ matrix.project }}, shard ${{ matrix.shard }} of 5)
@@ -151,7 +151,7 @@ jobs:
         # the source arrives late or never is not known. Each try refreshes the package lists first.
         # A failed try, and a pass after one, print the apt sources and mirror list the runner had,
         # which shows whether the missing source appeared between tries
-        # (_bmad-output/implementation-artifacts/spec-ci-browser-install-retry.md).
+        # (_bmad-output/backlog/story-ci-browser-install-retry-plan.md).
         env:
           BROWSER: ${{ matrix.browser }}
         run: |

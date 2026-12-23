@@ -1,0 +1,17 @@
+# The version 6 stories of Epic 12, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-changes-made-during-an-update"
+title = "Story 12.1: Changes made during an update are kept once, and one failing job does not stop the others"
+description = "As an administrator, I want a change made while the software updates to happen once and be reported truthfully, and background work to carry on when one job fails, so that an update or a fault never leaves duplicates or silent gaps."
+covers = ["R2", "R4"]
+v6_key = "12-1-changes-made-during-an-update-are-kept-once-and-one-failing"
+
+[[epic]]
+id = 2
+slug = "epic-common-passwords-are-refused"
+title = "Story 12.2: Common passwords are refused"
+description = "As an administrator, I want passwords that attackers try first to be refused, so that a person cannot protect an account with one of them."
+covers = ["R1", "R3"]
+v6_key = "12-2-common-passwords-are-refused"

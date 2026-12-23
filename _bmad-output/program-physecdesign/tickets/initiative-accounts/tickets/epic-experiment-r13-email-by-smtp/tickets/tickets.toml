@@ -1,0 +1,101 @@
+# The builds of story 1.18, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = "1a"
+type = "story"
+title = "The message as SMTP carries it"
+description = "A message written as mail text: headers, encoded names and base64 text. Supports criterion 18."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R3"]
+after = []
+
+[[entry]]
+id = "1b"
+type = "story"
+title = "The SMTP conversation"
+description = "One SMTP conversation over the runtime's socket with its encryption rules and time limits, tested against a throwaway mail server. Owns criteria 7, 8 and 11."
+verify = "Criteria 7, 8, 11 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R5"]
+after = ["1a"]
+
+[[entry]]
+id = 2
+type = "story"
+title = "SMTP settings in the store"
+description = "SMTP details and the password in the Email group's storage, tied to their server, with a state for an unknown service and the host's kind. Owns criteria 16 and 17."
+verify = "Criteria 16, 17 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R5"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "Sending by SMTP"
+description = "Every message of story 1.17 through the saved mail server, its failures named and safely tried again. Owns criteria 9 and 18."
+verify = "Criteria 9, 18 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R4"]
+after = []
+
+[[entry]]
+id = 4
+type = "story"
+title = "The real run: experiment R13 on both hosts (gate)"
+description = "Experiment R13 for real: a script tried on stand-ins, then one approved session from Cloudflare and from the self-hosted runtime to a real mailbox. Owns criteria 2, 3, 12 and 13."
+verify = "Criteria 2, 3, 12, 13 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1"]
+after = []
+
+[[entry]]
+id = "4b"
+type = "story"
+title = "Without SMTP (only after a failed gate)"
+description = "Only after a failed gate: the SMTP code taken out, and the deferred items that do not depend on it. Owns criterion 2 then."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = [4]
+
+[[entry]]
+id = 5
+type = "story"
+title = "The self-hosted setting and its standing check"
+description = "The documented network and certificate block for a private mail server, and a standing check of self-hosted email in CI. Owns criteria 4, 5, 14 and 15."
+verify = "Criteria 4, 5, 14, 15 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R5", "R6"]
+after = []
+
+[[entry]]
+id = 6
+type = "story"
+title = "SMTP on the Settings page"
+description = "The SMTP choice, its fields, the note for each host and every answer of the test message. Owns criteria 1, 6 and 10."
+verify = "Criteria 1, 6, 10 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3", "R6"]
+after = [4]
+
+[[entry]]
+id = 7
+type = "story"
+title = "The invite panel and the secret fields"
+description = "One list of outcomes and one wait for the invite panel, one rule for the three secrets, and what real browsers do with their fields. Supports criterion 19."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R7"]
+after = [6]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Evidence"
+description = "Every criterion with its test or record and its result. Owns criterion 19."
+verify = "Criterion 19 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R7"]
+after = []
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.18: pull request 35, review round 1"
+description = "Pull request 35's first CI run (50557654629) failed in two jobs, CodeRabbit left 14 threads, and Codacy reports 48 new issues."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "10-pull-request-35-round-1"

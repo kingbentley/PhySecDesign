@@ -100,7 +100,7 @@ The whole-floor percentage from the app's grid at 1 m was inside the proved limi
 
 ## Proposed changes
 
-Kevin approved these on 2026-12-23 through the [sprint change proposal](../../_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-23-fixes-from-review.md), and they are in the epics. The text below is the study's proposal, kept as written; `epics.md` has the wording in force.
+Kevin approved these on 2026-12-23 through the [sprint change proposal](../../_bmad-output/program-physecdesign/sprint-change-proposal-2026-12-23-fixes-from-review/sprint-change-proposal-2026-12-23-fixes-from-review.md), and they are in the epics. The text below is the study's proposal, kept as written; `epics.md` has the wording in force.
 
 **Story 2.13.** Replace the four criteria from "Target met is shown only when" to "with both percentages" with:
 

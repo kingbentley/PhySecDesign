@@ -1,6 +1,6 @@
 # Architecture experiments
 
-Run on 2026-11-18 and 2026-11-19 to test decisions in the [architecture](../_bmad-output/planning-artifacts/architecture/architecture-PhySecDesign-2026-11-18/architecture.md) before any story is built. Each folder holds the throwaway code that produced its result. Nothing here is part of the application.
+Run on 2026-11-18 and 2026-11-19 to test decisions in the [architecture](../_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md) before any story is built. Each folder holds the throwaway code that produced its result. Nothing here is part of the application.
 
 **Read the limits first.** These ran in a cloud container (Intel Xeon 2.30 GHz, 4 cores, Node 22.23.5, headless Chromium), not on the reference laptop or real phones, and on synthetic test data. They show whether something is comfortably possible, clearly not, or too close to call. They are not acceptance results.
 
@@ -16,7 +16,7 @@ Run on 2026-11-18 and 2026-11-19 to test decisions in the [architecture](../_bma
 | R11 (part) | On Cloudflare, what happens to running code and data at a deployment and a rollback? | **Data is untouched and nothing fails, but stored-data objects that are in use keep running the old version, for up to five minutes by default.** A deployment can ask Cloudflare to replace them at once, and that worked in about 2 seconds. AD-20 and AD-21 were rewritten for this (proposal K20). The full experiment (breaking a real update at each step) is not run. |
 | R13 | Can the runtime send email over SMTP? | **Yes on both hosts as far as tested.** On a server a message was delivered with both usual forms of encrypted SMTP. From Cloudflare, encrypted connections to two public mail services were made up to the point of signing in; no message was sent from there. |
 | R8 | Could Cloudflare's open-source runtime host the same build on a server? | **Largely yes.** The same Worker ran on a Linux server with durable per-project SQLite storage. File storage has no built-in equivalent, and the on-disk storage format is marked experimental. |
-| [Coverage accuracy](coverage-accuracy/README.md) (2026-12-23) | Are zone percentages within 2 points, and does the Target met rule of story 2.13 work? | **Not for small zones, and no.** At 0.75 m sampling, 64.5% of partly covered entrance zones were more than 2 points out. Dividing only the unsettled squares fixes both. Kevin approved the new rule on 2026-12-23 ([sprint change proposal](../_bmad-output/planning-artifacts/sprint-change-proposal-2026-12-23-fixes-from-review.md)). |
+| [Coverage accuracy](coverage-accuracy/README.md) (2026-12-23) | Are zone percentages within 2 points, and does the Target met rule of story 2.13 work? | **Not for small zones, and no.** At 0.75 m sampling, 64.5% of partly covered entrance zones were more than 2 points out. Dividing only the unsettled squares fixes both. Kevin approved the new rule on 2026-12-23 ([sprint change proposal](../_bmad-output/program-physecdesign/sprint-change-proposal-2026-12-23-fixes-from-review/sprint-change-proposal-2026-12-23-fixes-from-review.md)). |
 
 ## R7 — Cloudflare tooling with the prototype
 
