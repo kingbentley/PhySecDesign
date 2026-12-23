@@ -14,7 +14,6 @@ STORE = ROOT / "_bmad-output"
 BACKUP = ROOT / ".v6-v7-migration-backup-20261223-0925" / "_bmad-output"
 PROG = "program-physecdesign"
 PROGRAM = STORE / PROG
-UV = r"C:\Users\Kevin\.local\bin\uv.exe"
 EPICS_OLD = "planning-artifacts/epics/epics-PhySecDesign-2026-11-18/epics.md"
 SHORT = {1: "accounts", 2: "shared-project", 3: "workspace", 4: "design-and-issue", 5: "field-work", 6: "existing-sites",
          7: "modelling", 8: "backups", 9: "updates", 10: "acceptance", 11: "ai-agents", 12: "fixes"}

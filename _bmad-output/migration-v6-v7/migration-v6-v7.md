@@ -183,23 +183,151 @@ Each item of the migration's checklist is recorded here with its result when the
 
 | # | Item | Result |
 |---|---|---|
-| 1 | Every source file is under the program (its `archive-v6/` included), `backlog/` or `archive/`, or is listed as left in place | not yet run |
-| 2 | Every moved document folder kept its name and every file, and has a main file named after it; `backlog/` and `archive/` exist | not yet run |
-| 3 | The six change proposals are all present under their own names | not yet run |
-| 4 | `tickets.py status` exits 0 on the program and on each of the twelve initiatives; 179 epics; story counts match `stories.yaml` plus the records listed above | not yet run |
-| 5 | Every build spec is one entry with one plan; `find` returns each | not yet run |
-| 6 | Each plan's and each thin epic's criteria match the original (moved files by `git diff -M`, thin epics by script), by story | not yet run |
-| 7 | Initiative statuses: Epic 1 done, the rest unset | not yet run |
-| 8 | Every plan has a build type and a mapped status; baselines kept; the one missing baseline (story 1.7, build 5) disclosed | not yet run |
-| 9 | Every `covers` id is a line in its parent's Requirements; every requirement in the coverage table has at least one epic | not yet run |
-| 10 | No pre-release spec folder remains (none existed) | not yet run |
-| 11 | Every live path resolves from the folder that holds it; paths already dead in version 6 listed apart | not yet run |
-| 12 | Outside readers rechecked after the moves | not yet run |
-| 13 | `active_initiative` names the program and `core.output_folder` resolves to the store | not yet run |
-| 14 | No module config key names a moved folder (none does) | not yet run |
-| 15 | The store is in this repository only | not yet run |
-| 16 | The backup holds every file the sources held; no commit includes it | not yet run |
-| 17 | This plan records every question, answer, the backup's path and each item's result | not yet run |
+| 1 | Every source file is under the program (its `archive-v6/` included), `backlog/` or `archive/`, or is listed as left in place | Pass. 555 of 555 source files are present: 480 under the program outside its archive, 71 in `archive-v6/`, 3 in `backlog/`, 1 left in place in `party-mode/`. The archived files are the backup's content. Git reads 554 of them as renames and one as unmoved. |
+| 2 | Every moved document folder kept its name and every file, and has a main file named after it; `backlog/` and `archive/` exist | Pass. PRD 96 of 96 files, UX 8 of 8, architecture 2 of 2, research run 14 of 14, each with its main file named after the folder. `backlog/` and `archive/` exist. |
+| 3 | The six change proposals are all present under their own names | Pass. All six are present, each in a folder of its own name. |
+| 4 | `tickets.py status` exits 0 on the program and on each of the twelve initiatives; 179 epics; story counts match `stories.yaml` plus the records listed above | Pass. Exit 0 on the program and on all twelve initiatives, no problems reported; 12 initiatives, 179 epics, 21 of them done and all in initiative 1; 197 stories (146 lines of `stories.yaml`, 22 build files without a line, 29 records of the implementation folder), 195 done and 2 dropped. |
+| 5 | Every build spec is one entry with one plan; `find` returns each | Pass. In every epic the entries, the plans and the version 6 builds match one to one, and `find` returned all 197 with their plan. |
+| 6 | Each plan's and each thin epic's criteria match the original (moved files by `git diff -M`, thin epics by script), by story | Pass. No plan's body differs from the backup (197 compared by script). All 158 thin epics hold their story's text word for word (2,097 criteria); three Markdown links in them were recomputed and compared by the file they reach. |
+| 7 | Initiative statuses: Epic 1 done, the rest unset | Pass. Initiative 1 is done; the other eleven have no status. |
+| 8 | Every plan has a build type and a mapped status; baselines kept; the one missing baseline (story 1.7, build 5) disclosed | Pass, with a correction to this plan. Every plan has a version 7 build type and status, and every recorded baseline is kept. Not one but 37 of the 197 plans have no baseline, because version 6 recorded none: 1.4.4, 1.5.10, 1.6.16, 1.7.5, 1.9.5, 1.9.6, 1.9.7, 1.10.8, 1.10.9, 1.10.10, 1.10.11, 1.11.8, 1.11.9, 1.12.5, 1.12.6, 1.12.7, 1.12.8, 1.13.6, 1.13.7, 1.13.8, 1.14.7, 1.14.8, 1.14.9, 1.14.10, 1.14.11, 1.15.7, 1.15.8, 1.15.9, 1.16.6, 1.16.7, 1.17.11, 1.17.12, 1.18.10, 1.20.10, 1.21.11, 1.21.12, 1.21.13. The three backlog plans have none either. None was inferred. |
+| 9 | Every `covers` id is a line in its parent's Requirements; every requirement in the coverage table has at least one epic | Pass. `trace` finds no uncovered requirement, no `covers` id without a line and no difference between a table and its file; all 93 rows of the coverage table have an epic. `trace` still answers `clean: false` for the program and for initiative 1, because it also looks for the `R` ids in the text of finished plans, which version 6 plans cannot contain and which were not to be edited. |
+| 10 | No pre-release spec folder remains (none existed) | Pass. None existed and none remains. |
+| 11 | Every live path resolves from the folder that holds it; paths already dead in version 6 listed apart | Pass, with three exceptions. Every `sources`, `companions`, `context` and References path resolves, and every link, except three links in the body of `story-evidence-on-cloudflare-plan.md` (story 1.13, build 5) to files in `site-studio/`: plan bodies were not to be edited. 18 links were already dead and are listed below. Prose that names an old folder is kept as history: 30 places in plan bodies, 17 in review reports, memlogs and dated evidence, and 9 in living documents that say where a search was made. |
+| 12 | Outside readers rechecked after the moves | Pass, with one exception. The five listed files were updated in step 9 and their new targets exist. No code, test or CI step reads a moved path. `experiments/README.md` line 19 also links to the change proposal of 2026-12-23 at its old path; this plan did not list it, so it was left and is now dead. `AGENTS.md` still names old paths; the session that ordered the migration rewrites it. |
+| 13 | `active_initiative` names the program and `core.output_folder` resolves to the store | Pass. `active_initiative` is `program-physecdesign`, `core.output_folder` is `_bmad-output`, and `tickets.py status` with no folder opens the program. |
+| 14 | No module config key names a moved folder (none does) | Pass. No configuration key names a moved folder. |
+| 15 | The store is in this repository only | Pass. No workspace is set; the store is in this repository only. |
+| 16 | The backup holds every file the sources held; no commit includes it | Pass. The backup holds 555 files and 14,552,818 bytes of `_bmad-output/`, as before; no commit names it. |
+| 17 | This plan records every question, answer, the backup's path and each item's result | Pass. Questions, answers and the backup's path are above; results, rulings and exceptions are in this section. |
+
+The checks were run on 2026-12-23 with `scripts/step8_verify.py`, `scripts/check_thin.py` and `scripts/check_find.py`, and can be repeated.
+
+### Proposed `Done when` lists, waiting for the product owner
+
+Each list is in its initiative's file with a note that it is not confirmed. This plan stays `draft` until they are.
+
+**Initiative 1, Epic 1: Install, sign in and manage people**
+
+- On a fresh Cloudflare installation the installer creates the first administrator with the set-up code, and set-up is then closed.
+- An invited person can accept, sign in with two-step verification, manage their own account and sessions, and set a new password from an administrator's link or, where email is on, from an emailed one.
+- On every route the server refuses a request whose session, token or account has ended, whose role does not allow it, or whose owner is not a member of the project.
+- An administrator can manage users, projects, members and settings, and an installation whose only administrator is locked out can be recovered with the recovery command.
+- The activity log shows who did each account, access and settings action, marks what an agent's token did, and holds no password, code, key or token.
+- A personal access token reaches no more than its owner can at that moment and is refused on every person-only and administrator-only route.
+
+**Initiative 2, Epic 2: One shared project online**
+
+- Two members edit different things in one project at once, each sees the other's saved change within 5 seconds, and a clash on one item is resolved without losing either edit.
+- "Saved" is shown only for a change the server holds, and unsaved input survives a lost connection, lost access and an ended session while the page is open.
+- Buildings, floors, plans, equipment, coverage, routes, notes and photos of a project are kept on the server and are the same after a reload and a restart.
+- On the acceptance-size project, coverage, DORI and zone results say when they are incomplete, unsupported or uncertain, and never show a stale result as final.
+- A project saved by the prototype can be brought in with its records and files.
+- The same build runs on an organisation's own server over HTTPS, passes the self-hosted smoke suite, and keeps acknowledged records after a crash or power loss.
+
+**Initiative 3, Epic 3: A workspace that holds the whole job**
+
+- Every project opens in the shared frame, with its eight areas each at its own address and the content the prototype had still reachable.
+- Every status in the app is shown by the shared status components with a label and a shape as well as a colour, and unknown or incomplete values are never blank or zero.
+- The readability problems measured in the prototype are fixed: text meets 4.5:1 contrast, focus is visible, and the app is usable at 200% zoom.
+- Equipment has a full page with search, filters and an export that agrees with what is on screen, and a device's details are in the tabbed inspector.
+
+**Initiative 4, Epic 4: Design, estimate and issue**
+
+- A named revision never changes after it is saved, can be compared with another, and can be restored into the working design without losing later history.
+- The estimate and the capacity figures agree with independent arithmetic and name every input that is missing.
+- A revision can be reviewed by account or by reviewer link, or its review bypassed with a reason, and each outcome is shown as what it was.
+- Exactly one revision is the issued design of a scope, and superseding it leaves the earlier one readable.
+- A Design package is made from one saved revision within its size limits, and a retained edition downloads later exactly as first made.
+
+**Initiative 5, Epic 5: Install, test and close out in the field**
+
+- On a phone, a technician finds a device, sees the issued requirement beside the working record, and records Installed, Configured, check results, notes and photos.
+- Each attempt at a check is kept, a retest adds to it, and a change on site flags the checks it affects until they are retested or cleared with a reason.
+- Bypassed, not installed, Fail, Not tested and Not applicable stay distinct in remaining work, in counts and in the packages.
+- Issues and reliability runs show their full history and appear in closeout as they stand.
+- A scope closes as Completed or as Closed with outstanding items, its closeout record is fixed, and its Closeout package can be made and kept.
+- A lost connection or a conflict on a phone loses no pending input and is never shown as saved.
+
+**Initiative 6, Epic 6: Existing sites and return visits**
+
+- A CSV or Excel inventory is mapped, previewed and applied, and applying it again creates no duplicate and overwrites nothing without a choice.
+- Imported devices wait in Awaiting placement until they are placed and verified on site, and the surveyed baseline stays distinct from later changes.
+- The current installation, the proposed design and the changes between them can each be viewed, with a planned action for each existing device.
+- A removed device is archived with its evidence and connections, and can be restored as the same device or linked to its replacement.
+- A closed property reopens for later work with unresolved issues carried forward once and earlier closeout records unchanged.
+- Warranties, service visits and external tickets are recorded on a property, and an external ticket's link is never fetched by the server.
+
+**Initiative 7, Epic 7: Extended modelling**
+
+- A camera with several views or streams counts as one physical device in schedules, estimates and capacity, and each view is analysed on its own.
+- A pan/tilt/zoom camera's resting view, stored positions and reach are shown separately, and reach is never counted as live coverage.
+- Doors, closets, ports and site annotations are records of their own, and a port is never claimed twice without a warning.
+- A cable run between floors is one physical run through named risers, and the length ledger agrees with independent arithmetic.
+- Removing, restoring or deleting a device leaves its ports and cable ends marked for review rather than silently changed.
+- The packages include sheets for the extended model.
+
+**Initiative 8, Epic 8: Backups and recovery**
+
+- Every project and the installation's own data are backed up daily, old generations rotate as stated, and a failed or late backup is shown to administrators.
+- A project restored into a separate copy is checked before it can become current, and the project it replaces is kept.
+- A whole installation is recovered on each host within 60 minutes in the prepared recovery environment, and recovery without the key says what is lost.
+- A portable backup of the full 8 GiB project is made within 10 minutes and restored within 15, on the same host and on the other.
+- A backup that is damaged, does not match or comes from a newer version is refused with an explanation and changes nothing.
+
+**Initiative 9, Epic 9: Install from published instructions and update from the interface**
+
+- A person following only the published instructions installs a release on a fresh self-hosted server and on a fresh Cloudflare account.
+- Only a release with a valid signature and a newer version can be installed, and an administrator sees when one is available.
+- An administrator updates each kind of installation with one action, and people see what is happening while it runs.
+- An update broken at any step ends on the earlier version with the earlier data, or says plainly that it could not, and never reports success.
+- A complete backup is taken before every update, and no acknowledged change is lost.
+
+**Initiative 10, Epic 10: Acceptance**
+
+- The acceptance fixtures and the workload manifest are confirmed by the product owner before anything is measured.
+- On Cloudflare, at least 19 of 20 trials of each timed operation meet their target, and each long job meets its bound three times.
+- Accuracy and arithmetic agree with the independent reference values within the PRD's tolerances.
+- The journeys and the required field tasks are completed on the declared devices and browsers, with SM-1 to SM-4 shown by recorded evidence.
+- The same run passes on a self-hosted installation, and a project moves between the hosts in both directions, before self-hosting is described as supported.
+
+**Initiative 11, Epic 11: Work with AI agents**
+
+- A developer can connect an agent from the published API description or the MCP endpoint alone, on Cloudflare and on a private network.
+- An agent gets the same coverage, estimate and import results as a person using the app.
+- Text written by others reaches an agent marked with its source.
+- An agent's attempt to approve, issue, close out or record a field result is refused.
+- On both hosts, an MCP client acting for an Editor imports an inventory, places a camera, reads its coverage and saves a named draft, all recorded as via agent, and a person then approves it (SM-7).
+
+**Initiative 12, Epic 12: Known limits and fixes**
+
+- A change made while an update runs is kept exactly once, and one failing background job does not stop the others.
+- Set-up, invitations, resets and password changes refuse common passwords and say why.
+- Every limit accepted until after the proof of concept is listed in `accepted-limits.md` with its place in Jira, and none is recorded as fixed.
+- No fault found in finished work is left without a story here, a planned story that takes it, or an accepted limit.
+
+### Rulings made while the migration ran
+
+1. **Ids of build files with no line in `stories.yaml`.** The file's own number where free; else the next number after the highest used, in the order spec folder files first, then implementation records by date and name. Story 1.6's review rounds are therefore 10 to 15, not the 73 to 78 of the preview.
+2. **Story 1.11, builds 2 to 7** are `done`. Each was confirmed: its commit is in the history of pull request 23's merge (`d03b5af`) and touches the files its spec names (`9232a4e`, `3f4da79`, `a3a2f5e`, `5aa0cbe` with `13b0909`, `f5decc0`, `1582022`).
+3. **`dropped`** is accepted by `tickets.py` on a plan, so story 1.7 build 5 and story 1.18 build 4b carry it.
+4. **Build type `acceptance`** (two plans) is not a version 7 type. They are `chore`, with the original in `v6_type`.
+5. **`spec-1-20-whole-story-review-1.md`** had no frontmatter. It was given one (type `chore`, status `done`, created 2026-12-12 from git), above an unchanged body.
+6. **`covers` of an entry** comes from the build file's own "Covers" sentence, else from the criteria it owns or supports in `acceptance-trace.md`, else from its description. The capability "deferred items are met" goes to the builds that `deferred-intake.md` names. Story 1.2 build 4 was read by hand. Fix and review records cover nothing.
+7. **`after` of an entry** holds only what is declared as needed, not mere order. The builds of stories 1.2 to 1.4 and 1.17 declare nothing.
+8. **`verify` of an entry** is one line that points to the criteria it owns and to the plan's checks; version 6 had no such field.
+9. **Dependencies between epics** come from `epics.md`: stories 1.20 and 1.21 from their notes, and the stories of Epic 9 from its "Depends on" paragraph. Needs that cross initiatives are held by the initiatives, because an epic can only wait on an epic beside it.
+10. **Epic 12's Jira key**, SCRUM-311, is not in the key map; `epics.md` states it. Stories 1.20, 1.21, 12.1 and 12.2 are SCRUM-352, SCRUM-353, SCRUM-412 and SCRUM-413, read from Jira by label.
+11. **Rendered epic files** put the version 6 sections with binding rules (such as "The server's rules first") under Constraints. Decisions and code maps are not copied; References names the archived `SPEC.md` that holds them. A person's name was replaced with "the product owner", except in quoted requirement text and in Source criteria.
+12. **The checkpoints and session instructions** in `stories.yaml` were not carried into the finished entries; the archived file keeps them.
+13. **The 20 epic files of built stories with a spec folder** were written in step 4, with their sources, and not in step 3.
+14. **A link that was dead before** is kept as written. Historical records keep old paths in their prose; their links and frontmatter were updated.
+
+### Links already dead in version 6
+
+- `sources/confirmed-cable-lifecycle-extract.md` (6) and `sources/confirmed-interfloor-routing-extract.md` (4), in the PRD folder: links to `site-studio/src/` files with a line number after the name. The files exist.
+- `sources/finalization-readiness-after-acceptance.md`, in the PRD folder: `.agents/skills/bmad-prd/SKILL.md`.
+- The change proposals of 2026-11-20 (1), 2026-12-10 (3) and 2026-12-11 (3): links to themselves, quoted as text for `epics.md`.
 
 ## The tree in full
 
