@@ -3,6 +3,8 @@
    a read, the table in a region that scrolls sideways on its own, and Show older entries under it.
    A mark is an icon and a label in status language, never colour alone (standing rule 3): Failed in
    the error colour with a warning triangle, Administrative change in the teal accent with a shield.
+   An agent's entry (story 1.19, D-19) has a robot icon before its Who. Agent actions only is a checkbox
+   beside its label, as the Settings page's.
    Export CSV (spec 5) sits under the filters, its status line beside it. */
 .activity-lead{max-width:760px;color:var(--color-text-lead)}
 
@@ -12,9 +14,13 @@
 .activity-fields{display:flex;flex-wrap:wrap;gap:12px 16px;max-width:100%}
 .activity-field{align-items:flex-start;gap:6px;min-width:0;max-width:100%}
 .activity-field label{font-weight:700;color:var(--color-text)}
-.activity-field select,.activity-field input{min-height:40px;padding:0 10px;border:1px solid var(--color-control-border-alt);font:inherit;max-width:100%}
+.activity-field select,.activity-field input[type=date]{min-height:40px;padding:0 10px;border:1px solid var(--color-control-border-alt);font:inherit;max-width:100%}
 .activity-field select{width:min(320px,100%)}
 .activity-field input[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
+/* As far down as the other fields' label (one line) and gap put their control, whatever note is under one of them. */
+.activity-check{padding-top:calc(1lh + 6px)}
+.activity-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:40px}
+.activity-check input[type=checkbox]{width:20px;height:20px}
 .activity-note,.activity-hint{color:var(--color-text-secondary);font-size:var(--text-base)}
 .activity-note{max-width:320px;font-weight:600}
 .activity-error{color:var(--color-danger-text)}
@@ -32,6 +38,7 @@
 .users-table.activity-table td{vertical-align:top}
 .users-table.activity-table td.activity-time{white-space:nowrap}
 .users-table.activity-table td.activity-who{min-width:140px;overflow-wrap:anywhere;white-space:normal}
+.activity-who svg{margin-right:5px;vertical-align:text-bottom}
 .users-table.activity-table td.activity-what-cell{min-width:170px;white-space:normal}
 .users-table.activity-table td.activity-detail{min-width:260px;overflow-wrap:anywhere;white-space:normal}
 .activity-what{display:block;font-weight:700;color:var(--color-text)}
@@ -43,6 +50,9 @@
 .activity-more{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 
 @media(max-width:850px){
- .activity-field,.activity-field select,.activity-field input{width:100%}
- .activity-field select,.activity-field input{min-height:var(--target-field)}
+ .activity-field,.activity-field select,.activity-field input[type=date]{width:100%}
+ .activity-field select,.activity-field input[type=date]{min-height:var(--target-field)}
+ .activity-check{padding-top:0}
+ .activity-check input[type=checkbox]{width:24px;height:24px}
+ .activity-check label{display:inline-flex;align-items:center;min-height:var(--target-field)}
 }

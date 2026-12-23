@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Actor } from "../../shared/actor";
 import { TEST_ROUTES_ON, type TestRoutes } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import type { Admitted } from "../installation/gate";
@@ -7,8 +8,9 @@ import { installation, type HandlerResult, type RequestContext } from "./handler
 
 // The handlers of the access gate's test-only routes (story 1.8, D-6), merged into the router's
 // table only in the test build (`TEST_HANDLERS` is null in a production build, which drops this
-// code). Each gated one passes the router's gate input unchanged to the installation object's
-// `admit` operation and answers from what the gate admitted, never from the body. The three that
+// code). The read and the person-only one pass the router's gate input unchanged to the installation object's
+// `admit` operation and answer from what the gate admitted, never from the body. The draft change has an operation
+// of its own, `testChange` (story 1.19, build 8), which gets the checked input too. The three that
 // the router refuses (unclassified, reviewer link, update secret) call `admit` too, so a test sees
 // from the object's calls that their handler never ran.
 
@@ -36,10 +38,10 @@ function testHandlers(): TestHandlers {
     },
     // The body's optional `actor` is ignored: the object records and answers the gate's actor
     // (criterion 17).
-    async testProjectChange(_input, env, context) {
-      const admitted = await admit(env, context);
-      if (!admitted.ok) return admitted;
-      return { ok: true, value: { actor: admitted.value.actor } };
+    // It writes, so it is never sent again after a bare reset: an agent repeats its own request, with its identifier.
+    async testProjectChange(input, env, context) {
+      const { namespace, id } = installation(env);
+      return callObject<{ actor: Actor }>(namespace, id, "testChange", { gate: context.gate, input });
     },
     async testPersonOnly(_input, env, context) {
       const admitted = await admit(env, context);

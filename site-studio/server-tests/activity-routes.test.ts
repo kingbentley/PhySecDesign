@@ -215,7 +215,7 @@ describe("the route sweep (D-14, criterion 12)", () => {
     expect(Object.hasOwn(ROUTES.activity, "countsAsUse")).toBe(false);
     expect(Object.hasOwn(ROUTES.activity, "bindsAccount")).toBe(false);
     expect(ROUTES.activity.summary).toBe(
-      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind and time, " +
+      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind, agent actions and time, " +
         "at most 500 an answer with a cursor for the next. Changes nothing.",
     );
   });

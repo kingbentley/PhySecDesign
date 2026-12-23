@@ -31,7 +31,9 @@ const READ_PATH = "/api/v1/reset-links/read";
 
 const TITLE = "Reset your password · Site Survey Design";
 const HEADING = "Set a new password";
-const SUCCESS = "Your password was changed and every session of this account has ended. Sign in with your new password.";
+/** Story 1.19, build 14: said before the link is used, under the introduction. */
+const REVOKES_TOKENS = "Using it revokes the account's access tokens.";
+const SUCCESS = "Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.";
 const NO_ANSWER = "The password may have been changed. Try signing in with the new one; if it does not work, ask an administrator for a new link.";
 const BUSY = "Site Survey Design is busy. Try again shortly.";
 const REOPEN = "Open the reset link again to continue.";
@@ -40,6 +42,7 @@ const UNUSABLE_DETAIL = "It may have been used, or it expired. Ask an administra
 const CANCELLED_TITLE = "This reset link was cancelled and is no longer valid.";
 const CANCELLED_DETAIL = "Ask an administrator for a new one.";
 const CANNOT_CHECK = "We could not check this reset link. Check the connection and try again.";
+const READING = "Checking the reset link…";
 const UPDATING = "Site Survey Design is updating. Try this reset link again in a moment.";
 const SHORT = "Use 12 to 128 characters.";
 const IS_EMAIL = "The password must not be the same as your email.";
@@ -126,6 +129,27 @@ async function openForm(page, url) {
 }
 
 /**
+ * Story 1.19, build 14: the form says that using the link revokes the account's access tokens, once, in a
+ * paragraph of its own directly after the introduction and before the form's fields.
+ */
+async function expectRevokesTokensOnForm(page) {
+  await expect(page.getByTestId("reset-tokens")).toHaveText(REVOKES_TOKENS);
+  await expect(page.getByTestId("reset-tokens")).toBeVisible();
+  await expect(page.getByText(REVOKES_TOKENS)).toHaveCount(1);
+  await expect(page.locator('[data-testid="reset-lead"] + p')).toHaveAttribute("data-testid", "reset-tokens");
+  const before = await page.getByTestId("reset-tokens").evaluate((line) =>
+    [...document.querySelectorAll("form, input")].map((part) => Boolean(line.compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  expect(before.length, "the form and its fields are found").toBeGreaterThanOrEqual(3);
+  expect(before.every(Boolean), "the line stands before the form and every field").toBe(true);
+}
+
+/** The line is on no other view of the page. */
+async function expectNoRevokesTokens(page) {
+  await expect(page.getByTestId("reset-tokens")).toHaveCount(0);
+  await expect(page.getByText(REVOKES_TOKENS)).toHaveCount(0);
+}
+
+/**
  * Fills the password form on the sign-in page and sends it; answers the sign-in reply's body, so a
  * test can read the notice's date without printing anything.
  */
@@ -191,6 +215,8 @@ test("Open, Query (criterion 2): a link opened with a query shows the form with 
   expect(response.headers()["referrer-policy"]).toBe("no-referrer");
   await expect(page.getByRole("heading", { name: HEADING })).toBeVisible();
   await expect(page.getByText(leadFor(account.email))).toBeVisible();
+  await expect(page.getByTestId("reset-lead")).toHaveText(leadFor(account.email));
+  await expectRevokesTokensOnForm(page);
   const address = new URL(page.url());
   expect(address.pathname).toBe("/reset");
   // Compared without printing either: the fragment would be the link's secret.
@@ -215,13 +241,23 @@ test("Emailed link (story 1.17, D-9): a read with no issuer shows the form with 
   const [server] = servers(testInfo);
   // No request makes an emailed link yet, so the read is answered here, for a secret no link has.
   const email = "emailed@reset.example";
-  await page.route((url) => new URL(url).pathname === READ_PATH, (route) => route.fulfill({
-    status: 200, contentType: "application/json",
-    body: JSON.stringify({ issuerName: null, installationName: SIGN_IN_ADMIN.installationName, email, name: "Emil Emailed" }),
-  }));
+  let answerRead;
+  const held = new Promise((resolve) => { answerRead = resolve; });
+  await page.route((url) => new URL(url).pathname === READ_PATH, async (route) => {
+    await held;
+    await route.fulfill({
+      status: 200, contentType: "application/json",
+      body: JSON.stringify({ issuerName: null, installationName: SIGN_IN_ADMIN.installationName, email, name: "Emil Emailed" }),
+    });
+  });
   await openForm(page, `${server.origin}/reset#${"Q".repeat(43)}`);
+  // While the link is being read, the page does not yet say what using it does (story 1.19, build 14).
+  await expect(page.getByText(READING)).toBeVisible();
+  await expectNoRevokesTokens(page);
+  answerRead();
   await expect(page.getByTestId("reset-lead")).toHaveText(`This link sets a new password for the account ${email} on ${SIGN_IN_ADMIN.installationName}.`);
   await expect(page.getByText("issued this link")).toHaveCount(0);
+  await expectRevokesTokensOnForm(page);
   await expect(newPassword(page)).toBeVisible();
   await expect(setButton(page)).toBeVisible();
   await expectSharedClasses(page);
@@ -265,6 +301,7 @@ test("Field checks, Set (supporting 5): a short password, one equal to the email
   await setButton(page).click();
   expect((await reply).status()).toBe(200);
   await expect(page.getByText(SUCCESS)).toBeVisible();
+  await expectNoRevokesTokens(page);
   const signInLink = page.getByRole("link", { name: "Sign in" });
   await expect(signInLink).toHaveAttribute("href", "/");
   await expectAccessible(page);
@@ -402,6 +439,7 @@ test("Used (supporting 14): a link opened again after its use shows reset_link_u
   await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeVisible();
   await expect(page.getByText(UNUSABLE_DETAIL)).toBeVisible();
   await expect(newPassword(page)).toHaveCount(0);
+  await expectNoRevokesTokens(page);
   expect(new URL(page.url()).hash === "", "no fragment in the address bar").toBe(true);
   await expectAccessible(page);
 });
@@ -415,6 +453,7 @@ test("Cancelled (supporting 16): a link cancelled through the route shows reset_
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeVisible();
   await expect(page.getByText(CANCELLED_DETAIL, { exact: true })).toBeVisible();
   await expect(newPassword(page)).toHaveCount(0);
+  await expectNoRevokesTokens(page);
   await expectAccessible(page);
 });
 
@@ -423,6 +462,7 @@ test("No secret: /reset opened without a fragment shows the reopen line and read
   const reads = countRequests(page, READ_PATH);
   await page.goto(`${server.origin}/reset`);
   await expect(page.getByRole("heading", { name: REOPEN })).toBeVisible();
+  await expectNoRevokesTokens(page);
   expect(await page.title()).toBe(TITLE);
   expect(reads).toEqual([]);
 });
@@ -435,9 +475,11 @@ test("Cannot check, updating: a read that fails says the link could not be check
   await page.goto(`${server.origin}/reset#${"Q".repeat(43)}`);
   await expect(page.getByRole("heading", { name: "Reset link" })).toBeVisible();
   await expect(page.getByText(CANNOT_CHECK)).toBeVisible();
+  await expectNoRevokesTokens(page);
   answer = { status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "x" } }) };
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText(UPDATING)).toBeVisible();
+  await expectNoRevokesTokens(page);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 

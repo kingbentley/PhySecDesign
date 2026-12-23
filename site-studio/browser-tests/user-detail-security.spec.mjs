@@ -32,7 +32,7 @@ const RESET_LINK_PATTERN = /^https?:\/\/[^/]+\/reset#[A-Za-z0-9_-]{43}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ISSUE = "Issue a reset link";
-const ISSUE_HINT = "The current password keeps working until the link is used. The link works once, for 24 hours.";
+const ISSUE_HINT = "The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens.";
 const REACTIVATE_FIRST = "Reactivate this person to issue a reset link.";
 const OWN_ACCOUNT = "This is your account: change your password or two-step verification in My account.";
 const REQUIRED_LINE = "Required by an administrator.";
@@ -706,6 +706,8 @@ test("The panel goes with its link: after Issue, deactivating the person (which 
   await step(page, "Deactivate Pip Target?").getByRole("button", { name: "Deactivate", exact: true }).click();
   await expect(statusLine(page)).toHaveText("Deactivated.");
   await expect(passwordSection(page)).toContainText(REACTIVATE_FIRST);
+  // The person is read again after Deactivate; a press meanwhile is held back.
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await reactivateButton(page).click();
   await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
   await expect(issueButton(page)).toBeVisible();

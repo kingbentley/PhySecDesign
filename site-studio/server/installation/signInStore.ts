@@ -1647,7 +1647,9 @@ export class SignInStore {
     const caller = await gate.identify(input.gate);
     // From here to the return there is no await: the decision and the read are one step.
     const decideAt = Math.max(now, decidingClock());
-    const { actor, session } = gate.decide(caller, decideAt, accepts);
+    const admitted = gate.decide(caller, decideAt, accepts);
+    const { actor } = admitted;
+    const session = gate.sessionOf(admitted);
     const rows = this.sql
       .exec<{ current: number; last_used_at: number; device: string | null; address: string | null; city: string | null; country: string | null }>(
         `SELECT s.token_hash = ? AS current, s.last_used_at AS last_used_at, d.device AS device, d.address AS address, d.city AS city,
@@ -1699,7 +1701,7 @@ export class SignInStore {
     const decideAt = Math.max(now, decidingClock());
     const sessionsEnded = this.storage.transactionSync(() => {
       const admitted = gate.decide(caller, decideAt, accepts);
-      const ended = this.endOthersAndRotate(admitted.actor.accountId, admitted.session.tokenHash, session.tokenHash, decideAt);
+      const ended = this.endOthersAndRotate(admitted.actor.accountId, gate.sessionOf(admitted).tokenHash, session.tokenHash, decideAt);
       // Story 1.14 (D-2): logged as a request made, with "No other session was live." when it ended none.
       this.activityLog.append(
         { kind: "signed_out_elsewhere", actor: this.accountActor(admitted.actor.accountId, admitted.actor.via), detail: { sessionsEnded: ended > 0 } },

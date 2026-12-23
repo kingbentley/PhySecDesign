@@ -210,7 +210,7 @@ test("Turn email on and off (criterion 1): the group sits between Sign-in and Ma
   const key = generatedKey();
   const saves = watchRequests(page, EMAIL_SAVE, "POST", key);
   await openSettings(page, testInfo);
-  await expect(section(page).getByRole("heading", { level: 3 })).toHaveText(["Installation", "Sign-in", "Email", "Maps"]);
+  await expect(section(page).getByRole("heading", { level: 3 })).toHaveText(["Installation", "Sign-in", "Email", "Maps", "Agent access"]);
   await expect(line(page, LEAD)).toBeVisible();
   await expect(line(page, OFF)).toBeVisible();
   await expect(serviceField(page)).toHaveValue("off");
@@ -1066,8 +1066,13 @@ async function openUsersPage(page, testInfo) {
 /** Invites `invitee` through the panel (open or opened here) and waits for the link; answers the link, never printed. */
 async function inviteInPanel(page, invitee) {
   if (!(await invitePanel(page).isVisible())) await openInvitePanel(page);
-  await invitePanel(page).getByLabel("Email").fill(invitee.email);
+  // The Email field was once found empty (story 1.19, build 14). Never filled again here: a failure of the first check says
+  // that the text never arrived, or went at once; one of the second, that the page lost it as Name was filled.
+  const email = invitePanel(page).getByLabel("Email");
+  await email.fill(invitee.email);
+  await expect(email, "the email arrived in its field").toHaveValue(invitee.email);
   await invitePanel(page).getByLabel("Name", { exact: true }).fill(invitee.name);
+  await expect(email, "the email is still in its field once the name is filled").toHaveValue(invitee.email);
   await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
   const field = linkFieldFor(page, invitee.name);
   await expect(field).toBeVisible();

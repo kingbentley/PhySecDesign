@@ -7,6 +7,7 @@ import { isOriginChecked, ROUTE_LIST } from "../shared/routes";
 import { SERVED_ROUTE_LIST } from "../shared/testRoutes";
 import type { Installation } from "../server/installation/Installation";
 import { gateAccountOn, gateAdministrator, get, post, refusalOf, type GateBrowser, type Installed, type RequestOptions } from "./signin-helpers";
+import { bearer, codeOf, everything, send, setAgentAccess, tokenOf } from "./token-helpers";
 
 // Story 1.14, spec 6 (D-17): the acceptance build's seed route, `activitySeed`, through the router.
 // This file runs only under the second Vitest project of server-tests/vitest.config.mjs, the one that
@@ -152,6 +153,19 @@ describe("Seed (D-17)", { timeout: 120_000 }, () => {
 });
 
 describe("Seed refused (D-17)", { timeout: 120_000 }, () => {
+  it("refuses an access token of either kind needs_a_person, an administrator's own, never running it and writing nothing (story 1.19, build 6)", async () => {
+    const admin = await gateAdministrator("activity-seed:token");
+    const { installed } = admin;
+    await setAgentAccess(installed, true);
+    for (const kind of ["read", "draft"] as const) {
+      const authorization = bearer(await tokenOf(admin, { kind }));
+      const before = await everything(installed);
+      expect(await codeOf(send(installed, PATH, { authorization, body: { accountId: admin.accountId, count: 10, start: 1 } })), kind).toBe("needs_a_person");
+      expect((await everything(installed)) === before, kind).toBe(true);
+    }
+    expect(installed.calls.get("activitySeed") ?? 0).toBe(0);
+  });
+
   it("refuses a standard user administrator_only, writing nothing", async () => {
     const admin = await gateAdministrator("activity-seed:standard");
     const stan = await gateAccountOn(admin.installed, { email: "stan@acme.test", name: "Stan Standard" });

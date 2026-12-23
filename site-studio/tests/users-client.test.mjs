@@ -70,7 +70,7 @@ describe("the wording", () => {
     assert.equal(USERS_MESSAGES.loadFailed, "Users could not be loaded. Check the connection and try again.");
     assert.equal(USERS_MESSAGES.tryAgain, "Try again");
     assert.equal(USERS_MESSAGES.caption, "People on this installation");
-    assert.deepEqual(USERS_MESSAGES.columns, ["Name", "Email", "Role", "State", "Two-step verification", "Projects", "Last sign-in"]);
+    assert.deepEqual(USERS_MESSAGES.columns, ["Name", "Email", "Role", "State", "Two-step verification", "Projects", "Active tokens", "Last sign-in"]);
     assert.equal(USERS_MESSAGES.active, "Active");
     assert.equal(USERS_MESSAGES.deactivated, "Deactivated");
     assert.equal(USERS_MESSAGES.never, "Never");
@@ -244,7 +244,7 @@ describe("the detail's wording", () => {
     const deactivate = DETAIL_MESSAGES.confirmDeactivate("Bo");
     assert.equal(
       `${deactivate.question} ${deactivate.detail}`,
-      "Deactivate Bo? They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
+      "Deactivate Bo? They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
     );
     assert.equal(deactivate.confirm, "Deactivate");
     assert.equal(DETAIL_MESSAGES.selfDemotion, "This is your account: you lose Administration as soon as you confirm.");
@@ -261,13 +261,13 @@ describe("the detail's wording", () => {
     assert.equal(DETAIL_MESSAGES.signOutEverywhere, "Sign out everywhere");
     assert.equal(DETAIL_MESSAGES.emailUnchanged, "That is already their email. Nothing was sent.");
     const email = DETAIL_MESSAGES.confirmEmail("Bo", true);
-    assert.equal(`${email.question} ${email.detail}`, "Change Bo's email? Every session they have ends now, and from now on they sign in with the new email.");
+    assert.equal(`${email.question} ${email.detail}`, "Change Bo's email? Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.");
     assert.equal(email.confirm, "Change email");
     const deactivatedEmail = DETAIL_MESSAGES.confirmEmail("Bo", false);
     assert.equal(`${deactivatedEmail.question} ${deactivatedEmail.detail}`, "Change Bo's email? When they are reactivated they sign in with the new email.");
     assert.equal(deactivatedEmail.confirm, "Change email");
     const signOut = DETAIL_MESSAGES.confirmSignOut("Bo");
-    assert.equal(`${signOut.question} ${signOut.detail}`, "Sign Bo out everywhere? Every session they have ends now. Their password and two-step verification are unchanged.");
+    assert.equal(`${signOut.question} ${signOut.detail}`, "Sign Bo out everywhere? Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.");
     assert.equal(signOut.confirm, "Sign out everywhere");
     assert.equal(DETAIL_MESSAGES.selfSignedOut, "This is your account: this browser is signed out too.");
   });
@@ -514,22 +514,24 @@ describe("merging a change's bare entry", () => {
 const LINK_REPLY = { link: "https://example.test/reset#made-up", expiresAt: "2026-12-06T14:05:00.000Z", linkId: "L".repeat(22), replaced: false };
 const CANCEL_REPLY = { cancelledAt: "2026-12-05T14:05:00.000Z" };
 const TWO_STEP_DETAIL = { ...DETAIL, twoStep: false, twoStepRequired: true, resetLink: null };
+const ENDED_TOKEN = { id: "token-1", name: "Claude on my laptop", state: "revoked", reason: "administrator" };
 const isObject = (value) => value !== null && typeof value === "object";
 const SECURITY_RULES = {
   accountResetLinkReply: schema((value) => isObject(value) && typeof value.link === "string" && typeof value.replaced === "boolean"),
   linkCancelReply: schema((value) => isObject(value) && typeof value.cancelledAt === "string" && Object.keys(value).length === 1),
   accountDetailReply: schema((value) => isObject(value) && typeof value.id === "string" && Array.isArray(value.projects) && "twoStepRequired" in value),
+  accessTokenRevokeReply: schema((value) => isObject(value) && typeof value.entry?.state === "string"),
 };
 const loadSecurityRules = async () => SECURITY_RULES;
 const answer = (status, body) => async () => ({ status, text: async () => JSON.stringify(body), headers: new Map() });
-const ALL_INPUT = { accountId: "me", userId: "u1", version: 4, linkId: "L".repeat(22), required: true };
+const ALL_INPUT = { accountId: "me", userId: "u1", version: 4, linkId: "L".repeat(22), required: true, tokenId: "token-1" };
 
 describe("spec 5: the detail's Password and Two-step verification wording", () => {
   test("is wording.md's, word for word", () => {
     const T = SECURITY_MESSAGES;
-    assert.deepEqual(T.sections, { password: "Password", twoStep: "Two-step verification" });
+    assert.deepEqual(T.sections, { password: "Password", twoStep: "Two-step verification", tokens: "Access tokens" });
     assert.equal(T.issue, "Issue a reset link");
-    assert.equal(T.issueHint, "The current password keeps working until the link is used. The link works once, for 24 hours.");
+    assert.equal(T.issueHint, "The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens.");
     assert.equal(T.waiting("6 December 2026, 14:05"), "A reset link is waiting, expires 6 December 2026, 14:05.");
     assert.equal(T.cancelLink, "Cancel");
     assert.equal(T.reactivateFirst, "Reactivate this person to issue a reset link.");
@@ -618,16 +620,19 @@ describe("spec 5: the detail's link and two-step changes", () => {
       twoStepRequire: "/api/v1/accounts/two-step/require",
       // Spec 6 (D-10): Unused links cancels an invitation by its link id.
       invitationCancel: "/api/v1/invitations/cancel",
+      // Story 1.19, build 12: a person's access token, by its id.
+      tokenRevoke: "/api/v1/accounts/tokens/revoke",
     });
     assert.deepEqual(securityChangeInput("resetLink", ALL_INPUT), { accountId: "me", userId: "u1" });
     assert.deepEqual(securityChangeInput("resetLinkCancel", ALL_INPUT), { accountId: "me", linkId: "L".repeat(22) });
     assert.deepEqual(securityChangeInput("twoStepReset", ALL_INPUT), { accountId: "me", userId: "u1" });
     assert.deepEqual(securityChangeInput("twoStepRequire", ALL_INPUT), { accountId: "me", userId: "u1", required: true, version: 4 });
     assert.deepEqual(securityChangeInput("twoStepRequire", { ...ALL_INPUT, required: false }), { accountId: "me", userId: "u1", required: false, version: 4 });
+    assert.deepEqual(securityChangeInput("tokenRevoke", ALL_INPUT), { accountId: "me", userId: "u1", tokenId: "token-1" });
   });
 
   test("each posts JSON once to its route with the app's header and answers its success", async () => {
-    const replies = { resetLink: LINK_REPLY, resetLinkCancel: CANCEL_REPLY, invitationCancel: CANCEL_REPLY, twoStepReset: TWO_STEP_DETAIL, twoStepRequire: TWO_STEP_DETAIL };
+    const replies = { resetLink: LINK_REPLY, resetLinkCancel: CANCEL_REPLY, invitationCancel: CANCEL_REPLY, twoStepReset: TWO_STEP_DETAIL, twoStepRequire: TWO_STEP_DETAIL, tokenRevoke: { entry: ENDED_TOKEN } };
     for (const change of Object.keys(SECURITY_CHANGE_URLS)) {
       const calls = [];
       const fetcher = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => JSON.stringify(replies[change]), headers: new Map() }; };
@@ -644,6 +649,8 @@ describe("spec 5: the detail's link and two-step changes", () => {
         assert.deepEqual({ expiresAt: outcome.expiresAt, linkId: outcome.linkId, replaced: outcome.replaced }, { expiresAt: LINK_REPLY.expiresAt, linkId: LINK_REPLY.linkId, replaced: false });
       } else if (change === "resetLinkCancel" || change === "invitationCancel") {
         assert.deepEqual(outcome, { kind: "cancelled", cancelledAt: CANCEL_REPLY.cancelledAt });
+      } else if (change === "tokenRevoke") {
+        assert.deepEqual(outcome, { kind: "tokenRevoked", entry: ENDED_TOKEN });
       } else {
         assert.deepEqual(outcome, { kind: "changed", entry: TWO_STEP_DETAIL }, change);
       }
@@ -678,6 +685,26 @@ describe("spec 5: the detail's link and two-step changes", () => {
   test("link_gone on Cancel is its own outcome, so the detail reads the person and Users again (D-10, D-19)", async () => {
     const outcome = await sendSecurityChange("resetLinkCancel", ALL_INPUT, { fetcher: answer(409, refusal("link_gone")), loadHeaders: headers, loadRules: loadSecurityRules });
     assert.deepEqual(outcome, { kind: "gone", message: `Not saved: ${REFUSALS.link_gone.message}` });
+  });
+
+  test("Story 1.19, build 12: a token that is not there is gone in the same way, with its own sentence", async () => {
+    const outcome = await sendSecurityChange("tokenRevoke", ALL_INPUT, { fetcher: answer(404, refusal("access_token_not_found")), loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.deepEqual(outcome, { kind: "gone", message: "Not saved: There is no such access token." });
+  });
+
+  test("Story 1.19, builds 12 and 12b: the Access tokens section's text is wording.md's, for another person and for one's own detail", () => {
+    const text = SECURITY_MESSAGES.tokens;
+    assert.equal(SECURITY_MESSAGES.sections.tokens, "Access tokens");
+    assert.equal(text.none, "They have no access tokens.");
+    assert.equal(text.off, "Agent access is off, so none of these work now.");
+    assert.equal(text.allProjects, "All of their projects");
+    assert.equal(text.revokeDetail, "It stops working at once and cannot be turned on again. They are not told.");
+    assert.equal(text.list, "Their access tokens");
+    assert.equal(text.ownNone, "You have no access tokens.");
+    assert.equal(text.ownRevokeDetail, "It stops working at once and cannot be turned on again.");
+    assert.equal(text.ownList, "Your access tokens");
+    assert.equal(text.revoke, "Revoke token");
+    assert.equal(text.keep, "Keep it");
   });
 
   test("a hang-up, a deadline passed or rules that cannot be loaded is no answer, sent once", async () => {

@@ -1,9 +1,10 @@
-// The build fails when a route declares no class (story 1.8, D-5, criterion 11), and the test-only
-// routes' constant is off in the production build and without a define (D-6).
+// The build fails when a route declares no class (story 1.8, D-5, criterion 11), or when a draft change's input does
+// not carry the operation identifier (story 1.19, build 8; D-13), and the test-only routes' constant is off in the
+// production build and without a define (D-6).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { register } from "node:module";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -40,6 +41,20 @@ describe("a route declared without a class", () => {
   });
 });
 
+describe("a draft change declared without the operation identifier (story 1.19, build 8)", () => {
+  it("fails the typecheck on that declaration alone, naming the field", () => {
+    const fixture = readFileSync(path.join(fixtures, "draft-change-route.ts"), "utf8");
+    const line = fixture.split("\n").findIndex((text) => text.includes("// NO OPERATION ID")) + 1;
+    assert.ok(line > 0);
+    const { status, output } = tsc("-p", path.join(fixtures, "tsconfig.draft-change-route.json"));
+    assert.notEqual(status, 0, output);
+    const errors = output.split(/\r?\n/).filter((text) => /error TS\d+/.test(text));
+    assert.ok(errors.length > 0, output);
+    for (const error of errors) assert.match(error, new RegExp(`draft-change-route\\.ts\\(${line},`), error);
+    assert.match(output, /operationId/);
+  });
+});
+
 describe("npm run build", () => {
   it("starts with the production typecheck, before Vite builds anything", () => {
     const { scripts } = JSON.parse(read("package.json"));
@@ -60,6 +75,17 @@ describe("the test-only routes' constant", () => {
   it("is defined false in the production build's configuration and true only in the server tests'", () => {
     assert.match(read("vite.config.mjs"), /__SITE_STUDIO_TEST_ROUTES__:\s*JSON\.stringify\(false\)/);
     assert.match(read("server-tests/vitest.config.mjs"), /__SITE_STUDIO_TEST_ROUTES__:\s*JSON\.stringify\(true\)/);
+  });
+
+  it("is false again in the server tests' production-routes project, which runs the walk over the served routes (story 1.19, build 6)", () => {
+    const config = read("server-tests/vitest.config.mjs");
+    const walk = /const ROUTE_WALK_TEST = "([^"]+)";/.exec(config)?.[1];
+    // A name that matches no file would leave the project empty, and the run green.
+    assert.ok(walk && existsSync(path.join(root, walk)), `no such file: ${walk}`);
+    assert.match(
+      config,
+      /define: \{ __SITE_STUDIO_TEST_ROUTES__: JSON\.stringify\(false\) \},\s*test: \{ name: "production-routes", include: \[ROUTE_WALK_TEST\], provide: \{ servedRoutes: "production" \} \}/,
+    );
   });
 
   it("is in no browser-test harness file (deferred-intake row 44)", () => {

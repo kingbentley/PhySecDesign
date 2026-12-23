@@ -10,9 +10,19 @@ import {
   accountSignOutInput,
   accountsReply,
   accountStateInput,
+  accountTokenRevokeInput,
   accountTwoStepRequireInput,
   accountTwoStepResetInput,
 } from "./accounts";
+import {
+  accessTokenCreateInput,
+  accessTokenCreateReply,
+  accessTokenRevokeInput,
+  accessTokenRevokeReply,
+  accessTokensReply,
+  OPERATION_ID_FIELD,
+  operationIdField,
+} from "./accessTokens";
 import { activityReadInput, activityReadReply } from "./activity";
 import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationEmailInput, invitationEmailReply, invitationSecretField, inviteInput } from "./invitation";
@@ -43,6 +53,8 @@ import {
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
 import {
+  settingsAgentAccessInput,
+  settingsAgentAccessReply,
   settingsInstallationInput,
   settingsInstallationReply,
   settingsEmailInput,
@@ -73,17 +85,19 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
  * The seven route classes of AD-22 (story 1.8, D-3), declared here. What each requires is enforced
- * by the access gate (story 1.8, spec 2), not yet: today the class only decides which routes get the
- * session cookies and the origin rule (D-4). Once the gate is built, `public` is not consulted by it
+ * by the access gate (server/api/gate.ts and server/installation/gate.ts); the class also decides which
+ * routes get the session cookies and the origin rule (D-4). `public` is not consulted by the gate
  * (the route's own function may read the cookie); `read`, `draftChange`, `personOnly` and
  * `administratorOnly` are decided from the live session's account, its role and the project
  * membership; `reviewerLink` and `updateSecret` are refused until their stories add their checks.
+ * An access token (story 1.19) is accepted on `read` and `draftChange` alone, by its owner's stored
+ * membership; the two others need a person, and a public route reads no token.
  */
 export const ROUTE_CLASSES = ["public", "reviewerLink", "read", "draftChange", "personOnly", "administratorOnly", "updateSecret"] as const;
 
 export type RouteClass = (typeof ROUTE_CLASSES)[number];
 
-/** The classes the gate (spec 2) will decide from the session (D-3); each gets the session cookies today (D-4). */
+/** The classes the gate decides, from the session or an access token (D-3; story 1.19); each gets the session cookies (D-4). */
 export const GATED_CLASSES = ["read", "draftChange", "personOnly", "administratorOnly"] as const;
 
 export type GatedClass = (typeof GATED_CLASSES)[number];
@@ -105,19 +119,19 @@ export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply ext
   reply: Reply;
   summary: string;
   /**
-   * The route's class (story 1.8, D-3): what the access gate will require of the caller. Declared
-   * here; enforced by the gate (spec 2), not yet. Today it decides only the cookies and the origin rule (D-4).
+   * The route's class (story 1.8, D-3): what the access gate requires of the caller. It also decides
+   * the cookies and the origin rule (D-4).
    */
   class: RouteClass;
   /**
    * The input key naming the project the request is about (D-4): only on a gated class, required
-   * on `draftChange`, and a key of the input schema. Declared here; the gate (spec 2) will read it,
-   * and nothing reads it yet.
+   * on `draftChange`, and a key of the input schema. The router puts its value in the gate input, and
+   * the gate decides on it.
    */
   projectField?: string;
   /**
-   * The input carries the account the page shows (`accountId`, D-9), which the gate (spec 2) will
-   * bind to the session's account; until then the stores keep their own comparison. Only on
+   * The input carries the account the page shows (`accountId`, D-9), which the gate
+   * binds to the session's account. Only on
    * `personOnly` and `administratorOnly`, and required on any route whose input has an `accountId`.
    */
   bindsAccount?: true;
@@ -154,6 +168,18 @@ export function isServerPath(path: string): boolean {
   return path.startsWith(API_PREFIX) || path === MCP_PATH || path.startsWith(WELL_KNOWN_PREFIX);
 }
 
+/**
+ * The addresses to give to an agent (story 1.19, D-20): the API's, and the MCP endpoint's once one of
+ * `routes` is declared at `/mcp`, null until then. `publicAddress` is the stored one, never a request
+ * header's; `routes` is the list the router answers from (`SERVED_ROUTE_LIST`).
+ */
+export function agentAddresses(publicAddress: string, routes: readonly { path: string }[]): { apiAddress: string; mcpAddress: string | null } {
+  return {
+    apiAddress: publicAddress + API_PREFIX,
+    mcpAddress: routes.some((route) => route.path === MCP_PATH) ? publicAddress + MCP_PATH : null,
+  };
+}
+
 /** True for one of the four gated classes (D-3). */
 export function isGatedClass(routeClass: unknown): routeClass is GatedClass {
   return (GATED_CLASSES as readonly unknown[]).includes(routeClass);
@@ -161,7 +187,8 @@ export function isGatedClass(routeClass: unknown): routeClass is GatedClass {
 
 /**
  * Whether the router passes the route the request's session cookies (D-4): every gated route, for
- * the gate, and a public route flagged `readsSessionCookie`. No other route gets them (V-12).
+ * the gate, and a public route flagged `readsSessionCookie`. No other route gets them (V-12), and no
+ * request with an access token (story 1.19).
  */
 export function getsSessionCookie(route: Pick<RouteDeclaration, "class" | "readsSessionCookie">): boolean {
   return route.readsSessionCookie === true || isGatedClass(route.class);
@@ -169,7 +196,8 @@ export function getsSessionCookie(route: Pick<RouteDeclaration, "class" | "reads
 
 /**
  * Whether the router refuses the request unless it comes from the app's own page (D-4, standing
- * rule 13): a public route flagged `appOriginOnly`, and every gated route that is not a GET.
+ * rule 13): a public route flagged `appOriginOnly`, and every gated route that is not a GET, but for a
+ * request with an access token, which no browser sends by itself (story 1.19).
  */
 export function isOriginChecked(route: Pick<RouteDeclaration, "class" | "method" | "appOriginOnly">): boolean {
   return route.appOriginOnly === true || (isGatedClass(route.class) && route.method !== "GET");
@@ -183,18 +211,27 @@ export function inputKeys(input: z.ZodType): string[] {
 /** The top-level keys of an input schema, for typing `projectField`. */
 type InputKey<Input extends z.ZodType> = Extract<keyof z.input<Input>, string>;
 
+/**
+ * Nothing more, where a draft change's input has the operation identifier (story 1.19, build 8; D-13); else a field no
+ * declaration can state, so that the type checker refuses it with these words.
+ */
+type CarriesOperationId<Input extends z.ZodType> = typeof OPERATION_ID_FIELD extends InputKey<Input>
+  ? unknown
+  : { "a draft change's input carries operationId, the shared operationIdField": never };
+
 /** The explicit flags, which only a public route states (D-4). */
 type NoFlags = { appOriginOnly?: never; readsSessionCookie?: never };
 
 /**
  * What each class allows beside it (D-4), checked by the type checker as well as by `declareRoute`
  * when the module loads: the explicit flags only on public routes; a project field only on a gated
- * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`.
+ * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`; the
+ * operation identifier in the input of every `draftChange` (story 1.19, build 8).
  */
 type ClassFields<Class extends RouteClass, Input extends z.ZodType> = Class extends "public"
   ? { projectField?: never; bindsAccount?: never }
   : Class extends "draftChange"
-    ? NoFlags & { projectField: InputKey<Input>; bindsAccount?: never }
+    ? NoFlags & CarriesOperationId<Input> & { projectField: InputKey<Input>; bindsAccount?: never }
     : Class extends "read"
       ? NoFlags & { projectField?: InputKey<Input>; bindsAccount?: never }
       : Class extends "personOnly" | "administratorOnly"
@@ -217,8 +254,9 @@ type UseFlag<Method, Class, ReadsCookie> = Method extends "GET"
 /**
  * Declares a route (AD-22). `class` is required by the type; the declaration is also checked when
  * the module loads, so the Worker cannot start with a path outside the allowed address spaces, a
- * missing or unknown class, an explicit flag on a route that is not public, or a project field or
- * page binding that is misplaced, missing or not in the input (story 1.8, D-4, D-5).
+ * missing or unknown class, an explicit flag on a route that is not public, a project field or
+ * page binding that is misplaced, missing or not in the input (story 1.8, D-4, D-5), or a draft change
+ * whose input does not carry the shared operation identifier (story 1.19, build 8; D-13).
  */
 export function declareRoute<
   Input extends z.ZodType,
@@ -260,6 +298,13 @@ function checkDeclaration(route: RouteDeclaration): void {
     if (!keys.includes(PAGE_BINDING_FIELD)) throw new Error(`${where} declares a page binding its input does not carry.`);
   } else if (keys.includes(PAGE_BINDING_FIELD)) {
     throw new Error(`${where} takes ${PAGE_BINDING_FIELD} without declaring the page binding.`);
+  }
+  if (route.class === "draftChange") {
+    if (!keys.includes(OPERATION_ID_FIELD)) throw new Error(`${where} is a draft change without ${OPERATION_ID_FIELD} in its input.`);
+    // The very schema, so that its form cannot differ between routes.
+    if ((route.input as z.ZodObject).shape[OPERATION_ID_FIELD] !== operationIdField) {
+      throw new Error(`${where} declares ${OPERATION_ID_FIELD} other than the shared field.`);
+    }
   }
 }
 
@@ -655,8 +700,8 @@ export const ROUTES = {
     input: resetLinkUseInput,
     reply: resetLinkUseReply,
     summary:
-      "Sets a new password with a password reset link, once: ends every session of the account, clears its sign-in wait and leaves " +
-      "two-step verification as it was. Signs nobody in.",
+      "Sets a new password with a password reset link, once: ends every session of the account, revokes its access tokens, clears " +
+      "its sign-in wait and leaves two-step verification as it was. Signs nobody in.",
     class: "public",
     appOriginOnly: true,
   }),
@@ -698,7 +743,7 @@ export const ROUTES = {
     reply: adminRecoveryUseReply,
     summary:
       "Sets a new password with an administrator recovery code, once: resets the account's two-step verification, ends every session " +
-      "of the account and clears its sign-in wait. Signs nobody in.",
+      "of the account, revokes its access tokens and clears its sign-in wait. Signs nobody in.",
     class: "public",
     appOriginOnly: true,
   }),
@@ -748,6 +793,42 @@ export const ROUTES = {
     input: signOutOthersInput,
     reply: sessionsEndedReply,
     summary: "Ends every other session of the signed-in account and gives this one a new session cookie; answers how many ended.",
+    class: "personOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Personal access tokens (story 1.19, build 3; D-2, D-5, D-16): the person's list, a GET, so no use is
+  // recorded; making one after the current password, counted as a sign-in attempt; and ending one. Both
+  // changes are bound to the page's account. There is no rename (D-5).
+  accessTokens: declareRoute({
+    id: "accessTokens",
+    method: "GET",
+    path: "/api/v1/account/access-tokens",
+    input: z.object({}).strict(),
+    reply: accessTokensReply,
+    summary:
+      "The signed-in account's access tokens, whether agent access is on, the longest lifetime, the addresses to give to " +
+      "an agent and the projects a token may be limited to. Never a token.",
+    class: "personOnly",
+  }),
+  accessTokenCreate: declareRoute({
+    id: "accessTokenCreate",
+    method: "POST",
+    path: "/api/v1/account/access-tokens",
+    input: accessTokenCreateInput,
+    reply: accessTokenCreateReply,
+    summary: "Creates an access token for the signed-in account; the only reply that holds it.",
+    class: "personOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accessTokenRevoke: declareRoute({
+    id: "accessTokenRevoke",
+    method: "POST",
+    path: "/api/v1/account/access-tokens/revoke",
+    input: accessTokenRevokeInput,
+    reply: accessTokenRevokeReply,
+    summary: "Revokes one of the signed-in account's access tokens.",
     class: "personOnly",
     bindsAccount: true,
     countsAsUse: true,
@@ -916,7 +997,7 @@ export const ROUTES = {
     reply: projectMemberRemoveReply,
     summary:
       "Removes a member from a project, given the version the page read, for a signed-in administrator and the account the " +
-      "page shows.",
+      "page shows. An access token of that account that names the project loses it for good.",
     class: "administratorOnly",
     projectField: "projectId",
     bindsAccount: true,
@@ -936,7 +1017,7 @@ export const ROUTES = {
     summary:
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
       "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-      "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
+      "is on, its two-step requirement, its own and in effect, last sign-in, number of projects and number of active access tokens; each invitation's link identifier, email, name, role, expiry, inviter, " +
       "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer, if an administrator issued it, and expiry; how many active administrators " +
       "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     class: "administratorOnly",
@@ -949,7 +1030,8 @@ export const ROUTES = {
     reply: accountDetailReply,
     summary:
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-      "the two-step requirement, whether it is required for everyone, and the account's unused password reset link.",
+      "the two-step requirement, whether it is required for everyone, the account's unused password reset link, and its access " +
+      "tokens (name, kind, projects, dates and state, never the token itself) with whether agent access is on.",
     class: "administratorOnly",
   }),
   accountRole: declareRoute({
@@ -974,8 +1056,8 @@ export const ROUTES = {
     reply: accountEntry,
     summary:
       "Deactivates an account, given the version the page read, for a signed-in administrator and the account the page " +
-      "shows: it cannot sign in, every session it had ends, and the invitations it sent that have not been accepted are " +
-      "cancelled; refuses the last active administrator.",
+      "shows: it cannot sign in, every session it had ends, its access tokens are revoked for good, and the invitations it " +
+      "sent that have not been accepted are cancelled; refuses the last active administrator.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
@@ -1101,6 +1183,20 @@ export const ROUTES = {
     bindsAccount: true,
     countsAsUse: true,
   }),
+  // Story 1.19, build 4b: ending a person's access token, an administrator's own included. Administrator only,
+  // binds the page's account, counts as use, takes no version, is never retried after a bare reset and answers
+  // the token's entry as it is now.
+  accountTokenRevoke: declareRoute({
+    id: "accountTokenRevoke",
+    method: "POST",
+    path: "/api/v1/accounts/tokens/revoke",
+    input: accountTokenRevokeInput,
+    reply: accessTokenRevokeReply,
+    summary: "Revokes an access token of the named account.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
   // The activity log's read (story 1.14, D-8): administrator only, naming no project, a GET, so it
   // records no use and takes no page binding; it writes nothing and is retried once after a bare
   // reset. No route creates, changes or removes an entry (D-14).
@@ -1111,8 +1207,8 @@ export const ROUTES = {
     input: activityReadInput,
     reply: activityReadReply,
     summary:
-      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind and " +
-      "time, at most 500 an answer with a cursor for the next. Changes nothing.",
+      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind, " +
+      "agent actions and time, at most 500 an answer with a cursor for the next. Changes nothing.",
     class: "administratorOnly",
   }),
   // The settings read (story 1.15, D-2, D-10): administrator only, naming no project, a GET, so it
@@ -1215,6 +1311,19 @@ export const ROUTES = {
     summary:
       "Sends a test message to the signed-in administrator's own email with the saved details; answers whether the service " +
       "accepted it.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The agent-access save (story 1.19, build 2; D-15, D-17): administrator only, binding the page's account
+  // and counting as use; a write, never retried after a bare reset.
+  settingsAgentAccess: declareRoute({
+    id: "settingsAgentAccess",
+    method: "POST",
+    path: "/api/v1/settings/agent-access",
+    input: settingsAgentAccessInput,
+    reply: settingsAgentAccessReply,
+    summary: "Turns agent access on or off and sets the longest lifetime of a token; a lower one shortens existing tokens, counted from creation.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

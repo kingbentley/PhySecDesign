@@ -5,7 +5,8 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
-import { ACCOUNT_ADMIN_ROUTES, MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
+import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
+import { ACCOUNT_ADMIN_ROUTES, MEMBERSHIP_ROUTES, TOKEN_ROUTES, type Installation } from "../server/installation/Installation";
 import {
   ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -29,7 +30,7 @@ import { callObject } from "../server/objects/call";
 import type { ObjectBase } from "../server/objects/ObjectBase";
 import { BELOW_THRESHOLD_CLEAR_MS, IDLE_LIMIT_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
-import { newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
+import { accessTokenFixtures, newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
 
 // The installation object's sign-in storage (story 1.3, spec 1): the I/O matrix's store rows, the
 // ticket binding and its expiry, the stand-in refusal, HMAC email keys, the marker count, clearing,
@@ -837,6 +838,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(operations).toEqual([
       "acceptInvitation",
+      // Story 1.19, build 3: the person's access tokens.
+      "accessTokens",
       "accountCheck",
       "accountDetail",
       "accountProfile",
@@ -847,6 +850,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.19, build 5: the first decision on an access token's request, which writes its last use.
+      "admitToken",
       // Story 1.17, spec 5: "Forgot password".
       "askPasswordReset",
       "cancelInvitation",
@@ -858,6 +863,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
+      // Story 1.19, build 3: completing a new access token.
+      "createAccessToken",
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
@@ -883,8 +890,14 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "requireAccountTwoStep",
       "resetAccountTwoStep",
       "resetLinkInfo",
+      // Story 1.19, build 3: ending an access token.
+      "revokeAccessToken",
+      // Story 1.19, build 4b: an administrator ending one.
+      "revokeAccountToken",
       "secondStep",
       "sessionInfo",
+      // Story 1.19, build 2: the agent-access save.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
       // Story 1.17, spec 2: the test message.
@@ -903,6 +916,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "signInAttempt",
       "startTwoStep",
       "status",
+      // Story 1.19, build 8: the draft-change test route's own operation, which only the test build has.
+      "testChange",
       "turnOffTwoStep",
       "twoStepState",
       "useResetLink",
@@ -1031,6 +1046,15 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         googleMapsKey: `sweep-${crypto.randomUUID()}~ab`,
         deploymentKey: sweepKey,
       }),
+      // Story 1.19, build 2: the agent-access save, changing the days; it changes no session.
+      settingsAgentAccess: async () => ({
+        gate: gateInputFor("settingsAgentAccess", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        enabled: true,
+        maxDays: 30,
+      }),
+      // Story 1.19, build 3: the person's access tokens, with agent access turned on below; they change no session.
+      ...accessTokenFixtures(call, () => live.cookies, () => live.done.account.id),
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key; it changes no session.
       settingsEmail: async () => ({
         gate: gateInputFor("settingsEmail", live.cookies, { account: live.done.account.id }),
@@ -1209,6 +1233,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         return { ...code, ticket: (attempt.value as { ticket: string }).ticket, passwordHash };
       },
     };
+    // At version 1, so that the sweep's own agent-access save still finds the version it carries.
+    await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`INSERT INTO ${AGENT_ACCESS_TABLE} (id, version, enabled, max_days) VALUES (1, 1, 1, 365)`));
     const changed: string[] = [];
     const changedRotations: string[] = [];
     const changedProjects: string[] = [];
@@ -1234,7 +1260,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const result = await call(operation, input);
       if ((await members()) !== membersBefore) changedMembers.push(operation);
       if (["resetLinkInfo", "useResetLink", "adminRecoveryAttempt", "adminRecoveryInfo", "adminRecoveryUse"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
-      if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "admit" || operation === "admitToken" || operation === "testChange" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation) || Object.hasOwn(TOKEN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord", "listAllProjects"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);

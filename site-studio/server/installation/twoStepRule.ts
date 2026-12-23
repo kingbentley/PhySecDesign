@@ -14,8 +14,8 @@
 // (`twoStepStore.ts` `isRequired`), the Users read and the detail (`accountAdminStore.ts`, with the
 // live invitations' effective value in `invitationStore.ts`), the set-up offer's `CASE` in a reset
 // link's use and an administrator recovery (`resetLinkStore.ts`, `adminRecoveryStore.ts`), and
-// completing owed set-up (`twoStepStore.ts` `confirmTwoStep`, D-19). The fragments are exported so
-// story 1.19's token path can use them (D-7); no token path exists yet. No TypeScript decides access
+// completing owed set-up (`twoStepStore.ts` `confirmTwoStep`, D-19). The gate also asks it of an access
+// token's owner (story 1.19, D-4; D-7). No TypeScript decides access
 // from the flags: the settings save compares the stored setting (`settingsStore.ts`) and the Users
 // replies carry the account's own flag (`accountAdminStore.ts`), and none of that decides access.
 // `tests/access-checks.test.mjs` sweeps `server/` and `shared/` for a hand-written copy of the rule.

@@ -607,6 +607,8 @@ describe("accounts and the installation's name are outside project revisions (CA
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(operations).toEqual([
       "acceptInvitation",
+      // Story 1.19, build 3: the person's access tokens.
+      "accessTokens",
       "accountCheck",
       "accountDetail",
       "accountProfile",
@@ -617,6 +619,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.19, build 5: the first decision on an access token's request, which writes its last use.
+      "admitToken",
       // Story 1.17, spec 5: "Forgot password".
       "askPasswordReset",
       "cancelInvitation",
@@ -628,6 +632,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
+      // Story 1.19, build 3: completing a new access token.
+      "createAccessToken",
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
@@ -653,8 +659,14 @@ describe("accounts and the installation's name are outside project revisions (CA
       "requireAccountTwoStep",
       "resetAccountTwoStep",
       "resetLinkInfo",
+      // Story 1.19, build 3: ending an access token.
+      "revokeAccessToken",
+      // Story 1.19, build 4b: an administrator ending one.
+      "revokeAccountToken",
       "secondStep",
       "sessionInfo",
+      // Story 1.19, build 2: the agent-access save.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
       // Story 1.17, spec 2: the test message.
@@ -673,6 +685,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "signInAttempt",
       "startTwoStep",
       "status",
+      // Story 1.19, build 8: the draft-change test route's own operation, which only the test build has.
+      "testChange",
       "turnOffTwoStep",
       "twoStepState",
       "useResetLink",

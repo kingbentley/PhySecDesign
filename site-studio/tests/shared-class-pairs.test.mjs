@@ -108,6 +108,7 @@ export const REQUIRED = {
   "pending-notice-discard": [...SECONDARY, COMPACT],
   "signout-warning-confirm": [...BUTTON, "ui-button-danger", COMPACT],
   "signout-warning-cancel": [...QUIET, COMPACT],
+  "access-token-revoke": [...SECONDARY, "ui-button-busy-dim"],
   "account-trigger": BUTTON,
   "account-item": BUTTON,
   "account-signout": BUTTON,
@@ -148,9 +149,11 @@ export const REQUIRED = {
   "account-chip": ["ui-chip"],
   "two-step-chip": ["ui-chip"],
   "activity-mark": ["ui-chip"],
+  "access-token-chip": ["ui-chip"],
   "setup-card": ["ui-panel"],
   "invitation-card": ["ui-panel"],
   "my-account-panel": ["ui-panel", "ui-panel-raised"],
+  "access-token-panel": ["ui-panel", "ui-panel-raised"],
   "invite-panel": ["ui-panel", "ui-panel-raised"],
   "signin-alert": ["ui-alert"],
   "setup-alert": ["ui-alert"],
@@ -163,6 +166,7 @@ export const REQUIRED = {
   "signin-dialog-backdrop": ["ui-dialog-backdrop", "ui-dialog-backdrop-solid"],
   "two-step-modal-backdrop": ["ui-dialog-backdrop", "ui-dialog-backdrop-solid"],
   "my-account-backdrop": ["ui-dialog-backdrop", "ui-dialog-backdrop-dim"],
+  "access-token-backdrop": ["ui-dialog-backdrop", "ui-dialog-backdrop-dim"],
   "invite-backdrop": ["ui-dialog-backdrop", "ui-dialog-backdrop-dim"],
 };
 

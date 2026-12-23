@@ -225,9 +225,10 @@ export class AccountStore {
     const decided = this.storage.transactionSync(() => {
       // The gate decides first: the session and the page binding (`account_changed`), at this
       // step's deciding time. The ticket's own checks follow.
-      const { actor, session: presented } = this.gate.decide(caller, decideAt, accepts);
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      const { actor } = admitted;
       const accountId = actor.accountId;
-      const tokenHash = presented.tokenHash;
+      const tokenHash = this.gate.sessionOf(admitted).tokenHash;
       // A ticket of another account than the session's is a ticket fault (review round 1).
       if (!ticket || input.outcome !== "success" || ticket.account_id !== accountId) throw new OperationRefusal("account_password_wrong");
       // Integrity checks, not access: the ticket is bound to its session, and the email the Worker

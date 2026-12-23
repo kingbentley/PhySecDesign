@@ -1,7 +1,18 @@
 import { z } from "zod";
 import { accountIdField, INSTALLATION_ROLES } from "./accounts";
+import {
+  ACCESS_TOKEN_KINDS,
+  ACCESS_TOKEN_NAME_BOUND,
+  ACCESS_TOKEN_PROJECT_NAME_BOUND,
+  ACCESS_TOKEN_PROJECTS_MAX,
+  ACCESS_TOKEN_REVOKED_REASONS,
+  accessTokenMaxDaysField,
+  type AccessTokenKind,
+  type AccessTokenRevokedReason,
+} from "./accessTokens";
 import { MEMBERSHIP_ROLES } from "./projects";
 import {
+  agentAccessEnabledField,
   installationNameValue,
   invitationDaysField,
   publicAddressValue,
@@ -25,9 +36,9 @@ import { emailSenderValue, emailServiceField, smtpEncryptionField, smtpServerVal
 // - ACTIVITY_KINDS: the 31 kinds of `wording.md`, story 1.15's two settings kinds (D-11) and story
 //   1.17's emailed reset link, owner's notice not sent and message limit (D-15); each has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
 //   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
-//   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
+//   choices and flags, a setting's value as the save stored it (story 1.15's D-11), and an access token's id.
 // - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
-//   eighth, Settings (D-11).
+//   eighth, Settings (D-11); story 1.19's ninth, Access tokens (D-18), with its four kinds.
 // - FAILURE_REASONS: the reasons a failure entry counts (D-3, D-12), by event.
 // - `marksOf`: D-7's two marks. Failed by kind; Administrative change by the detail flag
 //   `viaAdministration` (every entry made through an administrator-only route, and, since story
@@ -35,6 +46,7 @@ import { emailSenderValue, emailServiceField, smtpEncryptionField, smtpServerVal
 //   recovery code's issue and use.
 // - `activityEntry`: an entry as the read answers it, with a failure entry's account rows; an entry
 //   whose kind or detail this version does not know is answered as kind `unknown` with no detail (D-8).
+// - `activityVia`: the token an agent acted with (story 1.19, D-19): its id and name, in an entry's actor.
 // - `activityReadInput` and `activityReadReply`: the read route's query string and reply (D-8).
 // - `describeEntry`: an entry's Who, What and Detail cells in `wording.md`'s exact text (D-10).
 //
@@ -81,6 +93,12 @@ export const ACTIVITY_KINDS = [
   // Story 1.15 (D-11): one entry per changed setting, and a secret's save, replacement or removal.
   "setting_changed",
   "setting_secret_changed",
+  // Story 1.19 (D-18): one entry for each token made, revoked, expired, or expiring sooner after a lower
+  // longest lifetime, with no part of the token.
+  "token_created",
+  "token_revoked",
+  "token_expired",
+  "token_shortened",
 ] as const;
 
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
@@ -90,7 +108,7 @@ export const UNKNOWN_KIND = "unknown";
 
 /**
  * D-7's seven groups, in the Kind filter's order, each with its label (`wording.md`) and its kinds,
- * and story 1.15's eighth, Settings, the filter's last choice (D-11).
+ * story 1.15's eighth, Settings (D-11), and story 1.19's ninth, Access tokens, the filter's last choice (D-18).
  */
 export const ACTIVITY_GROUPS = [
   { id: "sign_ins", label: "Sign-ins and sign-outs", kinds: ["signed_in", "signed_out", "signed_out_elsewhere", "signed_out_everywhere"] },
@@ -131,6 +149,7 @@ export const ACTIVITY_GROUPS = [
   { id: "projects", label: "Projects and members", kinds: ["project_created", "member_added", "member_role_changed", "member_removed"] },
   { id: "admin_recovery", label: "Administrator recovery", kinds: ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"] },
   { id: "settings", label: "Settings", kinds: ["setting_changed", "setting_secret_changed"] },
+  { id: "access_tokens", label: "Access tokens", kinds: ["token_created", "token_revoked", "token_expired", "token_shortened"] },
 ] as const satisfies readonly { id: string; label: string; kinds: readonly ActivityKind[] }[];
 
 export type ActivityGroupId = (typeof ACTIVITY_GROUPS)[number]["id"];
@@ -180,8 +199,6 @@ export const ACTIVITY_PROJECT_NAME_MAX = 120;
 export const ACTIVITY_PROJECTS_MAX = 200;
 /** A network address key (D-5): an IPv4 address, an IPv6 /64 prefix or `unknown`. */
 export const ACTIVITY_NETWORK_ADDRESS_MAX = 64;
-/** A stored `via` (story 1.19 fills it). */
-export const ACTIVITY_VIA_MAX = 1000;
 
 /** The network address key of a request with no readable client address (`server/api/clientAddress.ts`). */
 export const UNKNOWN_NETWORK_ADDRESS = "unknown";
@@ -196,6 +213,7 @@ const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const time = z.iso.datetime();
 const installationRoleValue = z.enum(INSTALLATION_ROLES);
 const memberRoleValue = z.enum(MEMBERSHIP_ROLES);
+const tokenIdText = z.string().max(100);
 /** D-7: set on an entry made through an administrator-only route. */
 const viaAdministration = z.literal(true).optional();
 
@@ -224,7 +242,7 @@ const administrative = z.object({ viaAdministration }).strict();
  * bounds; creation and two-step for everyone (story 1.16, D-11) are flags; the email service is one of
  * its choices and the sender an email address or none (story 1.17, D-15); a mail server's host and port,
  * encryption and user name take their own rules, or none, and only an earlier service may be `unknown`
- * (story 1.18, D-14). No secret is ever a `setting_changed`. Every settings entry is made through an administrator-only route, so
+ * (story 1.18, D-14); agent access is a flag and the longest token lifetime takes its bounds (story 1.19). No secret is ever a `setting_changed`. Every settings entry is made through an administrator-only route, so
  * `viaAdministration` is required (the Administrative change mark).
  */
 const settingChange = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>, earlier = value) =>
@@ -242,6 +260,8 @@ const settingChanged = z.discriminatedUnion("setting", [
   settingChange("email_smtp_server", smtpServerValue.nullable()),
   settingChange("email_smtp_encryption", smtpEncryptionField.nullable()),
   settingChange("email_smtp_user", smtpUserValue.nullable()),
+  settingChange("agent_access", agentAccessEnabledField),
+  settingChange("agent_access_max_days", accessTokenMaxDaysField),
 ]);
 
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key or password, not a key's last 4 characters. */
@@ -257,7 +277,7 @@ const EMAIL_LIMIT_WORDS = {
 export type EmailLimit = keyof typeof EMAIL_LIMIT_WORDS;
 const EMAIL_LIMITS = Object.keys(EMAIL_LIMIT_WORDS) as [EmailLimit, ...EmailLimit[]];
 
-/** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */
+/** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words, but for an access token's id, which is shown nowhere. */
 export const ACTIVITY_DETAILS = {
   signed_in: z.object({ method: z.enum(["password", "password_and_code", "password_and_recovery_code"]) }).strict(),
   signed_out: none,
@@ -327,16 +347,40 @@ export const ACTIVITY_DETAILS = {
   admin_recovery_used: z.object({ twoStepReset: z.boolean(), resetLinkCancelled: z.literal(true).optional() }).strict(),
   setting_changed: settingChanged,
   setting_secret_changed: settingSecretChanged,
+  // Story 1.19 (D-18): the token by its id and name, never a part of it. The id tells apart two tokens of one name,
+  // as `via` names an agent's; entries written before it was stored have none and read as before.
+  // `projects` are the chosen ones' names.
+  token_created: z
+    .object({
+      tokenId: tokenIdText.optional(),
+      name: nameText,
+      tokenKind: z.enum(ACCESS_TOKEN_KINDS),
+      projects: z.union([z.literal("all"), z.array(z.string().max(ACCESS_TOKEN_PROJECT_NAME_BOUND)).min(1).max(ACCESS_TOKEN_PROJECTS_MAX)]),
+      expiresAt: time,
+    })
+    .strict(),
+  token_revoked: z.object({ tokenId: tokenIdText.optional(), name: nameText, reason: z.enum(ACCESS_TOKEN_REVOKED_REASONS), viaAdministration }).strict(),
+  token_expired: z.object({ tokenId: tokenIdText.optional(), name: nameText, expiresAt: time, maximumLowered: z.literal(true).optional(), viaAdministration }).strict(),
+  token_shortened: z.object({ tokenId: tokenIdText.optional(), name: nameText, from: time, to: time, viaAdministration }).strict(),
 } as const satisfies Record<ActivityKind, z.ZodType>;
 
 export type ActivityDetails = { [K in ActivityKind]: z.infer<(typeof ACTIVITY_DETAILS)[K]> };
 
-/** Who acted (D-6): an account, the host, the holder of a reset link or recovery code, or a network address (D-4's failures, and story 1.17's "Forgot password"). */
-export const ACTOR_KINDS = ["account", "host", "link_holder", "code_holder", "network"] as const;
+/**
+ * Who acted (D-6): an account, the host, the holder of a reset link or recovery code, a network address (D-4's
+ * failures, and story 1.17's "Forgot password"), or the installation itself (story 1.19, D-18: a token's expiry).
+ */
+export const ACTOR_KINDS = ["account", "host", "link_holder", "code_holder", "network", "installation"] as const;
 export type ActorKind = (typeof ACTOR_KINDS)[number];
 
 /** An actor kind a later version writes and this one does not know: its entry is answered as kind `unknown` (D-8). */
 export const UNKNOWN_ACTOR_KIND = "unknown";
+
+/**
+ * The access token an agent's entry was made with (story 1.19, D-19): its id and its name at the time. The log
+ * parses its stored text (`viaText` in actor.ts) with it, and answers null for a text it refuses.
+ */
+export const activityVia = z.object({ tokenId: tokenIdText, tokenName: z.string().max(ACCESS_TOKEN_NAME_BOUND) }).strict();
 
 export const activityActor = z
   .object({
@@ -344,7 +388,7 @@ export const activityActor = z
     id: z.string().max(100).nullable(),
     name: nameText.nullable(),
     email: emailText.nullable(),
-    via: z.string().max(ACTIVITY_VIA_MAX).nullable(),
+    via: activityVia.nullable(),
   })
   .strict();
 
@@ -427,14 +471,18 @@ const limitField = z
 
 /**
  * The read's query string (D-8): the person (an account id: the actor, the subject or an account a
- * failure entry names), the group, the first time's range (`from` inclusive, `to` exclusive, ISO
- * 8601), the cursor and the number of entries, 1 to 500 (100 when absent). `from` not before `to` is
- * refused, naming `to`.
+ * failure entry names), the group, agents' entries alone (`true`, or absent for all; story 1.19,
+ * D-19), the first time's range (`from` inclusive, `to` exclusive, ISO 8601), the cursor and the
+ * number of entries, 1 to 500 (100 when absent). `from` not before `to` is refused, naming `to`.
  */
 export const activityReadInput = z
   .object({
     person: accountIdField.optional(),
     group: z.enum(ACTIVITY_GROUP_IDS).optional(),
+    agents: z
+      .literal("true")
+      .transform(() => true as const)
+      .optional(),
     from: filterTime.optional(),
     to: filterTime.optional(),
     before: activityCursorField.optional(),
@@ -520,6 +568,10 @@ export const ACTIVITY_WHAT: Record<ActivityKind | typeof UNKNOWN_KIND, string> =
   admin_recovery_used: "Administrator access recovered",
   setting_changed: "Setting changed",
   setting_secret_changed: "Secret setting changed",
+  token_created: "Access token created",
+  token_revoked: "Access token revoked",
+  token_expired: "Access token expired",
+  token_shortened: "Access token expires sooner",
   unknown: "Unknown entry",
 };
 
@@ -529,6 +581,16 @@ const ROLE_WORDS: Record<string, string> = { administrator: "Administrator", sta
 function roleWord(role: string): string {
   return ROLE_WORDS[role] ?? role;
 }
+
+/** What a token may do, and why it was revoked (story 1.19, its wording.md); nothing is said of its owner's own doing. */
+const TOKEN_KIND_WORDS: Record<AccessTokenKind, string> = { read: "Read only", draft: "Read and draft" };
+const TOKEN_REVOKED_WORDS: Record<AccessTokenRevokedReason, string | null> = {
+  owner: null,
+  administrator: "Revoked by an administrator.",
+  deactivated: "The account was deactivated.",
+  reset_link: "A password reset link was used.",
+  recovery_code: "An administrator recovery code was used.",
+};
 
 /** ‹account›: the subject as "‹name› (‹email›)", each at the time. */
 function accountText(person: { name: string; email: string } | null): string {
@@ -555,8 +617,8 @@ function failedSentence(event: FailureEvent, total: number, reasons: Record<stri
   return `${total} failed: ${parts.join(", ")}.`;
 }
 
-/** The Who cell (D-6, D-12, D-4). */
-function whoOf(entry: ActivityEntry): string {
+/** Who acted (D-6, D-12, D-4), without the agent. */
+function actorWords(entry: ActivityEntry): string {
   switch (entry.actor.kind) {
     case "account":
       return entry.actor.name ?? "";
@@ -566,6 +628,8 @@ function whoOf(entry: ActivityEntry): string {
       return "Holder of a reset link";
     case "code_holder":
       return "Holder of an administrator recovery code";
+    case "installation":
+      return "This installation";
     case "network":
       if (entry.networkAddress === null) return "Many network addresses";
       return entry.networkAddress === UNKNOWN_NETWORK_ADDRESS ? NETWORK_ADDRESS_NOT_KNOWN : entry.networkAddress;
@@ -723,7 +787,37 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
     }
     case "setting_secret_changed":
       return [`${SECRET_SETTING_LABELS[entry.detail.setting]} ${entry.detail.change}.`];
+    // Story 1.19 (D-18; its wording.md, Activity).
+    case "token_created": {
+      const { name, tokenKind, projects, expiresAt } = entry.detail;
+      return [
+        `"${name}", ${TOKEN_KIND_WORDS[tokenKind]}.`,
+        `Projects: ${projects === "all" ? "all of their projects" : projects.join(", ")}.`,
+        `Expires ${formatTime(expiresAt)}.`,
+      ];
+    }
+    case "token_revoked": {
+      const why = TOKEN_REVOKED_WORDS[entry.detail.reason];
+      return [`Account: ${account}.`, `"${entry.detail.name}".`, ...(why === null ? [] : [why])];
+    }
+    case "token_expired":
+      return [
+        `Account: ${account}.`,
+        `"${entry.detail.name}".`,
+        `It expired on ${formatTime(entry.detail.expiresAt)}.`,
+        ...(entry.detail.maximumLowered ? ["The longest lifetime was lowered."] : []),
+      ];
+    case "token_shortened": {
+      const { name, from, to } = entry.detail;
+      return [`Account: ${account}.`, `"${name}".`, `From ${formatTime(from)} to ${formatTime(to)}.`, "The longest lifetime was lowered."];
+    }
   }
+}
+
+/** The Who cell: who acted, and the name of the access token when an agent did (story 1.19, D-19). */
+function whoOf(entry: ActivityEntry): string {
+  const { via } = entry.actor;
+  return via === null ? actorWords(entry) : `${actorWords(entry)} via agent ${via.tokenName}`;
 }
 
 /**

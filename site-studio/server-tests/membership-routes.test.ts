@@ -400,6 +400,15 @@ describe("the next request (story 1.8, criterion 6)", { timeout: 120_000 }, () =
   });
 });
 
+describe("the removal's summary (story 1.19, build 14)", () => {
+  it("says what the removal does to an access token that names the project, as wording.md gives it", () => {
+    expect(ROUTES.projectMemberRemove.summary).toBe(
+      "Removes a member from a project, given the version the page read, for a signed-in administrator and the account the page " +
+        "shows. An access token of that account that names the project loses it for good.",
+    );
+  });
+});
+
 describe("the membership functions refused (story 1.8, criterion 14, D-3, D-9)", { timeout: 300_000 }, () => {
   /** Each of the four routes, as `who`, for `projectId`, with `who`'s own page account unless said. */
   function everyRoute(who: GateBrowser, projectId: string, memberId: string, options: { accountId?: string; cookies?: Record<string, string> } = {}) {

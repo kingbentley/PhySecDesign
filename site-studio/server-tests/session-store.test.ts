@@ -447,7 +447,7 @@ describe("session details (D-3, D-4)", () => {
     });
     if (!accepted.ok) throw new Error(accepted.body.error.code);
     const acceptedHash = await sessionTokenHash((accepted.value as { sessionToken: string }).sessionToken);
-    expect(await detailsOf(name, acceptedHash)).toEqual({ device: "Chrome on Android", address: "::ffff:c000:207", city: null, country: "FR" });
+    expect(await detailsOf(name, acceptedHash)).toEqual({ device: "Chrome on Android", address: "192.0.2.7", city: null, country: "FR" });
     // The client is optional (spec 4a passes it).
     expect(acceptInvitationInput.safeParse({ secretHash: "a".repeat(64), name: "Pat Person", passwordHash, cookies: {} }).success).toBe(true);
   });
@@ -518,7 +518,7 @@ describe("the address and place rules (D-4)", () => {
       ["::1", "::1"],
       ["0:0:0:0:0:0:0:1", "::1"],
       ["1:0:0:2:0:0:0:3", "1:0:0:2::3"],
-      ["::ffff:192.0.2.1", "::ffff:c000:201"],
+      ["::ffff:192.0.2.1", "192.0.2.1"],
       ["2001:db8::1::2", null],
       ["1:2:3:4:5:6:7:8:9", null],
     ];

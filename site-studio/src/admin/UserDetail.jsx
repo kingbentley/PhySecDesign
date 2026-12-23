@@ -7,6 +7,7 @@ import {
 } from './usersClient.js';
 import { RoleChip, StateChip, TwoStepChip } from './UsersTable.jsx';
 import { ResetLinkPanel } from './ResetLinkPanel.jsx';
+import { AccessTokenList, CreatedText, RevokedText } from '../account/AccessTokenList.jsx';
 
 // A user's detail (S-30; story 1.10, spec 6; CAP-4, CAP-6; D-1, D-5, D-10, D-15, D-17 to D-20), at
 // /administration/users/<id>, drawn by AdministrationPage in place of the table. It reads the person
@@ -65,29 +66,42 @@ import { ResetLinkPanel } from './ResetLinkPanel.jsx';
 // they keep, from this detail's read; each membership's project name links to its members page; and
 // the focus effect moves nothing while a dialog is open.
 //
+// Story 1.19, build 12 (D-3, D-21; criterion 21): Access tokens, between Sessions and Password, or directly before
+// Account for a deactivated person: the person's tokens as the read lists them, drawn by the part My account shares,
+// each active one with Revoke, which asks in a step and is sent as the two-step changes are. Its reply's entry is shown
+// at once; `access_token_not_found` is handled as `link_gone`; the line after no answer has Read again beside it. The
+// step closes once a read shows its token gone or ended. There is no way here to make a token for someone else. After
+// Deactivate the person is read again, as their tokens were revoked with it. On one's own detail the empty list, the
+// list's name and Revoke's text speak to the person themselves (build 12b).
+//
 // Deferred row R14: when a read installs a person whose role or active state differs from the Users
-// read's entry for them (`usersEntry`), Users is read again, and until the two agree the last
-// administrator's check is not applied, so an older count never disables the controls.
+// read's entry for them (`usersEntry`), Users is read again, unless it was already asked for that
+// version, and until the two agree the last administrator's check is not applied, so an older count
+// never disables the controls.
 
-const NO_LINES = { name: null, email: null, role: null, sessions: null, password: null, twoStep: null, account: null };
+const NO_LINES = { name: null, email: null, role: null, sessions: null, tokens: null, password: null, twoStep: null, account: null };
 
 /** The section each confirmation step belongs to, where its lines are shown. */
-const STEP_SECTIONS = { role: 'role', deactivate: 'account', email: 'email', signOut: 'sessions', twoStepReset: 'twoStep', require: 'twoStep' };
+const STEP_SECTIONS = { role: 'role', deactivate: 'account', email: 'email', signOut: 'sessions', twoStepReset: 'twoStep', require: 'twoStep', tokenRevoke: 'tokens' };
 
-/** Where focus goes once a section's line goes after a read: its field (Name, Email) or the heading. */
+/** Where focus goes once a section's line goes after a read: its field (Name, Email), its own heading (Access tokens) or the person's. */
 function readAgainFocus(section) {
   if (section === 'name') return 'nameField';
   if (section === 'email') return 'emailField';
+  if (section === 'tokens') return { control: 'tokens' };
   return 'heading';
 }
 
+/** Whether `person` has the token `tokenId`, still active by the server's word. */
+const hasActiveToken = (person, tokenId) => person.accessTokens.some((token) => token.id === tokenId && token.state === 'active');
+
 /**
- * For a change that raises no version (Issue, Cancel, two-step Reset; D-3), a check of whether a
+ * For a change that raises no version (Issue, Cancel, two-step Reset, D-3; Revoke), a check of whether a
  * person read shows the state the change asked for: a waiting link other than the one `person` had
- * (Issue), no waiting link with the cancelled id (Cancel), two-step off (Reset). Null for the other
- * changes, whose version tells (whole-story review, finding 15). Story 1.17 (D-28): only a link an
- * administrator issued shows an Issue was done; an emailed link (`issuedBy` null), which the person can
- * ask for meanwhile, never does.
+ * (Issue), no waiting link with the cancelled id (Cancel), two-step off (Reset), the token no longer
+ * active (Revoke). Null for the other changes, whose version tells (whole-story review, finding 15).
+ * Story 1.17 (D-28): only a link an administrator issued shows an Issue was done; an emailed link
+ * (`issuedBy` null), which the person can ask for meanwhile, never does.
  */
 function landedCheck(change, person, extra) {
   if (change === 'resetLink') {
@@ -96,13 +110,14 @@ function landedCheck(change, person, extra) {
   }
   if (change === 'resetLinkCancel') return (read) => read.resetLink?.linkId !== extra.linkId;
   if (change === 'twoStepReset') return (read) => !read.twoStep;
+  if (change === 'tokenRevoke') return (read) => !hasActiveToken(read, extra.tokenId);
   return null;
 }
 
 /**
- * A section's line (`{ message, readAgain, field, notice }`), beside its control; Read again after
- * `user_changed`; `notice` for a line that refuses nothing (the unchanged email). `id` lets a field
- * it names be described by it.
+ * A section's line (`{ message, readAgain, field, notice, noAnswer }`), beside its control; Read again after
+ * `user_changed`, after a Revoke without an answer, and kept when that reading fails; `notice` for a
+ * line that refuses nothing (the unchanged email); `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
  */
 function Line({ line, lineRef, id, onReadAgain }) {
   if (!line) return null;
@@ -114,18 +129,20 @@ function Line({ line, lineRef, id, onReadAgain }) {
   );
 }
 
-/** An inline confirmation step (D-15), a group named by its question, which is its heading. */
+/** An inline confirmation step (D-15), a group named by its question, which is its heading; `text.created`, if given, stands before the detail and describes the heading; `text.cancel` words its second button, "Cancel" unless given. */
 function Step({ text, self, headingRef, onConfirm, onCancel }) {
   const headingId = useId();
+  const createdId = useId();
   return (
     <div role="group" aria-labelledby={headingId} className="user-detail-step">
-      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target">{text.question}</h4>
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} aria-describedby={text.created ? createdId : undefined} className="ui-focus-target">{text.question}</h4>
+      {text.created && <p id={createdId}>{text.created}</p>}
       <p>{text.detail}</p>
       {text.kept && <p className="user-detail-kept">{text.kept}</p>}
       {self && <p className="user-detail-self">{self}</p>}
       <div className="user-detail-step-actions">
         <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{text.confirm}</button>
-        <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
+        <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onCancel}>{text.cancel ?? TEXT.cancel}</button>
       </div>
     </div>
   );
@@ -193,7 +210,10 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const [emailValue, setEmailValue] = useState('');
   const [status, setStatus] = useState('');
   const [lines, setLines] = useState(NO_LINES);
-  const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut' | 'twoStepReset' | 'require'
+  const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut' | 'twoStepReset' | 'require' | 'tokenRevoke'
+  // The token Revoke's step asks about, `{ id, name, createdAt }` as listed when it was pressed; the ref for a read to compare with.
+  const [askedToken, setAskedToken] = useState(null);
+  const askedTokenNow = useRef(null);
   const [sending, setSending] = useState(false);
   // The reset link just issued, `{ link, expiresAt, linkId, name }`, held only here (D-12).
   const [linkResult, setLinkResult] = useState(null);
@@ -208,9 +228,10 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   // Deferred row R12 (story 1.11, spec 5; read as the orchestrator ruled, Claude, accepted on Kevin's
   // instruction, 2026-12-05): the no-answer line shown, `{ section, version, landed }` with the
   // version the change was sent with. A read that answers with another version shows the change
-  // landed, so the line, no longer true, is cleared; with the same version it stays. Issue, Cancel
-  // and two-step Reset raise no version (D-3): for them `landed(person)` says whether the read shows
-  // the state the change asked for, which clears the line too (whole-story review, finding 15).
+  // landed, so the line, no longer true, is cleared; with the same version it stays. Issue, Cancel,
+  // two-step Reset and Revoke raise no version (D-3): for them `landed(person)` alone decides, whether the
+  // read shows the state the change asked for (whole-story review, finding 15); another version is then
+  // someone else's change (story 1.19, build 12).
   const noAnswerLine = useRef(null);
   const live = useRef(true);
   const generation = useRef(0);
@@ -228,8 +249,10 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const resetButton = useRef(null);
   const requireButton = useRef(null);
   const linkFieldRef = useRef(null);
+  const tokensHeadingRef = useRef(null);
+  const revokeButtons = useRef(new Map());
   const lineRefs = {
-    name: useRef(null), email: useRef(null), role: useRef(null), sessions: useRef(null), password: useRef(null), twoStep: useRef(null), account: useRef(null),
+    name: useRef(null), email: useRef(null), role: useRef(null), sessions: useRef(null), tokens: useRef(null), password: useRef(null), twoStep: useRef(null), account: useRef(null),
   };
   const headingId = useId();
   const nameHeadingId = useId();
@@ -238,6 +261,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const nameLineId = useId();
   const roleHeadingId = useId();
   const sessionsHeadingId = useId();
+  const tokensHeadingId = useId();
   const accountHeadingId = useId();
   const roleReasonId = useId();
   const accountReasonId = useId();
@@ -262,7 +286,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   countMayChangeNow.current = onCountMayChange;
   const usersEntryNow = useRef(usersEntry);
   usersEntryNow.current = usersEntry;
-  // The person (id and version) a Users read was last asked for by R14, so each is asked once.
+  // The person (id and version) a Users read was last asked for, by R14 or after a change made here: R14
+  // does not ask for that version again.
   const usersAskedFor = useRef(null);
 
   useEffect(() => {
@@ -283,8 +308,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
    * edit, so an untouched field cannot send back an older value (pull request 21, round 1, finding
    * 1); a field typed back to exactly the stored value counts as untouched. A step that no longer
    * fits the person closes: Deactivate or Sign out everywhere for a person now deactivated, a role
-   * step whose role changed since it opened; focus inside it goes to the section's control, unless
-   * the caller places focus itself (`stepFocus` false: Confirm's read, which focuses its line)
+   * step whose role changed since it opened, Revoke for a token gone or ended; focus inside
+   * it goes to the section's control (Access tokens' heading), unless the caller places focus itself (`stepFocus` false: Confirm's read, which focuses its line)
    * (finding 2).
    */
   const install = useCallback((next, inPlace, stepFocus = true) => {
@@ -299,8 +324,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       setEmailValue(next.email);
     }
     // Deferred row R14: a person whose role or active state differs from the Users read's entry has
-    // the Users read run again (once per version installed), so the last administrator's check uses
-    // a count that knows of them.
+    // the Users read run again (once per version, and not for one a change made here asked for), so the
+    // last administrator's check uses a count that knows of them.
     const entry = usersEntryNow.current;
     const asked = `${next.id}:${next.version}`;
     if (entry && entry.id === next.id && (entry.role !== next.role || entry.active !== next.active) && usersAskedFor.current !== asked) {
@@ -317,6 +342,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       || open === 'email'
       // A two-step reset needs two-step on; a Require step closes once the person is required.
       || (open === 'twoStepReset' && next.twoStep)
+      || (open === 'tokenRevoke' && hasActiveToken(next, askedTokenNow.current?.id))
       || (open === 'require' && !next.twoStepRequired && (next.id !== account.accountId || next.twoStep));
     if (fits) return;
     const focusWasInStep = Boolean(stepHeadingRef.current?.parentElement?.contains(document.activeElement));
@@ -325,6 +351,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       let control = 'account';
       if (open === 'role') control = 'role';
       else if (open === 'twoStepReset' || open === 'require') control = 'twoStep';
+      else if (open === 'tokenRevoke') control = 'tokens';
       requestFocus({ control });
     }
   }, [requestFocus, setStep, account.accountId]);
@@ -351,10 +378,10 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       mustRead.current = false;
       install(outcome.person, inPlace, stepFocus);
       const pending = noAnswerLine.current;
-      if (pending && (pending.version !== outcome.person.version || pending.landed?.(outcome.person) === true)) {
+      if (pending && (pending.landed ? pending.landed(outcome.person) : pending.version !== outcome.person.version)) {
         noAnswerLine.current = null;
-        // Focus on the line moves as Read again moves it.
-        const focused = Boolean(document.activeElement) && lineRefs[pending.section].current === document.activeElement;
+        // Focus on the line, or on its Read again, moves as Read again moves it.
+        const focused = Boolean(lineRefs[pending.section].current?.parentElement.contains(document.activeElement));
         setLines((lines) => (lines[pending.section]?.noAnswer ? { ...lines, [pending.section]: null } : lines));
         if (focused) requestFocus(readAgainFocus(pending.section));
       }
@@ -376,7 +403,12 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       else if (outcome.kind === 'accountChanged') message = notSaved(REFUSALS.account_changed.message);
       else if (outcome.kind === 'notFound') message = outcome.message;
       else if (outcome.kind === 'signedOut') message = lost;
-      if (message && section && !keepLine) setLines((current) => ({ ...current, [section]: { message } }));
+      // A read that failed to load can be tried again: the line keeps the Read again it had. In place of the no-answer
+      // line, any line keeps its mark too, so that a later read that finds the change landed clears it.
+      const again = message === TEXT.loadFailed;
+      if (message && section && !keepLine) {
+        setLines((current) => ({ ...current, [section]: { message, readAgain: again && current[section]?.readAgain, noAnswer: current[section]?.noAnswer } }));
+      }
       return null;
     }
     if (outcome.kind === 'notFound') setView({ state: 'notFound', message: outcome.message });
@@ -416,6 +448,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     else if (target === 'emailField') element = emailFieldRef.current;
     else if (target === 'linkField') element = linkFieldRef.current;
     else if (target.line) element = lineRefs[target.line].current;
+    // Read again failed: its button, by script since WebKit does not focus a pressed button, or a refusal's line.
+    else if (target.again) element = lineRefs[target.again].current?.parentElement.querySelector('button') ?? lineRefs[target.again].current;
+    else if (target.control === 'tokens') element = tokensHeadingRef.current;
     else if (target.control === 'twoStep') element = requireButton.current ?? resetButton.current;
     else if (target.control) element = (target.control === 'role' ? roleButton : accountButton).current;
     // A request whose element this view does not have (Try again ending in the unknown person) is
@@ -467,6 +502,12 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     return found;
   }
 
+  /** Changes the tokens of the person shown, also as a read compares them. */
+  function setTokens(change) {
+    personNow.current = { ...personNow.current, accessTokens: change(personNow.current.accessTokens) };
+    setPerson(personNow.current);
+  }
+
   /**
    * Sends one change for `section`, never twice at once and never again after a refusal. `focusLine`
    * moves focus to a refusal's line (a step's buttons have gone); otherwise focus stays where it was.
@@ -495,14 +536,18 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     // An email change, a sign out everywhere or a deactivation on one's own account has ended this
     // browser's session too: the status is shown, but neither the person nor Users is read again
     // (either read would be refused); the session read brings the session-ended dialog (whole-story
-    // review, finding 3, for the deactivation). After an email change or a sign out everywhere on
-    // another person, the person is read again.
-    const endsSessions = change === 'email' || change === 'signOut';
-    const endsOwnSession = endsSessions || change === 'deactivate';
+    // review, finding 3, for the deactivation). After one of the three on another
+    // person, the person is read again: a deactivation revoked their access tokens (story 1.19, build 12).
+    const endsOwnSession = change === 'email' || change === 'signOut' || change === 'deactivate';
     const selfChanged = result.kind === 'changed' && result.entry.id === account.accountId;
     if (result.kind === 'changed') {
       if (selfChanged) accountChangedNow.current?.();
-      if (change !== 'rename' && !(selfChanged && endsOwnSession)) onCountMayChange?.();
+      if (change !== 'rename' && !(selfChanged && endsOwnSession)) {
+        // This Users read already knows the version the reply gives, so R14 does not ask for it again, as it
+        // did when the person read after a deactivation answered first (story 1.19, pull request 39 round 2).
+        usersAskedFor.current = `${result.entry.id}:${result.entry.version}`;
+        onCountMayChange?.();
+      }
     }
     if (!live.current) return;
     switch (result.kind) {
@@ -534,22 +579,17 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           personNow.current = { ...personNow.current, resetLink: null };
           setPerson(personNow.current);
         }
+        // A deactivation revoked the person's active tokens too: shown so at once, for the same reason.
+        if (change === 'deactivate') {
+          setTokens((tokens) => tokens.map((token) => (token.state === 'active' ? { ...token, state: 'revoked', reason: 'deactivated' } : token)));
+        }
         if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
         else setStatus(TEXT.status[change]);
         requestFocus('status');
-        // The person is read again after an email change or a sign out everywhere (D-18), keeping
-        // what is typed; a failure of that read is not shown (the change itself was made).
+        // The person is read again after an email change, a sign out everywhere (D-18) or a deactivation,
+        // keeping what is typed; a failure of that read is not shown (the change itself was made).
         // Held like a change, so a press meanwhile cannot have its reply overwritten by this read.
-        if (endsSessions && !selfChanged) {
-          inFlight.current = true;
-          setSending(true);
-          try {
-            await read({ inPlace: true });
-          } finally {
-            inFlight.current = false;
-            if (live.current) setSending(false);
-          }
-        }
+        if (endsOwnSession && !selfChanged) await readHeld();
         return;
       case 'stale':
         showLine(section, { message: result.message, readAgain: true }, { focus: focusLine });
@@ -599,7 +639,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     if (found && live.current) {
       setLines((current) => ({ ...current, [section]: null }));
       requestFocus(readAgainFocus(section));
-    }
+    } else if (live.current) requestFocus({ again: section });
   }
 
   /** Reads the person again in place, held like a change so a press meanwhile waits for it. */
@@ -615,11 +655,11 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   }
 
   /**
-   * Sends one link or two-step change (spec 5) for `section` ('password' or 'twoStep'), as `send`
-   * sends the others: never twice at once, never again after a refusal, and after no answer only once
+   * Sends one link or two-step change (spec 5), or Revoke (story 1.19), for `section` ('password',
+   * 'twoStep' or 'tokens'), as `send` sends the others: never twice at once, never again after a refusal, and after no answer only once
    * a read of the person has answered. A success shows its status (focus there, or on the link field
-   * after Issue), and the Users read and the person are read again, held; `link_gone` shows its line
-   * and reads both again (review E23).
+   * after Issue), and the Users read and the person are read again, held; `link_gone` and
+   * `access_token_not_found` show their line and read both again (review E23).
    */
   async function sendSecurity(change, section, extra = {}, { focusLine = false } = {}) {
     if (inFlight.current || !person) return;
@@ -642,7 +682,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       if (live.current) setSending(false);
     }
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
-    if (result.kind === 'issued' || result.kind === 'cancelled' || result.kind === 'changed' || result.kind === 'gone') onCountMayChange?.();
+    if (result.kind === 'issued' || result.kind === 'cancelled' || result.kind === 'changed' || result.kind === 'tokenRevoked' || result.kind === 'gone') onCountMayChange?.();
     if (!live.current) return;
     switch (result.kind) {
       case 'issued':
@@ -677,7 +717,16 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         requestFocus('status');
         await readHeld();
         return;
+      case 'tokenRevoked':
+        generation.current += 1;
+        // The token as the reply gives it, shown even if the read below fails.
+        setTokens((tokens) => tokens.map((token) => (token.id === result.entry.id ? result.entry : token)));
+        setStatus(<RevokedText entry={result.entry}/>);
+        requestFocus('status');
+        await readHeld();
+        return;
       case 'gone':
+        if (extra.tokenId) setTokens((tokens) => tokens.filter((token) => token.id !== extra.tokenId));
         setLinkResult((shown) => (shown && shown.linkId === extra.linkId ? null : shown));
         // The link no longer works: its waiting line goes too, even if the read below fails (pull
         // request 23, review round 1, as for a cancel).
@@ -699,7 +748,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         // sent, and Users is read again.
         mustRead.current = true;
         noAnswerLine.current = { section, version: person.version, landed: landedCheck(change, person, extra) };
-        showLine(section, { message: result.message, noAnswer: true }, { focus: focusLine });
+        showLine(section, { message: result.message, noAnswer: true, readAgain: change === 'tokenRevoke' }, { focus: focusLine });
         onCountMayChange?.();
         inFlight.current = true;
         setSending(true);
@@ -713,6 +762,13 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       default:
         showLine(section, { message: result.message }, { focus: focusLine });
     }
+  }
+
+  function askRevoke({ id, name, createdAt }) {
+    if (sending) return;
+    askedTokenNow.current = { id, name, createdAt };
+    setAskedToken(askedTokenNow.current);
+    openStep('tokenRevoke');
   }
 
   function issueLink() {
@@ -792,6 +848,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       if (emailUnchanged(emailValue, person.email)) showLine('email', { message: TEXT.emailUnchanged, notice: true }, { focus: true });
       else await send('email', 'email', { email: emailValue }, { focusLine: true });
     } else if (kind === 'signOut') await send('signOut', 'sessions', {}, { focusLine: true });
+    else if (kind === 'tokenRevoke') await sendSecurity('tokenRevoke', 'tokens', { tokenId: askedToken.id }, { focusLine: true });
     else if (kind === 'twoStepReset') await sendSecurity('twoStepReset', 'twoStep', {}, { focusLine: true });
     else if (kind === 'require') await sendSecurity('twoStepRequire', 'twoStep', { required: true }, { focusLine: true });
   }
@@ -824,6 +881,30 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   // Marked invalid only while the field still holds the email refused.
   const emailRefused = lines.email?.field === 'email' && lines.email.refused === emailValue;
   const nameRefused = lines.name?.field === 'name' && lines.name.refused === nameValue;
+  const tokensSection = (
+    <section className="user-detail-section" aria-labelledby={tokensHeadingId}>
+      <h3 id={tokensHeadingId} ref={tokensHeadingRef} tabIndex={-1} className="ui-focus-target">{SEC.sections.tokens}</h3>
+      {person.accessTokens.length === 0 && <p className="user-detail-note">{isSelf ? SEC.tokens.ownNone : SEC.tokens.none}</p>}
+      {person.accessTokens.length > 0 && !person.agentAccessEnabled && <p className="user-detail-note">{SEC.tokens.off}</p>}
+      {person.accessTokens.length > 0 && (
+        <AccessTokenList
+          tokens={person.accessTokens} label={isSelf ? SEC.tokens.ownList : SEC.tokens.list} allProjects={SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
+          buttonRef={(id, button) => { if (button) revokeButtons.current.set(id, button); else revokeButtons.current.delete(id); }}
+        />
+      )}
+      {confirm === 'tokenRevoke' && (
+        <Step
+          text={{
+            question: <>Revoke &quot;<bdi>{askedToken.name}</bdi>&quot;?</>, created: <CreatedText createdAt={askedToken.createdAt}/>,
+            detail: isSelf ? SEC.tokens.ownRevokeDetail : SEC.tokens.revokeDetail, confirm: SEC.tokens.revoke, cancel: SEC.tokens.keep,
+          }}
+          headingRef={stepHeadingRef} onConfirm={confirmStep}
+          onCancel={() => cancelStep({ current: revokeButtons.current.get(askedToken.id) ?? tokensHeadingRef.current })}
+        />
+      )}
+      <Line line={lines.tokens} lineRef={lineRefs.tokens} onReadAgain={() => readAgain('tokens')}/>
+    </section>
+  );
   const reason = (id) => lastAdministrator && <p id={id} className="user-detail-reason">{TEXT.lastAdministrator}</p>;
 
   return (
@@ -905,6 +986,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         </section>
       )}
 
+      {person.active && tokensSection}
+
       <section className="user-detail-section" aria-labelledby={passwordHeadingId}>
         <h3 id={passwordHeadingId}>{SEC.sections.password}</h3>
         {!person.active && <p className="user-detail-note">{SEC.reactivateFirst}</p>}
@@ -955,6 +1038,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         )}
         <Line line={lines.twoStep} lineRef={lineRefs.twoStep} onReadAgain={() => readAgain('twoStep')}/>
       </section>
+
+      {!person.active && tokensSection}
 
       <section className="user-detail-section" aria-labelledby={accountHeadingId}>
         <h3 id={accountHeadingId}>{TEXT.sections.account}</h3>

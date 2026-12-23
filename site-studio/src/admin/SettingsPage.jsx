@@ -9,9 +9,13 @@ import {
   EMAIL_SERVICE_CHOICES, EMAIL_SERVICE_NAMES, HTTP_EMAIL_SERVICES, SMTP_ENCRYPTIONS, emailSenderField, emailServiceKeyField, normaliseSmtpHost,
   smtpHostField, smtpPasswordField, smtpPasswordIsUser, smtpPortField, smtpUserField,
 } from '../../shared/email.ts';
+import { accessTokenMaxDaysField } from '../../shared/accessTokens.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
+import { Field } from '../ui/Field.jsx';
+import { copyText } from '../ui/copyText.js';
 import {
-  SETTINGS_MESSAGES as TEXT, emailChangeSentence, emailFailureLine, emailHostNotes, emailStateLine, emailTestLine, notSaved, notSent, readSettings,
+  SETTINGS_MESSAGES as TEXT, agentAccessChangeSentence, agentAccessCountSentences, emailChangeSentence, emailFailureLine, emailHostNotes, emailStateLine,
+  emailTestLine, notSaved, notSent, readSettings,
   savedKeyText, savedPasswordText, sendEmailTest, sendSettingsSave,
 } from './settingsClient.js';
 import { linkExpiryText } from './usersClient.js';
@@ -32,8 +36,8 @@ import './settings.css';
 // version. A save lost to an ended session reads "Not saved: " and the refusal's message, and that
 // line stays through the read after the same account signs back in.
 //
-// Four groups, Installation, Sign-in, Email (story 1.17) and Maps, each its own form with its own Save and its own status
-// line (`role="status"`), each sending only its own save with its own version (D-2, D-14; never one
+// Five groups, Installation, Sign-in, Email (story 1.17), Maps and Agent access (story 1.19), each its own form with its
+// own Save and its own status line (`role="status"`), each sending only its own save with its own version (D-2, D-14; never one
 // Save for the page). Each form checks shared/settings.ts' bounds before sending (D-13; the one copy
 // of the bounds): a field out of bounds shows its sentence (`aria-describedby`, `aria-invalid`),
 // focus moves to the first such field and nothing is sent; a server `invalid_input` on a field shows
@@ -84,6 +88,16 @@ import './settings.css';
 // test's answer of the saved one, a refused save of the one saved to, the fields of the one chosen. A stored
 // service this version does not know has a state of its own; no choice is selected, and Save is held, until
 // one is made.
+//
+// The Agent access group (story 1.19, build 11; D-17, D-20; criterion 1), last: whether people may make access tokens
+// (a pair of radio buttons), the longest lifetime of a token in days, and the addresses to give to an agent. Off while
+// it is on, and a lower lifetime, each ask first; both together ask once, the turning-off question with the second text
+// under it. The page's own check of the days comes before any question. A lower lifetime is asked about whether agent
+// access is on or off, since the server shortens the tokens there are either way. The saved line ends with the save's
+// counts of them. The addresses are what the newest answer of the server says, never entered: read-only, each with its
+// own Copy and status, the MCP endpoint's only where the server answers one. They are made from the public address, so
+// an Installation save that changed it takes them away and reads the settings again for the two alone. No person's
+// token is shown here.
 
 // A secret's input (story 1.18, spec 7; D-18): the map key, the email service's key and the mail server's password
 // share it. A browser may offer to keep a password field's value, or fill a saved sign-in into it, which beside
@@ -105,9 +119,10 @@ const PAGE_FIELD = {
   installationName: 'name', publicAddress: 'address', sessionIdleMinutes: 'periodN', invitationDays: 'invitation',
   requireTwoStep: 'require', standardUsersCreate: 'creation', googleMapsKey: 'key',
   service: 'service', host: 'host', encryption: 'encryption', port: 'port', user: 'user', password: 'password', sender: 'sender', key: 'serviceKey',
+  enabled: 'enabled', maxDays: 'maxDays',
 };
 
-/** Each field's bounds sentence (wording.md); `require`, `creation`, `service` and `encryption` have none. */
+/** Each field's bounds sentence (wording.md); `require`, `creation`, `service`, `encryption` and `enabled` have none. */
 const BOUNDS = {
   name: TEXT.installation.nameBounds,
   address: TEXT.installation.addressBounds,
@@ -120,6 +135,7 @@ const BOUNDS = {
   port: TEXT.email.smtp.portBounds,
   user: TEXT.email.smtp.userBounds,
   password: TEXT.email.smtp.passwordBounds,
+  maxDays: TEXT.agentAccess.maxDaysBounds,
 };
 
 /** The other sentences of the Email group's two secrets, by the word an error holds in place of `true`. */
@@ -142,10 +158,11 @@ const USUAL_PORTS = { tls: '465', starttls: '587' };
 /** Each group's fields, in its order, for focus on the first field out of bounds. */
 const FIELD_ORDER = {
   installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'require', 'creation'], email: ['service', ...SMTP_FIELDS, 'sender', 'serviceKey'], maps: ['key'],
+  agentAccess: ['enabled', 'maxDays'],
 };
 
-/** The groups, in the page's order (UX S-33). */
-const GROUPS = ['installation', 'signIn', 'email', 'maps'];
+/** The groups, in the page's order (UX S-33, S-39). */
+const GROUPS = ['installation', 'signIn', 'email', 'maps', 'agentAccess'];
 
 /** The entered fields of `group` for its values as stored. */
 function fieldsFrom(group, stored) {
@@ -161,12 +178,14 @@ function fieldsFrom(group, stored) {
       host: smtp?.host ?? '', encryption: smtp?.encryption ?? 'tls', port: smtp ? String(smtp.port) : USUAL_PORTS.tls, user: smtp?.user ?? '', password: '',
     };
   }
+  if (group === 'agentAccess') return { enabled: stored.enabled, maxDays: String(stored.maxDays) };
   return { key: '' };
 }
 
-/** The values of `group` as the read or a save answers them (the version apart). */
+/** The values of `group` as the read or a save answers them (the version apart; the agent addresses too, which are shown for themselves). */
 function storedOf(group, reply) {
   const { version: _version, ...stored } = reply;
+  if (group === 'agentAccess') return { enabled: stored.enabled, maxDays: stored.maxDays };
   return group === 'maps' ? { googleMapsKey: stored.googleMapsKey } : stored;
 }
 
@@ -211,6 +230,12 @@ function check(group, fields, stored) {
       : { values: { sessionIdleMinutes: minutes, invitationDays: Number(days), requireTwoStep: fields.require, standardUsersCreate: fields.creation } };
   }
   if (group === 'email') return checkEmail(fields, stored);
+  if (group === 'agentAccess') {
+    const days = fields.maxDays.trim();
+    return WHOLE.test(days) && accessTokenMaxDaysField.safeParse(Number(days)).success
+      ? { values: { enabled: fields.enabled, maxDays: Number(days) } }
+      : { errors: { maxDays: true } };
+  }
   const key = mapsKeyField.safeParse(fields.key);
   return key.success ? { values: { googleMapsKey: key.data } } : { errors: { key: true } };
 }
@@ -294,6 +319,23 @@ function secretErrorOf({ service, key, password, user }) {
 /** Whether saving the Email group as shown would turn email off (D-34). From a service this version does not know it is off already (story 1.18, D-14). */
 const turnsOff = (shown) => shown?.fields.service === 'off' && !['off', 'unknown'].includes(shown.stored.service);
 
+/**
+ * The question to ask before saving the Agent access group as shown (story 1.19, D-17), whose days are in bounds:
+ * `{ off, lower, from, to }`, whether it turns agent access off, whether it lowers the longest lifetime, and the days as
+ * saved and as entered; null when it does neither.
+ */
+function agentAccessQuestion({ stored, fields }) {
+  const to = Number(fields.maxDays.trim());
+  const question = { off: stored.enabled && !fields.enabled, lower: to < stored.maxDays, from: stored.maxDays, to };
+  return question.off || question.lower ? question : null;
+}
+
+/** Whether two answers of `agentAccessQuestion` ask the same. */
+const isSameQuestion = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+
+/** The days of a token's longest lifetime in words, "1 day" or "30 days". */
+const lifetimeWords = (days) => settingValueWords('agent_access_max_days', days);
+
 /** One change's sentence (wording.md), in the words of its values. */
 function changeSentence(change) {
   switch (change.setting) {
@@ -319,15 +361,18 @@ function changeSentence(change) {
       return change.to ? TEXT.signIn.requireTwoStepOn : TEXT.signIn.requireTwoStepOff;
     case 'google_maps_key':
       return `Google Maps key ${change.change}.`;
+    case 'agent_access':
+    case 'agent_access_max_days':
+      return agentAccessChangeSentence(change, settingValueWords);
     default:
       return '';
   }
 }
 
-/** A save's status (wording.md): "Saved. ‹one sentence per change›", or "Nothing changed.". */
-function savedText(changes) {
-  if (changes.length === 0) return TEXT.nothingChanged;
-  return `Saved. ${changes.map(changeSentence).join(' ')}`;
+/** A save's status (wording.md): "Saved. ‹one sentence per change›", then an Agent access save's counts, or "Nothing changed.". */
+function savedText(result) {
+  if (result.changes.length === 0) return TEXT.nothingChanged;
+  return `Saved. ${[...result.changes.map(changeSentence), ...agentAccessCountSentences(result)].join(' ')}`;
 }
 
 /** Whether a stored address is `http:` on a host that is not a loopback one (D-4's note). */
@@ -347,7 +392,7 @@ function isPlainHttp(address) {
 export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost, onAccountChanged }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' } | { state: 'loaded' }
   const [load, setLoad] = useState({ state: 'loading' });
-  // { installation, signIn, maps }, each { version, stored, fields, errors, status, busy }; null until read.
+  // Each group of GROUPS as { version, stored, fields, errors, status, busy }; null until read.
   const [groups, setGroupsState] = useState(null);
   const groupsNow = useRef(null);
   const setGroups = useCallback((next) => {
@@ -359,20 +404,29 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   }, [setGroups]);
   // The kind of host the installation runs on, of the newest read used; null until then, and when not known (story 1.18, D-15).
   const [hostKind, setHostKind] = useState(null);
+  // The addresses to give to an agent, `{ apiAddress, mcpAddress }`, of the newest answer used (story 1.19, D-20); null until read, and
+  // from a save here that changed the public address until an answer holds the new ones.
+  const [addresses, setAddresses] = useState(null);
   const [removing, setRemoving] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
+  // The question open before an Agent access save (`agentAccessQuestion`), or null.
+  const [asking, setAsking] = useState(null);
   // The question goes with the groups it is about, when a read replaces them by another text.
   useEffect(() => {
-    if (load.state !== 'loaded') setTurningOff(false);
+    if (load.state === 'loaded') return;
+    setTurningOff(false);
+    setAsking(null);
   }, [load.state]);
   const generation = useRef(0);
   const live = useRef(true);
-  const busy = useRef({ installation: false, signIn: false, email: false, maps: false });
+  const busy = useRef({ installation: false, signIn: false, email: false, maps: false, agentAccess: false });
   // The Email group's test message on its way (story 1.17): Save is held meanwhile, and a second test.
   const testing = useRef(false);
   // Each group's count of saves answered `saved`: a read that started before one, and answers no newer
   // version than that save's, never replaces the values, version and line that save answered.
-  const savedCount = useRef({ installation: 0, signIn: 0, email: 0, maps: 0 });
+  const savedCount = useRef({ installation: 0, signIn: 0, email: 0, maps: 0, agentAccess: 0 });
+  // How many saves here changed the public address, which the agent addresses are made from (story 1.19).
+  const addressChanges = useRef(0);
   // The count of test messages whose answer says what became of the Email group: a read that started
   // before one holds the state from before that test, and never replaces the state shown since.
   const testedCount = useRef(0);
@@ -382,14 +436,16 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const headingId = useId();
   const heading = useRef(null);
   const retryButton = useRef(null);
-  const groupHeadings = { installation: useRef(null), signIn: useRef(null), email: useRef(null), maps: useRef(null) };
+  const groupHeadings = { installation: useRef(null), signIn: useRef(null), email: useRef(null), maps: useRef(null), agentAccess: useRef(null) };
   const fieldRefs = {
     name: useRef(null), address: useRef(null), periodN: useRef(null), invitation: useRef(null), require: useRef(null), creation: useRef(null), key: useRef(null),
     service: useRef(null), sender: useRef(null), serviceKey: useRef(null),
     host: useRef(null), encryption: useRef(null), port: useRef(null), user: useRef(null), password: useRef(null),
+    enabled: useRef(null), maxDays: useRef(null),
   };
   const removeButton = useRef(null);
   const emailSaveButton = useRef(null);
+  const agentAccessSaveButton = useRef(null);
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
   const focusAfter = useRef(null);
   const [, setFocusRequest] = useState(0);
@@ -409,6 +465,15 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   }, []);
 
   /**
+   * Shows the agent addresses an answer holds (story 1.19). `changesAtStart` is `addressChanges` when its request was
+   * sent: a public address changed since makes the answer's addresses the older ones, and they are left unused; the
+   * save that changed it reads them itself (`readAddresses`).
+   */
+  const showAddresses = useCallback(({ apiAddress, mcpAddress }, changesAtStart) => {
+    if (addressChanges.current === changesAtStart) setAddresses({ apiAddress, mcpAddress });
+  }, []);
+
+  /**
    * Reads the settings. With `merge`, a group holding anything entered, or being saved, keeps its
    * fields and version; the others take the read's. A group saved since the read started, and the Email
    * group tested since, keeps what that answered, merge or not, unless the read answers a newer version.
@@ -420,6 +485,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const read = useCallback(async ({ merge = false } = {}) => {
     const mine = ++generation.current;
     const savedAtStart = { ...savedCount.current };
+    const addressChangesAtStart = addressChanges.current;
     const testedAtStart = testedCount.current;
     const testAnswersAtStart = testAnswerCount.current;
     const outcome = await readSettings();
@@ -447,6 +513,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         return next;
       });
       setHostKind(settings.host);
+      showAddresses(settings.agentAccess, addressChangesAtStart);
       setLoad({ state: 'loaded' });
       return outcome;
     }
@@ -469,7 +536,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     if (merge && groupsNow.current) return outcome;
     setLoad({ state: 'failed', message });
     return outcome;
-  }, [sessionLost, setGroups]);
+  }, [sessionLost, setGroups, showAddresses]);
 
   // The first read, as the section mounts.
   useEffect(() => {
@@ -506,6 +573,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     else if (target.group) element = groupHeadings[target.group].current;
     else if (target.remove) element = removeButton.current ?? groupHeadings.maps.current;
     else if (target.emailSave) element = emailSaveButton.current;
+    else if (target.agentAccessSave) element = agentAccessSaveButton.current;
     else if (target.retry) element = retryButton.current ?? heading.current;
     else if (target.heading) element = heading.current;
     // Cleared whether or not the element exists, so a request never fires on a later, unrelated render.
@@ -572,9 +640,14 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
           return {
             version: result.group.version, stored, state: stored,
             fields: untouched ? fieldsFrom(group, stored) : shown.fields,
-            status: { message: savedText(result.changes) },
+            status: { message: savedText(result) },
           };
         });
+        if (result.changes.some((change) => change.setting === 'public_address')) {
+          addressChanges.current += 1;
+          setAddresses(null);
+          await readAddresses();
+        }
         return;
       case 'stale':
         patchGroup(group, { status: { message: TEXT.stale, reload: true } });
@@ -605,7 +678,21 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     }
   }
 
-  /** Sends `group`'s save, once, after the page's own check (D-13); one that turns email off only once `confirmed` (D-34). */
+  /**
+   * Reads the settings again for the agent addresses alone (story 1.19), after an Installation save that changed the
+   * public address they are made from: the Agent access group's entries, version and line stay. The older addresses are
+   * gone already; should this read fail, none is shown until the next answer that holds them.
+   */
+  async function readAddresses() {
+    const changesAtStart = addressChanges.current;
+    const outcome = await readSettings();
+    if (live.current && outcome.kind === 'settings') showAddresses(outcome.settings.agentAccess, changesAtStart);
+  }
+
+  /**
+   * Sends `group`'s save, once, after the page's own check (D-13); one that turns email off only once `confirmed`
+   * (D-34), and so an Agent access save that asks first (story 1.19, D-17), whose check comes before its question.
+   */
   async function save(group, { confirmed = false } = {}) {
     const shown = groupsNow.current?.[group];
     // The Email group's Save is held while its test message is on its way.
@@ -624,6 +711,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       requestFocus({ field: FIELD_ORDER[group].find((field) => errors[field]) });
       return;
     }
+    const question = group === 'agentAccess' && !confirmed ? agentAccessQuestion(shown) : null;
+    if (question) {
+      setAsking(question);
+      return;
+    }
     const secretError = group === 'email' ? secretErrorOf(checked.values) : true;
     busy.current[group] = true;
     // A secret's field (the map key, the email service's key or the mail server's password) is emptied as the
@@ -632,6 +724,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     if (group === 'maps') sent = { key: '' };
     if (group === 'email') sent = { ...shown.fields, serviceKey: '', password: '' };
     patchGroup(group, { busy: true, errors: {}, status: null, ...(group === 'maps' || group === 'email' ? { fields: sent } : {}) });
+    const addressChangesAtStart = addressChanges.current;
     let result;
     try {
       const request = sendSettingsSave(group, { accountId: account.accountId, version: shown.version, ...checked.values });
@@ -642,7 +735,17 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       busy.current[group] = false;
       if (live.current) patchGroup(group, { busy: false });
     }
+    if (group === 'agentAccess' && result.kind === 'saved' && live.current) showAddresses(result.group, addressChangesAtStart);
     await settle(group, result, sent, { secretError });
+  }
+
+  /** Closes the question before an Agent access save, with focus back on Save; `confirmed` also sends the save, if it would ask the same. */
+  function closeAsking(confirmed) {
+    const asked = asking;
+    setAsking(null);
+    requestFocus({ agentAccessSave: true });
+    const shown = groupsNow.current?.agentAccess;
+    if (confirmed && shown && isSameQuestion(agentAccessQuestion(shown), asked)) save('agentAccess', { confirmed: true });
   }
 
   /** Closes the question before turning email off, with focus back on Save; `confirmed` also sends the save. */
@@ -756,6 +859,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     busy.current[group] = true;
     patchGroup(group, { busy: true });
     const savedAtStart = savedCount.current[group];
+    const addressChangesAtStart = addressChanges.current;
     let outcome;
     try {
       outcome = await readSettings();
@@ -771,6 +875,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       const savedSince = savedCount.current[group] !== savedAtStart && groupsNow.current?.[group]?.version >= outcome.settings[group].version;
       if (!savedSince) patchGroup(group, groupFrom(group, outcome.settings[group]));
       setHostKind(outcome.settings.host);
+      showAddresses(outcome.settings.agentAccess, addressChangesAtStart);
       requestFocus({ group });
       return;
     }
@@ -821,6 +926,10 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
           onEdit={(field, value) => edit('maps', field, value)} onSave={() => save('maps')} onReload={() => reload('maps')}
           onRemove={() => { if (!busy.current.maps) setRemoving(true); }}
         />
+        <AgentAccessGroup
+          shown={groups.agentAccess} addresses={addresses} headingRef={groupHeadings.agentAccess} fieldRefs={fieldRefs} saveRef={agentAccessSaveButton}
+          onEdit={(field, value) => edit('agentAccess', field, value)} onSave={() => save('agentAccess')} onReload={() => reload('agentAccess')}
+        />
       </>
     );
   }
@@ -840,6 +949,15 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         <ConfirmDialog
           heading={TEXT.email.offHeading} text={groups?.email.stored.service === 'smtp' ? TEXT.email.smtp.offText : TEXT.email.offText} confirmLabel={TEXT.email.offConfirm} keepLabel={TEXT.email.offKeep}
           onConfirm={() => closeTurnOff(true)} onKeep={() => closeTurnOff(false)}
+        />
+      )}
+      {asking && (
+        <ConfirmDialog
+          heading={asking.off ? TEXT.agentAccess.offHeading : TEXT.agentAccess.lowerHeading(lifetimeWords(asking.to))}
+          text={asking.off ? TEXT.agentAccess.offText : TEXT.agentAccess.lowerText} secondText={asking.off && asking.lower ? TEXT.agentAccess.lowerText : null}
+          confirmLabel={asking.off ? TEXT.agentAccess.offConfirm : TEXT.agentAccess.lowerConfirm}
+          keepLabel={asking.off ? TEXT.agentAccess.offKeep : TEXT.agentAccess.lowerKeep(lifetimeWords(asking.from))}
+          onConfirm={() => closeAsking(true)} onKeep={() => closeAsking(false)}
         />
       )}
     </section>
@@ -1196,15 +1314,108 @@ function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, on
 }
 
 /**
- * The question before the map key is removed (D-9) or email is turned off (story 1.17, D-34): a native
- * modal dialog over the page, its heading naming it; Keep it, or Escape, closes it and nothing is sent;
- * the other button sends the change. Focus goes to Keep it as it opens.
+ * An address to give to an agent (story 1.19, D-20): read only, selecting itself on focus, with its own Copy, named by
+ * `label` too, and status. Drawn with its address as `key`: another address starts afresh, with no line.
  */
-function ConfirmDialog({ heading, text, confirmLabel, keepLabel, onConfirm, onKeep }) {
+function AgentAddress({ label, address }) {
+  const T = TEXT.agentAccess;
+  const id = useId();
+  const field = useRef(null);
+  // What became of the last Copy: 'idle', 'copied' or 'failed'.
+  const [state, setState] = useState('idle');
+  const press = useRef(0);
+
+  function copyFailed() {
+    setState('failed');
+    field.current?.focus();
+    field.current?.select();
+  }
+
+  async function copyAddress() {
+    const mine = ++press.current;
+    // Cleared first, so the next line is announced afresh; with no clipboard API the failure is set in the same handler, so it renders once.
+    setState('idle');
+    const pending = copyText(address);
+    if (pending === false) { copyFailed(); return; }
+    const copied = await pending;
+    // A result older than the last press, or one that comes after this address went, is dropped.
+    if (!field.current || mine !== press.current) return;
+    if (copied) setState('copied');
+    else copyFailed();
+  }
+
+  return (
+    <div className="settings-address">
+      <Field
+        id={id} label={label} className="settings-field" inputRef={field} type="text" readOnly value={address}
+        spellCheck={false} autoComplete="off" onFocus={(event) => event.target.select()}
+        // After a click WebKit would put the caret in as the mouse button is let go, which undoes that.
+        onMouseUp={(event) => event.preventDefault()}
+        // Nothing is entered here, so Enter does not submit the group's form.
+        onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
+      />
+      <div className="settings-inline">
+        <button type="button" className="ui-button ui-button-secondary users-button secondary" aria-label={`${T.copyAddress}: ${label}`} onClick={copyAddress}>{T.copyAddress}</button>
+        <p role="status" className={state === 'failed' ? 'settings-copy-status failed' : 'settings-copy-status'}>
+          {state === 'copied' ? T.copied : state === 'failed' ? T.copyFailed : ''}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** The Agent access group (story 1.19, build 11; UX S-39). `addresses` are the newest answer's, `{ apiAddress, mcpAddress }`. */
+function AgentAccessGroup({ shown, addresses, headingRef, fieldRefs, saveRef, onEdit, onSave, onReload }) {
+  const ids = { heading: useId(), choice: useId(), enabledHint: useId(), maxDays: useId(), maxDaysHint: useId(), maxDaysError: useId() };
+  const T = TEXT.agentAccess;
+  return (
+    <form className="settings-group" aria-labelledby={ids.heading} noValidate onSubmit={submitted(onSave)}>
+      <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.agentAccess}</h3>
+      <fieldset className="settings-choices" aria-describedby={ids.enabledHint}>
+        <legend>{T.enabledLabel}</legend>
+        <div className="settings-inline">
+          {[[true, T.on], [false, T.off]].map(([value, label]) => (
+            <label key={label} className="settings-choice">
+              <input
+                ref={value ? fieldRefs.enabled : undefined} className="ui-choice ui-focus-ring" type="radio" name={ids.choice}
+                checked={shown.fields.enabled === value} onChange={() => onEdit('enabled', value)}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+        <p id={ids.enabledHint} className="ui-field-hint settings-hint">{T.enabledHint}</p>
+      </fieldset>
+      <div className="ui-field settings-field">
+        <label htmlFor={ids.maxDays}>{T.maxDaysLabel}</label>
+        <p id={ids.maxDaysHint} className="ui-field-hint settings-hint">{T.maxDaysHint}</p>
+        {/* Marked required for assistive technology; the form's `noValidate` keeps the page's own check and message. */}
+        <input
+          ref={fieldRefs.maxDays} id={ids.maxDays} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.maxDays} autoComplete="off" required
+          aria-invalid={shown.errors.maxDays || undefined} aria-describedby={describedBy(ids.maxDaysHint, shown.errors.maxDays && ids.maxDaysError)}
+          onChange={(event) => onEdit('maxDays', event.target.value)}
+        />
+        <FieldError id={ids.maxDaysError} field="maxDays" shown={shown}/>
+      </div>
+      {addresses && <AgentAddress key={addresses.apiAddress} label={T.apiAddress} address={addresses.apiAddress}/>}
+      {addresses?.mcpAddress && <AgentAddress key={addresses.mcpAddress} label={T.mcpAddress} address={addresses.mcpAddress}/>}
+      <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload} saveRef={saveRef}/>
+    </form>
+  );
+}
+
+/**
+ * The question before the map key is removed (D-9), email is turned off (story 1.17, D-34), or agent access is turned
+ * off or its longest lifetime lowered (story 1.19, D-17; `secondText` a second paragraph, for both at once): a native
+ * modal dialog over the page, its heading naming it; the `keepLabel` button, or Escape, closes it and nothing is sent;
+ * the other button sends the change. Focus goes to the `keepLabel` button as it opens.
+ */
+function ConfirmDialog({ heading, text, secondText = null, confirmLabel, keepLabel, onConfirm, onKeep }) {
   const element = useRef(null);
   const keep = useRef(null);
   const headingId = useId();
   const textId = useId();
+  const secondTextId = useId();
   useLayoutEffect(() => {
     const dialog = element.current;
     try { dialog?.showModal(); } catch { dialog?.setAttribute('open', ''); }
@@ -1215,11 +1426,12 @@ function ConfirmDialog({ heading, text, confirmLabel, keepLabel, onConfirm, onKe
   }, []);
   return (
     <dialog
-      ref={element} className="settings-dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={textId}
+      ref={element} className="settings-dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={describedBy(textId, secondText && secondTextId)}
       onCancel={(event) => { event.preventDefault(); onKeep(); }}
     >
       <h3 id={headingId}>{heading}</h3>
       <p id={textId}>{text}</p>
+      {secondText && <p id={secondTextId}>{secondText}</p>}
       <div className="settings-dialog-actions">
         <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{confirmLabel}</button>
         <button ref={keep} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onKeep}>{keepLabel}</button>

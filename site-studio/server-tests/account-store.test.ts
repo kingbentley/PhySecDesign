@@ -717,6 +717,8 @@ describe("the account check for a password change (D-5, D-8)", () => {
       turn_on: "twoStepStart",
       turn_off: "twoStepTurnOff",
       fresh_codes: "twoStepRecoveryCodes",
+      // Story 1.19, build 3.
+      create_access_token: "accessTokenCreate",
     });
   });
 
@@ -1051,7 +1053,8 @@ describe("the account operations on the gate (story 1.8, spec 5; D-2, D-9)", () 
       changeName: ["accountName"],
       changePassword: ["accountPassword"],
       endOtherSessions: ["signOutOthers"],
-      accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
+      // Story 1.19, build 3: a new access token's check.
+      accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes", "accessTokenCreate"],
     });
     const name = "accepted-routes";
     const a = await seedUser(name);
@@ -1231,6 +1234,8 @@ describe("restore (standing rule 9)", () => {
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(operations).toEqual([
       "acceptInvitation",
+      // Story 1.19, build 3: the person's access tokens; installation records off the restore path.
+      "accessTokens",
       "accountCheck",
       "accountDetail",
       "accountProfile",
@@ -1241,6 +1246,8 @@ describe("restore (standing rule 9)", () => {
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.19, build 5: the first decision on an access token's request, which writes its last use.
+      "admitToken",
       // Story 1.17, spec 5: "Forgot password".
       "askPasswordReset",
       "cancelInvitation",
@@ -1252,6 +1259,8 @@ describe("restore (standing rule 9)", () => {
       "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
+      // Story 1.19, build 3: completing a new access token.
+      "createAccessToken",
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
@@ -1277,8 +1286,14 @@ describe("restore (standing rule 9)", () => {
       "requireAccountTwoStep",
       "resetAccountTwoStep",
       "resetLinkInfo",
+      // Story 1.19, build 3: ending an access token.
+      "revokeAccessToken",
+      // Story 1.19, build 4b: an administrator ending one.
+      "revokeAccountToken",
       "secondStep",
       "sessionInfo",
+      // Story 1.19, build 2: the agent-access save; settings are installation records off the restore path.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save; settings are installation records off the restore path (D-16).
       "settingsEmail",
       // Story 1.17, spec 2: the test message; its settings are installation records off the restore path (D-16).
@@ -1297,6 +1312,8 @@ describe("restore (standing rule 9)", () => {
       "signInAttempt",
       "startTwoStep",
       "status",
+      // Story 1.19, build 8: the draft-change test route's own operation, which only the test build has.
+      "testChange",
       "turnOffTwoStep",
       "twoStepState",
       "useResetLink",

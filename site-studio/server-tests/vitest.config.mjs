@@ -1,10 +1,12 @@
 // Server tests inside Cloudflare's runtime (workerd), through @cloudflare/vitest-plugin, using
 // the Cloudflare host configuration itself.
 //
-// Two projects (story 1.14, spec 6; D-17). "server" is every server test, with the acceptance seed
+// Three projects (story 1.14, spec 6; D-17). "server" is every server test, with the acceptance seed
 // route's constant `__SITE_STUDIO_ACTIVITY_SEED__` false, as in a production build, so every sweep
 // over the routes and the object's operations sees the production ones. "activity-seed" is the seed's
 // own test alone, with the constant true, as a build made with `SITE_STUDIO_ACTIVITY_SEED=1`.
+// "production-routes" (story 1.19, build 6) runs the walk over the served routes with access tokens once more,
+// with the test-only routes off, so that it sees the list a production build has.
 //
 // Email (story 1.17, spec 2; D-18): the "server" project starts a stand-in email service on this machine
 // (email-stand-in.mjs), and `EMAIL_STAND_IN` points every object at it, so no test reaches a real one.
@@ -60,11 +62,15 @@ const STAND_IN_SETUPS = ["./email-stand-in.mjs", "./smtp-stand-in.mjs"].map((fil
 /** The seed route's own server test (story 1.14, spec 6), run only with the seed's constant on. */
 const SEED_TEST = "server-tests/activity-seed.test.ts";
 
+/** The walk over the served routes (story 1.19, build 6), run with and without the test-only routes. */
+const ROUTE_WALK_TEST = "server-tests/token-routes.test.ts";
+
 export default defineConfig({
   root: fileURLToPath(new URL("..", import.meta.url)),
   define: {
     __SITE_STUDIO_RELEASE__: JSON.stringify(version),
-    // The access gate's test-only routes are on in the server tests only (shared/testRoutes.ts).
+    // The access gate's test-only routes are on in the server tests only (shared/testRoutes.ts), and off
+    // again in the "production-routes" project below.
     __SITE_STUDIO_TEST_ROUTES__: JSON.stringify(true),
     // The acceptance seed route is off here, as in a production build (shared/activitySeed.ts); only
     // the "activity-seed" project below turns it on.
@@ -77,6 +83,8 @@ export default defineConfig({
     }),
   ],
   test: {
+    // Says which list the walk must find, so that neither project can pass with the other's constant.
+    provide: { servedRoutes: "with test routes" },
     projects: [
       {
         extends: true,
@@ -86,6 +94,11 @@ export default defineConfig({
         extends: true,
         define: { __SITE_STUDIO_ACTIVITY_SEED__: JSON.stringify(true) },
         test: { name: "activity-seed", include: [SEED_TEST] },
+      },
+      {
+        extends: true,
+        define: { __SITE_STUDIO_TEST_ROUTES__: JSON.stringify(false) },
+        test: { name: "production-routes", include: [ROUTE_WALK_TEST], provide: { servedRoutes: "production" } },
       },
     ],
   },

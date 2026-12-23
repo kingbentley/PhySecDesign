@@ -47,6 +47,7 @@ const EMAIL_TAKEN = "Not saved: Another account already uses that email. Nothing
 const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Cancel it in Users first. Nothing was changed.";
 const SIGNED_OUT = "Signed out everywhere.";
 const SELF_SIGNED_OUT = "This is your account: this browser is signed out too.";
+const EMAIL_STEP = "Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.";
 const ADMIN_PROJECTS = "Projects: All projects, as an administrator.";
 const MEMBER_OF_NONE = "Member of: no project.";
 
@@ -475,7 +476,7 @@ test("Deactivate: the step says their records keep their name; confirming shows 
   await deactivateButton(page).click();
   const confirm = step(page, question);
   await expect(confirm).toContainText(
-    "They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
+    "They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
   );
   await expect(confirm).toContainText(RECORDS_KEEP_NAME);
   expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
@@ -609,12 +610,83 @@ test("Last administrator, after a change: when the Users read that follows a dea
   await expect(statusLine(page)).toHaveText("Deactivated.");
   await expect.poll(() => reads, { message: "the Users read again" }).toBe(2);
   // Oto is now deactivated, so not the last administrator; reactivated, Oto is an active
-  // administrator and the count of 1 disables both controls.
+  // administrator and the count of 1 disables both controls. Pressed once the read after Deactivate has finished.
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await reactivateButton(page).click();
   await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
   await expect(changeRole(page)).toHaveAttribute("aria-disabled", "true");
   await expect(deactivateButton(page)).toHaveAttribute("aria-disabled", "true");
   await expect(section(page, "Account")).toContainText(LAST_ADMINISTRATOR);
+});
+
+test("One Users read after a deactivation: with the person read again answering before it, Users is not asked for a second time (story 1.19, pull request 39 round 2; D-19)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("onereadadmin", testInfo), name: "Una Once", role: "administrator" });
+  const other = await accountThroughApi(playwright, origin, { email: emailFor("onereadother", testInfo), name: "Obi Other", role: "administrator" });
+  // The first Users read is the real one, every later one answers a count of 1. The second, asked for
+  // by the deactivation, is held until the person read after it is shown: until then the page's entry
+  // still says active, which is what deferred row R14 reads Users again for.
+  let reads = 0;
+  let releaseUsers;
+  const usersHeld = new Promise((resolve) => { releaseUsers = resolve; });
+  await page.route(usersReadMatcher, async (route) => {
+    reads += 1;
+    const mine = reads;
+    if (mine === 2) await usersHeld;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: mine === 1 ? body : { ...body, activeAdministrators: 1 } });
+  });
+  const firstUsers = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  await openDetail(page, origin, admin, other);
+  await (await firstUsers).finished();
+  const requests = watchAccountRequests(page);
+  await deactivateButton(page).click();
+  const personRead = page.waitForResponse((response) => detailReadMatcher(response.url()));
+  await step(page, "Deactivate Obi Other?").getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Deactivated.");
+  await personRead;
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  const heldUsers = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  releaseUsers();
+  await (await heldUsers).finished();
+  // Reactivated, Obi is an active administrator again: the controls turn disabled once the Users read
+  // that follows is applied, so by then every read the deactivation could cause has been sent.
+  await reactivateButton(page).click();
+  await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
+  await expect(deactivateButton(page)).toHaveAttribute("aria-disabled", "true");
+  expect(requests, "one Users read after each change").toEqual([
+    `POST ${DEACTIVATE_PATH}`, "GET /api/v1/accounts", `GET ${DETAIL_PATH}`, "POST /api/v1/accounts/reactivate", "GET /api/v1/accounts",
+  ]);
+});
+
+test("R14 after a change made here: with the person's role changed elsewhere before the read after a deactivation answers, Users is read once more (story 1.19, pull request 39 round 2; D-19)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("askagainadmin", testInfo), name: "Ana Again", role: "administrator" });
+  const other = await accountThroughApi(playwright, origin, { email: emailFor("askagainother", testInfo), name: "Ott Again", role: "administrator" });
+  const firstUsers = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  await openDetail(page, origin, admin, other);
+  await (await firstUsers).finished();
+  let releasePerson;
+  const personHeld = new Promise((resolve) => { releasePerson = resolve; });
+  await page.route(detailReadMatcher, async (route) => {
+    await personHeld;
+    await route.continue();
+  });
+  const requests = watchAccountRequests(page);
+  const usersReads = () => requests.filter((request) => request === "GET /api/v1/accounts").length;
+  await deactivateButton(page).click();
+  const usersRead = page.waitForResponse((response) => usersReadMatcher(response.url()));
+  await step(page, "Deactivate Ott Again?").getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Deactivated.");
+  await (await usersRead).finished();
+  expect(usersReads(), "the read the deactivation asked for").toBe(1);
+  // The Users read that just answered cannot know of this later change.
+  await asSecond(playwright, origin, (api) => api.setRole(other.email, "standard"));
+  releasePerson();
+  await expect(summary(page)).toContainText("Standard user");
+  await expect.poll(usersReads, { message: "Users read once more" }).toBe(2);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("R14: a person made administrator elsewhere, read in place while the Users read still says standard with activeAdministrators 1, has the Users read run again, so their controls are enabled (story 1.11, spec 5, deferred row R14; D-19)", async ({ page, playwright }, testInfo) => {
@@ -932,7 +1004,7 @@ test("Email: with the person signed in elsewhere, Change email asks first (focus
     await watchFocusOnAppear(page, "heading", question);
     await changeEmail(page).click();
     const confirm = step(page, question);
-    await expect(confirm).toContainText("Every session they have ends now, and from now on they sign in with the new email.");
+    await expect(confirm).toContainText(EMAIL_STEP);
     await expect(confirm).not.toContainText(SELF_SIGNED_OUT);
     expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
     await expectAccessible(page);
@@ -1043,6 +1115,7 @@ test("Deactivated email: a deactivated person's detail has Email and no Sessions
   const confirm = step(page, question);
   await expect(confirm).toContainText("When they are reactivated they sign in with the new email.");
   await expect(confirm).not.toContainText("Every session");
+  await expect(confirm, "nor of tokens").not.toContainText("access tokens");
   await expectAccessible(page);
   await confirm.getByRole("button", { name: "Change email", exact: true }).click();
   await expect(statusLine(page)).toHaveText("Email changed.");
@@ -1062,7 +1135,7 @@ test("Sign out: with the person signed in elsewhere, Sign out everywhere asks fi
     await watchFocusOnAppear(page, "heading", question);
     await signOutButton(page).click();
     const confirm = step(page, question);
-    await expect(confirm).toContainText("Every session they have ends now. Their password and two-step verification are unchanged.");
+    await expect(confirm).toContainText("Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.");
     await expect(confirm).not.toContainText(SELF_SIGNED_OUT);
     expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
     await expectAccessible(page);
@@ -1099,6 +1172,7 @@ test("Self: on one's own detail both steps add the self sentence; confirming Sig
   await emailField(page).fill(newEmail);
   await changeEmail(page).click();
   const emailStep = step(page, "Change Sel Self's email?");
+  await expect(emailStep).toContainText(EMAIL_STEP);
   await expect(emailStep).toContainText(SELF_SIGNED_OUT);
   await expectAccessible(page);
   await emailStep.getByRole("button", { name: "Cancel", exact: true }).click();

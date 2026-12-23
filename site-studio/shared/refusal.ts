@@ -1,6 +1,11 @@
 // Every refusal the server sends: a reason code, its HTTP status and its wording (AD-22).
 // A refusal never repeats a value the caller entered; at most it names the field.
 
+/** `token_expiry`'s message (story 1.19, its wording.md), with the installation's longest lifetime, which the handler gives it. */
+export function tokenExpiryMessage(maxDays: number): string {
+  return `Enter a whole number of days from 1 to ${maxDays}. No token was created.`;
+}
+
 export const REFUSALS = {
   invalid_input: { status: 400, message: "The request is not valid." },
   not_found: { status: 404, message: "There is nothing at this address." },
@@ -225,6 +230,49 @@ export const REFUSALS = {
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },
+  // Personal access tokens (story 1.19; its wording.md). Build 3: making one while agent access is off, with
+  // ten active, or for days the installation does not allow, in that order and before the password is counted;
+  // and revoking one the account does not have. The text of `token_expiry` here is for the highest maximum.
+  agent_access_off: { status: 403, message: "Agent access is off on this installation. An administrator can turn it on in Settings." },
+  token_limit: { status: 409, message: "You have 10 active tokens, the most allowed. Revoke one first. No token was created." },
+  token_expiry: { status: 400, message: tokenExpiryMessage(365) },
+  access_token_not_found: { status: 404, message: "There is no such access token." },
+  // Turning agent access on (build 5): the public address is `http:` on anything but a loopback host. Writes
+  // nothing; turning it off, and the lifetime while it is on, are never refused for this.
+  agent_access_needs_https: {
+    status: 409,
+    message: "Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed.",
+  },
+  // A request with an access token (build 5; D-7 gives their order). In its query string, on any server address;
+  // beside a session cookie; unknown, malformed, expired, revoked or of an account that is not active, all one
+  // refusal; on a route for people; and a read-only one on a change. `agent_access_off` above is asked first of
+  // what a token may do, and `two_step_setup_required`, `project_not_found` and `access_changed` apply to it too.
+  token_in_address: {
+    status: 400,
+    message: "An access token was sent in the address. Send it in the Authorization header only, and revoke this one: addresses may be kept in logs.",
+  },
+  session_and_token: { status: 400, message: "This request carries both a signed-in session and an access token. Send only one of them." },
+  token_not_accepted: { status: 401, message: "This access token is not accepted." },
+  needs_a_person: { status: 403, message: "This needs a person. Someone with the right access can do it in Site Survey Design." },
+  token_read_only: { status: 403, message: "This access token can only read. Nothing was changed." },
+  // The limits (build 7; D-7 steps 5 and 6, D-10): more than 300 requests a minute with one token, 600 with one person's
+  // tokens together, or a 21st token not accepted within a minute from one address. Carries its wait as `Retry-After`.
+  too_many_requests: { status: 429, message: "Too many requests with access tokens. Wait before trying again." },
+  // Operation identifiers (build 8; D-7 steps 11 and 14, D-13, D-14): the time in a token's `operationId` more than 5
+  // minutes ahead of the deciding clock, or more than 24 hours behind it; and one already used by this token, in the
+  // object that makes the change, for a different request. Each writes nothing.
+  operation_from_future: {
+    status: 400,
+    message: "Operation identifier from the future: the time in operationId is more than 5 minutes ahead of this server's clock. Nothing was changed.",
+  },
+  operation_expired: {
+    status: 400,
+    message: "Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied.",
+  },
+  operation_reused: {
+    status: 409,
+    message: "Operation identifier reused: this operationId was already used for a different request. Nothing was changed.",
+  },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {

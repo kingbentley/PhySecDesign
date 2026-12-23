@@ -32,5 +32,6 @@
     ]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectRoom", "Installation"] }],
-  "observability": { "enabled": true }
+  // The log keeps no query strings (story 1.19, D-12): someone may have sent an access token in one.
+  "observability": { "enabled": true, "redact_query_string": true }
 }

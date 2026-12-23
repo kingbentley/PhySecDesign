@@ -122,6 +122,8 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
       maps: { version: 1, googleMapsKey: null },
       // Story 1.17 (spec 1, D-11, D-19): the Email group, off at version 1 with no row.
       email: { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null },
+      // Story 1.19 (build 2, D-15, D-20): agent access, off with 365 days at version 1 with no row.
+      agentAccess: { version: 1, enabled: false, maxDays: 365, apiAddress: `${ORIGIN}/api/v1/`, mcpAddress: null },
       // Story 1.18 (spec 2, D-15): the host's kind, from the Cloudflare configuration.
       host: "cloudflare",
     });
@@ -155,6 +157,8 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
       signIn: { version: 5, sessionIdleMinutes: 90, invitationDays: 2, standardUsersCreate: true, requireTwoStep: false },
       maps: { version: 2, googleMapsKey: null },
       email: { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null },
+      // Story 1.19 (build 2, D-20): the addresses follow the stored public address.
+      agentAccess: { version: 1, enabled: false, maxDays: 365, apiAddress: "http://localhost:8787/api/v1/", mcpAddress: null },
       host: "cloudflare",
     });
     const values = await runInDurableObject(admin.installed.stub, (instance: Installation) => [

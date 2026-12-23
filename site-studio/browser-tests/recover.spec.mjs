@@ -32,7 +32,7 @@ const HINT = "24 letters and digits. Dashes and spaces do not matter.";
 const EMPTY = "Enter the administrator recovery code.";
 const SHAPE = "Enter all 24 letters and digits of the administrator recovery code.";
 const DONE_HEADING = "Password changed";
-const DONE = "Your password was changed, two-step verification was turned off and every session of this account has ended. Sign in with your new password.";
+const DONE = "Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password.";
 const NO_ANSWER_READ = "The installation did not answer. Check your connection and try again.";
 const NO_ANSWER_USE = "The installation did not answer, so your password may or may not have been changed. Try signing in with the new password; if that fails, run the recovery command again for a new code.";
 const MAY_HAVE_CHANGED = "Your password may already have been changed with this code. Try signing in with the new password.";
@@ -131,7 +131,7 @@ async function leadFor(page, account, expiresAt) {
     return `${part("day")} ${part("month")} ${part("year")}, ${part("hour")}:${part("minute")}`;
   }, expiresAt);
   expect(until).toMatch(/^([1-9]|[12][0-9]|3[01]) [A-Z][a-z]+ 20[0-9]{2}, [0-2][0-9]:[0-5][0-9]$/);
-  return `This code resets the password and two-step verification of ${account.name} (${account.email}) on ${account.installationName}. It works until ${until}.`;
+  return `This code resets the password and two-step verification of ${account.name} (${account.email}) on ${account.installationName}, and revokes the account's access tokens. It works until ${until}.`;
 }
 
 /**

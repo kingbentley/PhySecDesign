@@ -49,14 +49,14 @@ test("the page's texts are wording.md's, word for word", () => {
   assert.equal(m.checking, "Checking…");
   assert.equal(m.back, "Use a different code");
   assert.equal(m.doneHeading, "Password changed");
-  assert.equal(m.done, "Your password was changed, two-step verification was turned off and every session of this account has ended. Sign in with your new password.");
+  assert.equal(m.done, "Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password.");
   assert.equal(m.signIn, "Sign in");
   assert.equal(m.noAnswerRead, "The installation did not answer. Check your connection and try again.");
   assert.equal(m.noAnswerUse, "The installation did not answer, so your password may or may not have been changed. Try signing in with the new password; if that fails, run the recovery command again for a new code.");
   assert.equal(m.mayHaveChanged, "Your password may already have been changed with this code. Try signing in with the new password.");
   assert.equal(m.signedInElsewhere("Sam Other"), "This browser is still signed in as Sam Other. Sign out of that account first, then sign in with your new password.");
   assert.equal(m.stepTwoLead(ACCOUNT, "8 December 2026, 15:04"),
-    "This code resets the password and two-step verification of Robin Example (robin@harbourside.example) on Harbourside. It works until 8 December 2026, 15:04.");
+    "This code resets the password and two-step verification of Robin Example (robin@harbourside.example) on Harbourside, and revokes the account's access tokens. It works until 8 December 2026, 15:04.");
   assert.equal(m.busy, REFUSALS.signin_busy.message);
   assert.equal(m.updating, REFUSALS.updating.message);
   assert.equal(m.wait(90), WAIT("1 minute 30 seconds"));

@@ -61,6 +61,16 @@ const siteStudio :Workerd.Worker = (
     # Which kind of host this is (story 1.18, D-15): a plain word, not a secret. Only texts of the
     # Settings page's Email group depend on it.
     (name = "HOST_KIND", text = "selfhost"),
+    # The proxies in front of this server, if any (story 1.19, D-11): addresses or ranges separated by
+    # commas, for example "10.1.2.3/32" for the one proxy at 10.1.2.3 (/128 for an IPv6 address). Only
+    # from these is the client's address taken from the X-Forwarded-For header; for every other
+    # connection it is the connection's own. Sign-in limits, sessions and Activity use that address.
+    # Behind a proxy that is not listed, everyone is seen at the proxy's address and shares its sign-in
+    # limit. A listed proxy must add the address it sees, without a port, at the end of X-Forwarded-For.
+    # Every machine inside a range listed here can choose the address it is seen under, so list proxies
+    # only, never a whole private network. Do not delete this line, also when there is no proxy: without
+    # it the server believes a CF-Connecting-IP header, which anyone can send.
+    (name = "TRUSTED_PROXIES", text = ""),
   ],
   # The private mail server's setting, part 2: outgoing connections use the network named above.
   # >>> private mail server, part 2 of 2

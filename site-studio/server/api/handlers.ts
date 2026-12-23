@@ -1,11 +1,13 @@
 import type { z } from "zod";
 import { RELEASE } from "../../shared/release";
-import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
+import { refusalBody, tokenExpiryMessage, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
 import { ROUTES } from "../../shared/routes";
 import { isWellFormedInvitationSecret, passwordRules, type InvitationEmailReply } from "../../shared/invitation";
 import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
 import { type AdminRecoverySecret, isWellFormedAdminRecoveryCode, parseAdminRecoverySecret } from "../../shared/adminRecovery";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
+import type { AccessTokenEntry, AccessTokensReply } from "../../shared/accessTokens";
+import { accessTokenHash, newAccessToken } from "../auth/accessToken";
 import { markerCookieLine } from "../auth/marker";
 import {
   hashPassword,
@@ -35,6 +37,7 @@ import type {
   AccountCheckCounted,
   AccountCheckPurpose,
   FreshRecoveryCodesMade,
+  TokenExpiryRefused,
   TwoStepConfirmed,
   TwoStepStarted,
   TwoStepState,
@@ -53,8 +56,9 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
+import type { SettingsAgentAccessReply, SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
 import type { StoredSettings } from "../installation/settingsStore";
+import type { AccessTokenAnswered } from "../installation/tokenStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -65,7 +69,7 @@ import type {
   SignInCompletion,
 } from "../installation/signInStore";
 import { callObject, type ObjectCallResult } from "../objects/call";
-import { canonicalAddress, CLIENT_ADDRESS_HEADER, clientAddressKey, sessionPlace } from "./clientAddress";
+import { canonicalAddress, clientAddress, clientAddressKey, sessionPlace, type AddressEnv } from "./clientAddress";
 
 // One handler per declared route. The mapped type makes a declared route without a handler, or a
 // handler without a declaration, a type error.
@@ -84,7 +88,8 @@ export interface RequestContext {
   url: URL;
   /**
    * The request's cookies whose names have the session prefix, by name; empty unless the route gets
-   * the session cookie (`getsSessionCookie` in shared/routes.ts). The installation object uses the ones named with its identifier.
+   * the session cookie (`getsSessionCookie` in shared/routes.ts), and for a request with an access token
+   * (story 1.19). The installation object uses the ones named with its identifier.
    */
   cookies: Record<string, string>;
   /**
@@ -183,7 +188,7 @@ async function adminRecoveryMatched(code: string, password: string | null, env: 
   const { namespace, id } = installation(env);
   const presented = { fingerprint: secret.codeHash, email: secret.email, expiresAt: secret.expiresAt };
   const attempt = await callObject<AdminRecoveryAttemptCounted>(namespace, id, "adminRecoveryAttempt", {
-    address: clientAddressKey(context.request),
+    address: clientAddressKey(context.request, env),
     ...presented,
     matched,
     // Sent only when true, so the read, a good password and a wrong code send the input an object
@@ -212,22 +217,23 @@ export function deploymentKeyInput(env: Env): { deploymentKey?: string } {
 }
 
 /**
- * The address and place of a request, as a session records them (story 1.6, D-4): the canonical
- * `CF-Connecting-IP`, and the city and country from `request.cf` by the place rule (CA-17), each
- * null when absent or not valid. Self-hosted, workerd supplies no `request.cf`, so no place.
+ * The address and place of a request, as a session records them (story 1.6, D-4): the canonical form
+ * of the address `clientAddress` finds, and the city and country from `request.cf` by the place rule
+ * (CA-17), each null when absent or not valid. Self-hosted, workerd's `request.cf` holds the
+ * connection's address and no city or country, so no place.
  */
-export function requestPlace(request: Request): { address: string | null; city: string | null; country: string | null } {
+export function requestPlace(request: Request, env: AddressEnv): { address: string | null; city: string | null; country: string | null } {
   const cf = (request as { cf?: unknown }).cf;
   const fields = typeof cf === "object" && cf !== null ? (cf as { city?: unknown; country?: unknown }) : {};
-  return { address: canonicalAddress(request.headers.get(CLIENT_ADDRESS_HEADER)), ...sessionPlace(fields.city, fields.country) };
+  return { address: canonicalAddress(clientAddress(request, env)), ...sessionPlace(fields.city, fields.country) };
 }
 
 /**
  * The client of a request that makes a session (story 1.6, D-3, D-4): the device label made from
  * the `User-Agent` (the raw header is never passed on), and the request's address and place.
  */
-export function sessionClient(request: Request): { device: string | null; address: string | null; city: string | null; country: string | null } {
-  return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request) };
+export function sessionClient(request: Request, env: AddressEnv): { device: string | null; address: string | null; city: string | null; country: string | null } {
+  return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request, env) };
 }
 
 /** A member as a membership change answers it (story 1.8, D-10), copied field by field. */
@@ -250,10 +256,11 @@ function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
     twoStepRequiredEffective: account.twoStepRequiredEffective,
     lastSignedInAt: account.lastSignedInAt,
     projectCount: account.projectCount,
+    activeTokens: account.activeTokens,
   };
 }
 
-/** The detail entry (story 1.10, D-2; story 1.11, D-19), copied field by field: never a link's secret or hash. */
+/** The detail entry (story 1.10, D-2; story 1.11, D-19), copied field by field: never a link's secret or hash, or a token's hash. */
 function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
   return {
     ...usersReadEntryReply(read),
@@ -264,6 +271,9 @@ function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
       read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt, issuedBy: read.resetLink.issuedBy },
     // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone.
     requireTwoStepForEveryone: read.requireTwoStepForEveryone,
+    // Story 1.19 (build 4b): the person's access tokens, and whether agent access is on.
+    accessTokens: read.accessTokens.map(accessTokenEntryReply),
+    agentAccessEnabled: read.agentAccessEnabled,
   };
 }
 
@@ -309,7 +319,7 @@ type UseRecorded = { identifier: string; live: boolean };
  */
 function recordUse(env: Env, context: RequestContext): Promise<ObjectCallResult<UseRecorded>> {
   const { namespace, id } = installation(env);
-  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request) }, { idempotent: true });
+  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request, env) }, { idempotent: true });
 }
 
 /**
@@ -378,6 +388,17 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
   return pendingClearLines(env, context, discarded.value.identifier);
 }
 
+/** The refusal of days a new access token may not have, stating the maximum the object answered (story 1.19, D-2). */
+function tokenExpiryRefused({ maxDays }: TokenExpiryRefused): Refusal {
+  return { ok: false, status: REFUSALS.token_expiry.status, body: refusalBody("token_expiry", { message: tokenExpiryMessage(maxDays) }) };
+}
+
+/** A token as the list shows it, copied field by field: never its hash. */
+function accessTokenEntryReply(entry: AccessTokenEntry): AccessTokenEntry {
+  const { id, name, kind, reach, projects, createdAt, expiresAt, expiryLowered, lastUsedAt, state, reason } = entry;
+  return { id, name, kind, reach, projects, createdAt, expiresAt, expiryLowered, lastUsedAt, state, reason };
+}
+
 /**
  * The counted password check of a two-step account action (story 1.5, D-5): a full hash queue is
  * refused as busy before anything is counted; the installation object refuses before counting when
@@ -386,23 +407,27 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
  * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). The
  * router's gate input is passed unchanged for every caller (story 1.8, D-2, spec 5): the object's
  * gate decides the check for the calling route, and the password change's page binding (D-9) is in
- * that gate input. Never retried after a bare reset.
+ * that gate input. A new access token's check also takes its days, whose rules the object asks before
+ * counting (story 1.19, D-2). Never retried after a bare reset.
  */
 async function checkAccountPassword(
   env: Env,
   context: RequestContext,
   password: string,
   purpose: AccountCheckPurpose,
+  expiresInDays?: number,
 ): Promise<{ ok: true; ticket: string; outcome: "success" | "failure" } | Refusal> {
   if (!hashQueue.hasRoom()) return refused("signin_busy");
   const { namespace, id } = installation(env);
-  const check = await callObject<AccountCheckCounted>(namespace, id, "accountCheck", {
+  const check = await callObject<AccountCheckCounted | TokenExpiryRefused>(namespace, id, "accountCheck", {
     gate: context.gate,
-    address: clientAddressKey(context.request),
+    address: clientAddressKey(context.request, env),
     purpose,
+    ...(expiresInDays === undefined ? {} : { expiresInDays }),
     ...(purpose === "turn_on" || purpose === "fresh_codes" ? deploymentKeyInput(env) : {}),
   });
   if (!check.ok) return check;
+  if ("refused" in check.value) return tokenExpiryRefused(check.value);
   let correct: boolean;
   try {
     // The schema has already normalised the password to NFKC (story 1.2's D-9).
@@ -452,7 +477,7 @@ export const HANDLERS: RouteHandlers = {
     const fingerprint = await setupCodeFingerprint(configured);
     // The request's network address key: counted by the attempt, and recorded on set-up's activity
     // entry by the creation (story 1.14, spec 2b, D-5).
-    const address = clientAddressKey(context.request);
+    const address = clientAddressKey(context.request, env);
     const attempt = await callObject<SetupAttemptCounted>(namespace, id, "setupAttempt", {
       address,
       fingerprint,
@@ -537,7 +562,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     // The request's network address key: counted by the attempt, and recorded on the sign-in's
     // activity entry by the completion (story 1.14, D-5).
-    const address = clientAddressKey(context.request);
+    const address = clientAddressKey(context.request, env);
     const attempt = await callObject<SignInAttemptCounted>(namespace, id, "signInAttempt", {
       email: input.email,
       address,
@@ -564,7 +589,7 @@ export const HANDLERS: RouteHandlers = {
       ticket: attempt.value.ticket,
       outcome: correct ? "success" : "failure",
       // The new session's details (story 1.6, D-4), recorded only when a session is written.
-      client: sessionClient(context.request),
+      client: sessionClient(context.request, env),
       address,
     });
     if (!completed.ok) return { ...completed, cookies: await pendingClearLines(env, context, identifier) };
@@ -595,12 +620,12 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const result = await callObject<SignInCompleted>(namespace, id, "secondStep", {
       cookies: context.cookies,
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
       method: input.method,
       code: input.code,
       ...deploymentKeyInput(env),
       // The new session's details (story 1.6, D-4).
-      client: sessionClient(context.request),
+      client: sessionClient(context.request, env),
     });
     if (!result.ok) {
       const code = result.body.error.code;
@@ -739,9 +764,9 @@ export const HANDLERS: RouteHandlers = {
       passwordHash,
       cookies: context.cookies,
       // The new session's details (story 1.6, D-4).
-      client: sessionClient(context.request),
+      client: sessionClient(context.request, env),
       // The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5).
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;
@@ -794,7 +819,7 @@ export const HANDLERS: RouteHandlers = {
       secretHash,
       passwordHash,
       // The request's network address key for the use's activity entry (story 1.14, spec 3, D-5).
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
     });
     if (!usedLink.ok) return usedLink;
     return { ok: true, value: {} };
@@ -809,7 +834,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const asked = await callObject<Record<string, never>>(namespace, id, "askPasswordReset", {
       email: input.email,
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
       ...deploymentKeyInput(env),
     });
     if (!asked.ok) return asked;
@@ -859,7 +884,7 @@ export const HANDLERS: RouteHandlers = {
       expiresAt: secret.expiresAt,
       passwordHash,
       // The request's network address key for the use's activity entry (story 1.14, spec 2b, D-5).
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
     });
     if (!used.ok) return used;
     return { ok: true, value: {} };
@@ -986,6 +1011,46 @@ export const HANDLERS: RouteHandlers = {
     if (!ended.ok) return ended;
     const done = ended.value;
     return { ok: true, value: { sessionsEnded: done.sessionsEnded }, cookies: [sessionCookieLine(done.identifier, done.sessionToken)] };
+  },
+
+  // The person's access tokens (story 1.19, build 3; D-2, D-5, D-15, D-16). The list: read-only, so retried once
+  // after a bare reset; a GET, so no use is recorded.
+  async accessTokens(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const read = await callObject<AccessTokensReply>(namespace, id, "accessTokens", { gate: context.gate }, { idempotent: true });
+    if (!read.ok) return read;
+    const { accountId, enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens } = read.value;
+    return { ok: true, value: { accountId, enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens: tokens.map(accessTokenEntryReply) } };
+  },
+
+  // Making a token. The router has already checked the origin, the app's header and the input, and recorded the
+  // use. The counted check refuses what cannot be made before it counts; a wrong password completes the ticket as
+  // a failure; a right one is followed by the token, made here, whose hash alone goes to the object, which decides
+  // everything again. The token is in this reply and nowhere else. Never retried.
+  async accessTokenCreate(input, env, context) {
+    const checked = await checkAccountPassword(env, context, input.currentPassword, "create_access_token", input.expiresInDays);
+    if (!checked.ok) return checked;
+    const { namespace, id } = installation(env);
+    const complete = (completion: Record<string, unknown>) =>
+      callObject<AccessTokenAnswered | TokenExpiryRefused>(namespace, id, "createAccessToken", { gate: context.gate, ticket: checked.ticket, ...completion });
+    if (checked.outcome === "failure") {
+      const failed = await complete({ outcome: "failure" });
+      return failed.ok ? refused("account_password_wrong") : failed;
+    }
+    const token = newAccessToken();
+    const { name, kind, projects, expiresInDays } = input;
+    const made = await complete({ outcome: "success", hash: await accessTokenHash(token), name, kind, projects, expiresInDays });
+    if (!made.ok) return made;
+    if ("refused" in made.value) return tokenExpiryRefused(made.value);
+    return { ok: true, value: { token, entry: accessTokenEntryReply(made.value.entry) } };
+  },
+
+  // Ending one of the person's own tokens, also while agent access is off. An account change: never retried.
+  async accessTokenRevoke(input, env, context) {
+    const { namespace, id } = installation(env);
+    const ended = await callObject<AccessTokenAnswered>(namespace, id, "revokeAccessToken", { gate: context.gate, tokenId: input.tokenId });
+    if (!ended.ok) return ended;
+    return { ok: true, value: { entry: accessTokenEntryReply(ended.value.entry) } };
   },
 
   // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). Each
@@ -1325,6 +1390,15 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: accountDetailValue(changed.value) };
   },
 
+  // Ending a person's access token (story 1.19, build 4b), also while agent access is off: a write, never retried
+  // after a bare reset.
+  async accountTokenRevoke(input, env, context) {
+    const { namespace, id } = installation(env);
+    const ended = await callObject<AccessTokenAnswered>(namespace, id, "revokeAccountToken", { gate: context.gate, userId: input.userId, tokenId: input.tokenId });
+    if (!ended.ok) return ended;
+    return { ok: true, value: { entry: accessTokenEntryReply(ended.value.entry) } };
+  },
+
   // The activity log's read (story 1.14, D-8): read-only, so retried once after a bare reset; a GET,
   // so no use is recorded. The route checked the query string; the times go to the object as
   // milliseconds, and the object answers the entries and the cursor as the reply declares them.
@@ -1338,6 +1412,7 @@ export const HANDLERS: RouteHandlers = {
         gate: context.gate,
         person: input.person,
         group: input.group,
+        agents: input.agents,
         from: input.from === undefined ? undefined : Date.parse(input.from),
         to: input.to === undefined ? undefined : Date.parse(input.to),
         before: input.before,
@@ -1356,7 +1431,8 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const read = await callObject<StoredSettings>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
     if (!read.ok) return read;
-    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps, email: read.value.email, host: hostKind(env) } };
+    const { installation: installationGroup, signIn, maps, email, agentAccess } = read.value;
+    return { ok: true, value: { installation: installationGroup, signIn, maps, email, agentAccess, host: hostKind(env) } };
   },
 
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4): the router has already checked
@@ -1459,6 +1535,22 @@ export const HANDLERS: RouteHandlers = {
     if (!tested.ok) return tested;
     const { outcome, status, step, words, recipient, email } = tested.value;
     return { ok: true, value: { outcome, status, step, words, recipient, email } };
+  },
+
+  // The agent-access save (story 1.19, build 2; D-15, D-17): the router has already checked the origin, the
+  // app's header and the input, and recorded the use. The object's gate and the save's step decide the rest.
+  // A write: never retried after a bare reset.
+  async settingsAgentAccess(input, env, context) {
+    const { namespace, id } = installation(env);
+    const saved = await callObject<SettingsAgentAccessReply>(namespace, id, "settingsAgentAccess", {
+      gate: context.gate,
+      version: input.version,
+      enabled: input.enabled,
+      maxDays: input.maxDays,
+    });
+    if (!saved.ok) return saved;
+    const { agentAccess, changes, shortened, expired } = saved.value;
+    return { ok: true, value: { agentAccess, changes, shortened, expired } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

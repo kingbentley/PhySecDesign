@@ -348,6 +348,9 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     accountName: { accountId, name: "Renamed Person" },
     accountPassword: { accountId, currentPassword: GATE_PASSWORD, newPassword: runtimePassword() },
     signOutOthers: { accountId },
+    accessTokens: {},
+    accessTokenCreate: { accountId, name: "Sweep", kind: "read", projects: "all", expiresInDays: 1, currentPassword: GATE_PASSWORD },
+    accessTokenRevoke: { accountId, tokenId: crypto.randomUUID() },
     twoStepState: {},
     twoStepStart: { password: GATE_PASSWORD },
     twoStepConfirm: { setupId: randomCode().slice(0, 32), code },
@@ -374,6 +377,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     invitationCancel: { accountId, linkId },
     accountTwoStepReset: { accountId, userId },
     accountTwoStepRequire: { accountId, userId, required: true, version: 1 },
+    accountTokenRevoke: { accountId, userId, tokenId: crypto.randomUUID() },
     activity: {},
     settings: {},
     settingsInstallation: { accountId, version: 1, installationName: "Acme Security", publicAddress: ORIGIN },
@@ -381,6 +385,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     settingsMaps: { accountId, version: 1, googleMapsKey: null },
     settingsEmail: { accountId, version: 1, service: "off" },
     settingsEmailTest: { accountId, version: 1 },
+    settingsAgentAccess: { accountId, version: 1, enabled: true, maxDays: 30 },
     invitationEmail: { accountId, secret: "a".repeat(43) },
   };
 }

@@ -239,7 +239,7 @@ describe("the declarations, wording and referrer policy (D-10, D-11; wording.md)
       class: "public",
       appOriginOnly: true,
       summary:
-        "Sets a new password with an administrator recovery code, once: resets the account's two-step verification, ends every session of the account and clears its sign-in wait. Signs nobody in.",
+        "Sets a new password with an administrator recovery code, once: resets the account's two-step verification, ends every session of the account, revokes its access tokens and clears its sign-in wait. Signs nobody in.",
     });
     for (const route of [ROUTES.adminRecoveryRead, ROUTES.adminRecoveryUse]) {
       expect(isOriginChecked(route), route.id).toBe(true);

@@ -5,6 +5,8 @@ import { ROUTES } from "../shared/routes";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
+import { ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
+import { randomHex } from "../server/auth/session";
 import {
   completeSetup,
   GATE_PASSWORD,
@@ -50,6 +52,8 @@ interface Entry {
   twoStep: boolean;
   lastSignedInAt: string | null;
   projectCount: number;
+  /** Story 1.19 (build 4b), tested in access-tokens-administration.test.ts and, at the cap, here. */
+  activeTokens: number;
 }
 
 interface Invitation {
@@ -80,8 +84,8 @@ interface Detail extends Entry {
   projects: { id: string; name: string; role: "editor" | "viewer" }[];
 }
 
-// Story 1.16 (spec 1, D-3): `twoStepRequiredEffective` joins the entry.
-const ENTRY_KEYS = ["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "twoStepRequired", "twoStepRequiredEffective", "version"];
+// Story 1.16 (spec 1, D-3): `twoStepRequiredEffective` joins the entry. Story 1.19 (build 4b): `activeTokens`.
+const ENTRY_KEYS = ["active", "activeTokens", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "twoStepRequired", "twoStepRequiredEffective", "version"];
 
 /** The status and refusal code (and field) of a reply, or its status and body when it answered. */
 async function answer(response: Response): Promise<{ status: number; code?: string; field?: string; body?: unknown }> {
@@ -190,6 +194,7 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
       twoStepRequiredEffective: false,
       lastSignedInAt: null,
       projectCount: 0,
+      activeTokens: 0,
     });
 
     const before = Date.now();
@@ -265,6 +270,7 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
       twoStepRequiredEffective: false,
       lastSignedInAt: new Date(stored.last_signed_in_at!).toISOString(),
       projectCount: 0,
+      activeTokens: 0,
     });
   });
 
@@ -382,10 +388,11 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect((await entryOf(admin, admin.accountId))!.projectCount).toBe(0);
 
     const read = await answer(await detail(admin, mo.accountId));
-    // Story 1.11 (D-19): no reset link waits for Mo. Story 1.16 (spec 1, D-3): the setting, off.
+    // Story 1.11 (D-19): no reset link waits for Mo. Story 1.16 (spec 1, D-3): the setting, off. Story 1.19
+    // (build 4b): no access token, and agent access off.
     expect(read).toEqual({
       status: 200,
-      body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }], resetLink: null, requireTwoStepForEveryone: false },
+      body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }], resetLink: null, requireTwoStepForEveryone: false, accessTokens: [], agentAccessEnabled: false },
     });
   });
 
@@ -528,6 +535,46 @@ describe("the caps (story 1.10, D-4; deferred row A3)", { timeout: 600_000 }, ()
     ]);
   });
 
+  it("counts every kept account's active access tokens, the last one's too, and cuts accounts, never tokens (story 1.19, build 4b)", async () => {
+    const admin = await gateAdministrator("users-read:cap-tokens");
+    const { installed } = admin;
+    const idOf = (n: number) => `person-${String(n).padStart(4, "0")}`;
+    // With Dana, 2,001 accounts: person-1999 is the last kept, person-2000 cut off.
+    await seedRows(installed, Array.from({ length: USERS_READ_LIMIT }, (_, index) => ({ id: idOf(index + 1), email: `${idOf(index + 1)}@acme.test`, name: `Person ${idOf(index + 1)}` })));
+    const now = Date.now();
+    const day = 24 * 60 * 60 * 1000;
+    await runInDurableObject(installed.stub, (_instance, state) => {
+      const insert = (accountId: string, expiresAt: number, endedAt: number | null = null) =>
+        state.storage.sql.exec(
+          `INSERT INTO ${ACCESS_TOKENS_TABLE} (id, hash, account_id, name, kind, reach, created_at, expires_at, ended_at, ended_reason)
+           VALUES (?, ?, ?, 'Sweep', 'read', 'all', ?, ?, ?, ?)`,
+          crypto.randomUUID(),
+          endedAt === null ? randomHex(32) : null,
+          accountId,
+          now - 2 * day,
+          expiresAt,
+          endedAt,
+          endedAt === null ? null : "owner",
+        );
+      // Ten each for 201 people: more tokens than the cap has places.
+      for (let person = 1; person <= 201; person += 1) for (let token = 0; token < 10; token += 1) insert(idOf(person), now + day);
+      for (let token = 0; token < 3; token += 1) insert(idOf(1999), now + day);
+      insert(idOf(1999), now - day);
+      insert(idOf(1999), now + day, now - day);
+      insert(idOf(2000), now + day);
+      insert(idOf(2000), now + day);
+    });
+    const read = await usersRead(admin);
+    expect([read.accounts.length, read.accountsTruncated]).toEqual([USERS_READ_LIMIT, true]);
+    expect(read.accounts.at(-1)).toMatchObject({ id: idOf(1999), activeTokens: 3 });
+    const counts = new Map(read.accounts.map((entry) => [entry.id, entry.activeTokens]));
+    expect(counts.has(idOf(2000))).toBe(false);
+    expect([idOf(1), idOf(201), idOf(202), admin.accountId].map((id) => counts.get(id))).toEqual([10, 10, 0, 0]);
+    // The detail opens beyond the cap.
+    const beyond = await answer(await detail(admin, idOf(2000)));
+    expect(beyond).toMatchObject({ status: 200, body: { activeTokens: 2 } });
+  });
+
   it("keeps the first 2,000 live invitations by email and says when more exist; expired and cancelled ones take no place in the list", async () => {
     const admin = await gateAdministrator("users-read:cap-invitations");
     const { installed } = admin;
@@ -586,8 +633,9 @@ describe("the detail read (story 1.10, D-2)", { timeout: 300_000 }, () => {
     const read = await answer(await detail(admin, pia.accountId));
     expect(read.status).toBe(200);
     const body = read.body as Detail;
-    // Story 1.11 (D-19) adds the account's unused reset link, none here; story 1.16 (spec 1, D-3) the setting.
-    expect(Object.keys(body).sort()).toEqual([...ENTRY_KEYS, "projects", "requireTwoStepForEveryone", "resetLink"].sort());
+    // Story 1.11 (D-19) adds the account's unused reset link, none here; story 1.16 (spec 1, D-3) the setting;
+    // story 1.19 (build 4b) the access tokens and the agent-access setting.
+    expect(Object.keys(body).sort()).toEqual([...ENTRY_KEYS, "accessTokens", "agentAccessEnabled", "projects", "requireTwoStepForEveryone", "resetLink"].sort());
     expect((body as unknown as { resetLink: unknown }).resetLink).toBeNull();
     expect(body).toMatchObject({ id: pia.accountId, name: "Pia Projects", email: "pia@acme.test", role: "standard", active: true, version: 1, twoStep: false, projectCount: 4 });
     expect(body.lastSignedInAt).toBe((await entryOf(admin, pia.accountId))!.lastSignedInAt);
@@ -638,14 +686,16 @@ describe("who may read (story 1.10, supporting criterion 8)", { timeout: 300_000
     // Story 1.11 (D-11, D-19; wording.md's amended summaries): the link ids, the reset links and the detail's reset link;
     // spec 3 adds the two-step requirement to both. Story 1.16 (whole-story review, finding 9, ruled by the
     // product owner on 2026-12-16) adds the effective requirement, each invitation's and "required for everyone".
+    // Story 1.19 (build 14; approved by the product owner on 2026-12-22) adds the access tokens to both.
     expect(route!.summary).toBe(
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-        "the two-step requirement, whether it is required for everyone, and the account's unused password reset link.",
+        "the two-step requirement, whether it is required for everyone, the account's unused password reset link, and its access " +
+        "tokens (name, kind, projects, dates and state, never the token itself) with whether agent access is on.",
     );
     expect(ROUTES.accounts.summary).toBe(
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
         "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-        "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
+        "is on, its two-step requirement, its own and in effect, last sign-in, number of projects and number of active access tokens; each invitation's link identifier, email, name, role, expiry, inviter, " +
         "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer, if an administrator issued it, and expiry; how many active administrators " +
         "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     );

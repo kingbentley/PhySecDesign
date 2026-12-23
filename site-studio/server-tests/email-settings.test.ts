@@ -368,7 +368,7 @@ describe("the stored last failure, a save not repeated, and two at once", { time
     };
     const before = await readAll();
     expect(before.email.lastFailure).not.toBeNull();
-    expect(Object.keys(before.others).sort()).toEqual(["host", "installation", "maps", "signIn"]);
+    expect(Object.keys(before.others).sort()).toEqual(["agentAccess", "host", "installation", "maps", "signIn"]);
     for (const [what, stored] of [["an unknown outcome", JSON.stringify({ outcome: "bounced" })], ["not JSON", "refused 403"]] as const) {
       await exec(admin.installed, `UPDATE ${EMAIL_SETTINGS_TABLE} SET last_failure = ? WHERE id = 1`, stored);
       expect(await readAll(), what).toEqual({ email: { ...before.email, lastFailure: null }, others: before.others });

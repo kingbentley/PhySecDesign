@@ -12,6 +12,7 @@ import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
 import type { EmailStore } from "./emailStore";
+import type { TokenStore } from "./tokenStore";
 
 // Password reset links in the installation object (story 1.11, spec 1; D-1, D-2, D-10, D-22, D-24).
 // The table is created if absent under data format 1 (standing rule 8): a new table, so every
@@ -78,6 +79,9 @@ import type { EmailStore } from "./emailStore";
 //   nothing: it is read and compared inside one statement, and never stored, returned or passed on.
 // - The use of an emailed link writes no notice, so an earlier administrator's unread one is kept and
 //   still shown (D-9), and its activity entry names no issuer. All else is as for an administrator's.
+//
+// Story 1.19 (build 4; D-3): the use of a link, issued or emailed, also ends every access token of the account,
+// in its step and after its own entry, the link's holder acting. A refused use ends none.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -190,6 +194,8 @@ export class ResetLinkStore {
     private readonly signIn: SignInStore,
     private readonly activityLog: ActivityLog,
     private readonly email: EmailStore,
+    /** The token store's, called only when a link is used, so that store may be built after this one (story 1.19). */
+    private readonly endTokens: TokenStore["end"],
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -478,16 +484,18 @@ export class ResetLinkStore {
       // holder acting (not known to be the account's owner), the account as the link row names it, the
       // issuer's name stored at issue, or that the link was emailed, and the network address. A refusal
       // above wrote nothing; an append that throws rolls the whole use back.
+      const actor = { kind: "link_holder" } as const;
       this.activityLog.append(
         {
           kind: "password_reset",
-          actor: { kind: "link_holder" },
+          actor,
           subject: { id: link.accountId, name: link.name, email: link.email },
           networkAddress: parsed.address ?? UNKNOWN_ADDRESS,
           detail: link.issuerName === null ? { emailed: true } : { issuerName: link.issuerName },
         },
         decideAt,
       );
+      this.endTokens({ accountId: link.accountId }, "reset_link", actor, decideAt);
       this.prune(decideAt);
       return {};
     });

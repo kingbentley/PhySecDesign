@@ -54,8 +54,9 @@ Commands:
     npm run test:server       # server tests inside the Workers runtime
     npm run build             # dist/client (app), dist/worker (Worker bundle), dist/server and dist/.openai (Sites package)
     npm run test:sites        # the Sites package test, after a build
-    npm run smoke:selfhost    # after a build: runs dist/worker under workerd, restarts it, and checks the saved value
+    npm run smoke:selfhost    # after a build: runs dist/worker under workerd, lists the projects with an access token, restarts it, and checks the saved value
     npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
+    npm run smoke:selfhost-address    # after a build: the client's address under workerd, directly and through a proxy on this machine
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
 
 `npm run test:server`, `npm run test:browser` and `npm run smoke:selfhost-email` need `openssl`, to make certificates for each run: on the PATH, or on Windows the one that comes with Git.
@@ -75,6 +76,18 @@ Run self-hosted after a build (Linux in production, inside the Docker image of a
 An installation made before story 1.17 must be created again here too, for the same reason and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
 
 Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
+
+**Proxies in front of the server (`TRUSTED_PROXIES`).** The server counts failed sign-ins and access tokens that are not accepted by the client's network address, and shows that address in sessions and in Activity. It takes the address from the connection itself. Only when the connection comes from a proxy named in `TRUSTED_PROXIES`, a line in the `bindings` list of `deploy/selfhost/config.capnp`, does it take the address from the `X-Forwarded-For` header, to which the proxy must add the address it sees, at the end and without a port. As delivered the line names no proxy:
+
+    (name = "TRUSTED_PROXIES", text = ""),
+
+- **Naming a proxy.** Write addresses or ranges, separated by commas: `10.1.2.3/32` names the one proxy at 10.1.2.3, and an IPv6 address takes `/128`. Then restart `workerd`. Behind a proxy that is not named, everyone is seen at the proxy's address and shares its sign-in limit.
+- **Name proxies only, never a whole network.** Every machine inside a range named here can choose the address it is seen under, and so get around the limits counted by address.
+- **Keep the line, also when there is no proxy.** Without it the server believes a `CF-Connecting-IP` header, which anyone can send.
+- **`{"event":"trusted_proxies_missing"}` in the log of `workerd`** means that the server runs from a configuration without that line. Add the line above to the `bindings` list of `config.capnp`, with your proxies in it if you have any, and restart `workerd`.
+- **`{"event":"trusted_proxy_unreadable","entry":2}` in the same log** means that the second entry of the list could not be read and is ignored. Correct it and restart `workerd`.
+
+Both lines come once after a start, with the first request whose address the server looks up, such as a sign-in or a request with an access token, and not at the start itself.
 
 Both host configurations declare only the two SQLite Durable Object classes, `ProjectRoom` and `Installation`, and no D1, Workflows, Queues, cron triggers or KV; a server test checks this. Dependency versions are pinned exactly; continuous integration (`.github/workflows/test.yml`) installs from the lock file and runs every command above.
 
@@ -113,6 +126,58 @@ If the page says that the mail server could not be reached, look in the same log
 
 **On Cloudflare** an installation cannot use a mail server on a private network, one at Cloudflare's own addresses, or port 25, and the setting above does not exist. The reason for a failed secure connection is not shown there, not even in the log. A server whose certificate names another host shows as a connection that closed while the secure connection was being set up.
 
+## Access tokens
+
+An access token lets an AI agent or another program use the API for the person who made it (story 1.19).
+
+**Turning agent access on.** It is off in a new installation, and while it is off every access token is refused. An administrator turns it on in **Settings**, in the **Agent access** group: choose **On** under **Let people create access tokens for AI agents** and press **Save**. Turning it on needs a public address that starts with `https://`, or one on this machine, such as `http://127.0.0.1:8787`. The same group sets the longest lifetime of a token.
+
+**Making a token.** While agent access is on, a person makes a token in **My account**, under **Access tokens**, with **Create token**. They give it a name and choose what it may do: **Read only**, or **Read and draft**, which can also prepare changes in projects where they are an Editor. They choose **All of my projects**, which follows the projects they join and leave, or **Chosen projects**. An administrator's token also reaches only projects they are a member of. The token lasts 90 days unless they enter another number, or the longest lifetime set in **Settings** if that is shorter. Creating it needs their current password. The token is shown once and cannot be shown again, so copy it at once.
+
+**What ends a token.** A token ends when it expires, or when its owner revokes it in **My account** or an administrator does in the person's details under **Users**. All of a person's tokens are revoked when their account is deactivated, when a password reset link for it is used, and when an administrator recovery code for it is used. None of these can be undone; reactivating the account does not bring its tokens back. Lowering the longest lifetime in **Settings** shortens the tokens that would last longer, counted from when each was made, and ends those already past it. A person removed from a project loses it from their tokens' chosen projects for good. These leave tokens working: changing one's own password, signing out everywhere, and a change of email, role or two-step verification, though a token can never do more than its owner's role allows. Turning agent access off ends no token: all are refused until it is on again.
+
+**Sending a token.** A token goes in this header of each request, and nowhere else: not in the address, a cookie or the body.
+
+    Authorization: Bearer <token>
+
+**A sign-in proxy in front of the installation** must not send a bearer header of its own on to it. If it does, a page left open does not notice that its session has ended until it is reloaded.
+
+**Changing a draft.** A request that changes a draft with a token must carry the field `operationId` in its JSON body, so that a change sent twice is made once. No server address changes a draft yet; the first ones come with story 2.1. The identifier is the UTC time at which it was made, to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the agent's own choice:
+
+    2026-12-19T14:05:00Z.4fQ9c1xT
+
+Make a new one for each change, and send the same one again when no answer came. Its time may be at most 5 minutes ahead of the server's clock and at most 24 hours old. It must not contain `ssat_`, with which every token starts.
+
+**Limits.**
+
+- One token: 300 requests a minute. All tokens of one person together: 600 a minute.
+- One network address: 20 tokens that are not accepted in a minute. An IPv6 address is counted together with the rest of its /64 network. Valid tokens from that address keep working. On a self-hosted server behind a proxy this needs `TRUSTED_PROXIES`, under **Server build and hosts**.
+- One person: 10 active tokens.
+- One token: from 1 day to the longest lifetime set in **Settings**, which is at most 365 days.
+
+A minute is always the last 60 seconds. A request over one of the limits by the minute is refused with `too_many_requests`, and the `Retry-After` header says how many seconds to wait.
+
+**Refusals.** These are the refusals that matter for a token, by their code in `error.code` of the reply. A request with a token can also meet the server's general ones, such as `not_found` for an address that does not exist.
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `token_in_address` | 400 | A token was sent in the query string of the address. Revoke it, since addresses may be kept in logs. |
+| `https_required` | 403 | On Cloudflare: the address started with `http://`, so the token was sent unencrypted. Revoke it and use `https://`. |
+| `session_and_token` | 400 | The request carries a session cookie as well as a token. Send only the token. |
+| `agent_access_off` | 403 | Agent access is off on this installation. |
+| `token_not_accepted` | 401 | The token is unknown, expired or revoked, or its owner's account is deactivated. |
+| `too_many_requests` | 429 | One of the limits by the minute was reached. |
+| `two_step_setup_required` | 403 | The token's owner must set up two-step verification first. |
+| `needs_a_person` | 403 | Only a signed-in person can do this. |
+| `token_read_only` | 403 | The token can only read, and this is a change. |
+| `invalid_input` | 400 | The request is not in the declared form; `error.field` names the field, where there is one. |
+| `operation_from_future` | 400 | The time in `operationId` is more than 5 minutes ahead of the server's clock. |
+| `operation_expired` | 400 | The time in `operationId` is more than 24 hours old. An earlier request with the same `operationId` may have been applied. |
+| `project_not_found` | 404 | The project does not exist, the token does not reach it, or its owner is not a member of it. |
+| `access_changed` | 403 | The token's owner is only a Viewer in this project. |
+| `operation_reused` | 409 | This `operationId` was already used for a different request. |
+| `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
+
 ## The deployment key on Cloudflare
 
 Two-step verification (story 1.5) encrypts each person's authenticator secret with the installation's deployment key. On Cloudflare the key is the Worker secret `DEPLOYMENT_KEY`, and `npm run deploy:cloudflare` looks after it. Its unit tests use stand-ins for Wrangler. Spec 9 of story 1.5 then ran it on a real Cloudflare test account on 2026-11-24. That run showed:
@@ -146,7 +211,7 @@ If an administrator can no longer sign in (a lost password, or a lost phone and 
 - If you run the command again to cancel an earlier code (for example because someone else may have seen it), run it from a computer whose clock is not behind the clock of the computer that made the earlier code. The installation cannot tell the order in which codes were made, only their expiry times: a new code that expires no later than an earlier code still within its hour, used or not, is refused for good, and an unused earlier code keeps working until it is used or its hour ends. If the new code is refused this way, the page keeps saying the installation is still taking up a new code even after a few minutes: run the command again from a computer with a correct clock.
 - Wait about a minute before using it: until every copy of the Worker has the new code, the page may say no code is live, that the code is not correct, or that it is still taking up a new code.
 - If the page says the code is not correct right after you ran the command again, wait a minute and try the newest code again; do not run the command again, which would start the wait over.
-- Open the installation's address followed by `/recover` (`‹address›/recover`), enter the code, check the account it names, and choose a new password. Using the code sets the new password, turns the account's two-step verification off, ends every session of the account and clears its sign-in wait. It signs nobody in: sign in with the new password, and set up two-step verification again when offered.
+- Open the installation's address followed by `/recover` (`‹address›/recover`), enter the code, check the account it names, and choose a new password. Using the code sets the new password, turns the account's two-step verification off, ends every session of the account, revokes its access tokens and clears its sign-in wait. It signs nobody in: sign in with the new password, and set up two-step verification again when offered.
 - Only an active administrator can be recovered. If the email does not belong to one, the page says so after the code is entered: run the command again with an administrator's email address.
 - The secret may stay in the Worker after use: it holds only a used hash. To remove it, run `npx wrangler secret delete ADMIN_RECOVERY --name ‹worker›` from `site-studio/`. Like running the command again, removing it takes up to a minute to stop an unused code from working.
 - Run one recovery at a time for a Worker.

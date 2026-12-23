@@ -84,7 +84,7 @@ async function answer(response: Response): Promise<{ status: number; code?: stri
   return { status: response.status, code: (await refusalOf(response, [])).code };
 }
 
-/** The actors `admit` recorded for the change route, in memory on the installation object. */
+/** The actors of the changes the change route has made, in order, from its table (the test build alone has it). */
 function recordedActors(who: GateBrowser) {
   return runInDurableObject(who.installed.stub, (instance: Installation) => instance.testActors.map((actor) => ({ ...actor })));
 }
@@ -269,21 +269,21 @@ describe("the router's class check (story 1.8, D-2, D-7; criterion 10, deferred-
 
   it("refuses a change POST from another origin origin_refused, before its input is read", async () => {
     const { editor, p } = cast;
-    const calls = editor.installed.calls.get("admit") ?? 0;
+    const calls = editor.installed.calls.get("testChange") ?? 0;
     const response = await post(editor.installed.env, CHANGE_PATH, { projectId: p }, { cookies: editor.cookies, origin: "https://elsewhere.acme.test" });
     expect(await answer(response)).toEqual({ status: 403, code: "origin_refused" });
     const noHeader = await post(editor.installed.env, CHANGE_PATH, { projectId: p }, { cookies: editor.cookies, header: null });
     expect(await answer(noHeader)).toEqual({ status: 403, code: "origin_refused" });
-    expect(editor.installed.calls.get("admit") ?? 0).toBe(calls);
+    expect(editor.installed.calls.get("testChange") ?? 0).toBe(calls);
   });
 
   it("refuses a malformed project id invalid_input, naming the field, before the gate", async () => {
     const { editor } = cast;
-    const calls = editor.installed.calls.get("admit") ?? 0;
+    const calls = editor.installed.calls.get("testChange") ?? 0;
     const response = await change(editor, "not-a-project-id");
     expect(response.status).toBe(400);
     expect(await refusalOf(response, ["not-a-project-id"])).toMatchObject({ code: "invalid_input", field: "projectId" });
-    expect(editor.installed.calls.get("admit") ?? 0).toBe(calls);
+    expect(editor.installed.calls.get("testChange") ?? 0).toBe(calls);
   });
 });
 

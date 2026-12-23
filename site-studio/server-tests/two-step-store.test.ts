@@ -41,7 +41,7 @@ import { SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode, base32Encode, normaliseRecoveryCode, otpauthUri, TWO_STEP_SETUP_TTL_MS } from "../shared/twoStep";
 import { tableExists } from "./helpers";
 import { codesFor, distinctCodes, firstMomentWhere, wrongCodeAt } from "./totp-codes";
-import { newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
+import { accessTokenFixtures, newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
 
 // The installation object's two-step storage and account actions (story 1.5, spec 2): the I/O
 // matrix's rows for the state read, the counted account check and its ticket, starting, confirming,
@@ -1060,7 +1060,7 @@ describe("secrets in logs (standing rule 14)", () => {
 });
 
 describe("the installation object's operations (criterion 28, standing rule 9)", () => {
-  it("change the two-step tables only in accountCheck, startTwoStep, confirmTwoStep, turnOffTwoStep, renewRecoveryCodes, secondStep, endOtherSessions, changePassword and the bounded pruning", async () => {
+  it("change the two-step tables only in accountCheck, startTwoStep, confirmTwoStep, turnOffTwoStep, renewRecoveryCodes, secondStep, endOtherSessions, changePassword, createAccessToken and the bounded pruning", async () => {
     const name = "operations";
     const fingerprint = await setupCodeFingerprint("a-two-step-sweep-code");
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
@@ -1207,6 +1207,18 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           deploymentKey: sweepKey,
         }),
       ],
+      // Story 1.19, build 2: the agent-access save, changing both values.
+      [
+        "settingsAgentAccess",
+        async () => ({
+          gate: gateInputFor("settingsAgentAccess", sessionCookies(), { account: done!.account.id }),
+          version: 1,
+          enabled: true,
+          maxDays: 30,
+        }),
+      ],
+      // Story 1.19, build 3: the person's access tokens, with agent access on.
+      ...Object.entries(accessTokenFixtures(call, sessionCookies, () => done!.account.id)),
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key.
       [
         "settingsEmail",
@@ -1483,7 +1495,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
 
     // Each fixture's own preparation (a counted check, a second session) runs before the snapshot, so
     // an operation is listed for its own writes only: changePassword for consuming its ticket from
-    // account_password_tickets, endOtherSessions for deleting the account-check ticket made for it.
+    // account_password_tickets, createAccessToken likewise (story 1.19), endOtherSessions for deleting the account-check ticket made for it.
     const snapshot = async () => JSON.stringify(await Promise.all(TWO_STEP_TABLES.map((table) => rowsOf(name, table))));
     const changed: string[] = [];
     for (const [operation, fixture] of fixtures) {
@@ -1507,6 +1519,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       "changeAccountEmail",
       "changePassword",
       "confirmTwoStep",
+      "createAccessToken",
       "deactivateAccount",
       "endOtherSessions",
       "renewRecoveryCodes",

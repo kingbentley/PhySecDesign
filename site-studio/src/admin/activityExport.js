@@ -13,8 +13,9 @@
 //
 // An entry's Who, What and Detail come from `describeEntry`, and its marks from `marksOf` and
 // `ACTIVITY_MARK_LABELS`, in shared/activity.ts (D-10): the export never writes an entry's words
-// itself; the read's most and the not-known network address words come from there too (story
-// 1.14's whole-story review, #14). It imports nothing else, so `tests/` loads it under `node --test`.
+// itself. Via is the name of the access token an agent acted with, or empty (story 1.19, D-19). The
+// read's most and the not-known network address words come from there too (story 1.14's whole-story
+// review, #14). It imports nothing else, so `tests/` loads it under `node --test`.
 import { ACTIVITY_MARK_LABELS, ACTIVITY_READ_MAX, NETWORK_ADDRESS_NOT_KNOWN, UNKNOWN_NETWORK_ADDRESS, describeEntry, marksOf } from '../../shared/activity.ts';
 
 /** The entries an export asks for in each read (D-11): the read's most, from shared/activity.ts. */
@@ -68,7 +69,7 @@ function entryCells(entry) {
     utcTime(entry.at),
     utcTime(entry.lastAt),
     who,
-    entry.actor.via ?? '',
+    entry.actor.via?.tokenName ?? '',
     what,
     detail,
     named ? entry.accounts.map((account) => account.name).join('; ') : entry.subject?.name ?? '',

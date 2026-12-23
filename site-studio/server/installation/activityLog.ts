@@ -6,6 +6,7 @@ import {
   ACTIVITY_NAME_MAX,
   ACTIVITY_PROJECT_NAME_MAX,
   activityCursor,
+  activityVia,
   ACTOR_KINDS,
   FAILURE_ACCOUNTS_MAX,
   FAILURE_EVENTS,
@@ -48,7 +49,8 @@ import {
 //   is not a maximum per real minute (pull request 26, review rounds 2 and 3).
 // - `read` answers entries newest first by first time, then id, paged by a `‹at›.‹id›` cursor, with
 //   `limit + 1` rows asked so `next` is given only when an older entry exists (D-8). An entry whose
-//   kind or detail this version does not know is answered as kind `unknown`.
+//   kind or detail this version does not know is answered as kind `unknown`. One whose `via` this
+//   version cannot read is answered with none, and stays an agent's entry (story 1.19, D-19).
 // - Restore (D-16, standing rule 9, criterion 18): the log is an installation record, not project
 //   data, so a revision restore leaves `activity_log` and `activity_failure_accounts` unchanged. No
 //   revision restore exists yet; story 4.2 builds one and tests that the log is unchanged by it.
@@ -100,6 +102,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS ${ACTIVITY_LOG_TABLE}_actor ON ${ACTIVITY_LOG_TABLE} (actor_id, at, id)`,
   `CREATE INDEX IF NOT EXISTS ${ACTIVITY_LOG_TABLE}_subject ON ${ACTIVITY_LOG_TABLE} (subject_id, at, id)`,
   `CREATE INDEX IF NOT EXISTS ${ACTIVITY_LOG_TABLE}_group ON ${ACTIVITY_LOG_TABLE} (group_name, at, id)`,
+  // Story 1.19 (D-19): agents' entries alone, for the read's `agents` filter.
+  `CREATE INDEX IF NOT EXISTS ${ACTIVITY_LOG_TABLE}_agents ON ${ACTIVITY_LOG_TABLE} (at, id) WHERE actor_via IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS ${ACTIVITY_LOG_TABLE}_failure ON ${ACTIVITY_LOG_TABLE} (failure_key, at)`,
   `CREATE INDEX IF NOT EXISTS ${ACTIVITY_FAILURE_ACCOUNTS_TABLE}_account ON ${ACTIVITY_FAILURE_ACCOUNTS_TABLE} (account_id, entry_id)`,
   `CREATE INDEX IF NOT EXISTS ${ACTIVITY_FAILURE_ACCOUNTS_TABLE}_entry ON ${ACTIVITY_FAILURE_ACCOUNTS_TABLE} (entry_id)`,
@@ -116,7 +120,7 @@ const personInput = z.object({ id: idText, name: nameText, email: emailText }).s
  * Who acted (D-6): an account, with its name, email and `via` at the time; the host (the
  * administrator recovery code's issue); the holder of a reset link; the holder of an administrator
  * recovery code; a network address, which `append` accepts for NETWORK_ACTOR_KINDS alone (and which acts in
- * `recordFailure`'s entries).
+ * `recordFailure`'s entries); the installation itself, which it accepts for INSTALLATION_ACTOR_KINDS alone.
  */
 const actorInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("account"), id: idText, name: nameText, email: emailText, via: actorSchema.shape.via }).strict(),
@@ -124,10 +128,13 @@ const actorInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("link_holder") }).strict(),
   z.object({ kind: z.literal("code_holder") }).strict(),
   z.object({ kind: z.literal("network") }).strict(),
+  z.object({ kind: z.literal("installation") }).strict(),
 ]);
 
 /** The appended kinds nobody signed in makes: a person asked on the sign-in page (story 1.17, D-15). */
 const NETWORK_ACTOR_KINDS: readonly ActivityKind[] = ["reset_link_emailed", "email_limit_reached"];
+/** The appended kinds that happen by themselves: an access token's expiry (story 1.19, D-18). */
+const INSTALLATION_ACTOR_KINDS: readonly ActivityKind[] = ["token_expired"];
 
 /** An entry to append (D-1): the kind, the actor, the account and project acted on, the network address and the kind's detail. */
 const appendInput = z
@@ -151,10 +158,14 @@ export interface ActivityFailure<E extends FailureEvent = FailureEvent> {
   account: { id: string; name: string; email: string } | null;
 }
 
-/** The read's filters (D-8): the person, the group, and the first time's range in milliseconds (`from` inclusive, `to` exclusive). */
+/**
+ * The read's filters (D-8): the person, the group, agents' entries alone (story 1.19, D-19), and the
+ * first time's range in milliseconds (`from` inclusive, `to` exclusive).
+ */
 export interface ActivityFilters {
   person?: string;
   group?: ActivityGroupId;
+  agents?: true;
   from?: number;
   to?: number;
 }
@@ -261,6 +272,7 @@ export class ActivityLog {
     if (!parsed.success) throw refusedEntry(`its ${String(parsed.error.issues[0]?.path.join(".") || "shape")} is not allowed`);
     const value = parsed.data;
     if (value.actor.kind === "network" && (!NETWORK_ACTOR_KINDS.includes(value.kind) || !value.networkAddress)) throw refusedEntry("its actor is not allowed");
+    if (value.actor.kind === "installation" && !INSTALLATION_ACTOR_KINDS.includes(value.kind)) throw refusedEntry("its actor is not allowed");
     const detail = ACTIVITY_DETAILS[value.kind].safeParse(value.detail);
     if (!detail.success) throw refusedEntry(`its detail does not match its kind at ${String(detail.error.issues[0]?.path.join(".") || "the top")}`);
     const actor = value.actor;
@@ -473,6 +485,7 @@ export class ActivityLog {
         where.push(`${prefix}group_name = ?`);
         params.push(filters.group);
       }
+      if (filters.agents) where.push(`${prefix}actor_via IS NOT NULL`);
       if (filters.from !== undefined) {
         where.push(`${prefix}at >= ?`);
         params.push(filters.from);
@@ -570,7 +583,7 @@ function entryOf(row: LogRow, accounts: ActivityEntry["accounts"]): ActivityEntr
       id: row.actor_id,
       name: row.actor_name,
       email: row.actor_email,
-      via: row.actor_via,
+      via: knownVia(row.actor_via),
     },
     subject: row.subject_id !== null ? { id: row.subject_id, name: row.subject_name ?? "", email: row.subject_email ?? "" } : null,
     project: row.project_id !== null ? { id: row.project_id, name: row.project_name ?? "" } : null,
@@ -581,6 +594,16 @@ function entryOf(row: LogRow, accounts: ActivityEntry["accounts"]): ActivityEntr
   const detail = knownDetail(row.kind, row.detail);
   if (detail === null || base.actor.kind === UNKNOWN_ACTOR_KIND) return { ...base, kind: UNKNOWN_KIND, detail: null };
   return { ...base, kind: row.kind, detail } as unknown as ActivityEntry;
+}
+
+/** The stored `via` as the token's id and name, or null for none and for a text this version cannot read (story 1.19, D-19). */
+function knownVia(text: string | null): ActivityEntry["actor"]["via"] {
+  if (text === null) return null;
+  try {
+    return activityVia.safeParse(JSON.parse(text)).data ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** The stored detail parsed by its kind's schema, or null for a kind or detail this version does not know. */

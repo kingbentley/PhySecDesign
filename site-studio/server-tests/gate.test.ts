@@ -4,7 +4,7 @@ import { ROUTES } from "../shared/routes";
 import { TEST_ROUTES } from "../shared/testRoutes";
 import { callObject } from "../server/objects/call";
 import { INSTALLATION_NAME } from "../server/env";
-import { ADMIT_PRODUCTION_ROUTES, ADMIT_ROUTES, type Installation } from "../server/installation/Installation";
+import { ADMIT_PRODUCTION_ROUTES, ADMIT_ROUTES, TEST_CHANGE_ROUTES, type Installation } from "../server/installation/Installation";
 import type { Admitted, GateInput } from "../server/installation/gate";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
@@ -155,11 +155,11 @@ describe("the gate's object half: D-3's table (story 1.8, criterion 1)", { timeo
 
   it("answers the actor as the session's account, its name read at the deciding step, and via null (D-8, criterion 8)", async () => {
     const { admin, editor, p } = cast;
-    const before = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p }), ADMIT_ROUTES);
+    const before = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p }), TEST_CHANGE_ROUTES);
     expect(before).toMatchObject({ ok: true, admitted: { actor: { accountId: editor.accountId, name: "Eddie Editor", via: null } } });
     await runInDurableObject(admin.installed.stub, (_i, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET name = 'Eddie Renamed' WHERE id = ?`, editor.accountId));
     try {
-      const after = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p }), ADMIT_ROUTES);
+      const after = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p }), TEST_CHANGE_ROUTES);
       expect(after).toMatchObject({ ok: true, admitted: { actor: { accountId: editor.accountId, name: "Eddie Renamed", via: null } } });
       if (after.ok) expect(Object.keys(after.admitted.actor)).toEqual(["accountId", "name", "via"]);
     } finally {
@@ -313,9 +313,10 @@ describe("the admit operation (story 1.8, D-2; deferred-intake rows 1, 6 and 11)
       JSON.stringify([PROJECT_MEMBERS_TABLE, PROJECTS_TABLE, SESSIONS_TABLE, USERS_TABLE].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1, 2`).toArray())),
     );
 
-  it("accepts exactly the gate's test routes", () => {
-    expect([...ADMIT_ROUTES]).toEqual(["testProjectRead", "testProjectChange", "testPersonOnly"]);
-    for (const route of ADMIT_ROUTES) expect(TEST_ROUTES![route].class).not.toBe("public");
+  it("accepts exactly the gate's test routes but the draft change, which has an operation of its own (story 1.19, build 8)", () => {
+    expect([...ADMIT_ROUTES]).toEqual(["testProjectRead", "testPersonOnly"]);
+    expect([...TEST_CHANGE_ROUTES]).toEqual(["testProjectChange"]);
+    for (const route of [...ADMIT_ROUTES, ...TEST_CHANGE_ROUTES]) expect(TEST_ROUTES![route].class).not.toBe("public");
   });
 
   it("also accepts the use ping, a person-only production route, and no other production route (story 1.8, spec 5)", async () => {
@@ -342,8 +343,10 @@ describe("the admit operation (story 1.8, D-2; deferred-intake rows 1, 6 and 11)
     expect(admitted).toMatchObject({ ok: true, value: { membership: "viewer", membershipRow: "viewer", actor: { accountId: viewer.accountId, via: null } } });
     const asAdministrator = await callObject<Admitted>(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectRead", admin.cookies, { project: p }) });
     expect(asAdministrator).toMatchObject({ ok: true, value: { membership: "editor", membershipRow: null, seesAllProjects: true } });
-    const refused = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectChange", viewer.cookies, { project: p }) });
+    const refused = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testPersonOnly", viewer.cookies, { project: p, account: viewer.accountId }) });
     expect(refused).toMatchObject({ ok: false, status: 403, body: { error: { code: "access_changed" } } });
+    const change = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectChange", admin.cookies, { project: p }) });
+    expect(change, "the draft change is not admit's").toMatchObject({ ok: false, status: 500, body: { error: { code: "internal_error" } } });
     const missing = await callObject(admin.installed.env.INSTALLATION, id, "admit", {});
     expect(missing).toMatchObject({ ok: false, status: 500, body: { error: { code: "internal_error" } } });
     const production = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("project", admin.cookies, { project: p }) });

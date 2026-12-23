@@ -209,13 +209,13 @@ test.beforeEach(async ({ request }, testInfo) => {
   await completeSetupThroughApi(request, servers(testInfo)[0]);
 });
 
-test("Open, criterion 1: My account shows Profile (name and email), Password, Two-step verification and Where you're signed in, in that order (axe: each section)", async ({ page, playwright }, testInfo) => {
+test("Open, criterion 1: My account shows Profile (name and email), Password, Two-step verification, Where you're signed in and Access tokens, in that order (axe: each section)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "open", "Oona Open");
   await signIn(page, server.origin, account);
   await openMyAccount(page);
   const panel = dialog(page);
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Profile", "Password", "Two-step verification", "Where you're signed in"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Profile", "Password", "Two-step verification", "Where you're signed in", "Access tokens"]);
   const name = panel.getByLabel("Name", { exact: true });
   await expect(name).toHaveValue(account.name);
   await expect(name).toHaveAttribute("autocomplete", "name");
@@ -236,7 +236,7 @@ test("Open, criterion 1: My account shows Profile (name and email), Password, Tw
   for (const target of [panel.getByRole("button", { name: "Save name" }), panel.getByRole("button", { name: "Change password" })]) await expectTarget(target);
   await expect(panel.getByText("You are signed in only on this device.")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Sign out everywhere else" })).toHaveCount(0);
-  for (const section of ["account-profile", "account-password", "two-step-section", "account-sessions-section"]) {
+  for (const section of ["account-profile", "account-password", "two-step-section", "account-sessions-section", "access-tokens"]) {
     await expectAccessible(page, `[data-testid="${section}"]`);
   }
   await expectAccessible(page, ".my-account-panel");
@@ -725,7 +725,7 @@ test("Try again in the two-step section (review): after a two-step Cancel whose 
   const section = panel.getByTestId("two-step-section");
   await expect(section.getByTestId("two-step-load-failed")).toHaveText(LOAD_FAILED);
   // The other sections stay as last read.
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Profile", "Password", "Two-step verification", "Where you're signed in"]);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText(["Profile", "Password", "Two-step verification", "Where you're signed in", "Access tokens"]);
   await expect(section.getByRole("heading", { name: "Two-step verification" })).toBeFocused();
   await page.unroute(pathIs(STATE_PATH));
   await section.getByRole("button", { name: "Try again" }).click();

@@ -13,9 +13,10 @@
 //
 // Story 1.3: before the restart it signs in, and after it finds the same cookie still signed in
 // (V-11); it fails one sign-in for an email with no account before the restart and four after,
-// then finds the wait (V-17: these requests carry no address, so this is the email's count, D-11);
-// it signs out and finds the old cookie no longer signed in; and it runs the password probe in
-// deploy/probe/ under workerd against the committed fixture (D-6).
+// then finds the wait, which is the email's (V-17): every request here comes from one address, the
+// connection's own (story 1.19, D-11), whose failures are counted too, but its wait starts at the 20th
+// and an email's at the 5th; it signs out and finds the old cookie no longer signed in; and it runs
+// the password probe in deploy/probe/ under workerd against the committed fixture (D-6).
 //
 // Story 1.5 (D-16): workerd gets the deployment key from the DEPLOYMENT_KEY environment variable
 // (config.capnp's fromEnvironment binding). A key is generated for this run and given only in the
@@ -31,11 +32,17 @@
 // Story 1.6 (spec 4b): at the end of the first start it renames the administrator through
 // `POST /api/v1/account/name`; after the restart, once the status and set-up state are read and
 // before the session checks, `GET /api/v1/account` must
-// answer the changed name and list no place for any session (self-hosted, workerd supplies no
-// `request.cf`), and the name is then changed back for the checks that follow.
+// answer the changed name and list no place for any session (self-hosted, workerd's `request.cf`
+// holds the connection's address and no city or country), and the name is then changed back for the
+// checks that follow.
 //
 // Story 1.18 (spec 2, D-15): signed in on the first start, `GET /api/v1/settings` must answer the host's kind
 // as `selfhost`, the word config.capnp gives.
+//
+// Story 1.19 (build 14): signed in on the first start, it turns agent access on, makes one read-only
+// access token and lists the projects with it, with no cookie. The administrator is a member of no
+// project, so the list is empty. The token is held in memory and never printed, and workerd's output of
+// that start must not hold its random part. Agent access stays on: no later check needs it off.
 //
 // Waits: a code is accepted only for a step later than the last accepted one, so a code expected to
 // sign in may wait for the next 30-second step (nextCode prints how long). That can happen only for
@@ -146,6 +153,7 @@ async function main() {
       const cookies = await signIn(base);
       await expectSession(base, cookies, true);
       await expectHostKind(base, cookies);
+      const token = await useAccessToken(base, cookies);
       await failSignIn(base, 1);
       // Two-step verification (story 1.5, CAP-1, CAP-3, CAP-5, CAP-10).
       await expectKeyState(base, { fingerprint: "none", key: "present" });
@@ -159,10 +167,13 @@ async function main() {
       await expectTwoStepState(base, cookies, { enabled: true, availability: "available", recoveryCodesRemaining: 9 });
       // My account (story 1.6, spec 4b): a name change, read back after the restart.
       await changeName(base, cookies, ADMIN_NAME, RENAMED);
-      return { status, cookies, twoStep };
+      return { status, cookies, twoStep, token };
     });
     expectNoKeyEvents(first.output, "the first start");
+    // Its random part alone, which finds the whole token too.
+    if (first.output.includes(first.value.token.slice("ssat_".length))) fail("workerd's output of the first start held the access token's random part.");
     console.log(`first start: release ${first.value.status.release}, createdAt ${first.value.status.installation.createdAt}, set-up completed, signed in`);
+    console.log("first start: agent access turned on, the projects listed with a read-only access token and no cookie, the token not in workerd's output");
     console.log("first start: two-step verification turned on, signed in with a code, a recovery code accepted once and refused the second time");
     console.log("first start: the administrator renamed through My account's name route");
 
@@ -350,10 +361,15 @@ async function nextCode(secretText, accept) {
   }
 }
 
+/** A reply's refusal code when it is in the form of a code, else one fixed text: never another value of the reply. */
+function refusalCode(body) {
+  const code = body?.error?.code;
+  return typeof code === "string" && /^[a-z_]{1,40}$/.test(code) ? code : "(nothing in the form of a code)";
+}
+
 /** A refusal's status and code only: never a reply body that may hold a secret or a code. */
 async function refusalOf(response) {
-  const body = await response.json().catch(() => null);
-  return `${response.status} ${body?.error?.code ?? "(no refusal code)"}`;
+  return `${response.status} ${refusalCode(await response.json().catch(() => null))}`;
 }
 
 /** Reads the public key state (D-18) and compares it with the expected one. */
@@ -601,10 +617,59 @@ async function expectHostKind(base, cookies) {
 }
 
 /**
+ * What is wrong with the projects read made with an access token (story 1.19, build 14), or null when it is
+ * right: a 200 with exactly the declared fields, for an owner who is a member of no project, and a token,
+ * which may never create one. The text names the status and what is in the form of a code only.
+ */
+export function tokenReadProblem(status, body) {
+  if (status !== 200) return `answered ${status} ${refusalCode(body)}`;
+  const fields = body && typeof body === "object" ? Object.keys(body).sort().join() : "";
+  const valid = fields === "canCreate,projects" && body.canCreate === false && Array.isArray(body.projects) && body.projects.length === 0;
+  return valid ? null : "answered an invalid reply";
+}
+
+/**
+ * Turns agent access on, creates one read-only access token for the signed-in administrator and lists the
+ * projects with it alone (story 1.19, build 14). Answers the token, for the search of workerd's output;
+ * no failure holds it, or any other value of a reply but one in the form of a code.
+ */
+async function useAccessToken(base, cookies) {
+  const { accountId } = await expectAccount(base, cookies, ADMIN_NAME);
+  const settings = await get(base + "/api/v1/settings", { headers: { cookie: cookieHeader(cookies) } });
+  if (settings.status !== 200) fail(`GET /api/v1/settings answered ${await refusalOf(settings)}.`);
+  const agentAccess = (await settings.json().catch(() => null))?.agentAccess;
+  if (agentAccess?.enabled !== false) fail("Agent access is not off on a new installation.");
+  const turnedOn = await fetch(base + "/api/v1/settings/agent-access", {
+    method: "POST",
+    headers: fromApp(base, cookies),
+    body: JSON.stringify({ accountId, version: agentAccess.version, enabled: true, maxDays: agentAccess.maxDays }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (turnedOn.status !== 200) fail(`POST /api/v1/settings/agent-access answered ${await refusalOf(turnedOn)}.`);
+  await turnedOn.arrayBuffer();
+
+  const created = await fetch(base + "/api/v1/account/access-tokens", {
+    method: "POST",
+    headers: fromApp(base, cookies),
+    body: JSON.stringify({ accountId, name: "Smoke test agent", kind: "read", projects: "all", expiresInDays: 1, currentPassword: ADMIN_PASSWORD }),
+    signal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
+  });
+  if (created.status !== 200) fail(`POST /api/v1/account/access-tokens answered ${await refusalOf(created)}.`);
+  const token = (await created.json().catch(() => null))?.token;
+  // Checked before it goes into a header: a value fetch refuses there would be quoted in its error.
+  if (typeof token !== "string" || !/^ssat_[A-Za-z0-9_-]{43}$/.test(token)) fail("Creating an access token did not answer one of the declared form.");
+
+  const listed = await get(base + "/api/v1/projects", { headers: { authorization: `Bearer ${token}` } });
+  const problem = tokenReadProblem(listed.status, await listed.json().catch(() => null));
+  if (problem) fail(`GET /api/v1/projects with an access token ${problem}.`);
+  return token;
+}
+
+/**
  * What is wrong with an account read (story 1.6, spec 4b), or null when it is right: a 200 that
- * names the account `name` and lists at least one session, none with a place (self-hosted, workerd
- * supplies no `request.cf`). The text names the check that failed and the status only, never a
- * value from the reply.
+ * names the account `name` and lists at least one session, none with a place (self-hosted, workerd's
+ * `request.cf` holds no city or country). The text names the check that failed and the status only,
+ * never a value from the reply.
  */
 export function accountReadProblem(status, body, name) {
   if (status !== 200) return `answered ${status}`;

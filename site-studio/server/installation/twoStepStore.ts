@@ -11,6 +11,7 @@ import {
   TOTP_SECRET_BYTES,
   TWO_STEP_SETUP_TTL_MS,
 } from "../../shared/twoStep";
+import { accessTokenDaysField } from "../../shared/accessTokens";
 import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
 import { SIGNIN_TICKET_TTL_MS } from "../../shared/signin";
@@ -44,6 +45,9 @@ import type { ActivityLog } from "./activityLog";
 //   the same columns but no purpose. A table of its own, so `account_check_tickets` and the CHECK
 //   constraint every installation since story 1.5 has (`purpose IN (...)`) never change (finding 1).
 //   The account store (accountStore.ts) completes it through `consumePasswordTicket`.
+// - `account_access_token_tickets` (story 1.19, build 3, D-2): the same check for a new access token, in a
+//   table of its own for the same reason, with the password ticket's columns and the account's email the
+//   check was counted for. The token store (tokenStore.ts) completes it through `consumeAccessTokenTicket`.
 //
 // From story 1.8 (D-2; spec 5 for the check, spec 6 for the rest) every operation takes the gate
 // input the router built and is decided by the access gate for the routes it accepts, fixed where it
@@ -98,13 +102,19 @@ export const RECOVERY_CODES_TABLE = "recovery_codes";
 export const ACCOUNT_CHECK_TICKETS_TABLE = "account_check_tickets";
 /** A password change's counted check (story 1.6, D-5): `account_check_tickets`' columns without `purpose`. */
 export const ACCOUNT_PASSWORD_TICKETS_TABLE = "account_password_tickets";
+/** A new access token's counted check (story 1.19, D-2): the password ticket's columns, and the email it was counted for. */
+export const ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE = "account_access_token_tickets";
 export const TWO_STEP_TABLES = [
   TWO_STEP_TABLE,
   TWO_STEP_SETUPS_TABLE,
   RECOVERY_CODES_TABLE,
   ACCOUNT_CHECK_TICKETS_TABLE,
   ACCOUNT_PASSWORD_TICKETS_TABLE,
+  ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE,
 ] as const;
+
+/** The tables of counted account checks, each consumed, pruned and deleted with the others. */
+const CHECK_TICKET_TABLES = [ACCOUNT_CHECK_TICKETS_TABLE, ACCOUNT_PASSWORD_TICKETS_TABLE, ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE] as const;
 
 /** The most expired rows deleted from one table by one write. */
 export const TWO_STEP_PRUNE_BATCH = 20;
@@ -156,13 +166,25 @@ const SCHEMA = [
      expires_at INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS account_password_tickets_expires_at ON ${ACCOUNT_PASSWORD_TICKETS_TABLE} (expires_at)`,
+  `CREATE TABLE IF NOT EXISTS ${ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE} (
+     ticket TEXT PRIMARY KEY,
+     account_id TEXT NOT NULL,
+     session_hash TEXT NOT NULL,
+     email_key TEXT NOT NULL,
+     address_failure_id INTEGER,
+     marker_id TEXT,
+     hash_identity TEXT NOT NULL,
+     email TEXT NOT NULL,
+     expires_at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS account_access_token_tickets_expires_at ON ${ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE} (expires_at)`,
 ];
 
 const addressField = z.string().min(1).max(100);
 /** A ticket as an operation receives it: 64 hex digits. Shared with the password change (accountStore.ts). */
 export const ticketField = z.string().regex(/^[0-9a-f]{64}$/);
 const outcomeField = z.enum(["success", "failure"]);
-export const accountCheckPurposeField = z.enum(["turn_on", "turn_off", "fresh_codes", "change_password"]);
+export const accountCheckPurposeField = z.enum(["turn_on", "turn_off", "fresh_codes", "change_password", "create_access_token"]);
 export type AccountCheckPurpose = z.infer<typeof accountCheckPurposeField>;
 
 /** The purposes whose action encrypts or decrypts under the deployment key (story 1.6, D-5, finding 5: an explicit list). */
@@ -176,15 +198,19 @@ export const twoStepStateInput = z.object({ gate: gateField, deploymentKey: depl
  * An account check (story 1.5, D-5): from story 1.8 (spec 5) the gate input instead of the cookies.
  * The account the page shows (story 1.6, D-8) is no longer an input: it is the gate input's page
  * binding, which the gate compares for the password change's route (D-9).
+ * `expiresInDays` comes with a new access token's check and no other (story 1.19, D-2): its rules are asked
+ * before the password is counted.
  */
 export const accountCheckInput = z
   .object({
     gate: gateField,
     address: addressField,
     purpose: accountCheckPurposeField,
+    expiresInDays: accessTokenDaysField.optional(),
     deploymentKey: deploymentKeyField,
   })
-  .strict();
+  .strict()
+  .refine((input) => (input.purpose === "create_access_token") === (input.expiresInDays !== undefined), { path: ["expiresInDays"] });
 
 /**
  * The route each account check's purpose is made for (story 1.8, spec 5). The gate admits a check
@@ -196,6 +222,7 @@ export const ACCOUNT_CHECK_ROUTE_OF_PURPOSE = {
   turn_on: "twoStepStart",
   turn_off: "twoStepTurnOff",
   fresh_codes: "twoStepRecoveryCodes",
+  create_access_token: "accessTokenCreate",
 } as const satisfies Record<AccountCheckPurpose, RouteId>;
 // The completions take the gate input instead of the cookies (story 1.8, spec 6).
 export const startTwoStepInput = z
@@ -226,6 +253,21 @@ export interface AccountCheckCounted {
   ticket: string;
   passwordHash: PasswordHash;
 }
+
+/**
+ * Days a new access token may not have (story 1.19, D-2): an answer, not a refusal, because the message the
+ * person gets states the installation's longest lifetime and a refusal carries no text.
+ */
+export interface TokenExpiryRefused {
+  refused: "token_expiry";
+  maxDays: number;
+}
+
+/**
+ * The token store's rules for a new access token (story 1.19, D-2), for the account, the days and the time:
+ * throws a refusal, answers one for the days, or null. Synchronous and read-only.
+ */
+export type NewTokenRules = (accountId: string, expiresInDays: number, now: number) => TokenExpiryRefused | null;
 
 /** What a started set-up answers (D-10, D-12): the only reply that holds the secret. */
 export interface TwoStepStarted {
@@ -293,6 +335,11 @@ export interface PasswordTicketRow {
   hash_identity: string;
 }
 
+/** A consumed access-token ticket (story 1.19, D-2): the password ticket's bindings and the email the check was counted for. */
+export interface AccessTokenTicketRow extends PasswordTicketRow {
+  email: string;
+}
+
 interface TicketRow extends PasswordTicketRow {
   purpose: AccountCheckPurpose;
 }
@@ -342,6 +389,8 @@ export class TwoStepStore implements TwoStepAccess {
     private readonly keyGuard: KeyGuard,
     private readonly gate: Gate,
     private readonly activityLog: ActivityLog,
+    /** Called only when a check is decided, so the token store, which needs this one, may be built after it. */
+    private readonly newTokenRules: NewTokenRules,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -352,7 +401,7 @@ export class TwoStepStore implements TwoStepAccess {
 
   /** Deletes expired set-ups and tickets, at most TWO_STEP_PRUNE_BATCH per table, oldest first. */
   private prune(now: number): void {
-    for (const table of [TWO_STEP_SETUPS_TABLE, ACCOUNT_CHECK_TICKETS_TABLE, ACCOUNT_PASSWORD_TICKETS_TABLE]) {
+    for (const table of [TWO_STEP_SETUPS_TABLE, ...CHECK_TICKET_TABLES]) {
       this.sql.exec(
         `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`,
         now,
@@ -419,13 +468,12 @@ export class TwoStepStore implements TwoStepAccess {
   }
 
   /**
-   * Synchronous: deletes the account's account-check tickets and password-change tickets, all of
+   * Synchronous: deletes the account's account-check, password-change and access-token tickets, all of
    * them unused, since a completion consumes its ticket (story 1.6, D-7: "Sign out everywhere else";
    * spec 3: the password change, through the same helper).
    */
   deleteAccountChecks(accountId: string): void {
-    this.sql.exec(`DELETE FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE account_id = ?`, accountId);
-    this.sql.exec(`DELETE FROM ${ACCOUNT_PASSWORD_TICKETS_TABLE} WHERE account_id = ?`, accountId);
+    for (const table of CHECK_TICKET_TABLES) this.sql.exec(`DELETE FROM ${table} WHERE account_id = ?`, accountId);
   }
 
   /** Synchronous: deletes the account's unconfirmed set-up, for its deactivation (story 1.9, D-1). */
@@ -469,8 +517,8 @@ export class TwoStepStore implements TwoStepAccess {
 
   /**
    * Synchronous, inside an administrator's two-step reset step (story 1.11, D-13): deletes the
-   * account's `two_step` row, its unconfirmed set-up, every recovery code, its account-check and
-   * password-change tickets, and its pending second steps (a second step under way then answers
+   * account's `two_step` row, its unconfirmed set-up, every recovery code, its account-check,
+   * password-change and access-token tickets, and its pending second steps (a second step under way then answers
    * `second_step_expired`). Sessions, the password, markers and the requirement are left; the caller
    * sets the set-up offer.
    */
@@ -502,18 +550,20 @@ export class TwoStepStore implements TwoStepAccess {
 
   /**
    * Consumes a ticket from `table` in its own synchronous step, so it is gone whatever follows, and
-   * prunes in the same committed step, so a refused completion still prunes. A password-change
-   * ticket's table has no purpose column; its rows answer the purpose `change_password`.
+   * prunes in the same committed step, so a refused completion still prunes. Answers the columns every
+   * table has and `column`, the one of the ticket's own table.
    */
-  private consumeTicket(table: typeof ACCOUNT_CHECK_TICKETS_TABLE | typeof ACCOUNT_PASSWORD_TICKETS_TABLE, ticket: string, now: number): TicketRow | null {
-    const purpose = table === ACCOUNT_PASSWORD_TICKETS_TABLE ? "'change_password' AS purpose" : "purpose";
+  private consumeTicket(table: typeof ACCOUNT_CHECK_TICKETS_TABLE, ticket: string, now: number, column: "purpose"): TicketRow | null;
+  private consumeTicket(table: typeof ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE, ticket: string, now: number, column: "email"): AccessTokenTicketRow | null;
+  private consumeTicket(table: typeof ACCOUNT_PASSWORD_TICKETS_TABLE, ticket: string, now: number, column: null): PasswordTicketRow | null;
+  private consumeTicket(table: (typeof CHECK_TICKET_TABLES)[number], ticket: string, now: number, column: "purpose" | "email" | null): PasswordTicketRow | null {
     return this.storage.transactionSync(() => {
       this.prune(now);
       return (
         this.sql
-          .exec<TicketRow & Record<string, SqlStorageValue>>(
+          .exec<PasswordTicketRow & Record<string, SqlStorageValue>>(
             `DELETE FROM ${table} WHERE ticket = ? AND expires_at > ?
-             RETURNING account_id, session_hash, email_key, address_failure_id, marker_id, hash_identity, ${purpose}`,
+             RETURNING account_id, session_hash, email_key, address_failure_id, marker_id, hash_identity${column === null ? "" : `, ${column}`}`,
             ticket,
             now,
           )
@@ -529,16 +579,12 @@ export class TwoStepStore implements TwoStepAccess {
    * the last await and just before the deciding step.
    */
   consumePasswordTicket(ticket: string, now: number): PasswordTicketRow | null {
-    const row = this.consumeTicket(ACCOUNT_PASSWORD_TICKETS_TABLE, ticket, now);
-    if (!row) return null;
-    return {
-      account_id: row.account_id,
-      session_hash: row.session_hash,
-      email_key: row.email_key,
-      address_failure_id: row.address_failure_id,
-      marker_id: row.marker_id,
-      hash_identity: row.hash_identity,
-    };
+    return this.consumeTicket(ACCOUNT_PASSWORD_TICKETS_TABLE, ticket, now, null);
+  }
+
+  /** Consumes a new access token's ticket (story 1.19, D-2), as `consumePasswordTicket` does a password change's. */
+  consumeAccessTokenTicket(ticket: string, now: number): AccessTokenTicketRow | null {
+    return this.consumeTicket(ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE, ticket, now, "email");
   }
 
   /**
@@ -548,7 +594,7 @@ export class TwoStepStore implements TwoStepAccess {
    * `two_step_password_wrong` (integrity checks of the ticket, not access checks).
    */
   private checkedAccount(row: TicketRow | null, purpose: AccountCheckPurpose, outcome: "success" | "failure", admitted: Admitted): SessionAccountRow {
-    const tokenHash = admitted.session.tokenHash;
+    const tokenHash = this.gate.sessionOf(admitted).tokenHash;
     // The gate read the session's account in this step; a missing row is a fault, never a refusal.
     const account = this.accountRow(admitted.actor.accountId);
     if (!account) throw new OperationRefusal("internal_error");
@@ -617,7 +663,9 @@ export class TwoStepStore implements TwoStepAccess {
    * `deployment_key_missing` or `deployment_key_mismatch` (finding 14); then `signin_wait` while a
    * wait applies to the account's email, the browser's usable marker or the known address. A
    * password change (`change_password`, story 1.6, D-5) meets none of the two-step or key
-   * conditions; its ticket goes into `account_password_tickets`. The browser's marker counts only
+   * conditions; its ticket goes into `account_password_tickets`. Nor does a new access token
+   * (`create_access_token`, story 1.19, D-2), which meets the token store's rules instead, also before
+   * counting; its ticket goes into `account_access_token_tickets`. The browser's marker counts only
    * when it is at or above its account's floor, read in the deciding step (D-6).
    *
    * `now` is the request's time, for an early decision that fails before the cryptography, the reads
@@ -625,13 +673,23 @@ export class TwoStepStore implements TwoStepAccess {
    * step's decision (the one that binds), counting and ticket expiry use that reading (never earlier than `now`; story 1.6's D-15). It
    * defaults to `now`; the installation object passes the real clock. The same holds for the three
    * ticket completions (start, turn off, fresh codes) and the confirm below.
+   *
+   * Only an input with `expiresInDays`, so a new access token's, can be answered `TokenExpiryRefused`; a caller
+   * that passes on any purpose, as the installation object does, must allow for it.
    */
+  accountCheck(
+    input: z.output<typeof accountCheckInput> & { expiresInDays: number },
+    accepts: readonly string[],
+    now: number,
+    decidingClock?: () => number,
+  ): Promise<AccountCheckCounted | TokenExpiryRefused>;
+  accountCheck(input: z.output<typeof accountCheckInput>, accepts: readonly string[], now: number, decidingClock?: () => number): Promise<AccountCheckCounted>;
   async accountCheck(
     input: z.output<typeof accountCheckInput>,
     accepts: readonly string[],
     now: number,
     decidingClock: () => number = () => now,
-  ): Promise<AccountCheckCounted> {
+  ): Promise<AccountCheckCounted | TokenExpiryRefused> {
     // Cryptography and reads that need no deciding first. An early decision fails before the
     // cryptography; the one in the deciding step below binds (story 1.8, D-2).
     const caller = await this.gate.identify(input.gate);
@@ -641,7 +699,7 @@ export class TwoStepStore implements TwoStepAccess {
     const gate = caller.gate;
     if (gate === null || ACCOUNT_CHECK_ROUTE_OF_PURPOSE[input.purpose] !== gate.route) throw new OperationRefusal("internal_error");
     const early = this.gate.decide(caller, now, accepts);
-    const tokenHash = early.session.tokenHash;
+    const tokenHash = this.gate.sessionOf(early).tokenHash;
     const before = this.accountRow(early.actor.accountId);
     if (!before) throw new OperationRefusal("internal_error");
     // The key's status only for the actions that use the key (an explicit list, story 1.6, D-5).
@@ -670,11 +728,31 @@ export class TwoStepStore implements TwoStepAccess {
         const refusal = keyRefusal(status);
         if (refusal) throw refusal;
       }
+      if (input.purpose === "create_access_token") {
+        // The input's schema gives this purpose its days, so a check without them is a wiring fault.
+        if (input.expiresInDays === undefined) throw new OperationRefusal("internal_error");
+        const refusal = this.newTokenRules(account.id, input.expiresInDays, decideAt);
+        if (refusal) return refusal;
+      }
 
       // The marker's floor is read here, in the deciding step (story 1.6, D-6).
       const markerId = marker && marker.accountId === account.id && this.signIn.markerAboveFloor(marker) ? marker.markerId : null;
       const counted = this.signIn.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
-      if (input.purpose === "change_password") {
+      if (input.purpose === "create_access_token") {
+        this.sql.exec(
+          `INSERT INTO ${ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
+             hash_identity, email, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ticket,
+          account.id,
+          tokenHash,
+          emailKey,
+          counted.addressFailureId,
+          counted.usableMarker,
+          hashIdentity(account),
+          account.email,
+          decideAt + ACCOUNT_CHECK_TTL_MS,
+        );
+      } else if (input.purpose === "change_password") {
         this.sql.exec(
           `INSERT INTO ${ACCOUNT_PASSWORD_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
              hash_identity, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -744,7 +822,7 @@ export class TwoStepStore implements TwoStepAccess {
 
     // One reading of the clock, after the cryptography, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt, "purpose");
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, then the ticket's integrity checks.
       const account = this.checkedAccount(row, "turn_on", input.outcome, this.gate.decide(caller, decideAt, accepts));
@@ -817,7 +895,8 @@ export class TwoStepStore implements TwoStepAccess {
     const decided = this.storage.transactionSync(() => {
       this.prune(decideAt);
       // The gate's decision that binds: a session ended during the cryptography is refused here.
-      const { actor, session } = this.gate.decide(caller, decideAt, accepts);
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      const { actor } = admitted;
       const account = this.accountRow(actor.accountId);
       // An integrity check: the account is the one whose set-up was decrypted.
       if (!account || account.id !== before.id) throw new OperationRefusal("not_signed_in");
@@ -850,7 +929,7 @@ export class TwoStepStore implements TwoStepAccess {
       if (!owed) return { accountId: account.id, floor, sessionToken: null };
       // Story 1.16 (D-19): completing owed set-up ends every other session of the account and gives this
       // one a new token: each was opened with a password alone, and so was any copy of this one's cookie.
-      const ended = this.signIn.endOthersAndRotate(account.id, session.tokenHash, fresh.tokenHash, decideAt);
+      const ended = this.signIn.endOthersAndRotate(account.id, this.gate.sessionOf(admitted).tokenHash, fresh.tokenHash, decideAt);
       // Logged only when a live session ended: the person did not ask to sign out elsewhere (D-19, 2026-12-16).
       if (ended > 0) {
         this.activityLog.append(
@@ -893,7 +972,7 @@ export class TwoStepStore implements TwoStepAccess {
     const early = this.earlyAdmitted(caller, decideAt, accepts);
     // Story 1.11 (D-18): a required account's turn-off is refused before its ticket is consumed.
     if (early && this.isRequired(early.actor.accountId)) throw new OperationRefusal("two_step_required");
-    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt, "purpose");
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, the requirement as read now, then the ticket's integrity checks.
       const admitted = this.gate.decide(caller, decideAt, accepts);
@@ -941,7 +1020,7 @@ export class TwoStepStore implements TwoStepAccess {
     // One reading of the clock, after the cryptography, for the ticket's consumption and the
     // deciding step (D-15). The code was matched at `now`.
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt, "purpose");
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, then the ticket's integrity checks.
       const admitted = this.gate.decide(caller, decideAt, accepts);
