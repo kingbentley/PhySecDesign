@@ -212,3 +212,19 @@ Round 1, 2026-12-22, on the diff from `5726ac8`. B: Blind Hunter; E: Edge Case H
 | E3 | An IPv6 address is counted by its /64 | low | patch | Real: `addressKey`. |
 | E4 | `outgoing-requests` can meet the same vanishing file under `deploy/selfhost/` while a smoke test runs beside it | low | deferred | Real by reading, not seen; the item named `.local/` only. Entry (c) in `evidence.md`. |
 | E7 | The Intent's "changes no code" is not true of the diff | false | none | The later dated sections add the code; the build record says so. |
+
+## The orchestrator's verdicts (2026-12-22)
+
+Checked: the report, the whole diff of `5a91ad1` in `site-studio/` outside the test files, and the second commit `973a5bc`; no string in the form of a token or a hash in the diff. Merged into `story/1.19` as `bb0e919`, the tree the same as the build's. No check was run again on the merged tree, which is the tree the session tested but for two documents.
+
+- **The second commit, `973a5bc`.** The product owner typed "Approve the texts" in the building session, read in its transcript; the session took it to cover question 1 only, the README's texts already written. Accepted so. Questions 2 to 4 stay open with the product owner.
+- **The seven route summaries.** Read against the texts of `wording.md`; the session reports each checked against its handler and store twice. Accepted.
+- **The smoke test, `outgoing-requests`, the reset page's sentence, the comments.** Read; accepted. The helper `refusalCode` and the two tests outside the spec's list are in keeping with it.
+- **The server run (exit 1) and the browser run (exit 1).** Accepted as evidence with what the report says: the three email files passed alone (117 of 117); `recover` failed by its code's age in a 2.4-hour run and passed alone; every test that did not run was run afterwards. CI decides for the whole suite.
+- **The emptied Email field of the invite panel (entry d).** Not explained, passed 11 of 11 afterwards. To `deferred-work.md` as proposed, and named to the whole-story review to look at `InvitePanel.jsx`.
+- **Question 5, the 500 before set-up.** Ruled (Claude, accepted on the product owner's instruction, 2026-12-22): fixed with the whole-story review's fixes, with one server test; row 24 of `evidence.md` then loses its exception.
+- **Question 6, the style capture's states 21, 41 and 42.** Ruled the same way: left to the next story that uses that file; entry (b) to `deferred-work.md`.
+- **Entries (a) to (d), the closing lines, the replacements for dated lines 4 and 5, and the text for `accepted-limits.md`.** Taken as written in `evidence.md`; entered when the story's records are written at its end. Dated line 9 (the architecture's text) goes to `bmad-correct-course` with the other planning corrections.
+- **E4** (`outgoing-requests` beside a smoke test): deferred as entry (c). **B5, B7** rejected and **B15, E7** false: agreed.
+- **The review's fixes were read by the building session only.** The whole-story review reads them.
+- **Not run or not shown**, as the report lists: the whole browser suite, `smoke:selfhost-email`, `test:sites`, Linux and CI, real Safari, a phone, a screen reader.
