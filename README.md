@@ -7,7 +7,7 @@ Physical security planning workspace containing the Site Survey Design proof of 
 - [`site-studio/`](site-studio/README.md): the React/Vite prototype, with geographic site-plan overlays, equipment placement, camera coverage, cable routing, and local project storage.
 - [`design-mockups/`](design-mockups/): visual design mockups.
 - [`design-references/`](design-references/README.md): links to external product references.
-- [`_bmad-output/planning-artifacts/`](_bmad-output/planning-artifacts/): product planning documents.
+- [`_bmad-output/program-physecdesign/`](_bmad-output/program-physecdesign/): product planning documents and the ticket tree.
 - [`AGENTS.md`](AGENTS.md): workspace instructions for coding agents.
 
 ## Run Site Survey Design

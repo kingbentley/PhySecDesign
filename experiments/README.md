@@ -1,6 +1,6 @@
 # Architecture experiments
 
-Run on 2026-11-18 and 2026-11-19 to test decisions in the [architecture](../_bmad-output/planning-artifacts/architecture/architecture-PhySecDesign-2026-11-18/architecture.md) before any story is built. Each folder holds the throwaway code that produced its result. Nothing here is part of the application.
+Run on 2026-11-18 and 2026-11-19 to test decisions in the [architecture](../_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md) before any story is built. Each folder holds the throwaway code that produced its result. Nothing here is part of the application.
 
 **Read the limits first.** These ran in a cloud container (Intel Xeon 2.30 GHz, 4 cores, Node 22.23.5, headless Chromium), not on the reference laptop or real phones, and on synthetic test data. They show whether something is comfortably possible, clearly not, or too close to call. They are not acceptance results.
 

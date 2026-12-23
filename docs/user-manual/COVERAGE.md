@@ -4,7 +4,7 @@ Written against `develop` at commit `2eb16e5` ("Mark story 1.18 done"), 21 Decem
 
 ## Finished stories
 
-Every story marked `done` in `sprint-status.yaml` at that commit.
+Every story marked `done` in `sprint-status.yaml` at that commit. Since 2026-12-23 a story's status is in the ticket tree, `_bmad-output/program-physecdesign/tickets/`.
 
 | Story | What a reader can do | Chapter |
 | --- | --- | --- |
