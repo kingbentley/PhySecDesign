@@ -59,3 +59,17 @@ One pass, the route's only layer (blind hunter), on Opus 5.6 at high effort. The
 - 12 `used()` is not checked everywhere: low, rejected. The route can no longer be lost, and those tests look for what the answer causes.
 - 13 Nothing stops `{ times: 1 }` coming back: low, rejected. It would need a check of its own; the reason stands in `route-once.mjs`.
 - 14 The server test's helper is like `linesOf`, and its storage stand-in has no `deleteAlarm`: low, rejected. `linesOf` gives no result back, and a due time always exists in those tests, so nothing is deleted.
+
+## The orchestrator's verdicts (2026-12-23)
+
+Checked by reading the session's report and the whole diff of the product, the two new test helpers and the server; a scan for token-shaped text found none. No check was run again: the merged tree is the tree the session tested.
+
+- The lost test route, the token out of test reports, `settingTokenJob`, the four required fields, the two colours in `settings.css` and the 13 Codacy issues: accepted as fixed.
+- The three findings on literal sizes and layers, and the rest of `settings.css`: accepted as not changed, for the reasons given (story 1.20's ruling D-5 and story 1.21's class map).
+- The 23 Codacy issues left: accepted as false, for the reasons listed. No suppression and no setting was added.
+- Question 1, the other fields that may not be empty: not in this pull request. Deferred as one accessibility item over all forms, to be entered in `deferred-work.md` when the story is closed. (Claude, accepted on the product owner's instruction, 2026-12-23.)
+- Question 2, the email job's wake-up after a stored change: older than this story and found by reading only. Deferred, to be entered in `deferred-work.md` when the story is closed, with the same fix as `settingTokenJob`. (Claude, accepted on the product owner's instruction, 2026-12-23.)
+- The session cookie sent through Playwright's request in `access-tokens.spec.mjs`: throwaway accounts on a local test server. Deferred to the next story that changes that file.
+- `server/auth/session.ts:109`: left; Codacy does not list it and the pattern is built from constants.
+- The style capture, states 21, 22 and 41: stays deferred, as ruled; the session's recipe is kept with that item.
+- Not verified by anyone: CI and the bots on this commit, a real storage failure on Cloudflare, and `required` with a screen reader.
