@@ -149,7 +149,7 @@ export class ProjectItems {
 
   /**
    * Makes an operation's changes, in their order, and answers each item before and after. Synchronous: call it
-   * inside the operation's `transactionSync`, which a refusal rolls back. It refuses, naming the field:
+   * inside the operation's `transactionSync`, which a refusal rolls back. It refuses, naming the field but for `item_limit`:
    * - first, before any write: `item_exists` for a new identifier the project uses for anything or that comes twice;
    *   `item_not_found` for an item, or a floor's building, that is not in the project; `invalid_input` for a second
    *   change of one item; then `item_changed`, with every item whose version is no longer the one named;

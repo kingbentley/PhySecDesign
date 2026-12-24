@@ -189,20 +189,205 @@ describe("a save whose reply was lost", () => {
     }
   });
 
-  it("the form closed after it: the first is settled, and another name is an item of its own", async () => {
-    const { saver, sent, taken } = saverWith(lost, savedReply);
-    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
-    saver.formClosed();
-    expect(await saver.addFloor(BUILDING, "Level 3")).not.toBe(sent[0]!.changes[0].id);
-    expect(sent.map(({ changes: [change] }) => [change.action, change.name])).toEqual([["add", "Level 2"], ["add", "Level 2"], ["add", "Level 3"]]);
-    expect(taken).toHaveLength(2);
-  });
-
   it("no answer again: still kept", async () => {
     const { saver, sent } = saverWith(lost, lost, savedReply);
     for (let time = 0; time < 2; time += 1) expect(await reasonOf(saver.addFloor(BUILDING, "Level 2"))).toContain("not saved:");
     await saver.addFloor(BUILDING, "Level 2");
     expect(new Set(sent.map(({ operationId }) => operationId)).size).toBe(1);
+  });
+});
+
+/**
+ * A stand-in for the server that holds the project and remembers every change it received. `lose` says what becomes of
+ * the next change: its reply is lost once it was made, or it never arrives. `refuse` answers every change with a code.
+ */
+function standIn() {
+  const items = {
+    buildings: [{ id: BUILDING, version: 3, name: nameOf("Building A") }],
+    floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }],
+  };
+  const server = { received: [] as Body[], reads: 0, lose: null as "the reply" | "the change" | null, refuse: null as RefusalCode | null, readAs: null as unknown };
+  const results = new Map<string, unknown>();
+  const taken: { buildings: { id: string }[]; floors: { id: string }[] }[] = [];
+  const signedOut: string[] = [];
+  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+  const apply = (change: Change) => {
+    if (change.action === "add") {
+      const added = { id: change.id, version: 1, name: nameOf(change.name) };
+      if (change.item === "floor") {
+        const floor = { ...added, buildingId: change.buildingId! };
+        items.floors.push(floor);
+        return { buildings: [], floors: [floor] };
+      }
+      const floor = { id: change.floor!.id, version: 1, name: nameOf(change.floor!.name), buildingId: change.id };
+      items.buildings.push(added);
+      items.floors.push(floor);
+      return { buildings: [added], floors: [floor] };
+    }
+    const list = change.item === "building" ? items.buildings : items.floors;
+    const item = list.find(({ id }) => id === change.id)!;
+    if (item.version !== change.version) return null;
+    item.version += 1;
+    item.name = nameOf(change.name);
+    return change.item === "building" ? { buildings: [item], floors: [] } : { buildings: [], floors: [item] };
+  };
+  const names = () => ({ buildings: items.buildings.map(({ name }) => name.value), floors: items.floors.map(({ name }) => name.value) });
+  const saver = createItemSaver({
+    contents: { id: PROJECT, serverTime: SERVER_TIME, ...copy(items) },
+    accountId: "account-1",
+    onSaved: (saved: (typeof taken)[number]) => void taken.push(saved),
+    onSignedOut: (reason: string) => void signedOut.push(reason),
+    look: async () => {
+      server.reads += 1;
+      return server.readAs ?? { kind: "found", project: { id: PROJECT, serverTime: SERVER_TIME, ...copy(items) } };
+    },
+    ask: async (body: Body) => {
+      const lose = server.lose;
+      server.lose = null;
+      if (lose === "the change") return NO_ANSWER;
+      server.received.push(body);
+      if (server.refuse) return refused(server.refuse);
+      const result = results.get(body.operationId) ?? copy(apply(body.changes[0]));
+      if (!result) return refused("item_changed");
+      results.set(body.operationId, result);
+      return lose === "the reply" ? NO_ANSWER : { status: 200, body: result };
+    },
+  } as never);
+  /** Someone else's rename, straight in the server. */
+  const colleague = (item: "building" | "floor", id: string, name: string) => {
+    const now = (item === "building" ? items.buildings : items.floors).find((found) => found.id === id)!;
+    apply({ action: "rename", item, id, version: now.version, name });
+  };
+  return { server, saver, taken, signedOut, names, colleague };
+}
+
+describe("a save without an answer, then Cancel: the closed form writes nothing again", () => {
+  it("an addition that had arrived: found by a read and shown, and the next name is an item of its own", async () => {
+    const { server, saver, taken, names } = standIn();
+    server.lose = "the reply";
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    saver.formClosed();
+    await saver.addFloor(BUILDING, "Level 3");
+    expect(names().floors).toEqual(["Ground floor", "Level 2", "Level 3"]);
+    expect([server.received.map(({ changes: [change] }) => change.name), server.reads]).toEqual([["Level 2", "Level 3"], 1]);
+    // Only the item that was asked for is taken from the read.
+    expect(taken.map(({ buildings, floors }) => [...buildings, ...floors].map(({ id }) => id))).toEqual(server.received.map(({ changes: [change] }) => [change.id]));
+  });
+
+  it("an addition that never arrived: dropped, never made", async () => {
+    const { server, saver, taken, names } = standIn();
+    server.lose = "the change";
+    await reasonOf(saver.addBuilding("Annexe"));
+    saver.formClosed();
+    await saver.addBuilding("Store");
+    expect(names()).toEqual({ buildings: ["Building A", "Store"], floors: ["Ground floor", "Ground floor"] });
+    expect([server.received.length, server.reads, taken.length]).toEqual([1, 1, 1]);
+  });
+
+  it("a building that had arrived, and the same name again: it is that one, with its floor, and nothing is sent", async () => {
+    const { server, saver, taken, names } = standIn();
+    server.lose = "the reply";
+    await reasonOf(saver.addBuilding("Annexe"));
+    saver.formClosed();
+    const { floor } = server.received[0]!.changes[0];
+    expect(await saver.addBuilding("Annexe")).toBe(floor!.id);
+    expect(names().buildings).toEqual(["Building A", "Annexe"]);
+    expect([server.received.length, taken.length, taken[0]!.floors[0]!.id]).toEqual([1, 1, floor!.id]);
+  });
+
+  it("a rename that had arrived: found by its version, and the next name is saved from that one", async () => {
+    const { server, saver, names } = standIn();
+    server.lose = "the reply";
+    await reasonOf(saver.renameFloor(FLOOR, "Lobby"));
+    saver.formClosed();
+    await saver.renameFloor(FLOOR, "Reception");
+    expect(names().floors).toEqual(["Reception"]);
+    expect(server.received.map(({ changes: [change] }) => [change.version, change.name])).toEqual([[1, "Lobby"], [2, "Reception"]]);
+  });
+
+  it("a rename that never arrived: dropped, never made; the name it has sends nothing", async () => {
+    for (const [name, versions] of [["Reception", [1]], ["Ground floor", []]] as const) {
+      const { server, saver, names } = standIn();
+      server.lose = "the change";
+      await reasonOf(saver.renameFloor(FLOOR, "Lobby"));
+      saver.formClosed();
+      expect(await saver.renameFloor(FLOOR, name)).toBe(FLOOR);
+      expect(names().floors).toEqual([name]);
+      expect(server.received.map(({ changes: [change] }) => change.version)).toEqual(versions);
+    }
+  });
+
+  it("a rename, and the item renamed by someone else: their name is shown first, not written over", async () => {
+    const { server, saver, taken, names, colleague } = standIn();
+    server.lose = "the change";
+    await reasonOf(saver.renameFloor(FLOOR, "Lobby"));
+    colleague("floor", FLOOR, "Atrium");
+    saver.formClosed();
+    expect(await reasonOf(saver.renameFloor(FLOOR, "Reception"))).toBe(`not saved: ${CHANGE_MESSAGES.changed}`);
+    expect([names().floors, taken.length, server.received.length]).toEqual([["Atrium"], 1, 0]);
+    await saver.renameFloor(FLOOR, "Reception");
+    expect(names().floors).toEqual(["Reception"]);
+  });
+
+  it("the project cannot be read: the new save is not sent, says why, and what is not known is still looked for next time", async () => {
+    const cases = [
+      [{ kind: "failed" }, CHANGE_MESSAGES.noAnswer, 0],
+      [{ kind: "notFound", message: "" }, CHANGE_MESSAGES.access, 0],
+      [{ kind: "signedOut", message: "Sign in to do this." }, "Sign in to do this.", 1],
+    ] as const;
+    for (const [outcome, reason, told] of cases) {
+      const { server, saver, signedOut, names } = standIn();
+      server.lose = "the reply";
+      await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+      saver.formClosed();
+      server.readAs = outcome;
+      expect(await reasonOf(saver.addFloor(BUILDING, "Level 3"))).toBe(`not saved: ${reason}`);
+      expect([server.received.length, signedOut.length]).toEqual([1, told]);
+      server.readAs = null;
+      await saver.addFloor(BUILDING, "Level 3");
+      expect([names().floors, server.reads]).toEqual([["Ground floor", "Level 2", "Level 3"], 2]);
+    }
+  });
+});
+
+describe("a save without an answer whose identifier is too old when it is sent again", () => {
+  /** Loses the first save, then refuses every change as too old until `then` runs. */
+  async function expired(lose: "the reply" | "the change", first: (saver: ReturnType<typeof standIn>["saver"]) => Promise<unknown>) {
+    const world = standIn();
+    world.server.lose = lose;
+    await reasonOf(first(world.saver));
+    const { server } = world;
+    // The first request alone is too old: the next has a new identifier.
+    const old = server.received[0]?.operationId;
+    const received = server.received;
+    server.refuse = "operation_expired";
+    server.received = Object.assign(received, {
+      push: (body: Body) => {
+        if (old !== undefined ? body.operationId !== old : received.length > 0) server.refuse = null;
+        return Array.prototype.push.call(received, body);
+      },
+    });
+    return world;
+  }
+
+  it("it had been saved: found, and the same name is that item, another name its rename; never a second item", async () => {
+    for (const name of ["Level 2", "Level 3"]) {
+      const { saver, server, names } = await expired("the reply", (item) => item.addFloor(BUILDING, "Level 2"));
+      const { id } = server.received[0]!.changes[0];
+      expect(await saver.addFloor(BUILDING, name)).toBe(id);
+      expect(names().floors).toEqual(["Ground floor", name]);
+      expect(server.reads).toBe(1);
+    }
+    const { saver, names } = await expired("the reply", (item) => item.renameBuilding(BUILDING, "Main block"));
+    await saver.renameBuilding(BUILDING, "East block");
+    expect(names().buildings).toEqual(["East block"]);
+  });
+
+  it("it had not been saved: saved now, once, under a new identifier", async () => {
+    const { saver, server, names } = await expired("the change", (item) => item.addFloor(BUILDING, "Level 2"));
+    await saver.addFloor(BUILDING, "Level 2");
+    expect(names().floors).toEqual(["Ground floor", "Level 2"]);
+    expect([server.received.length, server.reads]).toEqual([2, 1]);
   });
 });
 
@@ -230,18 +415,18 @@ describe("the server's clock (E01-REQ-35)", () => {
       expect(clock.now()).toBeNull();
       expect(clock.guess()).toBe(Date.parse(SERVER_TIME) + Math.max(dateBy, elapsedBy));
       const asked: string[] = [];
-      const saver = (readTime: () => Promise<string | undefined>) =>
+      const saver = (readTime: (() => Promise<string>) | null) =>
         createItemSaver({
           contents: { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [] },
           accountId: "account-1",
           onSaved: () => {},
           clock,
-          readTime,
+          look: async () => (readTime ? { kind: "found", project: { serverTime: await readTime() } } : { kind: "failed" }),
           ask: async (body: Body) => (asked.push(body.operationId), savedReply(body)),
         } as never);
-      await saver(async () => undefined).addFloor(BUILDING, "Level 2");
+      await saver(null).addFloor(BUILDING, "Level 2");
       await saver(async () => "2026-12-30T08:00:00.000Z").addFloor(BUILDING, "Level 3");
-      expect(asked.map((id) => id.slice(0, 19))).toEqual([new Date(clock.now()! && Date.parse(SERVER_TIME) + Math.max(dateBy, elapsedBy)).toISOString().slice(0, 19), "2026-12-30T08:00:00"]);
+      expect(asked.map((id) => id.slice(0, 19))).toEqual([new Date(Date.parse(SERVER_TIME) + Math.max(dateBy, elapsedBy)).toISOString().slice(0, 19), "2026-12-30T08:00:00"]);
     }
   });
 
@@ -267,6 +452,9 @@ describe("a name in the form", () => {
     const { clean, problem, same, refused: said } = SHARED_NAME_RULES;
     expect(clean(" Level \t 2 ")).toBe("Level 2");
     expect([problem("Level 2"), problem(""), problem("\u200b"), problem("x".repeat(80)), problem("x".repeat(81)), problem("\u{1F3E2}".repeat(80))]).toEqual(["", CHANGE_MESSAGES.empty, CHANGE_MESSAGES.empty, "", CHANGE_MESSAGES.tooLong, ""]);
+    const { hidden } = CHANGE_MESSAGES;
+    expect(hidden).toBe("Remove the hidden characters from this name.");
+    expect([problem("Level\u00002"), problem("Level \ud800"), problem("\u0007"), problem("\u0007".repeat(81))]).toEqual([hidden, hidden, CHANGE_MESSAGES.empty, CHANGE_MESSAGES.tooLong]);
     expect([same("Level 2", "LEVEL\u200b 2"), same("Level 2", "Level 3")]).toEqual([true, false]);
     expect(said(CHANGE_MESSAGES.tooLong)).toBe("not saved: Use 80 characters or fewer.");
   });

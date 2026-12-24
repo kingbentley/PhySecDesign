@@ -18,6 +18,31 @@ const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "projectchan
 const field = (page) => buildings(page).getByRole("textbox");
 const refusal = (page) => buildings(page).getByRole("alert");
 const buildingNames = (page) => buildings(page).locator(".floor-building-toggle > span");
+/** The floor shown on the map, with the building it is listed under. */
+const shownFloor = (page) => buildings(page).locator(".floor-building-group", { has: page.locator('.floor-select[aria-current="page"]') });
+async function expectShown(page, building, floor) {
+  await showBuildings(page);
+  await expect(buildings(page).locator('.floor-select[aria-current="page"]')).toHaveCount(1);
+  await expect(shownFloor(page).locator(".floor-building-toggle > span")).toHaveText(building);
+  await expect(shownFloor(page).locator('.floor-select[aria-current="page"] .floor-row-copy > strong')).toHaveText(floor);
+}
+/** Holds the page's next changes back until the function answered is called. */
+async function holdChanges(page) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route((url) => new URL(url).pathname === CHANGE_PATH, async (route) => { await held; await route.continue(); });
+  return release;
+}
+/** On a phone the project panel and the properties lie over the map. */
+async function clearMap(page) {
+  for (const name of ["Project & layers", "Properties"]) {
+    const panel = page.getByRole("button", { name, exact: true });
+    if ((await panel.isVisible()) && (await panel.getAttribute("aria-pressed")) === "true") await panel.click();
+  }
+}
+/** Where a device is put so that neither the coverage card nor a notice lies over it. */
+const clearPlace = (page) => (page.viewportSize().width > 850 ? { x: 400, y: 260 } : { x: 270, y: 240 });
+const deviceAt = async (device) => { const box = await device.boundingBox(); return [Math.round(box.x + 16), Math.round(box.y + 16)]; };
 const floorNames = (page) => buildings(page).locator(".floor-row-copy > strong");
 /** Every change the page sends, as sent. */
 function changesOf(page) {
@@ -97,10 +122,12 @@ test("For everyone: what one member adds and renames, another sees after a reloa
     const [one, two] = pages;
     await submit(one, "Add building", "Annexe");
     await expect(one.locator(".toast")).toContainText("Annexe added.");
+    await expectShown(one, "Annexe", "Ground floor");
     await submit(one, "Rename Building A", "Main  block");
     await expect(buildingNames(one)).toHaveText(["Main block", "Annexe"]);
     await submit(one, "Add floor", "Level 2");
     await expect(floorNames(one)).toHaveText(["Ground floor", "Level 2", "Ground floor"]);
+    await expectShown(one, "Main block", "Level 2");
     await expect(buildingNames(two), "until a reload the other page shows what it opened").toHaveText(["Building A"]);
 
     await two.reload();
@@ -234,13 +261,9 @@ test("Slow save: a tool chosen while a floor is being saved is kept, the floor s
   const [project] = await secondServerProjects(playwright, origin, [`Slow ${testInfo.project.name}`]);
   await signInThroughApi(page.context(), origin, SECOND);
   await openProject(page, origin, project);
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route((url) => new URL(url).pathname === CHANGE_PATH, async (route) => { await held; await route.continue(); });
+  const release = await holdChanges(page);
   await submit(page, "Add floor", "Level 2");
-  // On a phone the project panel lies over the tools.
-  const panel = page.getByRole("button", { name: "Project & layers" });
-  if (await panel.isVisible()) await panel.click();
+  await clearMap(page);
   const reader = page.getByRole("toolbar", { name: "Map drawing tools" }).getByRole("button", { name: "Reader" });
   await reader.click();
   await expect(reader).toHaveClass(/active/);
@@ -249,8 +272,72 @@ test("Slow save: a tool chosen while a floor is being saved is kept, the floor s
   await expect(page.locator(".toast")).not.toContainText("Import");
   await showBuildings(page);
   await expect(floorNames(page)).toHaveText(["Ground floor", "Level 2"]);
-  await expect(buildings(page).locator(".floor-select[aria-current=page]")).toContainText("Ground floor");
+  await expectShown(page, "Building A", "Ground floor");
   await expect(reader, "the reader tool is still chosen").toHaveClass(/active/);
+});
+
+for (const under of ["finished", "still under way"]) {
+  test(`Slow save, a drag ${under}: with the camera selected before a floor is saved and moved meanwhile, the page stays on its floor and the move is kept`, async ({ page, playwright }, testInfo) => {
+    const origin = originOf(testInfo);
+    const [project] = await secondServerProjects(playwright, origin, [`Slow drag ${under} ${testInfo.project.name}`]);
+    await signInThroughApi(page.context(), origin, SECOND);
+    await page.goto(`${origin}/projects/${project.id}`);
+    await placeNamedDevice(page, "Entrance camera", clearPlace(page));
+    const release = await holdChanges(page);
+    await submit(page, "Add floor", "Level 2");
+    await clearMap(page);
+    const camera = page.locator('.leaflet-marker-icon[title$="Entrance camera"]');
+    const start = await deviceAt(camera);
+    await page.mouse.move(...start);
+    await page.mouse.down();
+    await page.mouse.move(start[0] + 30, start[1] + 20, { steps: 4 });
+    await page.mouse.move(start[0] + 60, start[1] + 40, { steps: 4 });
+    if (under === "finished") await page.mouse.up();
+    release();
+    await expect(page.locator(".toast")).toContainText("Level 2 added.");
+    if (under !== "finished") await page.mouse.up();
+    await expect(page.locator(".toast")).not.toContainText("Import");
+    await expect.poll(async () => (await deviceAt(camera))[0], "the camera stays where it was dragged").toBeGreaterThan(start[0] + 30);
+    await expectShown(page, "Building A", "Ground floor");
+    await expect(floorNames(page)).toHaveText(["Ground floor", "Level 2"]);
+  });
+}
+
+test("Slow save, another floor chosen meanwhile: the page stays on the floor chosen", async ({ page, playwright }, testInfo) => {
+  const origin = originOf(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [`Slow choice ${testInfo.project.name}`]);
+  await signInThroughApi(page.context(), origin, SECOND);
+  await page.goto(`${origin}/projects/${project.id}`);
+  await placeNamedDevice(page, "Entrance camera", clearPlace(page));
+  await submit(page, "Add floor", "Level 2");
+  await expectShown(page, "Building A", "Level 2");
+  const release = await holdChanges(page);
+  await submit(page, "Add floor", "Level 3");
+  // The floor list waits for the save, so the floor is chosen by a device on it.
+  await page.getByRole("navigation", { name: "Project workflow" }).getByRole("button", { name: "Equipment", exact: true }).click();
+  await page.getByRole("tab", { name: /Project schedule/ }).click();
+  await page.getByRole("button", { name: /^Locate .* on .*Ground floor/ }).click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  release();
+  await expect(page.locator(".toast")).toContainText("Level 3 added.");
+  await expectShown(page, "Building A", "Ground floor");
+  await expect(floorNames(page)).toHaveText(["Ground floor", "Level 2", "Level 3"]);
+});
+
+test("Cancel after a lost change: a floor that never reached the server is not made by the next one", async ({ page, playwright }, testInfo) => {
+  const origin = originOf(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [`Cancelled ${testInfo.project.name}`]);
+  await signInThroughApi(page.context(), origin, SECOND);
+  await openProject(page, origin, project);
+  await page.route((url) => new URL(url).pathname === CHANGE_PATH, (route) => route.abort(), { times: 1 });
+  await submit(page, "Add floor", "Level 2");
+  await expect(refusal(page)).toContainText("not saved: the server did not answer");
+  await buildings(page).getByRole("button", { name: "Cancel" }).click();
+  await submit(page, "Add floor", "Level 3");
+  await expect(floorNames(page)).toHaveText(["Ground floor", "Level 3"]);
+  await page.reload();
+  await manage(page);
+  await expect(floorNames(page)).toHaveText(["Ground floor", "Level 3"]);
 });
 
 test("Undo: a camera moves back and forth while the floor renamed and the floor added after the move stay as saved (E01-REQ-31)", async ({ page, playwright }, testInfo) => {
@@ -258,14 +345,10 @@ test("Undo: a camera moves back and forth while the floor renamed and the floor 
   const [project] = await secondServerProjects(playwright, origin, [`Undo ${testInfo.project.name}`]);
   await signInThroughApi(page.context(), origin, SECOND);
   await page.goto(`${origin}/projects/${project.id}`);
-  // Where neither the coverage card nor a notice lies over it.
-  await placeNamedDevice(page, "Entrance camera", page.viewportSize().width > 850 ? { x: 400, y: 260 } : { x: 270, y: 240 });
-  // On a phone the properties lie over the map.
-  const properties = page.getByRole("button", { name: "Properties", exact: true });
-  const clearMap = async () => { if ((await properties.isVisible()) && (await properties.getAttribute("aria-pressed")) === "true") await properties.click(); };
-  await clearMap();
+  await placeNamedDevice(page, "Entrance camera", clearPlace(page));
+  await clearMap(page);
   const camera = page.locator('.leaflet-marker-icon[title$="Entrance camera"]');
-  const at = async () => { const box = await camera.boundingBox(); return [Math.round(box.x + 16), Math.round(box.y + 16)]; };
+  const at = () => deviceAt(camera);
   const start = await at();
   await page.mouse.move(...start);
   await page.mouse.down();
@@ -282,12 +365,12 @@ test("Undo: a camera moves back and forth while the floor renamed and the floor 
 
   const near = (place) => async () => { const [x, y] = await at(); return Math.abs(x - place[0]) < 3 && Math.abs(y - place[1]) < 3; };
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await clearMap();
+  await clearMap(page);
   await expect.poll(near(start), "undo moves the camera back").toBe(true);
   await showBuildings(page);
   await expect(floorNames(page)).toHaveText(["Lobby", "Level 2"]);
   await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await clearMap();
+  await clearMap(page);
   await expect.poll(near(moved), "redo moves it again").toBe(true);
   await showBuildings(page);
   await expect(floorNames(page)).toHaveText(["Lobby", "Level 2"]);

@@ -610,7 +610,7 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
 | 1 | A project holds at most 100 buildings and 250 floors | The workspace opens no more, so the server refuses the next one rather than save a project that no page can open. | Rulings | `story-editors-save-buildings-and-floors-for-everyone-result.md` | Claude/K | None | Not tracked | high |
-| 2 | After a reply was lost, closing the form with Cancel leaves the page without a building or floor that may have been saved | The same form asks the server about it first when it is next used, and the page then shows it. A reload shows what was saved. | Rulings | The same | Claude/K | Version 6 story 2.4 shows others' changes without a reload | Not tracked | high |
+| 2 | After a reply was lost, closing the form with Cancel leaves the page without a building or floor that may have been saved. A request still on its way when that form is next used can be saved after all | Cancel never writes: the cancelled request is not sent again. The next save from the same form first reads the project, shows the item if it is there, and otherwise forgets it. A request that lands after that read is saved, and a reload shows it. | Rulings | The same | Claude/K | Version 6 story 2.4 shows others' changes without a reload | Not tracked | high |
 | 3 | Two names that differ only in how an emoji is joined count as one name | Characters that show nothing are left out of the comparison, and the joiner is one of them. | Rulings | The same | Claude/K | None | Not tracked | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)

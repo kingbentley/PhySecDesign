@@ -226,8 +226,18 @@ function Workspace({ store, shared = null, saving = null, account = null, onSign
   }
   // A shared project's buildings and floors are saved on the server (story 2.1). What it holds after each save goes
   // into the page at once, outside undo and redo; a save that is refused throws, and the form shows why. The floor
-  // added is then shown, unless something else was begun, or another floor chosen, while it was saved.
+  // added is then shown, unless something else was begun, or another floor chosen, while it was saved. The save itself
+  // changes none of what `saveAdded` compares: it adds its items and leaves the floor shown as the object it was.
   const working=useRef(null);
+  // A pointer held down is a drag or a drawing under way, which nothing else says until it ends.
+  const pointerHeld=useRef(false);
+  useEffect(()=>{
+    if(!shared)return;
+    const down=()=>{pointerHeld.current=true},up=()=>{pointerHeld.current=false};
+    const events=[['pointerdown',down],['pointerup',up],['pointercancel',up]];
+    for(const [name,handler] of events)window.addEventListener(name,handler,true);
+    return()=>{for(const [name,handler] of events)window.removeEventListener(name,handler,true)};
+  },[shared]);
   const [saver]=useState(()=>shared&&saving.createSaver({
     contents:shared,accountId:account?.accountId,
     onSaved:items=>{const blank=createBlankPlan(mapApi.current?.getCenter()||working.current.plan);takeSaved(p=>withSavedItems(p,items,blank));},
@@ -237,7 +247,9 @@ function Workspace({ store, shared = null, saving = null, account = null, onSign
     const begun=working.current;
     const id=await added;
     const now=working.current;
-    if(now.busy||['floorId','tool','selected','placementItem'].some(key=>now[key]!==begun[key])){toast(name+' added.');return;}
+    // A field with the focus may hold a value not taken in yet; the form of the floor itself is not one.
+    const typing=document.activeElement?.matches('input, textarea, select')&&!document.activeElement.closest('.floor-manager');
+    if(now.busy||pointerHeld.current||typing||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key])){toast(name+' added.');return;}
     cancelImport();setActiveFloor(id);resetEditing();toast(name+' added. '+hint);
   }
   function addBuilding(name){
@@ -604,7 +616,8 @@ function Workspace({ store, shared = null, saving = null, account = null, onSign
   const openExport=()=>setModal('export');
   const openProjectFile=()=>{if(shared)setModal('open-file');else projectInput.current?.click()};
   const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
-  useLayoutEffect(() => { working.current = { busy: historyLocked || Boolean(modal), floorId: floor.id, tool, selected, placementItem, plan, onSessionLost }; });
+  useLayoutEffect(() => { working.current = { busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost,
+    work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
 
   function centerOnDesign(design) {
     const target = design.floors.find(item => item.id === design.activeFloorId);

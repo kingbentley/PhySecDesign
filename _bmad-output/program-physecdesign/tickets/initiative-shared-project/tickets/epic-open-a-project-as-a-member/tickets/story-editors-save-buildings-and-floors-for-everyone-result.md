@@ -20,23 +20,23 @@ An installation made before this story must be created again (data format 1, no 
 
 | ID | Implementation (file:line) | Executed Test / Command | Observed Result |
 | --- | --- | --- | --- |
-| E01-REQ-13 | `server/project-room/ProjectRoom.ts:58`, `server/project-room/projectItems.ts:159`, `src/projects/projectChanges.js:107` | `changes:46`, `:74`; `browser:79` | Pass |
-| E01-REQ-14 | `server/api/handlers.ts:1235` (the room of the gate's project) | `changes:46`, `:245`, `:363`; `browser:79` | Pass |
+| E01-REQ-13 | `server/project-room/ProjectRoom.ts:58`, `server/project-room/projectItems.ts:159`, `src/projects/projectChanges.js:119` | `changes:46`, `:74`; `browser:104` | Pass |
+| E01-REQ-14 | `server/api/handlers.ts:1235` (the room of the gate's project) | `changes:46`, `:245`, `:363`; `browser:104` | Pass |
 | E01-REQ-15 | `server/installation/gate.ts`, `decide`; `ProjectRoom.ts:61` | `changes:104`, `:162`; `server-tests/project-room.test.ts` (no store made) | Pass |
-| E01-REQ-16 | `projectItems.ts:172` | `changes:178`, `:195`, `:203`; `browser:151` | Pass |
-| E01-REQ-17 | `server/objects/tokenOperations.ts`, `run` and `operationCaller` | `changes:224`, `:245`, `:261`, `:275`, `:292`; `browser:210` | Pass |
+| E01-REQ-16 | `projectItems.ts:172` | `changes:178`, `:195`, `:203`; `browser:178` | Pass |
+| E01-REQ-17 | `server/objects/tokenOperations.ts`, `run` and `operationCaller` | `changes:224`, `:245`, `:261`, `:275`, `:292`; `browser:237` | Pass |
 | E01-REQ-18 | `server/project-room/changeLog.ts`; the session's `ref` in `server/installation/signInStore.ts` | `log:44`, `:85`, `:116` | Pass |
 | E01-REQ-19 | `changeLog.ts` (entries are only added) | `log:44` | Pass |
 | E01-REQ-20 | `gate.ts:343`, `projectItems.ts:87` | `changes:104`; `log:99` | Pass |
 | E01-REQ-21 | `gate.ts:375` | `changes:104` | Pass |
 | E01-REQ-22 | `server/installation/projectStore.ts:310`, `handlers.ts:146` | `log:140`, `:160`, `:197` | Pass |
-| E01-REQ-23 | `src/projects/projectChanges.js:59`, `src/FloorManager.jsx` | `client` (whole file); `browser:124`, `:151`, `:191`, `:210` | Pass |
-| E01-REQ-29 | `shared/projectItems.ts` (`addBuilding` holds its floor) | `changes:46`, `:85`, `:318`; `browser:79` | Pass |
-| E01-REQ-30 | `shared/projectItems.ts:24`, `:34`; `projectItems.ts:172`, `:265` | `changes:337`, `:348`, `:363`, `:398`; `browser:124` | Pass |
-| E01-REQ-31 | `src/projectHistory.js:38` | `tests/project-history.test.mjs`; `browser:256` | Pass |
+| E01-REQ-23 | `src/projects/projectChanges.js:70`, `src/FloorManager.jsx` | `client` (whole file); `browser:151`, `:178`, `:218`, `:237` | Pass |
+| E01-REQ-29 | `shared/projectItems.ts` (`addBuilding` holds its floor) | `changes:46`, `:85`, `:318`; `browser:104` | Pass |
+| E01-REQ-30 | `shared/projectItems.ts:24`, `:34`; `projectItems.ts:172`, `:265` | `changes:337`, `:348`, `:363`, `:398`; `browser:151` | Pass |
+| E01-REQ-31 | `src/projectHistory.js:38` | `tests/project-history.test.mjs`; `browser:343` | Pass |
 | E01-REQ-32 | `projectItems.ts:87` | `log:99` | Pass |
-| E01-REQ-34 | `gate.ts:271`, `server/api/router.ts:66` | `changes:104`; `server-tests/token-operations.test.ts` ("The page's account"); `browser:151` | Pass |
-| E01-REQ-35 | `src/projects/projectChanges.js:84`; `serverTime` in the project read | `client:216`, `:225`; `browser:303` (an hour fast, two days slow) | Pass |
+| E01-REQ-34 | `gate.ts:271`, `server/api/router.ts:66` | `changes:104`; `server-tests/token-operations.test.ts` ("The page's account"); `browser:178` | Pass |
+| E01-REQ-35 | `src/projects/projectChanges.js:96`; `serverTime` in the project read | `client:401`, `:410`; `browser:386` (an hour fast, two days slow) | Pass |
 | E01-REQ-36 | `handlers.ts:146` | `log:160` | Pass |
 | INV-1 | `gate.ts`, `decide`; the input takes no actor or role | `changes:104` (a request that names its actor or role is refused) | Pass |
 | INV-2 | `handlers.ts`, `projectRoom`; `ProjectRoom.ts`, `isRoomOf` | `server-tests/project-room.test.ts` | Pass |
@@ -53,12 +53,12 @@ Commands, run in `site-studio/`:
 | `npm test` | 1701 pass, 0 fail |
 | `npm run test:sites` | 4 pass, 0 fail |
 | `npx vitest run --config server-tests/vitest.config.mjs`, after the review fixes | 2510 passed, 6 skipped, 9 failed. The 9 are all in five email files, waiting on the email stand-in, a fault already in `deferred-work.md`. Those files and `email-forgot.test.ts`, which failed the same way in an earlier full run, run by themselves: 212 passed, 0 failed |
-| Playwright, chromium, before the review fixes: `shared-project`, `project-changes`, `project-page`, `project-data`, `project-members`, `projects`, `projects-overview`, `admin-projects`, `projects-standard-create`, `signin`, `session-in-place`, `pending-input`, `window-messages`, `test-routes` | 253 passed, 0 failed |
+| Playwright, chromium, before the review fixes: `shared-project`, `project-changes`, `project-page`, `project-data`, `project-members`, `projects`, `admin-projects`, `projects-standard-create`, `signin`, `session-in-place`, `pending-input`, `window-messages`, `test-routes` | 253 passed, 0 failed, in 13 files. An earlier form of this table also named `projects-overview`, which is a server test and not in `browser-tests/`: no browser test of that name was run |
 | Playwright, chromium, after the review fixes: `project-changes`, `shared-project` | 16 passed |
 | Playwright, webkit-iphone, after the review fixes: `shared-project`, `project-changes`, `project-page`, `project-data`, `projects`, `signin`, `session-in-place`, `pending-input`, `window-messages` | 176 passed, 1 failed, 3 did not run. The failure was a fault in the new test "Slow save", corrected; it and the 3 behind it passed in the final run |
-| Playwright, chromium and webkit-iphone: `project-changes`, final | 18 passed |
+| Playwright, chromium and webkit-iphone: `project-changes`, final for `56db66c` | 18 passed |
 
-NOT VERIFIED: the whole browser suite (it runs in CI); the chromium list, `project-changes` and `shared-project` aside, on the build after the review fixes; `project-members`, `projects-overview`, `admin-projects`, `projects-standard-create` and `test-routes` in webkit-iphone; the self-hosted smoke run in Docker; a deployed Cloudflare installation (a real reset between a save and its reply, and two objects whose clocks differ); a real phone, a computer that sleeps, a screen reader; the style capture.
+NOT VERIFIED: the whole browser suite (it runs in CI); on the build after the separate review, any browser file but `project-changes`, `shared-project` and, in chromium, `project-members`; the self-hosted smoke run in Docker; a deployed Cloudflare installation (a real reset between a save and its reply, and two objects whose clocks differ); a real phone, a computer that sleeps, a screen reader; the style capture.
 
 ### Tests shown able to fail
 
@@ -85,7 +85,7 @@ Each fault was put in, `project-change*`, `project-room` and `token-operations` 
 | The page forgets a save without an answer | `client`: 7 failed |
 | A refusal by the gate counted as an answer to it | `client`: 1 failed |
 | Identifiers dated by the computer's clock | `client`: 3 failed |
-| A form closed between, and its item renamed all the same | `client`: 1 failed |
+| A form closed between, and its item renamed all the same (before the third review) | `client`: 1 failed |
 
 ### Existing assertions changed
 
@@ -114,9 +114,12 @@ Each fault was put in, `project-change*`, `project-room` and `token-operations` 
 - Ruling: a rename to another letter case, or to the same name by an agent, is a change with an entry; the page sends nothing when the name is the same - nothing is asked for - none known.
 - Ruling: the page's own checks also say "not saved:" - the reader sees one form of words - wording only.
 - Ruling: with no answer, or a 5xx, the page says "not saved: the server did not answer, so this may have been saved. Save again to check: it is not saved twice." - the server may have saved it, and the page must not claim otherwise - wording for the product owner to change.
-- Ruling: after such a save, the same form sends the same request first. If it was saved and the name was changed meanwhile, the new name is a rename of it; if the form was closed between, it is an item of its own - neither doubles an item nor renames one the person had finished with - none known.
+- Ruling: after such a save, and while its form is open, the same form sends the same request first. If it was saved and the name was changed meanwhile, the new name is a rename of it - an item is never doubled - none known.
+- Ruling (the orchestrator, 2026-12-24): Cancel never writes. What a closed form sent is not sent again. The next save from that form reads the project: an item found there is shown as the server holds it, one not found is forgotten, and when the project cannot be read the new save is not sent - a cancelled item must not appear for everyone - a request still on its way that lands after the read is an accepted limit.
+- Ruling: a request whose identifier's time is out of bounds is looked for in the same way, since that refusal says nothing of the first sending. When the item was changed again by someone else, the page shows their name and refuses the save once, so that nobody writes over a name they have not seen - one more press of Save, rarely.
+- Ruling: a closed form's item that has the very name typed next is taken as that save - the person asked for that item - none known.
 - Ruling: the page dates its identifiers by the server's time at the opening and its own running time. When the computer's two clocks differ by over a minute it reads the server's time again - a computer may sleep or have its clock set - one more read, rarely.
-- Ruling: a floor just added is shown, unless something else was begun while it was saved; then the page stays as it is and says the floor was added - the page must not throw away work - none known.
+- Ruling: a floor just added is shown, unless something else was begun while it was saved; then the page stays as it is and says the floor was added. An edit on the floor shown, a pointer held down, a field in use and the Measure tool count as begun - the page must not throw away work - none known.
 - Ruling: a session's reference is a column of the session, kept when its token is replaced - it is the same session (story 1.6), and undo will ask for it (AD-7) - installations are created again.
 - Ruling: the project's first floor name for a new building is "Ground floor", as in the prototype - none asked for - wording only.
 
@@ -126,16 +129,46 @@ Level medium: two fresh reviewers, one for the server and shared parts, one for 
 
 | Finding | Severity | Outcome |
 | --- | --- | --- |
-| A save without an answer was forgotten when asking again was refused by the gate (signed out, another account), so the next save could add a second item | Medium | Fixed in `src/projects/projectChanges.js`: kept until the project's store answers. Test `client:166` |
-| When the first addition proved saved and its rename was refused, the next name was a second addition | Low | Fixed. Test `client:180` |
-| After Cancel, the next addition from that form renamed the earlier one | Low | Fixed: `formClosed`. Test `client:192` |
+| A save without an answer was forgotten when asking again was refused by the gate (signed out, another account), so the next save could add a second item | Medium | Fixed in `src/projects/projectChanges.js`: kept until the project's store answers. Test in `client` |
+| When the first addition proved saved and its rename was refused, the next name was a second addition | Low | Fixed. Test in `client` |
+| After Cancel, the next addition from that form renamed the earlier one | Low | Fixed: `formClosed`. The third review found that the fix sent a cancelled request again: see F1 |
 | A chosen tool or selection was dropped when an addition finished | Low | Fixed in `src/App.jsx`, `saveAdded`. Browser test "Slow save" |
 | The field lost the focus on a refused save | Low | Fixed in `src/FloorManager.jsx`; `expectNotSaved` in the browser test asks for the focus |
 | The README did not say that earlier installations must be created again | Low | Fixed |
 | The README described `error.current` as one item; it is a list | Low | Fixed |
 | Opening a project read its whole change log for the last time | Low | Fixed: an index in `changeLog.ts` |
 
-No finding was rejected. The fixes had no second review.
+No finding was rejected.
+
+### Separate review of `56db66c`
+
+Run by the orchestrator. Seven findings, all fixed in the commit after `56db66c`; none rejected. The orchestrator reads the fixes itself.
+
+| Finding | Severity | Outcome |
+| --- | --- | --- |
+| F1: after a save without an answer and Cancel, the next save sent the cancelled request again, so a cancelled item could be made for everyone | Medium | Fixed in `src/projects/projectChanges.js`, `arrived` and `save`: the project is read instead. `client`, "a save without an answer, then Cancel" (7 tests); `browser`, "Cancel after a lost change" |
+| F2: `operation_expired` was taken as proof that the first request was not saved | Low | Fixed: the same read, also for `operation_from_future`. `client`, "whose identifier is too old" (2 tests) |
+| F3: work begun during a slow save on something already selected was not seen | Low | Fixed in `src/App.jsx`, `saveAdded`: the floor shown, the active zone, the measurement and the camera analysed are compared too, and a pointer held down or a field in use counts. `browser`, "Slow save, a drag finished" and "still under way" |
+| F4: a control character in a name was answered "Enter a name to continue." | Low | Fixed: "Remove the hidden characters from this name." `client`, "a name in the form" |
+| F5: no test that the added floor is shown, or of another floor chosen during a slow save | Low | Added to "For everyone", and "Slow save, another floor chosen meanwhile". The floor list is disabled while a save is asked for, so the test chooses the floor by locating a device on it |
+| F6: the comments on `idempotent` said that such an operation changes nothing | Low | Corrected: `server/objects/call.ts` |
+| F7: comments said that every refusal of a change names a field; `item_limit` names none | Low | Corrected: `shared/refusal.ts`, `server/project-room/projectItems.ts` |
+
+The test "the form closed after it: the first is settled, and another name is an item of its own" expected the cancelled request to be sent again. It is replaced by the tests of F1.
+
+Shown able to fail: on the `projectChanges.js` of `56db66c`, 9 of the 9 new tests of F1 and F2 failed, and the name test (F4). The clock test failed too, only because the function it passes in has another name now. In the browser, F3 with the old comparison: "a drag finished" failed. Without the check of a pointer held down: "still under way" failed. With nothing compared: "another floor chosen meanwhile" failed.
+
+Commands for this round:
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck`, `npm run build` | exit 0 each |
+| `npm test`; `npm run test:sites` | 1701 pass, 0 fail; 4 pass, 0 fail |
+| `npx vitest run --config server-tests/vitest.config.mjs project-change project-room token-operations` | 104 passed, 0 failed, in 5 files. Server behaviour did not change, so the whole server suite was not run again |
+| Playwright, chromium and webkit-iphone: `project-changes`, `shared-project` | 40 passed (20 in each) |
+| Playwright, chromium: `project-members`; its "Stale role" five times more | 40 passed; 5 passed |
+
+The orchestrator's own run on `56db66c`: webkit-iphone `project-members`, `admin-projects`, `projects-standard-create`, `test-routes`: 74 passed. Chromium `project-page`, `project-data`, `project-members`, `projects`, `projects-standard-create`, `admin-projects`, `session-in-place`, `pending-input`, `window-messages`, `test-routes`, `signin`: 237 passed, 1 failed. The failure, `project-members.spec.mjs:419` "Stale role", showed "The administration page could not be loaded" while it opened the page, before its own subject. It did not come back in the six runs above, so its cause is not known. That message is shown for any error while the page is drawn, not only for a file that did not load. The test and type checks of this round ran on the same machine during that run; whether they had a part in it was not shown.
 
 ## Leftover notes
 
@@ -143,7 +176,7 @@ No finding was rejected. The fixes had no second review.
 - The page keeps the role it was opened with: `shared.role`. A later read of the same project can bring another role, which the workspace does not take in (story 4 to decide).
 - A colleague's change needs a reload, also after "someone else changed this" (version 6 story 2.4).
 - A change by a person removed between the gate's decision and the store's step is still saved (accepted limit, story 1.8 row 8, now with its ruling).
-- After a lost reply and Cancel, the page does not show an item that may have been saved until the form is used again or the page reloaded (accepted limit).
+- After a lost reply and Cancel, the page does not show an item that may have been saved until the form is used again or the page reloaded; a request still on its way can be saved after that (accepted limit).
 - When deletion exists, the identifiers of deleted items must be kept (epic Notes; version 6 stories 2.2 and 2.6): `uses` in `projectItems.ts` is the place.
 - The table `access_token_operations` now also keeps people's operations. Its name was left.
 - The project change log has no reader yet. Version 6 stories 2.4 and 2.18 read it.

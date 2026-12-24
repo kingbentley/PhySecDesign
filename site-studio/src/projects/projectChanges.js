@@ -5,8 +5,9 @@
 //   form keeps what was typed. Nothing is sent again by itself.
 // - A change the server did not answer may have been saved. It is kept, and the next save from the same form sends
 //   that same request first, which the server answers with its first result, so it is never made twice. When the
-//   name was changed meanwhile and the first one turns out to be saved, the new name is saved as a rename of it, or
-//   as an item of its own when the form was closed between.
+//   name was changed meanwhile and the first one turns out to be saved, the new name is saved as a rename of it.
+// - A form that was closed never writes again: what it sent without an answer is looked for in the project, and taken
+//   into the page when it is there, before the next save from that form. So is a request too old to be sent again.
 //
 // No message repeats what was typed. The names' rules are the server's own (shared/projectItems.ts).
 import { changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey } from '../../shared/projectItems.ts';
@@ -27,6 +28,7 @@ export const NOT_SAVED = 'not saved:';
 export const CHANGE_MESSAGES = {
   empty: 'Enter a name to continue.',
   tooLong: 'Use 80 characters or fewer.',
+  hidden: 'Remove the hidden characters from this name.',
   buildingTaken: 'A building already uses this name.',
   floorTaken: 'A floor in this building already uses this name.',
   changed: 'someone else changed this. Reload the page to see the latest.',
@@ -41,19 +43,28 @@ export class NotSaved extends Error {
   }
 }
 
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
+
+/** Why a cleaned name is refused, or ''. */
+function nameProblem(name) {
+  if (itemNameField.safeParse(name).success) return '';
+  if ([...name].length > ITEM_NAME_MAX) return CHANGE_MESSAGES.tooLong;
+  // What is left without them says which is wrong: something in the name, or that there is nothing to see in it.
+  return itemNameField.safeParse(name.replace(HIDDEN_CHARACTERS, '')).success ? CHANGE_MESSAGES.hidden : CHANGE_MESSAGES.empty;
+}
+
 /** The form's rules for a name in a shared project, as FloorManager.jsx takes them: the server's. */
 export const SHARED_NAME_RULES = {
   clean: cleanItemName,
   same: (a, b) => itemNameKey(a) === itemNameKey(b),
-  /** Why a cleaned name is refused, or ''. */
-  problem: (name) => (itemNameField.safeParse(name).success ? '' : [...name].length > ITEM_NAME_MAX ? CHANGE_MESSAGES.tooLong : CHANGE_MESSAGES.empty),
+  problem: nameProblem,
   refused: (reason) => `${NOT_SAVED} ${reason}`,
 };
 
 /**
  * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', reason }`, with `signedOut: true` for a
- * session that ended and `settled: true` when the project's store refused, so that asking the same
- * again can tell no more; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
+ * session that ended, `settled: true` when the project's store refused, so that an earlier sending of the same request
+ * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
  * a 5xx, or a reply that is not the declared one.
  */
 export function changeOutcome(reply, item) {
@@ -68,12 +79,13 @@ export function changeOutcome(reply, item) {
   if (known === null || code === 'internal_error') return unanswered;
   // The server tries an update's refusal again itself, so an earlier try of its own may have been saved.
   if (reply.status >= 500) return { kind: 'unanswered', reason: known };
-  const settled = /^(item|operation)_|^invalid_input$/.test(code);
+  const expired = code === 'operation_expired' || code === 'operation_from_future';
+  const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
   if (code === 'item_changed') return { kind: 'refused', settled, reason: CHANGE_MESSAGES.changed };
   if (code === 'access_changed' || code === 'project_not_found') return { kind: 'refused', reason: CHANGE_MESSAGES.access };
   if (code === 'account_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.otherAccount };
   if (code === 'item_name_taken') return { kind: 'refused', settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
-  return { kind: 'refused', settled, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  return { kind: 'refused', settled, expired, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -104,7 +116,7 @@ const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeo
  * An addition resolves to the identifier of the floor to show: the one added, or the new building's first. Each function calls `onSaved` with what the server
  * holds after each operation that was saved, and throws `NotSaved` otherwise; `onSignedOut` hears of an ended session.
  */
-export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask = send, readTime = async () => (await readProject(contents.id)).project?.serverTime, clock = serverClock(contents.serverTime) }) {
+export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
   /** Each item as the server last answered it. */
   const held = new Map([...contents.buildings, ...contents.floors].map((item) => [item.id, item]));
   /**
@@ -115,19 +127,39 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask
 
   async function serverTime() {
     if (clock.now() === null) {
-      const time = await readTime();
-      if (time) clock.set(time);
+      const { project } = await look();
+      if (project) clock.set(project.serverTime);
     }
     return clock.now() ?? clock.guess();
+  }
+
+  function takeIn(items) {
+    for (const item of [...items.buildings, ...items.floors]) held.set(item.id, item);
+    onSaved(items);
+  }
+
+  /**
+   * Reads the project for what `change` did, sending nothing: takes the items it names into the page as the server holds
+   * them when it had arrived, and answers whether it had. Throws the reason when the project could not be read.
+   */
+  async function arrived(change) {
+    const read = await look();
+    if (read.kind !== 'found') {
+      if (read.kind === 'signedOut') onSignedOut?.(read.message);
+      throw new NotSaved(read.kind === 'signedOut' ? read.message : read.kind === 'notFound' ? CHANGE_MESSAGES.access : CHANGE_MESSAGES.noAnswer);
+    }
+    const named = ({ id }) => id === change.id || id === change.floor?.id;
+    const items = { buildings: read.project.buildings.filter(named), floors: read.project.floors.filter(named) };
+    const now = [...items.buildings, ...items.floors].find(({ id }) => id === change.id);
+    if (!now || (change.action === 'rename' && now.version <= change.version)) return false;
+    takeIn(items);
+    return true;
   }
 
   /** Sends `request` ({ change, body }); answers its outcome, with a saved one's items taken in. */
   async function sent(request) {
     const outcome = changeOutcome(await ask(request.body), request.change.item);
-    if (outcome.kind === 'saved') {
-      for (const item of [...outcome.items.buildings, ...outcome.items.floors]) held.set(item.id, item);
-      onSaved(outcome.items);
-    }
+    if (outcome.kind === 'saved') takeIn(outcome.items);
     return outcome;
   }
 
@@ -146,16 +178,33 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask
     const left = open.get(form);
     if (left?.request) {
       const { change } = left.request;
-      const outcome = await sent(left.request);
+      const outcome = left.closed ? null : await sent(left.request);
+      const looks = left.closed || outcome.expired;
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
-      if (outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
+      if (!looks && outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
+      const saved = looks ? await arrived(change) : outcome.kind === 'saved';
       open.delete(form);
-      if (change.name === name) return finished(left.request, outcome);
-      if (outcome.kind === 'saved' && change.action === 'add' && !left.closed) open.set(form, { added: change });
+      if (!looks && change.name === name) return finished(left.request, outcome);
+      if (saved && change.action === 'add' && !left.closed) open.set(form, { added: change });
       else if (left.added) open.set(form, { added: left.added });
+      if (looks && saved) {
+        const now = held.get(change.id);
+        if (now.name.value === name) {
+          open.delete(form);
+          return change.id;
+        }
+        // Changed again since by someone else: the name typed was not meant for that one, which the page shows only now.
+        const own = now.name.value === change.name && now.version === (change.version ?? 0) + 1;
+        if (!own && !(left.closed && change.action === 'add')) throw new NotSaved(CHANGE_MESSAGES.changed);
+      }
     }
     const added = open.get(form)?.added;
     const change = added ? renamed(added.item, added.id, name) : make();
+    // A rename that was closed and never arrived, and now the name it has: there is nothing to save.
+    if (change.action === 'rename' && held.get(change.id).name.value === name) {
+      open.delete(form);
+      return change.id;
+    }
     const request = { change, body: { projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] } };
     const outcome = await sent(request);
     if (outcome.kind === 'saved') open.delete(form);
@@ -177,7 +226,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask
     addFloor: (buildingId, name) => save(`add a floor to ${buildingId}`, name, () => ({ action: 'add', item: 'floor', id: randomUuid(), buildingId, name })),
     renameBuilding: rename('building'),
     renameFloor: rename('floor'),
-    /** The form was closed or another opened: what it left open is still settled first, but another name is another item. */
+    /** The form was closed or another opened: what it sent is not sent again, and another name is another item. */
     formClosed() {
       for (const [form, { request }] of [...open]) {
         if (request) open.set(form, { request, closed: true });

@@ -276,8 +276,8 @@ export const REFUSALS = {
     status: 409,
     message: "Operation identifier reused: this operationId was already used for a different request. Nothing was changed.",
   },
-  // Changes to a project's saved items (story 2.1; AD-5). Each names the field, and nothing of the operation is
-  // applied: made from a version that is no longer the item's current one (with the items as they are now, in
+  // Changes to a project's saved items (story 2.1; AD-5). Each but `item_limit` names the field, and nothing of the
+  // operation is applied: made from a version that is no longer the item's current one (with the items as they are now, in
   // `current`); a name another building of the project, or another floor of the building, has; an item the project
   // does not have; an identifier it already uses; and more buildings or floors than a project holds.
   item_changed: { status: 409, message: "This was changed after the version you named. Nothing was changed." },
