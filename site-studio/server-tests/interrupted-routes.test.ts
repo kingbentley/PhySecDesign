@@ -2,19 +2,19 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ROUTES, ROUTE_LIST, type RouteId } from "../shared/routes";
 import { normaliseSetupCode, normalisePassword } from "../shared/setup";
-import { hashPassword, type PasswordHash } from "../server/auth/password";
+import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, type PasswordHash } from "../server/auth/password";
 import { pendingCookieName, sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import { operationKind, OPERATIONS } from "../server/objects/operations";
 import { versionStopReason } from "../server/objects/versionGuard";
 import { RELEASE } from "../shared/release";
-import { get, post, wholeReply } from "./signin-helpers";
+import { get, holdHashSlot, post, wholeReply } from "./signin-helpers";
 
 // What each route answers when the object stops or fails during its change, its step or its sending (story 12.1, story 1;
 // E01-REQ-02, 05, 07, 10). The object is a stand-in that answers what each route needs to reach its change and then
 // loses the reply, so every change the server offers is reached without its preparation. What a stop leaves in the real
-// object is shown for seven of them in interrupted-changes.test.ts, and for the others in their own files.
+// object is shown in interrupted-changes.test.ts for sixteen of them, and for the others in the test file of their own story.
 
 const PASSWORD = "correct horse battery staple";
 const WRONG = "not the password at all";
@@ -212,7 +212,22 @@ describe("a stop at a step before the change (E01-REQ-05)", { timeout: 60_000 },
     }
   });
 
-  // Discarding a pending sign-in, for one refused as busy, is in second-step-round1.test.ts.
+  it("discarding a pending sign-in, for one refused as busy: still busy, one call, and the cookie cleared", async () => {
+    const release = holdHashSlot();
+    const waiting = Array.from({ length: HASH_QUEUE_MAX_WAITING }, () => hashQueue.run(async () => undefined));
+    try {
+      for (const lost of [otherStop, bareReset]) {
+        const target = standIn("discardPending", lost);
+        const response = await post(target.env, ROUTES.signIn.path, { email: EMAIL, password: PASSWORD }, { cookies: { [pendingCookieName(IDENTIFIER)]: "B".repeat(43) } });
+        expect([response.status, await codeOf(response)]).toEqual([503, "signin_busy"]);
+        expect([target.calls.get("discardPending"), target.calls.get("signInAttempt")]).toEqual([1, undefined]);
+        expect(response.headers.getSetCookie()).toHaveLength(1);
+      }
+    } finally {
+      await release();
+      await Promise.all(waiting);
+    }
+  });
 
   // The attempt's end, once the password was found wrong here: it makes no change, so nothing of one was saved.
   for (const [id, field] of [

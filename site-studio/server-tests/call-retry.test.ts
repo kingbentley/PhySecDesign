@@ -128,6 +128,13 @@ describe("what each kind of operation does after a failure", () => {
     ["answered with half a reply", [() => new Response('{"value":')], ["change", "repeatable"], UNKNOWN],
     // The second refusal is about the object, and says nothing of the first sending.
     ["stopped, then the data's format refused", [bareReset, () => Response.json({ error: { code: "update_not_completed", message: "x" } }, { status: 503 })], ["repeatable"], UNKNOWN],
+    // One about the change itself is the object's answer to it, and is passed on.
+    [
+      "stopped, then refused for what was asked",
+      [bareReset, () => Response.json({ error: { code: "not_found", message: "x" } }, { status: 404 })],
+      ["repeatable"],
+      { ok: false, status: 404, body: { error: { code: "not_found", message: "x" } } },
+    ],
   ];
   for (const [title, sendings, kinds, expected] of cases) {
     it(`${title} (${kinds.join(", ")})`, async () => {

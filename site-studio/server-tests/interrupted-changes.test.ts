@@ -5,16 +5,36 @@ import { RELEASE } from "../shared/release";
 import { ROUTES } from "../shared/routes";
 import { normalisePassword } from "../shared/setup";
 import { hashPassword, type PasswordHash } from "../server/auth/password";
+import { stepAt, totpAt } from "../server/auth/totp";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { PASSWORD_RESETS_TABLE } from "../server/installation/resetLinkStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
-import { EMAIL_FAILURES_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
+import { EMAIL_FAILURES_TABLE, PENDING_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
+import { RECOVERY_CODES_TABLE, TWO_STEP_SETUPS_TABLE, TWO_STEP_TABLE } from "../server/installation/twoStepStore";
 import { isStopFor } from "../server/objects/versionGuard";
 import { rawObjectCall } from "./helpers";
-import { GATE_PASSWORD, gateAccountOn, gateAdministrator, insertMembership, post, projectCreatedBy, seedAccount, signIn, until, type GateBrowser, type Wrap } from "./signin-helpers";
+import {
+  awayFromStepEnd,
+  GATE_PASSWORD,
+  gateAccountOn,
+  gateAdministrator,
+  get,
+  insertMembership,
+  jarFrom,
+  ORIGIN,
+  post,
+  projectCreatedBy,
+  seedAccount,
+  signIn,
+  startedByRoutes,
+  turnedOnByRoutes,
+  until,
+  type GateBrowser,
+  type Wrap,
+} from "./signin-helpers";
 
 // Two releases call one installation, and the stop that follows meets a change (story 12.1, story 1; E01-REQ-01 to 05).
 // Each change goes once through its own route on this build, with the real installation object, and the test repeats
@@ -23,22 +43,33 @@ import { GATE_PASSWORD, gateAccountOn, gateAdministrator, insertMembership, post
 // - before the save: the change's operation is held as it starts, and a call from another release stops the object;
 // - after the save: the same, once the operation has saved and before it answers;
 // - refused once: the object still runs the earlier release when the change arrives, so the change's own call stops it;
-// - refused twice: the same, less than 30 seconds after the object's last stop, so that it refuses and does not stop.
+// - refused twice: the same, less than 30 seconds after the object's last stop, so that it refuses and does not stop;
+// - refused, then after the save: refused so once, then sent again and stopped once it has saved.
 //
 // An interruption counts when the object did stop (or refuse) for it. What was saved is read from the activity log, which
 // has one entry for each time a change was made, and from the change's own rows.
+//
+// Seven changes are met many times at each moment. Nine more, whose own test files lose no reply, are met once each after
+// the save.
 
 const OTHER_RELEASE = `${RELEASE}0`;
 const NEW_PASSWORD = "a brand new long password";
 
-type Moment = "before the save" | "after the save" | "refused once" | "refused twice";
-const RUNS: Record<Moment, number> = { "before the save": 10, "after the save": 10, "refused once": 2, "refused twice": 2 };
+type Moment = "before the save" | "after the save" | "refused once" | "refused twice" | "refused, then after the save";
+const RUNS: Record<Moment, number> = {
+  "before the save": 10,
+  "after the save": 10,
+  "refused once": 2,
+  "refused twice": 2,
+  "refused, then after the save": 2,
+};
 /** What is true at each moment: the reply's code ("ok" for a success), how often the change was made, and the calls sent. */
 const TRUE_REPLY: Record<Moment, { code: string; made: number; calls: number }> = {
   "before the save": { code: "may_have_been_saved", made: 0, calls: 1 },
   "after the save": { code: "may_have_been_saved", made: 1, calls: 1 },
   "refused once": { code: "ok", made: 1, calls: 2 },
   "refused twice": { code: "updating", made: 0, calls: 2 },
+  "refused, then after the save": { code: "may_have_been_saved", made: 1, calls: 2 },
 };
 
 interface World {
@@ -49,13 +80,10 @@ interface World {
 }
 
 async function worldOf(name: string): Promise<World> {
-  let arriving: { operation: string; arrange: () => Promise<void> } | null = null;
+  /** What to arrange as each sending of `operation` arrives, in order. */
+  let arriving: { operation: string; arrange: (() => Promise<void>)[] } = { operation: "", arrange: [] };
   const wrap: Wrap = async (operation, _init, send) => {
-    if (arriving?.operation === operation) {
-      const { arrange } = arriving;
-      arriving = null;
-      await arrange();
-    }
+    if (arriving.operation === operation) await arriving.arrange.shift()?.();
     return send();
   };
   const admin = await gateAdministrator(`interrupted:${name}`, wrap);
@@ -69,33 +97,42 @@ async function worldOf(name: string): Promise<World> {
   async function interrupted(operation: string, moment: Moment, send: () => Promise<Response>) {
     await lastStop(null);
     const seen = { reached: false };
-    arriving = {
-      operation,
-      arrange: () =>
-        inObject((sql, instance) => {
-          if (moment === "refused once" || moment === "refused twice") {
-            Object.assign(instance, { release: OTHER_RELEASE });
-            if (moment === "refused twice") sql.exec("UPDATE _meta SET last_stop_at = ? WHERE id = 1", Date.now());
-            return;
-          }
-          const op = instance.ops.get(operation)!;
-          instance.ops.set(operation, {
-            run: async (input) => {
-              try {
-                return moment === "after the save" ? await op.run(input) : null;
-              } finally {
-                seen.reached = true;
-                // Longer than any run: the stop ends it.
-                await new Promise((resolve) => setTimeout(resolve, 60_000));
-              }
-            },
-          });
-        }),
+    /** The object runs another release, and stopped at `stoppedAt`. */
+    const otherRelease = (stoppedAt: number | null) => async () => {
+      await lastStop(stoppedAt);
+      await inObject((_sql, instance) => void Object.assign(instance, { release: OTHER_RELEASE }));
     };
+    /** The object, on this release, holds the operation as it starts or, when it `saves`, once it has saved. */
+    const held = (saves: boolean) => async () => {
+      await lastStop(null);
+      await inObject((_sql, instance) => {
+        Object.assign(instance, { release: RELEASE });
+        const op = instance.ops.get(operation)!;
+        instance.ops.set(operation, {
+          run: async (input) => {
+            try {
+              return saves ? await op.run(input) : null;
+            } finally {
+              seen.reached = true;
+              // Longer than any run: the stop ends it.
+              await new Promise((resolve) => setTimeout(resolve, 60_000));
+            }
+          },
+        });
+      });
+    };
+    const arrangements: Record<Moment, (() => Promise<void>)[]> = {
+      "before the save": [held(false)],
+      "after the save": [held(true)],
+      "refused once": [otherRelease(null)],
+      "refused twice": [otherRelease(Date.now())],
+      "refused, then after the save": [otherRelease(Date.now()), held(true)],
+    };
+    arriving = { operation, arrange: arrangements[moment] };
     const startId = await inObject((_sql, instance) => instance.startId);
     admin.installed.calls.clear();
     const sent = send();
-    if (moment === "before the save" || moment === "after the save") {
+    if (moment !== "refused once" && moment !== "refused twice") {
       await until(() => seen.reached, `${operation} to be held`);
       const error = await rawObjectCall(admin.installed.stub, "status", OTHER_RELEASE).then(
         () => null,
@@ -265,6 +302,105 @@ describe("a stop between two releases", { timeout: 300_000 }, () => {
       expect(counted, "every run was interrupted").toEqual(RUNS);
       expect(counted["before the save"]! + counted["after the save"]!).toBeGreaterThanOrEqual(20);
       console.log(JSON.stringify({ evidence: "E01-REQ-01 to 04", change: title, interruptions: counted }));
+    });
+  }
+});
+
+describe("a stop after the save, for nine more changes (E01-REQ-02)", { timeout: 300_000 }, () => {
+  /** What a run needs: the request, the activity log's kind and entries for one such change, and its own rows. */
+  interface Once {
+    send: () => Promise<Response>;
+    /** Null for a change the log does not list. */
+    entry: [kind: string, times: number] | null;
+    /** Fails unless the change's own rows show it made, once. */
+    made: () => Promise<void>;
+  }
+  const byAdmin = (world: World, path: string, body: object, cookies = world.admin.cookies) => () => post(world.admin.installed.env, path, body, { cookies });
+  const turnedOn = (world: World) => turnedOnByRoutes(world.admin.installed.env, world.admin.cookies, GATE_PASSWORD);
+  const codeHashes = (world: World) =>
+    world.inObject((sql) => sql.exec<{ code_hash: string }>(`SELECT code_hash FROM ${RECOVERY_CODES_TABLE}`).toArray().map((row) => row.code_hash));
+  /** A group's save from its first version, which goes up by one each time the group is saved. */
+  const save = (group: "installation" | "signIn" | "maps" | "agentAccess", path: string, values: object, entry: Once["entry"]) => async (world: World): Promise<Once> => ({
+    send: asAdmin(world, path, { version: 1, ...values }),
+    entry,
+    made: async () => {
+      const read = await get(world.admin.installed.env, ROUTES.settings.path, { cookies: world.admin.cookies });
+      expect(((await read.json()) as Record<string, { version: number }>)[group]!.version).toBe(2);
+    },
+  });
+
+  const ONCE: Record<string, (world: World) => Promise<Once>> = {
+    secondStep: async (world) => {
+      const on = await turnedOn(world);
+      // From another browser, so that the administrator's own session stays.
+      const pending = await signIn(world.admin.installed.env, world.admin.email, GATE_PASSWORD);
+      expect(pending.status).toBe(200);
+      const code = await on.codes.next();
+      const before = await countOf(world, SESSIONS_TABLE, "1 = 1");
+      return {
+        send: byAdmin(world, ROUTES.secondStep.path, { method: "code", code }, jarFrom(pending)),
+        entry: ["signed_in", 1],
+        made: async () => {
+          expect(await countOf(world, SESSIONS_TABLE, "1 = 1")).toBe(before + 1);
+          expect(await countOf(world, PENDING_TABLE, "1 = 1"), "the pending sign-in is used").toBe(0);
+        },
+      };
+    },
+    startTwoStep: async (world) => ({
+      send: byAdmin(world, ROUTES.twoStepStart.path, { password: GATE_PASSWORD }),
+      entry: null,
+      made: async () => expect(await countOf(world, TWO_STEP_SETUPS_TABLE, "account_id = ?", world.admin.accountId)).toBe(1),
+    }),
+    confirmTwoStep: async (world) => {
+      const started = await startedByRoutes(world.admin.installed.env, world.admin.cookies, GATE_PASSWORD);
+      await awayFromStepEnd();
+      const code = await totpAt(started.secret, stepAt(Date.now()));
+      return {
+        send: byAdmin(world, ROUTES.twoStepConfirm.path, { setupId: started.setupId, code }),
+        entry: ["two_step_on", 1],
+        made: async () => {
+          expect(await countOf(world, TWO_STEP_TABLE, "account_id = ?", world.admin.accountId)).toBe(1);
+          expect(await codeHashes(world)).toHaveLength(10);
+        },
+      };
+    },
+    turnOffTwoStep: async (world) => {
+      const on = await turnedOn(world);
+      return {
+        send: byAdmin(world, ROUTES.twoStepTurnOff.path, { password: GATE_PASSWORD }, on.cookies),
+        entry: ["two_step_off", 1],
+        made: async () => expect([await countOf(world, TWO_STEP_TABLE, "1 = 1"), await codeHashes(world)]).toEqual([0, []]),
+      };
+    },
+    renewRecoveryCodes: async (world) => {
+      const on = await turnedOn(world);
+      const old = await codeHashes(world);
+      const code = await on.codes.next();
+      return {
+        send: byAdmin(world, ROUTES.twoStepRecoveryCodes.path, { password: GATE_PASSWORD, code }, on.cookies),
+        entry: ["recovery_codes_renewed", 1],
+        made: async () => {
+          const now = await codeHashes(world);
+          expect([now.length, now.filter((codeHash) => old.includes(codeHash))]).toEqual([10, []]);
+        },
+      };
+    },
+    settingsInstallation: save("installation", ROUTES.settingsInstallation.path, { installationName: "Acme Surveys", publicAddress: ORIGIN }, ["setting_changed", 1]),
+    settingsSignIn: save("signIn", ROUTES.settingsSignIn.path, { sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true }, ["setting_changed", 3]),
+    settingsMaps: save("maps", ROUTES.settingsMaps.path, { googleMapsKey: `made-up-${crypto.randomUUID()}` }, ["setting_secret_changed", 1]),
+    settingsAgentAccess: save("agentAccess", ROUTES.settingsAgentAccess.path, { enabled: true, maxDays: 30 }, ["setting_changed", 2]),
+  };
+
+  for (const [operation, ready] of Object.entries(ONCE)) {
+    it(`${operation}: may have been saved, one call, and made once`, async () => {
+      const world = await worldOf(`once-${operation}`);
+      const { send, entry, made } = await ready(world);
+      const before = entry === null ? 0 : await entries(world, entry[0]);
+      const { code, calls, stopped, reply } = await world.interrupted(operation, "after the save", send);
+      expect({ code, calls, stopped }).toEqual({ code: "may_have_been_saved", calls: 1, stopped: true });
+      expect(reply.headers.getSetCookie()).toEqual([]);
+      if (entry !== null) expect((await entries(world, entry[0])) - before).toBe(entry[1]);
+      await made();
     });
   }
 });
