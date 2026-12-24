@@ -1,6 +1,6 @@
 ---
 title: "Members open one shared copy"
-ticket: "SCRUM-415"
+ticket: 2
 status: done
 interactive: false
 review: "medium"

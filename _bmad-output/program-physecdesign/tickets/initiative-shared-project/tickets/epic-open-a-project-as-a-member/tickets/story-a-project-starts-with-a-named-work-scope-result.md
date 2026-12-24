@@ -1,6 +1,6 @@
 ---
 title: "A project starts with a named work scope"
-ticket: "SCRUM-414"
+ticket: 1
 status: done
 interactive: false
 review: "medium"

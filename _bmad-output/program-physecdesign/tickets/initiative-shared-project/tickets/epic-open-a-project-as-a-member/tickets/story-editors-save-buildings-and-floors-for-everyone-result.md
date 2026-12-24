@@ -1,6 +1,6 @@
 ---
 title: "Editors save buildings and floors for everyone"
-ticket: "SCRUM-416"
+ticket: 3
 status: done
 interactive: false
 review: "medium"

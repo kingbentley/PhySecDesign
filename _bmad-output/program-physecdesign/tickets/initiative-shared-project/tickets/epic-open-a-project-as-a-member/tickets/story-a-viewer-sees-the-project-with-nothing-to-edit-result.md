@@ -1,6 +1,6 @@
 ---
 title: "A Viewer sees the project with nothing to edit"
-ticket: "SCRUM-417"
+ticket: 4
 status: done
 interactive: false
 review: "medium"
