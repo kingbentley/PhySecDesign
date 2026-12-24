@@ -27,15 +27,22 @@ export class ProjectRoom extends ObjectBase<Env> {
     this.ops.set("readProject", this.admittedOp(readProjectInput, (): ProjectContents => this.items.read()));
   }
 
+  /** Whether this object is the one the entry finds for the project. */
+  private isRoomOf(projectId: string): boolean {
+    return this.ctx.id.equals(this.env.PROJECT_ROOM.idFromName(projectId));
+  }
+
   /**
-   * An operation on this project for an admitted request. An input without the gate's decision is an
-   * internal error, never a default. The filling and `run` are one synchronous step.
+   * An operation on this project for an admitted request. An input without the gate's decision, or with a
+   * decision about a project whose room this is not, is an internal error and writes nothing. The filling
+   * and `run` are one synchronous step.
    */
   private admittedOp<T extends { admission: ProjectAdmission }>(schema: z.ZodType<T>, run: (input: T) => unknown): ObjectOp {
     return {
       run: (raw) => {
         const parsed = schema.safeParse(raw);
         if (!parsed.success) throw new OperationRefusal("internal_error");
+        if (!this.isRoomOf(parsed.data.admission.project.id)) throw new OperationRefusal("internal_error");
         this.items.fillOnce(parsed.data.admission, Date.now());
         return run(parsed.data);
       },

@@ -16,18 +16,18 @@ Paths are under `site-studio/`. This story must not reach `develop` without stor
 
 | ID | Implementation (file:line) | Executed Test / Command | Observed Result |
 | --- | --- | --- | --- |
-| E01-REQ-09 | `server/api/handlers.ts:1198`, `server/project-room/projectItems.ts:121`, `src/projects/sharedProject.js`, `src/App.jsx:89` | `server-tests/project-room.test.ts:85` (Editor, Viewer, administrator, read-only token); `tests/shared-project.test.mjs`; `browser-tests/shared-project.spec.mjs:95` (two members, two browsers, one set of identifiers) | Pass |
-| E01-REQ-10 | `server/project-room/projectItems.ts:82`, `server/project-room/ProjectRoom.ts:39` | `server-tests/project-room.test.ts:103`, `:117`, `:133` (two first openings at once), `:141` (restart), `:148` (no log entry, last activity unchanged), `:250` (every operation) | Pass |
-| E01-REQ-11 | `server/installation/projectStore.ts:310`, `server/api/handlers.ts:136` | `server-tests/project-room.test.ts:181` (every store route; no store made), `:216`; `browser-tests/shared-project.spec.mjs:118` | Pass |
-| E01-REQ-12 | The same; the gate gives an administrator's session `editor` | `server-tests/project-room.test.ts:85`, `:103`; `browser-tests/shared-project.spec.mjs:129`. Reading is shown; the change itself is story 3's | Pass |
-| E01-REQ-24 | `src/App.jsx:698`, `src/projects/projectsClient.js` (`PROJECTS_MESSAGES.notice`) | `browser-tests/shared-project.spec.mjs:142`, `:171` (no window or panel says anything was saved); `projects.spec.mjs` (the list's notice) | Pass |
-| E01-REQ-25 | `src/App.jsx:46`, `:873` | `browser-tests/shared-project.spec.mjs:204` | Pass |
-| E01-REQ-26 | `src/App.jsx:89` (memory only), `src/projectStorage.js` (`useProjectHistory`) | `browser-tests/shared-project.spec.mjs:142` (stored draft neither shown nor changed); `project-data.spec.mjs` (still cleared for another account) | Pass |
-| E01-REQ-28 | By construction: no such operation | `server-tests/project-room.test.ts:284` | Pass |
-| E01-REQ-33 | `src/App.jsx:714`, `src/FloorManager.jsx` | `browser-tests/shared-project.spec.mjs:204` | Pass |
-| INV-1 | `server/api/handlers.ts:1198`, `server/project-room/admission.ts` | `server-tests/project-room.test.ts:181`, `:263` | Pass |
-| INV-2 | `server/api/handlers.ts:136` (the one place a room is found) | `server-tests/project-room.test.ts:181`, `:223`, `:274`; `invitation-routes.test.ts:938` (calls every route and pins the ones that reach a store) | Pass |
-| Sites package unchanged | `src/App.jsx:83` | `npm run test:sites`; `browser-tests/shared-project.spec.mjs:250` (no server: draft, rename, floor removal, revisions, review, opening a file); `window-messages.spec.mjs` with no server | Pass |
+| E01-REQ-09 | `server/api/handlers.ts:1198`, `server/project-room/projectItems.ts:121`, `src/projects/sharedProject.js`, `src/App.jsx:89` | `server-tests/project-room.test.ts:85` (Editor, Viewer, administrator, read-only token); `tests/shared-project.test.mjs`; `browser-tests/shared-project.spec.mjs:96` (two members, two browsers, one set of identifiers) | Pass |
+| E01-REQ-10 | `server/project-room/projectItems.ts:82`, `server/project-room/ProjectRoom.ts:46` | `server-tests/project-room.test.ts:103`, `:117`, `:133` (two first openings at once), `:141` (restart), `:148` (no log entry, last activity unchanged), `:251` (every operation) | Pass |
+| E01-REQ-11 | `server/installation/projectStore.ts:310`, `server/api/handlers.ts:136` | `server-tests/project-room.test.ts:181` (every store route; no store made), `:216`; `browser-tests/shared-project.spec.mjs:119` | Pass |
+| E01-REQ-12 | The same; the gate gives an administrator's session `editor` | `server-tests/project-room.test.ts:85`, `:103`; `browser-tests/shared-project.spec.mjs:130`. Reading is shown; the change itself is story 3's | Pass |
+| E01-REQ-24 | `src/App.jsx:698`, `src/projects/projectsClient.js` (`PROJECTS_MESSAGES.notice`) | `browser-tests/shared-project.spec.mjs:145`, `:174` (no window or panel says anything was saved); `projects.spec.mjs` (the list's notice) | Pass |
+| E01-REQ-25 | `src/App.jsx:46`, `:873` | `browser-tests/shared-project.spec.mjs:207` | Pass |
+| E01-REQ-26 | `src/App.jsx:89` (memory only), `src/projectStorage.js` (`useProjectHistory`) | `browser-tests/shared-project.spec.mjs:145` (stored draft neither shown nor changed); `project-data.spec.mjs` (still cleared for another account) | Pass |
+| E01-REQ-28 | By construction: no such operation | `server-tests/project-room.test.ts:291` | Pass |
+| E01-REQ-33 | `src/App.jsx:714`, `src/FloorManager.jsx` | `browser-tests/shared-project.spec.mjs:207` | Pass |
+| INV-1 | `server/api/handlers.ts:1198`, `server/project-room/admission.ts` | `server-tests/project-room.test.ts:181`, `:264` | Pass |
+| INV-2 | `server/api/handlers.ts:136` (the one place a room is found) | `server-tests/project-room.test.ts:181`, `:223`, `:275`; `invitation-routes.test.ts:938` (calls every route and pins the ones that reach a store) | Pass |
+| Sites package unchanged | `src/App.jsx:83` | `npm run test:sites`; `browser-tests/shared-project.spec.mjs:254` (no server: draft, rename, floor removal, revisions, review, opening a file); `window-messages.spec.mjs` with no server | Pass |
 
 Commands, run in `site-studio/`:
 
@@ -95,9 +95,21 @@ Level medium: one fresh reviewer, asked for on `opus` at medium effort. It repor
 | --- | --- | --- |
 | A claim that failed after signing in again in the dialog took the open project away, and its unsaved work with it | Medium | Fixed in `src/projects/ProjectPage.jsx`. The changed test in `project-data.spec.mjs` ("Sweep fails") was seen failing on the build before the fix |
 | The coverage panel said "Saved boundary" in a shared project | Low | Fixed: `src/CombinedCoveragePanel.jsx` |
-| No test covered the "applied" wording | Low | Test added: `browser-tests/shared-project.spec.mjs:171`. It does not open the coverage panel |
+| No test covered the "applied" wording | Low | Test added: `browser-tests/shared-project.spec.mjs:174`. It does not open the coverage panel |
 
 No finding was rejected. The reviewer also repeated the merge constraint at the top of this file.
+
+### Second review
+
+An independent review of commit `cb1610d`, run by the orchestrator. It found nothing high or medium; the three low findings are fixed.
+
+| Finding | Severity | Outcome |
+| --- | --- | --- |
+| A room not yet filled accepted a decision about another project | Low | Fixed in `server/project-room/ProjectRoom.ts`: the room refuses with `internal_error` unless its own id is the one found for that project, filled or not. The new case in `server-tests/project-room.test.ts:275` was seen failing before the fix. The test that lists where a room is found (`:223`) names this check too |
+| The Overview window advised exporting a project file, which a shared project cannot open yet | Low | Fixed in `src/App.jsx`: the sentence is left out of a shared project. `browser-tests/shared-project.spec.mjs:207` checks it is absent, `:254` that it stays where there is no server |
+| The Administrator browser test did not check the role in the reply | Low | Assertion added: `browser-tests/shared-project.spec.mjs:130` |
+
+Checks after these fixes: typecheck and build exit 0; `project-room.test.ts` 16 passed; the unit test files that touch these files 112 passed, 0 failed; `shared-project.spec.mjs` 14 passed in chromium and webkit-iphone. No whole suite was run again.
 
 ## Leftover notes
 

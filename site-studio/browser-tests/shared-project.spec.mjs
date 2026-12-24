@@ -17,6 +17,7 @@ const APP = { "x-site-survey-design": "1" };
 const PASSWORD = "a shared project tester's long passphrase";
 const NOTICE = "This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.";
 const UNAVAILABLE = "Not available yet in a shared project.";
+const BACKUP_ADVICE = "Export a project file to transfer or back up your work.";
 const OLD_DRAFT = "Old drawings from an earlier build";
 
 const servers = (testInfo) => signInServers(testInfo.project.name);
@@ -131,7 +132,9 @@ test("Administrator: one never added to the project opens it, with an Editor's c
   const [project] = await secondServerProjects(playwright, origin, [`Administrator opens ${testInfo.project.name}`]);
   const admin = await person(playwright, origin, { email: emailFor("admin", testInfo), name: "Shared admin", role: "administrator" });
   await signInThroughApi(page.context(), origin, admin);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project");
   await page.goto(`${origin}/projects/${project.id}`);
+  expect((await (await reply).json()).role).toBe("editor");
   await expectNewProject(page, project.name);
   await buildings(page).getByRole("button", { name: "Manage" }).click();
   await expect(buildings(page).getByRole("button", { name: "Rename Building A" })).toBeVisible();
@@ -224,6 +227,7 @@ test("Not available yet: Revisions, Review and every way to open a project file 
   await expectUnavailable("Review the design");
   // Opening a project file: the Overview window, the import window, and the sidebar's own control.
   await workflow.getByRole("button", { name: "Overview" }).click();
+  await expect(page.locator("dialog[open]").getByText(BACKUP_ADVICE), "no advice to keep a file that cannot be opened here").toHaveCount(0);
   await page.locator("dialog[open]").getByRole("button", { name: /open.*project/i }).click();
   await expectUnavailable("Open a project file");
   await showBuildings(page);
@@ -270,6 +274,9 @@ test("No server: the browser's own project is as before: kept in the browser acr
   await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Westbrook Campus");
   await addFloor(page, "Level 2");
   await expect(buildings(page).getByRole("button", { name: /(remove|delete).*level 2/i })).toBeVisible();
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await expect(page.locator("dialog[open]").getByText(BACKUP_ADVICE)).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Review design" }).click();
   await expect(page.getByRole("dialog", { name: "Review the design" }).getByRole("button", { name: "Back to design" })).toBeVisible();
   await page.keyboard.press("Escape");

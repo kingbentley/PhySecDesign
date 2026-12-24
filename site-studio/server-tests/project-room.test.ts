@@ -220,7 +220,7 @@ describe("every route that reaches a project's store refuses who may not reach i
     expect(await codeOf(get(admin.installed.env, pathOf(id), { cookies: viewer.cookies }))).toBe("project_not_found");
   });
 
-  it("only one place in the server finds a room, and only from the gate's answer", () => {
+  it("only one place in the server finds a room, and only from the gate's answer; the room itself only checks that it is the one", () => {
     const sources = import.meta.glob<string>("../server/**/*.ts", { query: "?raw", import: "default", eager: true });
     const uses = Object.entries(sources).flatMap(([file, text]) =>
       text
@@ -231,6 +231,7 @@ describe("every route that reaches a project's store refuses who may not reach i
     expect(uses).toEqual([
       ["../server/api/handlers.ts", "return { namespace: env.PROJECT_ROOM, id: env.PROJECT_ROOM.idFromName(admission.project.id) };"],
       ["../server/env.ts", "PROJECT_ROOM: DurableObjectNamespace<ProjectRoom>;"],
+      ["../server/project-room/ProjectRoom.ts", "return this.ctx.id.equals(this.env.PROJECT_ROOM.idFromName(projectId));"],
     ]);
   });
 });
@@ -271,10 +272,16 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
     for (const rows of Object.values((await roomRows(id)).rows)) expect(rows).toEqual([]);
   });
 
-  it("each one refuses a decision about another project, and changes nothing", async () => {
+  it("each one refuses a decision about another project, filled or not, and changes nothing", async () => {
     const id = crypto.randomUUID();
-    await ask(id, "readProject", { admission: admissionOf(id) });
+    // Not filled yet: the other project's decision writes nothing, and the right project opens afterwards.
+    for (const operation of await operationsOf(id)) {
+      expect(await ask(id, operation, { admission: admissionOf(crypto.randomUUID()), ...INPUTS[operation] }), operation).toMatchObject({ ok: false, body: { error: { code: "internal_error" } } });
+    }
+    for (const rows of Object.values((await roomRows(id)).rows)) expect(rows).toEqual([]);
+    expect(await ask(id, "readProject", { admission: admissionOf(id) })).toMatchObject({ ok: true });
     const before = await roomRows(id);
+    expect(before.rows[ROOM_PROJECT_TABLE]).toMatchObject([{ project_id: id }]);
     for (const operation of await operationsOf(id)) {
       expect(await ask(id, operation, { admission: admissionOf(crypto.randomUUID()), ...INPUTS[operation] }), operation).toMatchObject({ ok: false, body: { error: { code: "internal_error" } } });
     }
