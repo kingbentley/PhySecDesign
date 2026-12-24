@@ -1,8 +1,9 @@
 import { randomBytes, randomInt } from "node:crypto";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { ADMIN_RECOVERY_TEST_LIFE_MS, RUN_ID_PATTERN, removeQuietly, varsFile } from "./serve.mjs";
+import { outputFolder, removeOldOutput } from "./run-output.mjs";
 import { trustedAuthority } from "../server-tests/test-certificates.mjs";
 import { generateRecoveryCode, recoveryCodeHash, recoverySecretValue } from "../scripts/recover-administrator.mjs";
 
@@ -71,6 +72,8 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 // the exit hook's removal) is replaced, never used (review layer, pull request 13 round 1).
 if (!RUN_ID_PATTERN.test(process.env.BROWSER_TESTS_RUN_ID ?? "")) process.env.BROWSER_TESTS_RUN_ID = randomBytes(8).toString("hex");
 const RUN_ID = process.env.BROWSER_TESTS_RUN_ID;
+/** Traces and screenshots: a folder for each run on this computer, so a later run keeps them (run-output.mjs). */
+const RESULTS = join(ROOT, "test-results");
 
 for (const server of SERVERS) {
   process.env[setupCodeVariable(server.id)] ??= generatedCode();
@@ -124,6 +127,7 @@ export function setupCodeVariable(serverId) {
 // remove the file of a run in progress. Best effort: a file still held open (EPERM or EBUSY on
 // Windows) must not throw at exit; the next run's serve.mjs removes the folder before it starts.
 if (process.env.TEST_WORKER_INDEX === undefined) {
+  if (!process.env.CI) removeOldOutput(RESULTS);
   process.on("exit", () => {
     for (const server of SERVERS) removeQuietly(varsFile(ROOT, server.id, RUN_ID));
   });
@@ -148,7 +152,7 @@ export function signInServers(projectName) {
 export default defineConfig({
   testDir: ".",
   testMatch: "*.spec.mjs",
-  outputDir: "../test-results",
+  outputDir: outputFolder(RESULTS, { ci: Boolean(process.env.CI), start: process.env.BROWSER_TESTS_RUN_START, runId: RUN_ID }),
   // One installation per server, so tests run in order, one at a time; a retried test would meet a
   // changed installation, so there are no retries and a failure keeps its trace.
   fullyParallel: false,

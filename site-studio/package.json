@@ -18,6 +18,7 @@
     "smoke:selfhost-email": "node server-tests/selfhost-email.mjs",
     "smoke:selfhost-address": "node server-tests/selfhost-address.mjs",
     "test:browser": "npm run build && playwright test --config browser-tests/playwright.config.mjs",
+    "test:browser:built": "playwright test --config browser-tests/playwright.config.mjs",
     "deploy:cloudflare": "node scripts/deploy-cloudflare.mjs",
     "recover:cloudflare": "node scripts/recover-administrator.mjs",
     "predev": "node scripts/copy-pdf-assets.mjs",
