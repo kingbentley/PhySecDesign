@@ -129,6 +129,14 @@ describe("the client's requests", () => {
     }
   });
 
+  it("tells the accept of an earlier one that was not settled, and does not send that (story 12.1, E01-REQ-11)", async () => {
+    const used = stub(410, { error: { code: "invitation_unusable", message: "x" } });
+    const input = { secret: SECRET, name: "Sam", password: "a long and good passphrase" };
+    expect(await submitAccept({ ...input, afterNoAnswer: true }, used.fetcher)).toEqual({ kind: "mayExist" });
+    expect(await submitAccept(input, used.fetcher)).toEqual({ kind: "unusable" });
+    for (const request of used.sent) expect(JSON.parse(String(request.init.body))).toEqual(input);
+  });
+
   it("sends the invite to its route with the app's header", async () => {
     const { fetcher, sent } = stub(200, { link: `https://h.example/invite#${SECRET}`, expiresAt: "2026-11-28T22:00:00.000Z" });
     expect((await submitInvite({ email: EMAIL, name: "Sam", role: "standard" }, fetcher)).kind).toBe("invited");

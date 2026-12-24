@@ -299,13 +299,15 @@ export async function saveName(input, fetcher = fetch, { timeoutMs = NAME_TIMEOU
 
 /**
  * Changes the password with `{ accountId, currentPassword, newPassword }`; resolves as
- * `sessionsEndedOutcome` does. No answer within the time limit, or a reply whose body could not be
- * read, is `{ kind: 'noAnswer', message }`: the change may have been made (finding 27), so the
- * generic refusal is never shown for it.
+ * `sessionsEndedOutcome` does. No answer within the time limit, a reply whose body could not be
+ * read, or `may_have_been_saved` (story 12.1, E01-REQ-12) is `{ kind: 'noAnswer', message }`: the
+ * change may have been made (finding 27), so the generic refusal is never shown for it.
  */
 export async function changePassword(input, fetcher = fetch, { timeoutMs = PASSWORD_CHANGE_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, PASSWORD_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
-  if (reply === NO_ANSWER || reply.bodyUnreadable) return { kind: 'noAnswer', message: ACCOUNT_MESSAGES.passwordNoAnswer };
+  if (reply === NO_ANSWER || reply.bodyUnreadable || reply.body?.error?.code === 'may_have_been_saved') {
+    return { kind: 'noAnswer', message: ACCOUNT_MESSAGES.passwordNoAnswer };
+  }
   return sessionsEndedOutcome(reply.status, reply.body, reply.retryAfter);
 }
 

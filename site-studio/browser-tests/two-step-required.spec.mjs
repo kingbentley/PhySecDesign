@@ -11,6 +11,7 @@ import {
   turnOnThroughApi,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The set-up-only dialog and the two-step offer (story 1.11, spec 7; D-6, D-14, D-16, D-17, D-18;
 // criteria 8, 11 and 19; deferred row R19 in part), against the real built Worker. Real accounts on
@@ -314,6 +315,29 @@ test("Required while open, Over My account, Sign out: a request refused while Cr
   await expect(dialog).toHaveCount(0);
   const session = await (await page.request.get(`${server.origin}${SESSION_PATH}`, { headers: APP })).json();
   expect(session.signedIn).toBe(false);
+});
+
+test("Sign out not confirmed: the dialog says that the person may still be signed in and keeps Sign out, whatever the answer; one request each, and a confirmed one signs out (story 12.1, E01-REQ-21)", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "notconfirmed", "Nico Notconfirmed");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await expect(dialog).toBeVisible();
+  const answers = [refusalFor("may_have_been_saved"), refusalFor("updating"), NO_ANSWER];
+  const sent = await answerInTurn(page, "/api/v1/session/sign-out", answers);
+  const signOut = dialog.getByRole("button", { name: "Sign out", exact: true });
+  for (let asked = 1; asked <= answers.length; asked += 1) {
+    await signOut.click();
+    await expect.poll(sent.count).toBe(asked);
+    await expect(dialog.locator(".two-step-modal-signout").getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+    await expect(signOut).not.toHaveAttribute("aria-disabled", /.*/);
+    await expectNoneSentByItself(page, sent, asked);
+    await expect(dialog).toBeVisible();
+  }
+  await expectAccessible(page, '[data-testid="two-step-required"]');
+  await signOut.click();
+  await expect(signInHeading(page)).toBeVisible();
 });
 
 test("Landing after set-up: a confined account in exactly one project, signed in at /, reaches that project once set-up is done, as a landing does (whole-story review, finding 1)", async ({ page, playwright }, testInfo) => {

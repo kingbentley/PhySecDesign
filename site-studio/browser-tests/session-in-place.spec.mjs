@@ -15,6 +15,7 @@ import {
   nextCode,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // Signing in again in place (story 1.6, spec 7a1; criteria 12 and 13; D-10, D-12, D-13; SPEC.md's
 // "The session on the page", events E3, E6, E7 and E10) against the real built Worker, on the first
@@ -594,7 +595,48 @@ test("Nothing done yet, after signing out and in again: what was done before the
   await expect(endedDialog(page)).toHaveCount(0);
 });
 
-test("Dialog's Sign out, not confirmed: the dialog stays and says 'You are still signed in. Try again.' (D-12; review)", async ({ page, playwright }, testInfo) => {
+test("Sign-in that may have been completed, in place: each step asks to sign in again in the dialog, the second one from the email and password; one request each, and the typed name is kept (story 12.1, E01-REQ-10)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "maybe", "Mira Maybe", { twoStep: true });
+  await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  const firsts = await answerInTurn(page, SIGN_IN_PATH, [refusalFor("may_have_been_saved")]);
+  const seconds = await answerInTurn(page, SECOND_STEP_PATH, [refusalFor("may_have_been_saved")]);
+  const line = "The server was updating. Sign in again.";
+  await passwordInDialog(page, account);
+  await expect(dialog.getByRole("alert")).toHaveText(line);
+  await expect(dialog.getByRole("alert")).toBeFocused();
+  await expectNoneSentByItself(page, firsts, 1);
+  await expect(dialog.getByLabel("Email")).toHaveValue(account.email);
+  await expect(dialog.getByLabel("Password")).toHaveValue("");
+  // The second step.
+  await passwordInDialog(page, account);
+  await dialog.getByLabel("Code").fill((await nextCode(account.secret, account.step)).code);
+  await dialog.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(line);
+  await expect(dialog.getByRole("alert")).toBeFocused();
+  await expect(dialog.getByLabel("Code")).toHaveCount(0);
+  await expect(dialog.getByLabel("Password")).toHaveValue("");
+  await expectNoneSentByItself(page, seconds, 1);
+  expect(firsts.count()).toBe(2);
+  expect(await cookiesNamed(page.context(), SESSION_COOKIE)).toEqual([]);
+  await expectAccessible(page);
+  // Signing in again, as asked, goes on where the person was.
+  await passwordInDialog(page, account);
+  await dialog.getByLabel("Code").fill((await nextCode(account.secret, account.step)).code);
+  await dialog.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(myAccount(page).getByLabel("Name", { exact: true })).toHaveValue(TYPED_NAME);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Dialog's Sign out, not confirmed: the dialog stays, says that the person may still be signed in, and keeps Sign out (D-12; story 12.1, E01-REQ-21)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "notout", "Nina Notout");
   await signIn(page, server.origin, account);
@@ -602,19 +644,30 @@ test("Dialog's Sign out, not confirmed: the dialog stays and says 'You are still
   await endSessionUnderPage(page, playwright, server.origin);
   const dialog = endedDialog(page);
   await expect(dialog).toBeVisible();
-  const refused = (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "server" }) });
-  await page.route(pathIs("/api/v1/session/sign-out"), refused);
+  const answers = [refusalFor("may_have_been_saved"), refusalFor("updating"), NO_ANSWER, { status: 500, contentType: "application/json", body: JSON.stringify({ error: "server" }) }];
+  const sent = await answerInTurn(page, "/api/v1/session/sign-out", answers);
   await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
   // Spec 8 (E7, ruling 5): the typed name is pending input, so the warning comes first; confirmed,
   // the name is removed before the request, and stays removed when the sign-out is not confirmed.
   await dialog.getByRole("button", { name: "Sign out and remove it" }).click();
-  await expect(dialog.getByRole("alert")).toHaveText("You are still signed in. Try again.");
+  const notConfirmed = "You may still be signed in. Sign out again.";
+  await expect(dialog.getByRole("alert")).toHaveText(notConfirmed);
+  await expectNoneSentByItself(page, sent, 1);
+  for (let asked = 2; asked <= answers.length; asked += 1) {
+    await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect.poll(sent.count).toBe(asked);
+    await expect(dialog.getByRole("alert")).toHaveText(notConfirmed);
+    await expect(dialog.getByRole("alert")).toBeFocused();
+    await expectNoneSentByItself(page, sent, asked);
+  }
   await expect(signInHeading(page)).toHaveCount(0);
   await expect(page.locator(".my-account-panel")).toHaveCount(1);
   expect(await typedName(page)).toBe(account.name);
   // The stored entry went on confirming and stays gone (ruling 5): no pending-input key is left.
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("site-survey-design:pending:")))).toEqual([]);
-  await page.unroute(pathIs("/api/v1/session/sign-out"), refused);
+  // Asked again and confirmed: the full sign-in page.
+  await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(signInHeading(page)).toBeVisible();
 });
 
 test("Focus and stack, the invite panel (opened from Users, story 1.10's D-8): over Invite a person, Tab stays in the dialog and Escape leaves the panel; after a same-account sign-in the panel's own Escape works (review)", async ({ page, playwright }, testInfo) => {

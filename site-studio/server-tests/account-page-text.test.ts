@@ -215,6 +215,12 @@ describe("the requests", () => {
     const cutOff = (async () => new Response(new ReadableStream({ start(controller) { controller.error(new Error("reset")); } }), { status: 200 })) as unknown as typeof fetch;
     expect(await changePassword({ accountId: ACCOUNT_ID, currentPassword: "x", newPassword: NEW_PASSWORD }, cutOff, { loadHeaders: noHeaders }))
       .toEqual({ kind: "noAnswer", message: ACCOUNT_MESSAGES.passwordNoAnswer });
+    // So does the server's own "may have been saved" (story 12.1, E01-REQ-12); an update changed nothing.
+    const saved = stubFetcher(500, { error: { code: "may_have_been_saved", message: "x" } }) as typeof fetch;
+    expect(await changePassword({ accountId: ACCOUNT_ID, currentPassword: "x", newPassword: NEW_PASSWORD }, saved, { loadHeaders: noHeaders }))
+      .toEqual({ kind: "noAnswer", message: ACCOUNT_MESSAGES.passwordNoAnswer });
+    const updating = stubFetcher(503, { error: { code: "updating", message: "x" } }) as typeof fetch;
+    expect((await changePassword({ accountId: ACCOUNT_ID, currentPassword: "x", newPassword: NEW_PASSWORD }, updating, { loadHeaders: noHeaders })).kind).toBe("refused");
     // The name and the sign-out of others give the network refusal for no answer.
     const network = { kind: "refused", message: "The server could not be reached. Check the connection and try again." };
     expect(await saveName({ accountId: ACCOUNT_ID, name: "Sam" }, never, { timeoutMs: 20, loadHeaders: noHeaders })).toEqual(network);

@@ -98,12 +98,15 @@ const GENERAL = {
   invalid_input: 'Some of the details were not accepted. Check each field and try again.',
   network: 'The server could not be reached. Check the connection and try again.',
   other: 'Set-up could not be completed. Try again.',
+  // Story 12.1 (E01-REQ-12): the server stopped before it could answer, so set-up may be complete.
+  may_have_been_saved: 'Your password may have been set. Try signing in with it.',
 };
 
 /**
  * Sends the set-up request. Resolves to one of:
  * `{ kind: 'done', installationName, email }`, `{ kind: 'closed' }`,
- * `{ kind: 'field', field, message }` or `{ kind: 'refused', message, focus }`.
+ * `{ kind: 'field', field, message }` or `{ kind: 'refused', message, focus }`, with `signIn: true`
+ * when set-up may have been completed, so the page offers sign-in beside the message.
  */
 export async function submitSetup(input, fetcher = fetch) {
   let response;
@@ -164,6 +167,8 @@ export async function submitSetup(input, fetcher = fetch) {
     case 'method_not_allowed':
     case 'not_available':
       return { kind: 'refused', message: GENERAL.not_found, focus: null };
+    case 'may_have_been_saved':
+      return { kind: 'refused', message: GENERAL.may_have_been_saved, focus: null, signIn: true };
     default:
       return { kind: 'refused', message: GENERAL.other, focus: null };
   }

@@ -11,7 +11,7 @@ body.setup-open{min-width:0;background:var(--color-surface-sunken)}
 .setup-field input{height:44px;width:100%;padding:0 14px;font-size:16px}
 .setup-hint{font-size:var(--text-base)}
 .setup-field-error{font-size:var(--text-base)}
-.setup-alert{padding:12px 14px}
+.setup-alert{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px 14px}
 .setup-alert-empty{display:none}
 .setup-admin{margin:0;padding:18px;border:1px solid var(--color-border);border-radius:var(--radius-md);display:flex;flex-direction:column;gap:14px;min-width:0}
 .setup-admin legend{padding:0 6px;font-weight:700}

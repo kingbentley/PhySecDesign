@@ -333,7 +333,8 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
       refs[field].current?.focus();
       return;
     }
-    // No answer: the change may have been made and other sessions ended, so the list is read again.
+    // No answer, or one that does not say: the change may have been made and other sessions ended, so
+    // the list is read again.
     if (result.kind === 'noAnswer') onUnsettled();
     setAlert({ message: result.message, at: Date.now() });
     if (result.kind === 'accountChanged') onWrongAccount();

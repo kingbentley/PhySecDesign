@@ -36,7 +36,7 @@ const ENDED_HEADING = "Your session has ended";
 const NOTICE_TEXT = "A change to your name was not saved.";
 const WARNING_HEADING = "Sign out and remove your unsaved change?";
 const WARNING_TEXT = "Your name change on My account has not been saved. Signing out removes it from this browser.";
-const NOT_CONFIRMED = "You are still signed in. Try again.";
+const NOT_CONFIRMED = "You may still be signed in. Sign out again.";
 const NOT_SAVED = "Not saved yet.";
 const SEEDED_OTHER = "seeded-other-account";
 
@@ -579,7 +579,7 @@ test("Every tab, the other tab wrote last: tab 2's value is the stored one; tab 
   await second.close();
 });
 
-test("Sign-out refused: the entry is removed on confirming; the sign-out answer fails; the field is reset to the saved name, You are still signed in. Try again., and no later write brings it back", async ({ page, playwright }, testInfo) => {
+test("Sign-out refused: the entry is removed on confirming; the sign-out answer fails; the field is reset to the saved name, You may still be signed in. Sign out again., and no later write brings it back", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const ann = await newAccount(playwright, server, testInfo, "refused", "Ann Refused");
@@ -727,7 +727,7 @@ test("Same account in the dialog: with My account open showing the unsaved name,
   await expect(myAccount(page).getByText(NOT_SAVED)).toBeVisible();
 });
 
-test("The dialog's Sign out refused: confirmed, the entry is gone before the request; the sign-out answer fails; the dialog stays with You are still signed in. Try again. and the field behind it shows the saved name", async ({ page, playwright }, testInfo) => {
+test("The dialog's Sign out refused: confirmed, the entry is gone before the request; the sign-out answer fails; the dialog stays with You may still be signed in. Sign out again. and the field behind it shows the saved name", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const ann = await newAccount(playwright, server, testInfo, "dialog-refused", "Ann Dialogrefused");
   await signInContext(page.context(), server.origin, ann);

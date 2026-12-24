@@ -46,7 +46,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.1 | 13 |
 | Story 1.2 | 21 |
 | Story 1.3 | 28 |
-| Story 1.4 | 12 |
+| Story 1.4 | 11 |
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
 | Story 1.6 | 64 |
 | Story 1.7 | 25 |
@@ -61,7 +61,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all; one fewer with story 12.1's closure of 2026-12-24, about 378 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -184,7 +184,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 |---|---|---|---|---|---|---|---|---|
 | 1 | The browser's history may keep the invitation address with its secret | The secret is single-use and expires after the invitation life set in Settings (7 days by default; update 2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I22). | Review finding 26 | S4 `SPEC.md` L129; `review-spec.md` L279 | Kevin ("Apply all 29") | None | Not tracked | high |
 | 2 | Invitation links start with `http://` when the Worker sees http, for example behind a proxy that ends TLS | | Spec 3, ruling 3 | S4 st 3 L133, 143, 223 | Kevin | A future public-address or self-hosting story | DW 296 | high |
-| 3 | After an accept that timed out but succeeded, Try again says "no longer works" with no hint to sign in | | Spec 3 row 2 | S4 st 3 L142, 188, 223 | Kevin | None | Not tracked | high |
+| 3 | **Closed 2026-12-24.** After an accept that timed out but succeeded, Try again says "no longer works" with no hint to sign in | Closed by story 12.1, story 2 (E01-REQ-11): after an accept with no answer, or one that may have been saved, a used link says that the account may already exist and offers sign-in. A page opened again from the used link still says "no longer works". | Spec 3 row 2 | S4 st 3 L142, 188, 223 | Kevin | None | Not tracked | high |
 | 4 | A secret over 256 characters gets 400 `invalid_input` instead of "no longer works" | | Spec 2 B9 | S4 st 2 L115; `SPEC.md` L124 | Kevin | None | Not tracked | high |
 | 5 | Nothing caps the number of pending invitations | | Spec 1 B15 | S4 st 1 L122 | Triager | None | Not tracked | medium |
 | 6 | A client that aborts after the password is hashed can still have its account created | | Spec 2 E2 | S4 st 2 L123 | Triager | None | Not tracked | medium |

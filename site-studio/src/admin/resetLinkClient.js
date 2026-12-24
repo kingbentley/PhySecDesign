@@ -24,6 +24,7 @@ export const RESET_MESSAGES = {
   noAnswer: 'The password may have been changed. Try signing in with the new one; if it does not work, ask an administrator for a new link.',
   reopen: 'Open the reset link again to continue.',
   reading: 'Checking the reset link…',
+  goToSignIn: 'Go to sign in',
   cannotCheckHeading: 'Reset link',
   cannotCheck: 'We could not check this reset link. Check the connection and try again.',
   updating: 'Site Survey Design is updating. Try this reset link again in a moment.',
@@ -77,13 +78,16 @@ export function resetReadOutcome(status, body) {
  * `{ kind: 'refused', message }` (D-8), `{ kind: 'busy' }` (`signin_busy`: the form stays),
  * `{ kind: 'field', field: 'password' }` (the server refused the password), `{ kind: 'updating' }`
  * (nothing was changed: the form stays) or `{ kind: 'noAnswer' }` (no answer, or any other reply:
- * the password may have been changed, D-4).
+ * the password may have been changed, D-4). With `afterNoAnswer` (an earlier use of this link ended
+ * so), a link that no longer works is `{ kind: 'mayHaveChanged' }`: that use may be what used it up
+ * (story 12.1, E01-REQ-12). A cancelled link is still told as cancelled.
  */
-export function resetUseOutcome(status, body) {
+export function resetUseOutcome(status, body, { afterNoAnswer = false } = {}) {
   if (status >= 200 && status < 300) {
     return isObject(body) && Object.keys(body).length === 0 ? { kind: 'done' } : { kind: 'noAnswer' };
   }
   const error = codeOf(body);
+  if (afterNoAnswer && error.code === 'reset_link_unusable') return { kind: 'mayHaveChanged' };
   const refused = linkRefusal(error);
   if (refused) return refused;
   if (error.code === 'signin_busy') return { kind: 'busy' };
@@ -99,9 +103,12 @@ export async function readResetLink(secret, fetcher = fetch, { timeoutMs = RESET
   return resetReadOutcome(reply.status, reply.body);
 }
 
-/** Sends the use (`{ secret, password }`, the password as typed); resolves as `resetUseOutcome` does. */
+/**
+ * Sends the use (`{ secret, password }`, the password as typed); resolves as `resetUseOutcome` does.
+ * `afterNoAnswer` says that an earlier use of this link may have changed the password.
+ */
 export async function submitResetUse(input, fetcher = fetch, { timeoutMs = RESET_USE_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, USE_URL, JSON.stringify({ secret: input.secret, password: input.password }), { timeoutMs, loadHeaders });
   if (reply === NO_ANSWER) return { kind: 'noAnswer' };
-  return resetUseOutcome(reply.status, reply.body);
+  return resetUseOutcome(reply.status, reply.body, { afterNoAnswer: input.afterNoAnswer });
 }
