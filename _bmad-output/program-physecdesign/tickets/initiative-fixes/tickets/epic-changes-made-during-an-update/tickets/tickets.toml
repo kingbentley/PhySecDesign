@@ -1,0 +1,61 @@
+# The stories of version 6 story 12.1, in build order. One lane, one pull request.
+
+[[entry]]
+id = 1
+type = "story"
+title = "An interrupted change is made once and answered truthfully"
+description = "When a store stops during a change, the server never sends the change again and says whether it was made, was not made, or may have been. It also corrects the D-11 entries in accepted-limits.md and deferred-work.md, and adds the third answer to AD-20."
+verify = "Two releases call one installation so that a stop interrupts each of seven changes at least 20 times, before and after the save, with nothing repeated by the test: each is made at most once, exactly once if saved before the stop, and every reply is true."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07"]
+invariants = ["INV-1", "INV-2", "INV-3"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-20)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A person who is not signed in is told what may have happened"
+description = "Sign-in, set-up, invitations, reset links, administrator recovery, forgotten password and sign-out each say what may have happened and what to do next. Uses the reply from story 1."
+verify = "In a browser, a sign-in and an accepted invitation are answered that they may have been completed: the first asks to sign in again, with nothing about a wrong password; the second says the account may already exist and offers sign-in."
+covers = ["E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-21", "E01-REQ-22", "E01-REQ-23"]
+invariants = ["INV-2"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-20)"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "A signed-in person sees what may have been saved"
+description = "Every change in the projects list, My account and Administration says when it may have been saved and shows what the server holds. Uses the reply from story 1."
+verify = "In a browser, create a project whose reply says it may have been saved: the page says so, the list shows the project once, and nothing is sent again until asked."
+covers = ["E01-REQ-08", "E01-REQ-09", "E01-REQ-13"]
+invariants = ["INV-2"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-20)"]
+after = [1, 2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A failed background job stops no other and is tried again"
+description = "A job that fails is tried again by itself with growing waits, the other jobs run on time, and a store that lost its alarm sets it again."
+verify = "Under the self-hosted runtime, a job that always fails and one due just after it are scheduled together: the second runs on time, and the first is tried again after 1 and then 2 minutes."
+covers = ["E01-REQ-14", "E01-REQ-15", "E01-REQ-16", "E01-REQ-17", "E01-REQ-18", "E01-REQ-19", "E01-REQ-20"]
+invariants = ["INV-3"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-20)"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
