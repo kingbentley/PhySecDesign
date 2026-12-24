@@ -10,6 +10,7 @@ after: []
 invariants: ["INV-1", "INV-2", "INV-3"]
 refined: true
 risk: high
+status: in-progress
 ---
 
 # Story 12.1: Changes made during an update are kept once, and one failing job does not stop the others
