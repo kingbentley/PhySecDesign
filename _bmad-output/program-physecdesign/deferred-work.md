@@ -1908,3 +1908,18 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: In Administration's Projects table, when the list read after a create is replaced by a newer read, focus can go to the status line although the newer read then shows the new project's row. The projects list waits for the newer read since story 2.1. Focus is not lost.
   owner: the next story that changes `src/admin/ProjectsAdmin.jsx`.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
+  summary: `useProjectStore`'s `accountId` option and its write after a claim (`src/projectStorage.js`) have no signed-in user since a shared project keeps nothing in the browser. They remain with their unit tests; the clearing of another account's draft is separate and still used.
+  owner: version 6 story 2.2, which changes how a project is saved.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
+  summary: In full local runs of the server suite, email tests waiting on the email stand-in failed in two of three runs, different ones each time, and passed by themselves. The cause is not known. Story 2.1 changes no email code.
+  owner: the next story that changes the email job.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
+  summary: On a phone the map's scale bar lies over the bottom of the open project panel, and the sidebar says "1 floors". Both are older than story 2.1.
+  owner: version 6 story 3.1, the project frame.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).

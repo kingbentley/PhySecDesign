@@ -1,7 +1,7 @@
 ---
 title: "Members open one shared copy"
 ticket: "SCRUM-415"
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -127,3 +127,25 @@ Checks after these fixes: typecheck and build exit 0; `project-room.test.ts` 16 
 - "1 floors" in the sidebar is older than the story.
 - Most browser tests that open the workspace load live map tiles. The new file and `window-messages.spec.mjs` refuse them.
 - Story 4.2 must test that restoring a revision leaves the scopes unchanged.
+
+## Orchestrator's check and verdicts (2026-12-23)
+
+Both commits were read in full for the server, shared and page code, with the new server tests' changes. The browser files left out above were run on `cb1610d`: `project-members` in webkit-iphone, 40 passed; `project-members`, `projects-overview`, `project-page`, `projects`, `signin`, `session-in-place`, `window-messages`, `admin-projects`, `projects-standard-create` and `pending-input` in chromium, 219 passed. A separate `bmad-code-review` found nothing high or medium. Story done; the whole browser suite runs in CI on the pull request.
+
+| Leftover note | Verdict |
+| --- | --- |
+| The creator's account id is in each first name's reference, seen by everyone who can open the project | Accepted: AD-22 asks for a source and a reference. Ruling added to the epic's Notes |
+| The notice is untrue until story 3 | Story 3, in the same pull request. This branch does not go to `develop` without it |
+| Adds and renames change only the page; undo covers them | Story 3 (E01-REQ-13, 29, 31) |
+| A Viewer sees editing controls | Story 4 |
+| A colleague's change needs a reload | Accepted: version 6 story 2.4, as the epic's Boundaries say |
+| A browser that refuses storage cannot open a project | Accepted: the clearing of another account's draft must come first |
+| An earlier draft cannot be opened or exported on an installation | Accepted: the epic's Notes rule it |
+| Export downloads a project file a shared project cannot open | Accepted: the epic's Notes rule it; version 6 story 2.20 imports it |
+| `useProjectStore`'s `accountId` option has no signed-in user | Deferred: entry in `deferred-work.md` |
+| Email server tests fail now and then in a full local run | Deferred: entry in `deferred-work.md` |
+| Phone map scale bar over the project panel; "1 floors" in the sidebar | Deferred: one entry in `deferred-work.md`. Older than this story |
+| Tables made before the data-format check; gate and room one request apart | Already in `accepted-limits.md` |
+| Most workspace browser tests load live map tiles | No action: the new file refuses them, and no failure has come from it |
+| Version 6 story 4.2 must test restore against scopes, and bring back the account menu's restore check (V-13) | Recorded in the epic's Notes |
+| Docker smoke run, deployed Cloudflare, a real phone, style capture | Not verified |
