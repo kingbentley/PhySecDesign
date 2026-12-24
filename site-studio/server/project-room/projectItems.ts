@@ -160,7 +160,9 @@ export class ProjectItems {
     this.check(changes);
     const from = writtenBy(actor);
     const made = changes.flatMap((change) => (change.action === "rename" ? [this.rename(change, from)] : this.add(change, from)));
-    changes.forEach((change, index) => this.checkNames(change, index));
+    changes.forEach((change, index) => {
+      this.checkNames(change, index);
+    });
     const { buildings, floors } = this.storage.sql
       .exec<{ buildings: number; floors: number }>(`SELECT (SELECT COUNT(*) FROM ${BUILDINGS_TABLE}) AS buildings, (SELECT COUNT(*) FROM ${FLOORS_TABLE}) AS floors`)
       .one();

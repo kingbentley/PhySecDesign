@@ -27,6 +27,14 @@ test('each warning that can be made keeps what is wrong and loses the advice', (
   }
 });
 
+test('advice in the name of an obstacle or a camera stays: only what the warning ends with is taken off', () => {
+  const name = 'Kiosk.' + ADVICE.lens;
+  const own = computeCameraCoverage(camera, [obstacle({ name })]).warnings.map(withoutAdvice);
+  assert.ok(own.includes(`The camera lens is inside ${name}.`), JSON.stringify(own));
+  const combined = computeCombinedCoverage([{ ...camera, name }], [obstacle()], { area: box(0, 10, 15) }).warnings.map(withoutAdvice);
+  assert.ok(combined.includes(`${name}: The camera lens is inside Kiosk.`), JSON.stringify(combined));
+});
+
 test('every sentence after the first of a message in coverage.js is either in ADVICE or a listed statement', () => {
   const statements = ['Coverage accounts for its top and sides.', 'Small gaps or thin obstacles may be missed.', 'Small gaps and narrow overlaps may be missed.'];
   const source = readFileSync(new URL('../src/coverage.js', import.meta.url), 'utf8').replace(/const ADVICE = \{[\s\S]*?\n\};/, '');

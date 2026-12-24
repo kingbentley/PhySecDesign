@@ -147,9 +147,13 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 
   async function serverTime() {
     if (clock.now() === null) {
-      const { project, barred } = await readProjectAgain();
-      if (barred) throw new NotSaved(CHANGE_MESSAGES.access);
-      if (project) clock.set(project.serverTime);
+      const read = await readProjectAgain();
+      if (read.barred) throw new NotSaved(CHANGE_MESSAGES.access);
+      if (read.kind === 'signedOut') {
+        onSignedOut?.(read.message);
+        throw new NotSaved(read.message);
+      }
+      if (read.project) clock.set(read.project.serverTime);
     }
     return clock.now() ?? clock.guess();
   }

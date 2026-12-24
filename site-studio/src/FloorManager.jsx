@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Buildings, CaretDown, CaretRight, FileImage, Plus, PencilSimple, Trash, Check, WarningCircle, Stack } from '@phosphor-icons/react';
+import { Message } from './ui/Message.jsx';
 import './floors.css';
 
 const cleanName = (value) => String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -143,7 +144,7 @@ export default function FloorManager({
     }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button>}</div>
 
     <div className="floor-project-title"><Buildings size={18} /><strong title={project?.name}>{project?.name || 'Untitled project'}</strong>{managing && onRenameProject && <button className="floor-icon-button" aria-label="Rename project" title="Rename project" disabled={locked} onClick={() => startEditor('project', undefined, project?.name)}><PencilSimple size={14} /></button>}</div>
-    {refused && <p className="floor-refused" role="alert"><strong>{refused.name}</strong> {refused.reason}</p>}
+    {refused && <Message className="floor-refused"><strong>{refused.name}</strong> {refused.reason}</Message>}
     {editor?.kind === 'project' && editorForm('Project name', 'Name this project')}
 
     <div className="floor-building-list">

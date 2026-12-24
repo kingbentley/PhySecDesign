@@ -259,8 +259,11 @@ export const ADVICE = {
   budget: ' Reduce the cameras or use a smaller area.',
   edges: ' Remove crossing or overlapping edges.',
 };
-/** A warning without what it advises to change, for a person who may not edit (story 2.1). */
-export const withoutAdvice = warning => Object.values(ADVICE).reduce((text, advice) => text.replace(advice, ''), warning);
+/** A warning without the advice it ends with, for a person who may not edit (story 2.1). A name in it stays as it is. */
+export function withoutAdvice(warning) {
+  const advice = Object.values(ADVICE).find(sentence => warning.endsWith(sentence));
+  return advice ? warning.slice(0, -advice.length) : warning;
+}
 
 function buildModel(camera, barriers, preparedInput = null) {
   if (!validLocation(camera)) throw new RangeError('Set a valid camera location to calculate coverage.');

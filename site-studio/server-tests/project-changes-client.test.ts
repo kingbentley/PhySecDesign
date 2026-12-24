@@ -528,6 +528,23 @@ describe("the server's clock (E01-REQ-35)", () => {
     }
   });
 
+  it("the server is asked, and the session has ended: the page is told, and nothing is sent", async () => {
+    const { at, clock } = clockAt(Date.parse(SERVER_TIME));
+    at.date += 60 * MINUTE;
+    const [asked, signedOut]: [Body[], string[]] = [[], []];
+    const saver = createItemSaver({
+      contents: { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [] },
+      accountId: "account-1",
+      onSaved: () => {},
+      onSignedOut: (reason: string) => void signedOut.push(reason),
+      clock,
+      look: async () => ({ kind: "signedOut", message: "Sign in to do this." }),
+      ask: async (body: Body) => (asked.push(body), savedReply(body)),
+    } as never);
+    expect(await reasonOf(saver.addFloor(BUILDING, "Level 2"))).toBe("not saved: Sign in to do this.");
+    expect([asked, signedOut]).toEqual([[], ["Sign in to do this."]]);
+  });
+
   it("an identifier has the shared form", () => {
     expect(operationIdField.safeParse(operationIdFor(Date.parse(SERVER_TIME) + 999)).success).toBe(true);
   });
