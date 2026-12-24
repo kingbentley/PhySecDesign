@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
-import { PROTOTYPE_PATH, answerPrototypeProject, signInThroughApi } from "./project-test-helpers.mjs";
-import { SIGN_IN_ADMIN, completeSetupThroughApi } from "./two-step-helpers.mjs";
+import { openWithoutServer } from "./project-test-helpers.mjs";
+import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 
 // The workspace's short messages while a window is open. A window is a native modal dialog, which
 // the browser draws above the page and which makes the page behind it inert, so a message left on
@@ -18,14 +18,12 @@ const windowStatus = (page) => page.locator("dialog[open] > [role=status]");
 const pageStatus = (page) => page.locator(".app > [role=status]");
 const file = (name, mimeType, text) => ({ name, mimeType, buffer: Buffer.from(text) });
 
-/** Opens the workspace at `size`, signed in, with map tiles refused so the test uses no outside service. */
+/** Opens the workspace at `size` where there is no server, the one place its project-file windows are (story 2.1), with map tiles refused so the test uses no outside service. */
 async function openWorkspace(page, testInfo, size) {
   const [first] = signInServers(testInfo.project.name);
   await page.setViewportSize(size);
   await page.route((url) => new URL(url).hostname !== "127.0.0.1" && /^https?:$/.test(new URL(url).protocol), (route) => route.abort());
-  await answerPrototypeProject(page);
-  await signInThroughApi(page.context(), first.origin, SIGN_IN_ADMIN);
-  await page.goto(`${first.origin}${PROTOTYPE_PATH}`);
+  await openWithoutServer(page, first.origin);
   await expect(page.locator(".app")).toBeVisible();
 }
 

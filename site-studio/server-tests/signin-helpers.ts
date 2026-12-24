@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect } from "vitest";
-import { APP_HEADER, APP_HEADER_VALUE, ROUTES } from "../shared/routes";
+import { APP_HEADER, APP_HEADER_VALUE, ROUTES, type RouteId } from "../shared/routes";
 import { base32Decode, TOTP_STEP_SECONDS, TOTP_WINDOW } from "../shared/twoStep";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue } from "../server/auth/password";
@@ -13,6 +13,7 @@ import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
+import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import type { PasswordHash } from "../server/auth/password";
 import { distinctCodes } from "./totp-codes";
@@ -34,6 +35,8 @@ export interface Installed {
   stub: DurableObjectStub<Installation>;
   /** Calls to each object operation, by name. */
   calls: Map<string, number>;
+  /** Calls to each operation of a project's room (story 2.1), by name. */
+  roomCalls: Map<string, number>;
   setupCode: string;
 }
 
@@ -59,9 +62,20 @@ export function installationFor(name: string, wrap?: Wrap): Installed {
       };
     },
   };
+  const roomCalls = new Map<string, number>();
+  const rooms = {
+    idFromName: (roomName: string) => env.PROJECT_ROOM.idFromName(roomName),
+    get: (id: DurableObjectId) => ({
+      fetch: (input: string, init?: RequestInit) => {
+        const operation = new URL(input).pathname.slice(1);
+        roomCalls.set(operation, (roomCalls.get(operation) ?? 0) + 1);
+        return env.PROJECT_ROOM.get(id).fetch(input, init);
+      },
+    }),
+  };
   const setupCode = randomCode();
-  const scopedEnv = { ...env, INSTALLATION: namespace, SETUP_CODE: setupCode } as unknown as Env;
-  return { env: scopedEnv, stub: env.INSTALLATION.get(scoped("installation")), calls, setupCode };
+  const scopedEnv = { ...env, INSTALLATION: namespace, PROJECT_ROOM: rooms, SETUP_CODE: setupCode } as unknown as Env;
+  return { env: scopedEnv, stub: env.INSTALLATION.get(scoped("installation")), calls, roomCalls, setupCode };
 }
 
 export interface RequestOptions {
@@ -460,11 +474,59 @@ export async function gateAccountOn(
   return { installed, accountId, name: account.name, email: account.email, cookies };
 }
 
+/**
+ * The production routes that reach a project's own store (story 2.1). invitation-routes.test.ts calls every
+ * route with an admitted request and pins that these alone do; project-room.test.ts shows each refused, with
+ * no store made. A new such route is added here with its input, as a token sends it: a session's change also
+ * names the page's account.
+ */
+export const PROJECT_STORE_ROUTES: Partial<Record<RouteId, (projectId: string) => Record<string, unknown>>> = {
+  project: (projectId) => ({ id: projectId }),
+  projectChange: (projectId) => ({
+    projectId,
+    operationId: operationIdAt(),
+    changes: [{ action: "add", item: "building", id: crypto.randomUUID(), name: "Annexe", floor: { id: crypto.randomUUID(), name: "Ground floor" } }],
+  }),
+};
+
+const IDENTIFIER_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/**
+ * A new operation identifier (story 1.19, build 8; D-13) whose time is the second of `at`, now unless given: the UTC
+ * time, a dot and 12 random characters made here.
+ */
+export function operationIdAt(at = Date.now()): string {
+  const random = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => IDENTIFIER_CHARACTERS[byte & 63]).join("");
+  return `${new Date(Math.floor(at / 1000) * 1000).toISOString().slice(0, 19)}Z.${random}`;
+}
+
 /** Creates a project through the create route as an administrator; answers its id. */
-export async function projectCreatedBy(administrator: GateBrowser, name = "Head office"): Promise<string> {
-  const response = await post(administrator.installed.env, ROUTES.projectCreate.path, { accountId: administrator.accountId, name }, { cookies: administrator.cookies });
+export async function projectCreatedBy(administrator: GateBrowser, name = "Head office", scopeName = "Initial design"): Promise<string> {
+  const response = await post(administrator.installed.env, ROUTES.projectCreate.path, { accountId: administrator.accountId, name, scopeName }, { cookies: administrator.cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   return ((await response.json()) as { project: { id: string } }).project.id;
+}
+
+/** Writes one project row directly, in progress in "Initial design", its scope and last activity at its creation (story 2.1), as a create leaves it. */
+export function insertProjectRow(sql: SqlStorage, row: { id: string; name: string; createdAt: number; createdBy?: string; createdByName?: string; scopeName?: string }): void {
+  const createdBy = row.createdBy ?? "test-administrator";
+  const createdByName = row.createdByName ?? "Test Administrator";
+  sql.exec(
+    `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at,
+       scope_id, scope_name, scope_state, scope_started_by, scope_started_by_name, scope_started_at, last_activity_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'in_progress', ?, ?, ?, ?)`,
+    row.id,
+    row.name,
+    createdBy,
+    createdByName,
+    row.createdAt,
+    crypto.randomUUID(),
+    row.scopeName ?? "Initial design",
+    createdBy,
+    createdByName,
+    row.createdAt,
+    row.createdAt,
+  );
 }
 
 /**

@@ -1279,6 +1279,8 @@ describe("restore (standing rule 9)", () => {
       "projectMembers",
       "projectRecord",
       "reactivateAccount",
+      // Story 2.1: a project's last activity, after its own store saved a change.
+      "recordProjectActivity",
       "recordUse",
       "removeProjectMember",
       "renameAccount",
@@ -1322,13 +1324,13 @@ describe("restore (standing rule 9)", () => {
     expect(SIGNIN_TABLES).toContain(MARKER_FLOORS_TABLE);
     expect(TWO_STEP_TABLES).toContain(ACCOUNT_PASSWORD_TICKETS_TABLE);
 
-    // Revisions belong to project rooms, which hold none of these tables and no operation.
+    // Revisions belong to project rooms, which hold none of these tables; neither of their operations restores (story 2.1).
     const room = env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(name));
     const roomState = await runInDurableObject(room as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => ({
       operations: [...instance.ops.keys()],
       tables: tables.filter((table) => tableExists(state.storage.sql, table)),
     }));
-    expect(roomState).toEqual({ operations: [], tables: [] });
+    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], tables: [] });
 
     // A restart leaves them as they were.
     await evictDurableObject(stubFor(name));

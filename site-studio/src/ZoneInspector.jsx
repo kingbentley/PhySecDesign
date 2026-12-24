@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { ArrowCounterClockwise, ArrowsOutSimple, Check, Crosshair, PencilSimple, Polygon, Trash, X } from '@phosphor-icons/react';
 import { ZONE_DORI_LEVELS, ZONE_TYPES, formatZonePercent } from './securityZones.js';
+import { withoutAdvice } from './coverage.js';
+import ItemValues from './ItemValues.jsx';
 import './zones.css';
 
-export function ZoneResult({ zone, result, compact = false }) {
-  if (!zone.targetLevel) return <p className="zone-result-note">Choose a DORI target to highlight gaps.</p>;
+export function ZoneResult({ zone, result, compact = false, mayEdit = true }) {
+  if (!zone.targetLevel) return <p className="zone-result-note">{mayEdit ? 'Choose a DORI target to highlight gaps.' : 'This zone has no DORI target.'}</p>;
   if (!result) return <p className="zone-result-note">Coverage is unavailable for this zone.</p>;
 
   return <div className="zone-result" aria-live="polite">
@@ -28,7 +30,7 @@ export function ZoneResult({ zone, result, compact = false }) {
 }
 
 export default function ZoneInspector({
-  zone, drawing, result, coverage, targetHeight, error, onChange,
+  zone, drawing, result, coverage, targetHeight, error, mayEdit = true, onChange,
   onUndo, onSave, onCancel, onRedraw, onFit, onRemove, onClose,
 }) {
   const [name, setName] = useState(zone.name);
@@ -73,17 +75,17 @@ export default function ZoneInspector({
     </div>
 
     {!drawing && <>
-      <ZoneResult zone={zone} result={result}/>
+      <ZoneResult zone={zone} result={result} mayEdit={mayEdit}/>
       {zone.targetLevel && <p className="zone-result-note">
         Best available camera at each point · {targetHeight} m floor target plane
         {coverage?.stats?.sampledCells > 0 && <> · {coverage.stats.cellSize.toFixed(2)} m sampling</>}
       </p>}
       {coverage?.warnings?.length > 0 && <div className="zone-analysis-notes">
-        {coverage.warnings.map(message => <p key={message}>{message}</p>)}
+        {coverage.warnings.map(message => <p key={message}>{mayEdit ? message : withoutAdvice(message)}</p>)}
       </div>}
     </>}
 
-    <div className="zone-fields">
+    {mayEdit ? <div className="zone-fields">
       <label className="text-field"><span>Zone name</span>
         <input value={name} maxLength={80} onChange={event => setName(event.target.value)} onBlur={commitName} onKeyDown={commitOnEnter}/>
       </label>
@@ -103,7 +105,11 @@ export default function ZoneInspector({
           onChange={event => setPercent(event.target.value)} onBlur={commitPercent} onKeyDown={commitOnEnter}/>
       </label>}
       {(inputError || error) && <p className="zone-error" role="alert">{error || inputError}</p>}
-    </div>
+    </div> : <ItemValues items={[
+      ['Zone type', ZONE_TYPES[zone.type]],
+      ['DORI target', ZONE_DORI_LEVELS.find(level => level.id === zone.targetLevel)?.label ?? 'No requirement'],
+      ...(zone.targetLevel ? [['Required zone coverage', `${zone.targetPercent}%`]] : []),
+    ]}/>}
 
     {drawing ? <div className="combined-drawing-controls">
       <div className="combined-drawing-progress">
@@ -115,22 +121,22 @@ export default function ZoneInspector({
         <button type="button" className="combined-secondary" onClick={onCancel}><X size={16}/>Cancel</button>
       </div>
     </div> : <div className="zone-actions">
-      <p className="zone-result-note">Drag a numbered corner to adjust the boundary. Select a camera to refine coverage while this zone stays on the map.</p>
+      {mayEdit && <p className="zone-result-note">Drag a numbered corner to adjust the boundary. Select a camera to refine coverage while this zone stays on the map.</p>}
       <button type="button" className="combined-secondary" onClick={onFit}><ArrowsOutSimple size={16}/>Fit zone</button>
-      <button type="button" className="combined-secondary" onClick={onRedraw}><PencilSimple size={16}/>Redraw boundary</button>
+      {mayEdit && <button type="button" className="combined-secondary" onClick={onRedraw}><PencilSimple size={16}/>Redraw boundary</button>}
       <button type="button" className="combined-secondary" onClick={onClose}><Polygon size={16}/>Close zone review</button>
-      {confirmRemove ? <div className="zone-remove">
+      {mayEdit && (confirmRemove ? <div className="zone-remove">
         <span>Remove this zone?</span>
         <button type="button" className="text-button" onClick={onRemove}>Remove</button>
         <button type="button" className="text-button" onClick={() => setConfirmRemove(false)}>Keep</button>
-      </div> : <button type="button" className="text-button zone-remove-button" onClick={() => setConfirmRemove(true)}><Trash size={16}/>Remove zone</button>}
+      </div> : <button type="button" className="text-button zone-remove-button" onClick={() => setConfirmRemove(true)}><Trash size={16}/>Remove zone</button>)}
     </div>}
   </section>;
 }
 
-export function ZoneCameraSummary({ zone, result, onOpen }) {
+export function ZoneCameraSummary({ zone, result, onOpen, mayEdit = true }) {
   return <div className="zone-camera-summary">
     <button type="button" className="text-button" onClick={onOpen}><Crosshair size={15}/>{zone.name}</button>
-    <ZoneResult zone={zone} result={result} compact/>
+    <ZoneResult zone={zone} result={result} compact mayEdit={mayEdit}/>
   </div>;
 }

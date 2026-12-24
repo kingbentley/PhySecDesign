@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createDemoProject, normalizeProject } from './projectModel.js';
-import { createProjectHistory, projectHistoryReducer } from './projectHistory.js';
+import { admitsAction, createProjectHistory, projectHistoryReducer } from './projectHistory.js';
 
 const DATABASE_NAME = 'physec-site-studio';
 // Version 2 adds nothing to version 1. Opening it makes a tab still running the pre-1.7 code close
@@ -331,21 +331,40 @@ export function createProjectPersistence(adapter = createIndexedDbAdapter()) {
 }
 
 /**
+ * The project shown, its saved revisions and its edit history, held in memory alone. `useProjectStore` adds the
+ * browser's stored copy to it; a shared project (story 2.1) uses it as it is, so it neither reads nor writes one. While `mayEdit` is false, no function given here changes the design (story 2.1),
+ * not even one that a caller kept from when the person could edit.
+ */
+export function useProjectHistory(initial, { mayEdit = true } = {}) {
+  const [{ project, revisions, past, future }, apply] = useReducer(projectHistoryReducer, initial,
+    value => createProjectHistory(typeof value === 'function' ? value() : value));
+  const mayEditNow = useRef(mayEdit);
+  useLayoutEffect(() => { mayEditNow.current = mayEdit; }, [mayEdit]);
+  const dispatch = useCallback(action => { if (admitsAction(action, mayEditNow.current)) apply(action); }, []);
+  const setProject = useCallback((update, group = null) => dispatch({ type: 'edit', update, group, time: Date.now() }), []);
+  const loadHistory = useCallback(history => dispatch({ type: 'load', history }), []);
+  const replaceProject = useCallback(value => loadHistory(createProjectHistory(value)), [loadHistory]);
+  const setActiveFloor = useCallback(id => dispatch({ type: 'navigate', id }), []);
+  const takeSaved = useCallback(update => dispatch({ type: 'saved', update }), []);
+  const addRevision = useCallback(revision => dispatch({ type: 'save-revision', revision }), []);
+  const removeRevision = useCallback(id => dispatch({ type: 'remove-revision', id }), []);
+  const undo = useCallback(() => dispatch({ type: 'undo' }), []);
+  const redo = useCallback(() => dispatch({ type: 'redo' }), []);
+  return {
+    project, revisions, setProject, loadHistory, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
+    undo, redo, undoTarget: past.at(-1)?.before, redoTarget: future.at(-1)?.after,
+  };
+}
+
+/**
  * Saves only after restoration has completed. Callers use ordinary immutable
  * setProject updates; ready=false should gate edits until the initial read ends.
  * `accountId` is the signed-in account whose claimed draft this is, or null where there is no
  * server (the Sites package); a write refused for another owner shows the save error.
  */
 export function useProjectStore(initial = createDemoProject, { accountId = null } = {}) {
-  const [{ project, revisions, past, future }, dispatch] = useReducer(projectHistoryReducer, initial,
-    value => createProjectHistory(typeof value === 'function' ? value() : value));
-  const setProject = useCallback((update, group = null) => dispatch({ type: 'edit', update, group, time: Date.now() }), []);
-  const replaceProject = useCallback(value => dispatch({ type: 'load', history: createProjectHistory(value) }), []);
-  const setActiveFloor = useCallback(id => dispatch({ type: 'navigate', id }), []);
-  const addRevision = useCallback(revision => dispatch({ type: 'save-revision', revision }), []);
-  const removeRevision = useCallback(id => dispatch({ type: 'remove-revision', id }), []);
-  const undo = useCallback(() => dispatch({ type: 'undo' }), []);
-  const redo = useCallback(() => dispatch({ type: 'redo' }), []);
+  const { loadHistory, ...history } = useProjectHistory(initial);
+  const { project, revisions } = history;
   const [persistence] = useState(() => createProjectPersistence(createIndexedDbAdapter({ accountId })));
   const [ready, setReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState('loading');
@@ -387,9 +406,9 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
     persistence.load().then(stored => {
       if (!active) return;
       if (stored) {
-        const history = createProjectHistory(stored);
-        lastSaved.current = history;
-        dispatch({ type: 'load', history });
+        const restored = createProjectHistory(stored);
+        lastSaved.current = restored;
+        loadHistory(restored);
       }
       setReady(true);
       setSaveStatus(stored ? 'saved' : 'saving');
@@ -401,7 +420,7 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
       setReady(true);
     });
     return () => { active = false; };
-  }, [persistence]);
+  }, [persistence, loadHistory]);
 
   // The workspace unmounting (an in-place sign-out, say) lets go of its IndexedDB connection once its
   // queued saves have finished, so repeated sign-ins do not keep one connection each (review round 1).
@@ -449,8 +468,5 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
     };
   }, [project, revisions, ready, readFailed, persistence, write]);
 
-  return {
-    project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
-    undo, redo, undoTarget: past.at(-1)?.before, redoTarget: future.at(-1)?.after, ready, saveStatus, error,
-  };
+  return { ...history, ready, saveStatus, error };
 }

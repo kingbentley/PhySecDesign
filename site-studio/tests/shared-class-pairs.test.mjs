@@ -26,8 +26,8 @@
 //     `settings-status-area` element, and every `users-button` in ProjectMembers.jsx (all render inside
 //     `.project-members`, D-4), carries it; none in UserDetail.jsx (X6) and no button under
 //     `activity-export` (X10) does;
-//   - notices: a <p> directly under `activity-status`, `project-members-status`, `projects-admin-status`
-//     or `settings-status` carries `ui-notice`, and the Line component's <p> in CreateProjectForm.jsx is
+//   - notices: a <p> directly under `activity-status`, `project-members-status`, `projects-admin-status`,
+//     `projects-status` or `settings-status` carries `ui-notice`, and the Line component's <p> in CreateProjectForm.jsx is
 //     exactly `ui-alert` or `ui-notice`;
 //   - focus: every intrinsic element with a `tabIndex` carries `ui-focus-target`, `ui-focus-ring`,
 //     `ui-button` or `ui-field-control`, and every intrinsic <a href> carries `ui-focus-ring` or
@@ -44,7 +44,7 @@
 //     with no tabIndex or href (a heading is focused by code);
 //   - text fields, selects and the choice kinds (`ui-field-control`, `ui-choice`) on a bare <input> or
 //     <select>: the element has no screen class (only the three that have one are in the table);
-//   - the project form's container and the `projects-status` line (drawn through Line, judged above);
+//   - the project form's container (its line is drawn through Line, judged above);
 //   - the Settings confirmation dialog, `.settings-dialog` (D-10, X9): it takes no shared dialog class, so
 //     nothing about it is asked here (the browser helper skips it with `except`);
 //   - the `users-chip`-style status colours and anything on an element with no screen class;
@@ -478,7 +478,7 @@ function classAttributes(rel, source) {
 }
 
 const BUSY_CONTAINERS = ["activity-more", "settings-actions", "settings-status-area"];
-const NOTICE_CONTAINERS = ["activity-status", "project-members-status", "projects-admin-status", "settings-status"];
+const NOTICE_CONTAINERS = ["activity-status", "project-members-status", "projects-admin-status", "projects-status", "settings-status"];
 const FOCUS_CLASSES = ["ui-focus-target", "ui-focus-ring", "ui-button", "ui-field-control"];
 const LINK_FOCUS_CLASSES = ["ui-focus-ring", "ui-button"];
 const BUSY_DIM = "ui-button-busy-dim";
@@ -740,7 +740,7 @@ test("reader: ui-button-busy-dim is required in the busy containers and on the m
 });
 
 test("reader: a <p> directly in a status container carries ui-notice; the Line component's <p> is exactly an alert or a notice", () => {
-  for (const container of ["activity-status", "project-members-status", "projects-admin-status", "settings-status"]) {
+  for (const container of ["activity-status", "project-members-status", "projects-admin-status", "projects-status", "settings-status"]) {
     assert.deepEqual(jsx(`<div className="${container}"><p className="ui-notice">x</p></div>`).problems, [], container);
     assert.match(jsx(`<div className="${container}"><p>x</p></div>`).problems[0], /a <p> in a status container .* is missing "ui-notice"/, container);
     assert.equal(jsx(`<div className="ui-focus-target ${container}"><p className={x ? "ui-notice" : "other"}>x</p></div>`).problems.length, 1, "each branch");

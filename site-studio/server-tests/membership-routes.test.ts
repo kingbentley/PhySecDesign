@@ -18,6 +18,7 @@ import {
   type GateBrowser,
   type Installed,
   type Wrap,
+  operationIdAt,
 } from "./signin-helpers";
 
 // The membership functions through the router (story 1.8, spec 3; D-1, D-3, D-8, D-9, D-10): the
@@ -335,7 +336,7 @@ describe("a deactivated account (story 1.9, spec 3; D-7, deferred row A4)", { ti
     // Signed in again with the same password, Ed reads the project as its Viewer, and still cannot change it.
     const cookies = await signedIn(admin.installed.env, ed.email, GATE_PASSWORD);
     expect((await get(admin.installed.env, `${TEST_READ_PATH}?projectId=${project}`, { cookies })).status).toBe(200);
-    expect(await answer(await post(admin.installed.env, TEST_CHANGE_PATH, { projectId: project }, { cookies }))).toEqual({ status: 403, code: "access_changed" });
+    expect(await answer(await post(admin.installed.env, TEST_CHANGE_PATH, { accountId: ed.accountId, projectId: project, operationId: operationIdAt() }, { cookies }))).toEqual({ status: 403, code: "access_changed" });
   });
 
   it("changes the role of an inactive member and removes one, given the version, as for an active member", async () => {
@@ -385,7 +386,7 @@ describe("the next request (story 1.8, criterion 6)", { timeout: 120_000 }, () =
     const project = await projectCreatedBy(admin, "Next request");
     const editor = await gateAccountOn(admin.installed, { email: "next@acme.test", name: "Nell Next" });
     expect((await add(admin, project, editor.accountId, "editor")).status).toBe(200);
-    const testChange = () => post(editor.installed.env, TEST_CHANGE_PATH, { projectId: project }, { cookies: editor.cookies });
+    const testChange = () => post(editor.installed.env, TEST_CHANGE_PATH, { accountId: editor.accountId, projectId: project, operationId: operationIdAt() }, { cookies: editor.cookies });
     const testRead = () => get(editor.installed.env, `${TEST_READ_PATH}?projectId=${project}`, { cookies: editor.cookies });
 
     expect((await testChange()).status).toBe(200);

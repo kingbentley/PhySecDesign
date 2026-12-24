@@ -1,15 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import {
-  DEMO_PROJECT_NAME, PROJECT_DATABASE, REVIEW_OWNER_PREFIX, SECOND, readProjectData, renameDraft, secondServerAdministrator, secondServerProjects,
-  setUpSecondServer, signInThroughApi,
+  PROJECT_DATABASE, REVIEW_OWNER_PREFIX, SECOND, placeNamedDevice, readProjectData, secondServerAdministrator, secondServerProjects,
+  seedProjectData, setUpSecondServer, signInThroughApi,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 
 // The browser's project data and the claim (story 1.7, spec 4; criterion 6; D-4, CA-49) against the
 // real built Worker. Every real project is made on each project's second sign-in server (D-11), as
 // SECOND; the "other account" is an administrator invited there by SECOND, so both may open the
-// project. IndexedDB and localStorage are read in the page (`readProjectData`). A claim failure is
+// project. Since story 2.1 a project's address neither shows nor writes the browser's stored draft, so the
+// tests store one as an earlier build left it (`seedProjectData`), and check it is kept for its own account
+// and cleared for another. IndexedDB and localStorage are read in the page (`readProjectData`). A claim failure is
 // caused by an init script that makes `indexedDB.open` throw; a blocked claim by another tab of the
 // origin holding the database open at version 1. Every password here is made up for the test; none
 // is printed.
@@ -52,7 +54,7 @@ async function signOutFromMenu(page) {
   await expect(signInHeading(page)).toBeVisible();
 }
 
-/** A project on the second server, an invited administrator ("the other account") there, and the browser at the project's address signed in as SECOND with a draft named `named`. */
+/** A project on the second server, an invited administrator ("the other account") there, and the browser at the project's address signed in as SECOND, its stored data claimed for SECOND and holding an earlier build's draft named `named`. */
 async function editedAsSecond({ page, playwright }, testInfo, label, named) {
   const [, second] = servers(testInfo);
   const [project] = await secondServerProjects(playwright, second.origin, [`Data ${label}`]);
@@ -60,10 +62,11 @@ async function editedAsSecond({ page, playwright }, testInfo, label, named) {
   await page.goto(`${second.origin}/projects/${project.id}`);
   await fillSignIn(page, SECOND);
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  await renameDraft(page, named);
-  await expect(draftName(page)).toHaveText(named);
-  await expect.poll(async () => (await readProjectData(page)).draftName, { message: "the draft autosaved" }).toBe(named);
-  return { second, project, other, secondId: await accountIdOf(page, second.origin) };
+  const secondId = await accountIdOf(page, second.origin);
+  expect((await readProjectData(page)).owner, "the data claimed for SECOND").toBe(secondId);
+  await seedProjectData(page, { owner: secondId, draftName: named });
+  expect((await readProjectData(page)).draftName).toBe(named);
+  return { second, project, other, secondId };
 }
 
 test.beforeEach(async ({ request }, testInfo) => {
@@ -72,7 +75,7 @@ test.beforeEach(async ({ request }, testInfo) => {
   await setUpSecondServer(request, second);
 });
 
-test("Other account: SECOND edits a project and signs out; another account signing in at its address finds no SECOND draft and no review owner key once the project shows, and sees the demo project (criterion 6; axe; the project shows only after the claim, as the Claim fails test proves)", async ({ page, playwright }, testInfo) => {
+test("Other account: SECOND, whose browser holds an earlier draft, signs out; another account signing in at its address finds no SECOND draft and no review owner key once the project shows, and sees the shared project (criterion 6; axe; the project shows only after the claim, as the Claim fails test proves)", async ({ page, playwright }, testInfo) => {
   const { project, other } = await editedAsSecond({ page, playwright }, testInfo, "other", "Second's private drawings");
   await page.evaluate((key) => localStorage.setItem(key, "an owner key a review link left"), REVIEW_KEY);
   await signOutFromMenu(page);
@@ -83,23 +86,23 @@ test("Other account: SECOND edits a project and signs out; another account signi
   await fillSignIn(page, other);
   await expect(prototype(page)).toHaveText("Site Survey Design");
   await expect(page).toHaveTitle(`${project.name} · Site Survey Design`);
-  await expect(draftName(page)).toHaveText(DEMO_PROJECT_NAME);
+  await expect(draftName(page)).toHaveText(project.name);
   const otherId = await accountIdOf(page, servers(testInfo)[1].origin);
   const data = await readProjectData(page);
   expect(data.owner, "the data claimed for the other account").toBe(otherId);
-  expect(data.draftName, "no SECOND draft").not.toBe("Second's private drawings");
+  expect(data.draftName, "no draft").toBeNull();
   expect(data.reviewKeys, "no review owner key").toEqual([]);
   // The prototype's own header has colour-contrast failures of its own (`App.jsx`, unchanged here; build record), so axe checks the account menu in it.
   await expectAccessible(page, ".account-menu");
 });
 
-test("Same account: SECOND edits, signs out and signs in again at the project's address: the draft is kept (criterion 6)", async ({ page, playwright }, testInfo) => {
-  const { secondId } = await editedAsSecond({ page, playwright }, testInfo, "same", "Kept across sign-ins");
+test("Same account: SECOND signs out and signs in again at the project's address: the stored draft is kept, and not shown (criterion 6; story 2.1)", async ({ page, playwright }, testInfo) => {
+  const { project, secondId } = await editedAsSecond({ page, playwright }, testInfo, "same", "Kept across sign-ins");
   await signOutFromMenu(page);
   await page.reload();
   await fillSignIn(page, SECOND);
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  await expect(draftName(page)).toHaveText("Kept across sign-ins");
+  await expect(draftName(page)).toHaveText(project.name);
   const data = await readProjectData(page);
   expect(data).toMatchObject({ owner: secondId, draftName: "Kept across sign-ins" });
 });
@@ -111,18 +114,15 @@ test("In-place other account: SECOND signs out at a project's address and the ot
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}$`));
   await fillSignIn(page, other);
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  await expect(draftName(page)).toHaveText(DEMO_PROJECT_NAME);
+  await expect(draftName(page)).toHaveText(project.name);
   expect(await page.evaluate(() => window.__samePage), "no reload").toBe(true);
   const otherId = await accountIdOf(page, servers(testInfo)[1].origin);
   const data = await readProjectData(page);
   expect(data.owner).toBe(otherId);
-  expect(data.draftName).not.toBe("Not for the next account");
-  // The other account's edits are saved: its claim made it the owner.
-  await renameDraft(page, "The other account's drawings");
-  await expect.poll(async () => (await readProjectData(page)).draftName).toBe("The other account's drawings");
+  expect(data.draftName).toBeNull();
 });
 
-test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 signs in as another account; tab 1's next autosave writes nothing and shows Local save failed; a visibility read then reloads tab 1 as the other account (criterion 6; D-4, review finding A9)", async ({ page, context, playwright }, testInfo) => {
+test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 signs in as another account; an edit in tab 1 then writes nothing to the browser; a visibility read then reloads tab 1 as the other account (criterion 6; D-4, review finding A9)", async ({ page, context, playwright }, testInfo) => {
   // Tab 1 hears no other tab: its BroadcastChannel is a stub, and it is kept visible (no visibility
   // change), so nothing reloads it before its write. `location.reload` cannot be replaced in a page
   // (its Location members are unforgeable), so the stub of the channel and the absence of a
@@ -145,15 +145,14 @@ test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 si
   await expect(prototype(tab2)).toHaveText("Site Survey Design");
   const otherId = await accountIdOf(tab2, second.origin);
   expect((await readProjectData(tab2)).owner).toBe(otherId);
-  // Tab 1, still showing SECOND's project, edits; past the 350 ms autosave its write is refused.
+  // Tab 1, still showing SECOND's project, edits; well past the browser copy's 350 ms autosave nothing is written.
   expect(await page.evaluate(() => window.__tabOne), "tab 1 not reloaded").toBe(true);
-  await renameDraft(page, "Written back after the claim");
-  await expect(draftName(page)).toHaveText("Written back after the claim");
-  await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toBeVisible();
+  await placeNamedDevice(page, "Written back after the claim");
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+  await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
   const data = await readProjectData(tab2);
   expect(data.owner, "IndexedDB still the other account's").toBe(otherId);
-  expect(data.draftName, "no SECOND draft written back").not.toBe("Written back after the claim");
-  expect(data.draftName).not.toBe("Second's last drawings");
+  expect(data.draftName, "no draft written back").toBeNull();
   // A visibility read in tab 1 finds the other account and reloads it as that account.
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
@@ -163,12 +162,12 @@ test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 si
   await expect.poll(() => page.evaluate(() => window.__tabOne === true).catch(() => "reloading")).toBe(false);
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  await expect(draftName(page)).not.toHaveText("Written back after the claim");
+  await expect(page.getByLabel("Device name")).toHaveCount(0);
   await tab2.close();
 });
 
 test("Session read fails: a load whose session read answers 500 shows Sign-in cannot be checked and clears nothing; Try again opens the project with the draft kept (criterion 6, D-4)", async ({ page, playwright }, testInfo) => {
-  const { secondId } = await editedAsSecond({ page, playwright }, testInfo, "unread", "Not cleared on a failed read");
+  const { project, secondId } = await editedAsSecond({ page, playwright }, testInfo, "unread", "Not cleared on a failed read");
   await page.evaluate((key) => localStorage.setItem(key, "an owner key a review link left"), REVIEW_KEY);
   const sessionPath = (url) => new URL(url).pathname === "/api/v1/session";
   await page.route(sessionPath, (route) => route.fulfill({ status: 500, body: "" }));
@@ -179,7 +178,7 @@ test("Session read fails: a load whose session read answers 500 shows Sign-in ca
   await page.unroute(sessionPath);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  await expect(draftName(page)).toHaveText("Not cleared on a failed read");
+  await expect(draftName(page)).toHaveText(project.name);
   // The claim for the same account kept the draft and, the owner unchanged, the review owner key
   // (D-4 as amended on 2026-11-30, pull request 18 review round 2).
   expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: "Not cleared on a failed read", reviewKeys: [REVIEW_KEY] });
@@ -253,7 +252,7 @@ test("Claim blocked: another tab holding the project data open at version 1 bloc
   await expect(prototype(page)).toHaveText("Site Survey Design");
 });
 
-test("Back again in place: SECOND signs out in tab 1; tab 2 signs in as another account, which claims the data; SECOND signing in again in tab 1 without a reload claims it back, and its edits are saved (D-4; review round 1, B1)", async ({ page, context, playwright }, testInfo) => {
+test("Back again in place: SECOND signs out in tab 1; tab 2 signs in as another account, which claims the data; SECOND signing in again in tab 1 without a reload claims it back (D-4; review round 1, B1)", async ({ page, context, playwright }, testInfo) => {
   // Tab 1 hears no other tab, so it stays on the sign-in page while tab 2 signs in.
   await page.addInitScript(() => {
     window.BroadcastChannel = class {
@@ -275,9 +274,8 @@ test("Back again in place: SECOND signs out in tab 1; tab 2 signs in as another 
   await fillSignIn(page, SECOND);
   await expect(prototype(page)).toHaveText("Site Survey Design");
   expect(await page.evaluate(() => window.__tabOne), "no reload").toBe(true);
-  await renameDraft(page, "Second's drawings after coming back");
-  await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Second's drawings after coming back");
-  expect((await readProjectData(page)).owner).toBe(secondId);
+  await expect(draftName(page)).toHaveText(project.name);
+  expect(await readProjectData(page)).toMatchObject({ owner: secondId, draftName: null });
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
 });
 
@@ -310,20 +308,8 @@ async function holdIndexedDbOpens(page) {
   });
 }
 
-/** Records, in the page, each text the prototype's save status shows from now on (`window.__statuses`). */
-function watchSaveStatus(page) {
-  return page.evaluate(() => {
-    const status = document.querySelector(".draft-status");
-    window.__statuses = [status.textContent];
-    new MutationObserver(() => {
-      const text = status.textContent;
-      if (window.__statuses.at(-1) !== text) window.__statuses.push(text);
-    }).observe(status, { subtree: true, childList: true, characterData: true });
-  });
-}
-
 /**
- * Tab 1 shows SECOND's project with a draft named `named`, hearing no other tab. With `otherClaims`,
+ * Tab 1 shows SECOND's project, the browser holding a draft named `named`, hearing no other tab. With `otherClaims`,
  * tab 2 then signs in as the other account (whose claim clears SECOND's draft) and signs out; else
  * it only signs out. A visibility read in tab 1 then finds the session ended: the dialog over the
  * page. With `beforeDialog`, it runs in tab 1 just before that read.
@@ -338,6 +324,8 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
     };
   });
   const edited = await editedAsSecond({ page, playwright }, testInfo, label, named);
+  // Something done on the page, without which an ended session shows the full sign-in page, not the dialog.
+  await placeNamedDevice(page, "Placed before the dialog");
   await page.evaluate(() => { window.__tabOne = true; });
   const tab2 = await context.newPage();
   await tab2.goto(`${edited.second.origin}/projects/${edited.project.id}`);
@@ -348,10 +336,10 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
     await fillSignIn(tab2, edited.other);
     await expect(prototype(tab2)).toHaveText("Site Survey Design");
     otherId = await accountIdOf(tab2, edited.second.origin);
-    // The other account's claim cleared SECOND's draft (its prototype then autosaves the demo project).
+    // The other account's claim cleared SECOND's draft.
     const claimed = await readProjectData(tab2);
     expect(claimed.owner).toBe(otherId);
-    expect(claimed.draftName).not.toBe(named);
+    expect(claimed.draftName).toBeNull();
     await signOutFromMenu(tab2);
   }
   await tab2.close();
@@ -373,43 +361,35 @@ async function signInInDialog(dialog, who) {
   await expect(dialog).toHaveCount(0);
 }
 
-test("Back again from the dialog: SECOND's session ends while tab 1 shows its project; tab 2 signs in as another account, which claims the data, and signs out; SECOND signing in again in tab 1's dialog claims it back, the page under the dialog stays, and its drawings are written again with no edit, showing saved only after that write, so a reload still shows them (D-4; pull request 18, review rounds 1 and 2)", async ({ page, context, playwright }, testInfo) => {
+test("Back again from the dialog: SECOND's session ends while tab 1 shows its project; tab 2 signs in as another account, which claims the data, and signs out; SECOND signing in again in tab 1's dialog claims it back, and the page under the dialog stays with what was on it, none of it written to the browser (D-4; story 2.1; pull request 18, review rounds 1 and 2)", async ({ page, context, playwright }, testInfo) => {
   const named = "Second's drawings before the dialog";
-  const { secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "dialogback", named, { otherClaims: true });
-  await watchSaveStatus(page);
+  const { project, secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "dialogback", named, { otherClaims: true });
   await signInInDialog(dialog, SECOND);
   await expect(prototype(page)).toHaveText("Site Survey Design");
   expect(await page.evaluate(() => window.__tabOne), "no reload").toBe(true);
-  // The page under the dialog stayed: the prototype still shows the draft it held in memory.
-  await expect(draftName(page)).toHaveText(named);
-  // With no edit, the drawings are written to the claimed data: the status goes to Saving… after the
-  // claim, and says saved again only once that write is done.
-  await expect.poll(() => page.evaluate(() => window.__statuses), { message: "Saving… after the claim" }).toContain("Saving…");
-  await expect(page.locator(".draft-status")).toHaveText("Saved locally");
-  expect(await readProjectData(page)).toMatchObject({ owner: secondId, draftName: named });
-  const statuses = await page.evaluate(() => window.__statuses);
-  expect(statuses.at(-1), statuses.join(" → ")).toBe("Saved locally");
+  await expect.poll(async () => (await readProjectData(page)).owner, { message: "claimed back" }).toBe(secondId);
+  // The page under the dialog stayed, with the device placed before it.
+  await expect(draftName(page)).toHaveText(project.name);
+  await expect(page.getByLabel("Device name")).toHaveValue("Placed before the dialog");
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+  expect(await readProjectData(page)).toMatchObject({ owner: secondId, draftName: null });
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
-  await page.reload();
-  await expect(prototype(page)).toHaveText("Site Survey Design");
-  await expect(draftName(page)).toHaveText(named);
 });
 
-test("Edit during the claim: in tab 1's session-ended dialog SECOND signs in again while the claim back from another account is held; an edit made meanwhile waits rather than failing, and is saved once the claim completes (D-4; pull request 18, review round 2)", async ({ page, context, playwright }, testInfo) => {
+test("Edit during the claim: in tab 1's session-ended dialog SECOND signs in again while the claim back from another account is held; the project stays open and an edit made meanwhile stays on the page, no save failing (D-4; story 2.1; pull request 18, review round 2)", async ({ page, context, playwright }, testInfo) => {
   await holdIndexedDbOpens(page);
   const { secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "duringclaim", "Second's drawings before the claim", { otherClaims: true });
   await page.evaluate(() => { window.__holdOpens = true; });
   await signInInDialog(dialog, SECOND);
   await expect.poll(() => page.evaluate(() => window.__heldOpens()), { message: "the claim's open is held" }).toBe(1);
   // The prototype stays mounted while the claim is pending; an edit is made then.
-  await renameDraft(page, "Edited while the claim was held");
-  await expect(draftName(page)).toHaveText("Edited while the claim was held");
+  await page.getByLabel("Device name").fill("Edited while the claim was held");
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500))); // well past the 350 ms autosave
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
-  await expect(page.locator(".draft-status")).toHaveText("Saving…");
   await page.evaluate(() => window.__releaseOpens());
-  await expect(page.locator(".draft-status")).toHaveText("Saved locally");
-  expect(await readProjectData(page)).toMatchObject({ owner: secondId, draftName: "Edited while the claim was held" });
+  await expect.poll(async () => (await readProjectData(page)).owner, { message: "claimed back" }).toBe(secondId);
+  await expect(page.getByLabel("Device name")).toHaveValue("Edited while the claim was held");
+  expect((await readProjectData(page)).draftName).toBeNull();
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
 });
 
@@ -458,7 +438,7 @@ test("Review key: SECOND signing in again in tab 1's session-ended dialog keeps 
   expect((await readProjectData(page)).owner).toBe(await accountIdOf(page, second.origin));
 });
 
-test("Sweep fails after the clear: in tab 1's session-ended dialog SECOND signs in again; the claim back clears the other account's draft and then fails to remove a review owner key; the drawings tab 1 held are written anyway, and Try again opens them with the key removed (D-4; pull request 18, review round 3)", async ({ page, context, playwright }, testInfo) => {
+test("Sweep fails after the clear: in tab 1's session-ended dialog SECOND signs in again; the claim back clears the other account's draft and then fails to remove a review owner key; the open project stays with what was on it, and the next opening removes the key (D-4; story 2.1; pull request 18, review round 3)", async ({ page, context, playwright }, testInfo) => {
   // The first removal of a review owner key after `window.__failReviewRemoval` is set throws.
   await page.addInitScript((prefix) => {
     const removeItem = Storage.prototype.removeItem;
@@ -472,21 +452,22 @@ test("Sweep fails after the clear: in tab 1's session-ended dialog SECOND signs 
     };
   }, REVIEW_OWNER_PREFIX);
   const named = "Second's drawings kept through a failed removal";
-  const { secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "sweepfails", named, {
+  const { project, secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "sweepfails", named, {
     otherClaims: true,
     beforeDialog: () => page.evaluate((key) => localStorage.setItem(key, "an owner key a review link left"), REVIEW_KEY),
   });
   await page.evaluate(() => { window.__failReviewRemoval = true; });
   await signInInDialog(dialog, SECOND);
-  // The claim failed after its clear: the page shows the claim failure line, not the prototype.
-  await expect(page.getByText(CLAIM_FAILED)).toBeVisible();
-  await expect(prototype(page)).toHaveCount(0);
-  // Yet the drawings tab 1 held were written to the data, now SECOND's; the key is still there.
-  await expect.poll(async () => (await readProjectData(page)).draftName, { message: "the drawings written after the clear" }).toBe(named);
-  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: named, reviewKeys: [REVIEW_KEY] });
-  // Try again finishes the owed removal and opens the drawings.
-  await page.getByRole("button", { name: "Try again" }).click();
+  // The claim failed after its clear: the data is SECOND's again and holds no draft; the key is still there.
+  await expect.poll(() => page.evaluate(() => window.__failReviewRemoval), { message: "the removal was refused" }).toBe(false);
+  await expect.poll(() => readProjectData(page)).toEqual({ owner: secondId, draftName: null, reviewKeys: [REVIEW_KEY] });
+  // The open project needs nothing from that data, so it stays, with the device placed before the dialog.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  await expect(page.getByText(CLAIM_FAILED)).toHaveCount(0);
+  await expect(page.getByLabel("Device name")).toHaveValue("Placed before the dialog");
+  // The next opening finishes the owed removal.
+  await page.reload();
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  await expect(draftName(page)).toHaveText(named);
-  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: named, reviewKeys: [] });
+  await expect(draftName(page)).toHaveText(project.name);
+  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: null, reviewKeys: [] });
 });

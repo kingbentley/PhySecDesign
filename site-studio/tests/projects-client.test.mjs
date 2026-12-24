@@ -11,8 +11,10 @@ import {
   createOutcome,
   createProject,
   createdLine,
+  lastActivityLine,
   listOutcome,
   readProjects,
+  scopeText,
 } from "../src/projects/projectsClient.js";
 import { LIST_PATH, isLandingPath, isProjectPath, projectPath } from "../src/projects/projectAddress.js";
 
@@ -30,8 +32,8 @@ const reply = (status, body) => ({ status, text: async () => JSON.stringify(body
 
 describe("the list read", () => {
   test("a declared reply answers the projects and whether the person may create", () => {
-    const body = { canCreate: true, projects: [{ id: ID, name: "Harbour Building", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" }] };
-    assert.deepEqual(listOutcome(200, body, LIST), { kind: "list", canCreate: true, projects: body.projects });
+    const body = { canCreate: true, projects: [{ id: ID, name: "Harbour Building", createdAt: "2026-11-30T09:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" }], projectsTruncated: true };
+    assert.deepEqual(listOutcome(200, body, LIST), { kind: "list", canCreate: true, projects: body.projects, projectsTruncated: true });
   });
 
   test("a reply that is not the declared one, a 5xx and an unknown refusal are a failure", () => {
@@ -57,10 +59,10 @@ describe("the list read", () => {
   test("readProjects asks GET /api/v1/projects and gives up at its time limit as a failure", async () => {
     const asked = [];
     const answered = await readProjects({
-      fetcher: async (url, init) => { asked.push({ url, method: init.method ?? "GET" }); return reply(200, { canCreate: false, projects: [] }); },
+      fetcher: async (url, init) => { asked.push({ url, method: init.method ?? "GET" }); return reply(200, { canCreate: false, projects: [], projectsTruncated: false }); },
       loadRules,
     });
-    assert.deepEqual(answered, { kind: "list", canCreate: false, projects: [] });
+    assert.deepEqual(answered, { kind: "list", canCreate: false, projects: [], projectsTruncated: false });
     assert.deepEqual(asked, [{ url: "/api/v1/projects", method: "GET" }]);
     const silent = await readProjects({ fetcher: () => new Promise(() => {}), timeoutMs: 20, loadRules });
     assert.deepEqual(silent, { kind: "failed" });
@@ -74,6 +76,15 @@ describe("the list read", () => {
     const outcome = await readProjects({ fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
     assert.deepEqual(outcome, { kind: "failed" });
     assert.equal(signal.aborted, true);
+  });
+});
+
+describe("a row's work scope and last activity (story 2.1)", () => {
+  test("the scope's name with its state, and the date and 24-hour time in the viewer's time zone", () => {
+    assert.equal(scopeText({ name: "Initial design", state: "in_progress" }), "Initial design · In progress");
+    assert.equal(lastActivityLine("2026-12-06T14:05:59.000Z", "UTC"), "Last activity 6 December 2026, 14:05");
+    assert.equal(lastActivityLine("2026-12-06T00:00:00.000Z", "UTC"), "Last activity 6 December 2026, 00:00");
+    assert.equal(lastActivityLine("2026-12-06T14:05:59.000Z", "Pacific/Auckland"), "Last activity 7 December 2026, 03:05");
   });
 });
 
@@ -93,10 +104,12 @@ describe("creating a project", () => {
     assert.deepEqual(createOutcome(400, null, CREATED), noAnswer);
   });
 
-  test("refusals show the reply's message: by the field when it names name, else by the form", () => {
+  test("refusals show the reply\'s message: by the field when it names name or scopeName, else by the form", () => {
     // administrator_only has its own kind since story 1.9 (D-10), below.
     assert.deepEqual(createOutcome(403, refusal("project_not_found"), CREATED), { kind: "refused", message: REFUSALS.project_not_found.message });
-    assert.deepEqual(createOutcome(400, refusal("invalid_input", { field: "name" }), CREATED), { kind: "field", message: REFUSALS.invalid_input.message });
+    for (const field of ["name", "scopeName"]) {
+      assert.deepEqual(createOutcome(400, refusal("invalid_input", { field }), CREATED), { kind: "field", field, message: REFUSALS.invalid_input.message });
+    }
     assert.deepEqual(createOutcome(400, refusal("invalid_input", { field: "accountId" }), CREATED), { kind: "refused", message: REFUSALS.invalid_input.message });
     assert.deepEqual(createOutcome(503, refusal("updating"), CREATED), { kind: "refused", message: REFUSALS.updating.message });
     // A known code whose reply carries no message: the code's own message.
@@ -113,12 +126,12 @@ describe("creating a project", () => {
     assert.deepEqual(createOutcome(403, refusal("administrator_only"), CREATED), { kind: "adminOnly", message: REFUSALS.administrator_only.message });
   });
 
-  test("createProject posts the account and the name with the app's header, never resending", async () => {
+  test("createProject posts the account, the name and the first scope\'s name with the app's header, never resending", async () => {
     const sent = [];
     const fetcher = async (url, init) => { sent.push({ url, method: init.method, headers: init.headers, body: JSON.parse(init.body) }); return reply(200, { project: { id: ID, name: "Harbour" } }); };
-    const outcome = await createProject({ accountId: "a1", name: "Harbour" }, { fetcher, loadHeaders: async () => ({ "x-app": "1" }), loadRules });
+    const outcome = await createProject({ accountId: "a1", name: "Harbour", scopeName: "Phase one" }, { fetcher, loadHeaders: async () => ({ "x-app": "1" }), loadRules });
     assert.deepEqual(outcome, { kind: "created", project: { id: ID, name: "Harbour" } });
-    assert.deepEqual(sent, [{ url: "/api/v1/projects", method: "POST", headers: { "x-app": "1" }, body: { accountId: "a1", name: "Harbour" } }]);
+    assert.deepEqual(sent, [{ url: "/api/v1/projects", method: "POST", headers: { "x-app": "1" }, body: { accountId: "a1", name: "Harbour", scopeName: "Phase one" } }]);
     const failing = await createProject({ accountId: "a1", name: "Harbour" }, { fetcher: async () => { throw new TypeError("offline"); }, loadHeaders: async () => ({}), loadRules });
     assert.deepEqual(failing, { kind: "noAnswer", message: PROJECTS_MESSAGES.noAnswer });
   });

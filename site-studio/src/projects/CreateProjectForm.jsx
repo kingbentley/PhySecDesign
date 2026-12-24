@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { PROJECT_NAME_MAX, projectNameField } from '../../shared/projects.ts';
+import { PROJECT_NAME_MAX, WORK_SCOPE_NAME_MAX, projectNameField, workScopeNameField } from '../../shared/projects.ts';
 import { PROJECTS_MESSAGES as TEXT, createProject } from './projectsClient.js';
 import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 // The form's styles, so a load straight into Administration, which does not load the projects list,
@@ -12,21 +12,49 @@ import './projects.css';
 // shows a refusal's own message, not "Not saved:"; `administrator_only` and `account_changed` bring
 // the session read). What each page does around it (focus after Cancel, the read after a create)
 // stays the page's.
+//
+// Story 2.1: the form also asks for the project's first work scope, "Initial design" filled in. A
+// fault of either name is shown by its own field, and focus goes to the first field with one.
 
-/** The field's check, with the shared rule (CA-21, D-13): the message, or ''. */
-function nameFault(value) {
-  if (projectNameField.safeParse(value).success) return '';
-  return [...value.trim().normalize('NFC')].length > PROJECT_NAME_MAX ? TEXT.nameTooLong : TEXT.nameEmpty;
+/** A name's check with its shared rule (CA-21, CB-01, D-13): the message, or ''. */
+function fault(rule, value, max, tooLong, empty) {
+  if (rule.safeParse(value).success) return '';
+  return [...value.trim().normalize('NFC')].length > max ? tooLong : empty;
 }
 
+const nameFault = (value) => fault(projectNameField, value, PROJECT_NAME_MAX, TEXT.nameTooLong, TEXT.nameEmpty);
+const scopeFault = (value) => fault(workScopeNameField, value, WORK_SCOPE_NAME_MAX, TEXT.scopeTooLong, TEXT.scopeEmpty);
+
 /** A line that is announced each time it is set, even with the same text (the key remounts it). */
-export function Line({ line, role, className }) {
+function Line({ line, role, className }) {
   return (
     <div className={className} role={role}>
       {line && <p key={line.at} className={role === 'alert' ? 'ui-alert' : 'ui-notice'}>{line.message}</p>}
     </div>
   );
 }
+
+/** One of the form's text fields: its label, hint, error and input, in the order story 1.7 drew them. */
+function NameField({ inputRef, label, hint, error, value, onChange }) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  return (
+    <div className="ui-field projects-field">
+      <label htmlFor={id}>{label}</label>
+      <p id={hintId} className="ui-field-hint projects-hint">{hint}</p>
+      {error && <p id={errorId} className="ui-field-error projects-field-error">{error}</p>}
+      <input
+        id={id} ref={inputRef} className="ui-field-control" type="text" autoComplete="off" value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[error ? errorId : null, hintId].filter(Boolean).join(' ')}
+      />
+    </div>
+  );
+}
+
+const NO_ERRORS = { name: '', scopeName: '' };
 
 /**
  * The Create project form (D-9): opened in place at the top of the list, never a dialog. `onCreated`
@@ -43,10 +71,11 @@ export function Line({ line, role, className }) {
  * refusal's own message is shown as story 1.9's D-10 says.
  */
 export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged, onCreationClosed }) {
-  const fieldId = useId();
-  const field = useFocusOnMount();
+  const nameInput = useFocusOnMount();
+  const scopeInput = useRef(null);
   const [name, setName] = useState('');
-  const [error, setError] = useState('');
+  const [scopeName, setScopeName] = useState(TEXT.scopeDefault);
+  const [errors, setErrors] = useState(NO_ERRORS);
   const [alert, setAlert] = useState(null);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
@@ -56,13 +85,19 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     return () => { live.current = false; };
   }, []);
 
+  /** Shows each field's fault and moves focus to the first field with one. */
+  function showErrors(faults) {
+    setErrors(faults);
+    (faults.name ? nameInput : scopeInput).current?.focus();
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (inFlight.current) return;
-    const fault = nameFault(name);
-    setError(fault);
+    const faults = { name: nameFault(name), scopeName: scopeFault(scopeName) };
     setAlert(null);
-    if (fault) { field.current?.focus(); return; }
+    if (faults.name || faults.scopeName) { showErrors(faults); return; }
+    setErrors(NO_ERRORS);
     inFlight.current = true;
     setSending(true);
     // Story 1.15 (D-7): whether the page showed a standard user as the create was sent.
@@ -72,7 +107,7 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     // The session the read after a standard user's `administrator_only` applied, when signed in.
     let readAfterRefusal;
     try {
-      result = await createProject({ accountId, name }, { onLateSuccess });
+      result = await createProject({ accountId, name, scopeName }, { onLateSuccess });
       // Nothing is shown until the session read answers (story 1.6's E1).
       if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
       // Still sending until the success is handled (the list read again, then the form closed), so a
@@ -99,8 +134,7 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     }
     if (!live.current || result.kind === 'created') return;
     if (result.kind === 'field') {
-      setError(result.message);
-      field.current?.focus();
+      showErrors({ ...NO_ERRORS, [result.field]: result.message });
       return;
     }
     if (result.kind === 'signedOut') {
@@ -111,22 +145,17 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     if (result.kind === 'noAnswer') onUnsettled();
   }
 
-  const hintId = `${fieldId}-hint`;
-  const errorId = `${fieldId}-error`;
   return (
     <form className="projects-form" noValidate onSubmit={submit} aria-label={TEXT.create}>
       <Line line={alert} role="alert" className="projects-form-alert"/>
-      <div className="ui-field projects-field">
-        <label htmlFor={fieldId}>{TEXT.nameLabel}</label>
-        <p id={hintId} className="ui-field-hint projects-hint">{TEXT.nameHint}</p>
-        {error && <p id={errorId} className="ui-field-error projects-field-error">{error}</p>}
-        <input
-          id={fieldId} ref={field} className="ui-field-control" type="text" autoComplete="off" value={name}
-          onChange={(event) => { setName(event.target.value); setError(''); }}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={[error ? errorId : null, hintId].filter(Boolean).join(' ')}
-        />
-      </div>
+      <NameField
+        inputRef={nameInput} label={TEXT.nameLabel} hint={TEXT.nameHint} error={errors.name} value={name}
+        onChange={(value) => { setName(value); setErrors((shown) => ({ ...shown, name: '' })); }}
+      />
+      <NameField
+        inputRef={scopeInput} label={TEXT.scopeLabel} hint={TEXT.scopeHint} error={errors.scopeName} value={scopeName}
+        onChange={(value) => { setScopeName(value); setErrors((shown) => ({ ...shown, scopeName: '' })); }}
+      />
       <div className="projects-form-actions">
         <button type="submit" className="ui-button ui-button-primary projects-button" disabled={sending}>{sending ? TEXT.sending : TEXT.send}</button>
         <button type="button" className="ui-button ui-button-secondary projects-button secondary" disabled={sending} onClick={onCancel}>{TEXT.cancel}</button>

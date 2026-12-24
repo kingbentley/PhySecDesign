@@ -22,7 +22,6 @@ import { handleRequest } from "../server/index";
 import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { ACCOUNT_ROUTES, TOKEN_ROUTES, type Installation } from "../server/installation/Installation";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
-import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { EMAIL_FAILURES_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
 import { ACCESS_TOKEN_PROJECTS_TABLE, ACCESS_TOKENS_TABLE, createAccessTokenInput } from "../server/installation/tokenStore";
@@ -45,6 +44,7 @@ import {
   type Installed,
   type RequestOptions,
   type Wrap,
+  insertProjectRow,
 } from "./signin-helpers";
 
 // Access tokens in the store (story 1.19, build 3; D-2, D-5, D-15, D-16, D-18): what a token is, the
@@ -792,7 +792,7 @@ describe("making a token", { timeout: 120_000 }, () => {
     const ids = Array.from({ length: 201 }, () => crypto.randomUUID());
     await runInDurableObject(installed.stub, (_instance, state) => {
       for (const id of ids) {
-        state.storage.sql.exec(`INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_at) VALUES (?, ?, 'x', 'x', 1)`, id, "\u{1F3D7}".repeat(120));
+        insertProjectRow(state.storage.sql, { id, name: "\u{1F3D7}".repeat(120), createdAt: 1 });
         state.storage.sql.exec(
           `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_at) VALUES (?, ?, 'viewer', 1, 'x', 'x', 1)`,
           id,

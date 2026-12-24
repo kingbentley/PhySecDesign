@@ -24,11 +24,12 @@ export const PROJECTS_ADMIN_MESSAGES = {
   loadFailed: 'Projects could not be loaded. Check the connection and try again.',
   tryAgain: 'Try again',
   caption: 'Projects on this installation',
-  columns: ['Name', 'Members', 'Created'],
+  // The work scope and the last activity since story 2.1.
+  columns: ['Name', 'Work scope', 'Members', 'Last activity', 'Created'],
   noMembers: 'None',
   // Story 1.7's, reused.
   empty: PROJECTS_MESSAGES.administratorEmpty,
-  capped: 'Only the first 2,000 projects, by name, are shown.',
+  capped: PROJECTS_MESSAGES.capped,
   // Story 1.7's, reused (D-4).
   create: PROJECTS_MESSAGES.create,
   created: PROJECTS_MESSAGES.created,

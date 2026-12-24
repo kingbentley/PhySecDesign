@@ -1086,7 +1086,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     // In an order that lets each fixture use what the earlier operations made; endSession last.
     /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
     const membershipFixture = async (member: boolean): Promise<string> => {
-      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Membership fixture" });
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Membership fixture", scopeName: "Initial design" });
       if (!made.ok) throw new Error(`membership fixture: ${made.body.error.code}`);
       const projectId = (made.value as { id: string }).id;
       if (member) {
@@ -1253,20 +1253,29 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("invitationEmail", sessionCookies(), { account: done!.account.id }), secret: (created.value as InvitationCreated).secret, deploymentKey: sweepKey };
         },
       ],
-      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
+      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office", scopeName: "Initial design" })],
       [
         "projectRecord",
         async () => {
-          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Record fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Record fixture", scopeName: "Initial design" });
           if (!made.ok) throw new Error(`projectRecord fixture: ${made.body.error.code}`);
           return { gate: gateInputFor("project", sessionCookies(), { project: (made.value as { id: string }).id }) };
+        },
+      ],
+      // Story 2.1: a change saved a minute from now in a project of its own.
+      [
+        "recordProjectActivity",
+        async () => {
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Activity fixture", scopeName: "Initial design" });
+          if (!made.ok) throw new Error(`recordProjectActivity fixture: ${made.body.error.code}`);
+          return { projectId: (made.value as { id: string }).id, at: Date.now() + 60_000 };
         },
       ],
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       [
         "admit",
         async () => {
-          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Gate fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Gate fixture", scopeName: "Initial design" });
           if (!made.ok) throw new Error(`admit fixture: ${made.body.error.code}`);
           return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
@@ -1533,7 +1542,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       "adminRecoveryUse",
     ].sort());
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
-    expect(changedProjects).toEqual(["createProject"]);
+    expect(changedProjects).toEqual(["createProject", "recordProjectActivity"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.
     expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);

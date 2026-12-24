@@ -50,8 +50,10 @@ import {
   type InvitationInfo,
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
-import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
-import type { AllProjectsReply, ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
+import type { ProjectsListed } from "../installation/projectStore";
+import type { ProjectAdmission } from "../project-room/admission";
+import type { ItemsChanged, ProjectOpened } from "../project-room/ProjectRoom";
+import type { AllProjectsReply, ProjectCreated, ProjectMember, ProjectMembersReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
@@ -69,6 +71,7 @@ import type {
   SignInCompletion,
 } from "../installation/signInStore";
 import { callObject, type ObjectCallResult } from "../objects/call";
+import { operationRequestHash } from "../objects/tokenOperations";
 import { canonicalAddress, clientAddress, clientAddressKey, sessionPlace, type AddressEnv } from "./clientAddress";
 
 // One handler per declared route. The mapped type makes a declared route without a handler, or a
@@ -124,6 +127,31 @@ function busyOrGone(): { ok: false; status: number; body: RefusalBody } {
 
 export function installation(env: Env) {
   return { namespace: env.INSTALLATION, id: env.INSTALLATION.idFromName(INSTALLATION_NAME) };
+}
+
+/**
+ * The room of the project an admitted request is about (story 2.1). The only place a room is found, and only
+ * from the gate's own answer, never from a request's input: a refused request has none, so it reaches no
+ * room, makes none and fills none.
+ */
+function projectRoom(env: Env, admission: ProjectAdmission) {
+  return { namespace: env.PROJECT_ROOM, id: env.PROJECT_ROOM.idFromName(admission.project.id) };
+}
+
+/**
+ * Notes in the installation when a project was last changed, for the lists (story 2.1). The change is saved by now,
+ * so a failure here is logged, with the project's random identifier alone, and changes no reply: the next change or
+ * opening writes the time. The later time is kept, so the call may be repeated.
+ */
+async function noteActivity(env: Env, projectId: string, at: number): Promise<void> {
+  const { namespace, id } = installation(env);
+  try {
+    const noted = await callObject(namespace, id, "recordProjectActivity", { projectId, at }, { idempotent: true });
+    if (noted.ok) return;
+  } catch {
+    // Logged below, without the error's own text.
+  }
+  console.error(JSON.stringify({ event: "project_activity_not_recorded", project: projectId }));
 }
 
 type Refusal = { ok: false; status: number; body: RefusalBody };
@@ -1150,32 +1178,73 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
-    const { canCreate, projects } = listed.value;
+    const { canCreate, projects, projectsTruncated } = listed.value;
     return {
       ok: true,
-      value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt, role }) => ({ id: projectId, name, createdAt, role })) },
+      value: {
+        canCreate,
+        projects: projects.map(({ id: projectId, name, createdAt, role, scope, lastActivityAt }) => ({
+          id: projectId,
+          name,
+          createdAt,
+          role,
+          scope: { name: scope.name, state: scope.state },
+          lastActivityAt,
+        })),
+        projectsTruncated,
+      },
     };
   },
 
   // Creating a project (D-14). The router has already checked the origin and the app's header, then
-  // the input (the name trimmed, 1 to 120 characters), and recorded the use, so a create the object
+  // the input (the name and the first work scope's name, trimmed and counted), and recorded the use, so a create the object
   // refuses still counts (story 1.6's D-1). A write: never retried after a bare reset, since a retry
   // could make a second project with the same name.
   async projectCreate(input, env, context) {
     const { namespace, id } = installation(env);
-    // The page's account is in the gate input (the page binding, D-9); only the name is passed.
-    const created = await callObject<ProjectCreated>(namespace, id, "createProject", { gate: context.gate, name: input.name });
+    // The page's account is in the gate input (the page binding, D-9); only the two names are passed.
+    const created = await callObject<ProjectCreated>(namespace, id, "createProject", { gate: context.gate, name: input.name, scopeName: input.scopeName });
     if (!created.ok) return created;
-    return { ok: true, value: { project: { id: created.value.id, name: created.value.name } } };
+    const { id: projectId, name, scope } = created.value;
+    return { ok: true, value: { project: { id: projectId, name, scope: { name: scope.name, state: scope.state } } } };
   },
 
-  // A project's record: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  // Opening a project (story 2.1): the installation's gate decides, then the project's own room answers what
+  // it holds, passed the decision in the same request. The room's first filling happens once however often it
+  // is asked, so both calls are retried once after a bare reset. A GET, so no use is recorded. When the room was
+  // changed later than the installation says, the time that was not recorded then is recorded now, whoever opens it.
   async project(_input, env, context) {
     const { namespace, id } = installation(env);
     // The project is the gate input's (the route's `id`).
-    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
-    if (!record.ok) return record;
-    return { ok: true, value: { id: record.value.id, name: record.value.name } };
+    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
+    if (!admitted.ok) return admitted;
+    const admission = admitted.value;
+    const room = projectRoom(env, admission);
+    const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission }, { idempotent: true });
+    if (!contents.ok) return contents;
+    const { scope, buildings, floors, lastChangeAt } = contents.value;
+    if (lastChangeAt !== null && lastChangeAt > admission.lastActivityAt) await noteActivity(env, admission.project.id, lastChangeAt);
+    const serverTime = new Date().toISOString();
+    return { ok: true, value: { id: admission.project.id, name: admission.project.name, role: admission.membership, scope, buildings, floors, serverTime } };
+  },
+
+  // Changing a project's items (story 2.1; AD-5): the gate decides in the installation, then the project's own room
+  // applies the operation, passed the decision in the same request. The actor is the decision's, never the input's.
+  // Both calls may be sent again after a bare reset: the first writes nothing, and the room answers a repeated
+  // identifier with its first result. The lists' last activity follows, and its failure changes nothing here.
+  async projectChange(input, env, context) {
+    const { namespace, id } = installation(env);
+    const { operationId, changes } = input;
+    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate, operationId }, { idempotent: true });
+    if (!admitted.ok) return admitted;
+    const admission = admitted.value;
+    const requestHash = await operationRequestHash(ROUTES.projectChange.id, input);
+    const room = projectRoom(env, admission);
+    const changed = await callObject<ItemsChanged>(room.namespace, room.id, "changeItems", { admission, operationId, requestHash, changes }, { idempotent: true });
+    if (!changed.ok) return changed;
+    const { at, buildings, floors } = changed.value;
+    await noteActivity(env, admission.project.id, at);
+    return { ok: true, value: { buildings, floors } };
   },
 
   // Every project with its member count (story 1.12, D-2): read-only, so retried once after a bare
@@ -1187,7 +1256,14 @@ export const HANDLERS: RouteHandlers = {
     return {
       ok: true,
       value: {
-        projects: listed.value.projects.map(({ id: projectId, name, createdAt, memberCount }) => ({ id: projectId, name, createdAt, memberCount })),
+        projects: listed.value.projects.map(({ id: projectId, name, createdAt, memberCount, scope, lastActivityAt }) => ({
+          id: projectId,
+          name,
+          createdAt,
+          memberCount,
+          scope: { name: scope.name, state: scope.state },
+          lastActivityAt,
+        })),
         projectsTruncated: listed.value.projectsTruncated,
       },
     };

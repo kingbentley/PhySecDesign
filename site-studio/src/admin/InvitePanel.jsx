@@ -27,9 +27,9 @@ const EMPTY = { email: '', name: '', role: 'standard' };
 const COPY_FAILED = 'Select the link and copy it.';
 
 /**
- * The projects section (D-6): the projects read's list (an administrator's: every project), each with
- * Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
- * 'failed' }` or `{ state: 'loaded', list }`; `choices` maps a project's id to `editor` or `viewer`;
+ * The projects section (D-6): the projects read's list (an administrator's: every
+ * project, or the first 2,000 by name with a line saying so, story 2.1), each with Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
+ * 'failed' }` or `{ state: 'loaded', list, truncated }`; `choices` maps a project's id to `editor` or `viewer`;
  * `line` is a refusal's line (D-18), which the section shows and is described by. While it is shown,
  * each chosen project's choice (Editor or Viewer), a radio group (a role that supports
  * `aria-invalid`, which the section's plain group does not), is marked invalid and described by it
@@ -76,6 +76,7 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
           ))}
         </ul>
       )}
+      {projects.state === 'loaded' && projects.truncated && <p className="ui-field-hint invite-projects-note">{TEXT.projectsCapped}</p>}
     </fieldset>
   );
 }
@@ -120,7 +121,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // A read again that fails (after a chosen project was gone) keeps the list already shown, so the
     // choices made there stay on screen and are sent (D-18: every refusal keeps what was entered).
     setProjects((current) => {
-      if (outcome?.kind === 'list') return { state: 'loaded', list: outcome.projects };
+      if (outcome?.kind === 'list') return { state: 'loaded', list: outcome.projects, truncated: outcome.projectsTruncated };
       return current.state === 'loaded' ? current : { state: 'failed' };
     });
   }, [loadProjects]);

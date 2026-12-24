@@ -132,6 +132,7 @@ describe("invite", () => {
     assert.equal(INVITATION_MESSAGES.projectsHeading, "Projects (optional)");
     assert.equal(INVITATION_MESSAGES.projectsHint, "They are added to these projects when they accept the invitation.");
     assert.equal(INVITATION_MESSAGES.noProjects, "There are no projects yet.");
+    assert.equal(INVITATION_MESSAGES.projectsCapped, "Only the first 2,000 projects, by name, can be chosen.");
     assert.equal(INVITATION_MESSAGES.projectsNotLoaded, "Projects could not be loaded. You can invite without them, or close and try again.");
     assert.deepEqual(INVITATION_PROJECT_ROLES.map(([, label]) => label), ["Not added", "Editor", "Viewer"]);
   });

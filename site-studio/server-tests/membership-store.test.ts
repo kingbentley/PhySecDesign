@@ -127,15 +127,15 @@ describe("restore (story 1.8, criterion 18; D-12, standing rule 9)", { timeout: 
     const operations = await runInDurableObject(admin.installed.stub, (instance: Installation) => [...instance.ops.keys()]);
     for (const operation of Object.keys(MEMBERSHIP_ROUTES)) expect(operations, operation).toContain(operation);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
-    // Project rooms, where revisions will live (story 2.1), hold no membership table and no operation.
-    // No room naming exists before story 2.1, so this looks at a room of a made-up name: it shows the
-    // room class has neither, not any particular project's room (as setup-store.test.ts does).
+    // Project rooms, where revisions will live, hold no membership table, and their one operation reads
+    // (story 2.1). This looks at a room of a made-up name: it shows what the room class has, not any
+    // particular project's room (as setup-store.test.ts does).
     const room = env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(`membership-store:${p}`));
     const roomState = await runInDurableObject(room as unknown as DurableObjectStub<Installation>, (instance: Installation, state) => ({
       operations: [...instance.ops.keys()],
       members: state.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, PROJECT_MEMBERS_TABLE).toArray().length,
     }));
-    expect(roomState).toEqual({ operations: [], members: 0 });
+    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], members: 0 });
     // Which operations write the table is pinned by the operation sweeps (signin-store, invitation-store
     // and two-step-store): addProjectMember, changeProjectMemberRole and removeProjectMember only.
   });

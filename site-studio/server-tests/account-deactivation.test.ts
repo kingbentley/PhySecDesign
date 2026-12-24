@@ -53,6 +53,7 @@ import {
   TWO_STEP_CONFIRM_PATH,
   type GateBrowser,
   type Installed,
+  operationIdAt,
 } from "./signin-helpers";
 
 // Deactivation and reactivation end everything in flight and decide the old cookies (story 1.9,
@@ -102,7 +103,7 @@ function gatedRequests(who: GateBrowser, projectId: string, cookies: Record<stri
   const target = who.installed.env;
   return [
     ["testProjectRead", () => get(target, `${routes.testProjectRead.path}?projectId=${encodeURIComponent(projectId)}`, { cookies })],
-    ["testProjectChange", () => post(target, routes.testProjectChange.path, { projectId }, { cookies })],
+    ["testProjectChange", () => post(target, routes.testProjectChange.path, { accountId: who.accountId, projectId, operationId: operationIdAt() }, { cookies })],
     ["testPersonOnly", () => post(target, routes.testPersonOnly.path, { accountId: who.accountId, projectId }, { cookies })],
     ["accountName", () => post(target, ROUTES.accountName.path, { accountId: who.accountId, name: "Eve Changed" }, { cookies })],
     ["projects", () => get(target, ROUTES.projects.path, { cookies })],
@@ -243,7 +244,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
       }
     }
     // Criterion 10: the same change without a cookie is not_signed_in, a different code, status and text.
-    const signedOutChange = await post(installed.env, routes.testProjectChange.path, { projectId: p }, { cookies: {} });
+    const signedOutChange = await post(installed.env, routes.testProjectChange.path, { accountId: eve.accountId, projectId: p, operationId: operationIdAt() }, { cookies: {} });
     expect(signedOutChange.status).toBe(401);
     expect(await refusalOf(signedOutChange, [])).toEqual({ code: "not_signed_in", message: REFUSALS.not_signed_in.message });
     // The rename was refused: nothing written.
@@ -343,7 +344,7 @@ describe("reactivation (story 1.9, criterion 4; D-1, D-8)", { timeout: 600_000 }
 
     // The same password signs in, and the new session works (still an Editor of P, and an administrator).
     const fresh = await signedIn(installed.env, eve.email, GATE_PASSWORD);
-    expect((await post(installed.env, routes.testProjectChange.path, { projectId: p }, { cookies: fresh })).status).toBe(200);
+    expect((await post(installed.env, routes.testProjectChange.path, { accountId: eve.accountId, projectId: p, operationId: operationIdAt() }, { cookies: fresh })).status).toBe(200);
 
     // Begun before: the set-up opened before the deactivation cannot be confirmed, and the account check
     // opened before it is answered as a missing ticket is.

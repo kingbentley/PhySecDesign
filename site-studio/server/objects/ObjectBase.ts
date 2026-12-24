@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { RELEASE, RELEASE_HEADER, DATA_FORMAT_VERSION } from "../../shared/release";
-import { isRefusalCode, refusalBody } from "../../shared/refusal";
+import { isRefusalCode, refusalBody, type CurrentItem } from "../../shared/refusal";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
 import { AlarmSchedule } from "./alarmSchedule";
 import { applyConversions, CONVERSIONS, type Conversion, type ConversionResult } from "./conversions";
@@ -31,6 +31,8 @@ export class OperationRefusal extends Error {
     readonly field?: string,
     /** Whole seconds the caller must wait, for refusals that impose a wait. */
     readonly retryAfterSeconds?: number,
+    /** The items as they are now, for a change made from an old version (`item_changed`). */
+    readonly current?: CurrentItem[],
   ) {
     super(code);
   }
@@ -117,7 +119,7 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       return jsonResponse({ value: value ?? null });
     } catch (error) {
       if (error instanceof OperationRefusal && isRefusalCode(error.code)) {
-        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds }));
+        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current }));
       }
       throw error;
     }

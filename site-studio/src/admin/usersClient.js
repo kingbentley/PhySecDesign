@@ -8,6 +8,7 @@
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER as POST_NO_ANSWER, appHeaders, postJson } from './postJson.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
+import { dateText, dateTimeText } from '../dateTimeText.js';
 
 export const USERS_URL = '/api/v1/accounts';
 
@@ -69,48 +70,15 @@ export function projectsText(role, count) {
   return count === 1 ? '1 project' : `${count.toLocaleString('en-GB')} projects`;
 }
 
-/**
- * One formatter per option set (time zone, with or without the time), made on first use and reused,
- * so a table of many rows does not build one per value (pull request 21, round 1, finding 5). The
- * viewer's own zone (no `timeZone`) is the one the browser had at first use, for the page's life.
- */
-const formatters = new Map();
-
-function formatterFor(timeZone, withTime) {
-  const key = `${timeZone ?? ''}|${withTime ? 'time' : 'date'}`;
-  let formatter = formatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-GB', {
-      day: 'numeric', month: 'long', year: 'numeric', timeZone,
-      ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
-    });
-    formatters.set(key, formatter);
-  }
-  return formatter;
-}
-
-/** The parts of `at` in the viewer's time zone (`timeZone` is for tests), in the format My account's session list uses. */
-function dateParts(at, timeZone, withTime) {
-  const parts = formatterFor(timeZone, withTime).formatToParts(new Date(at));
-  return (type) => parts.find((item) => item.type === type)?.value ?? '';
-}
-
 /** An Invited row's state chip: "Invited, expires ‹date›" (D-2). */
 export function invitedText(expiresAt, timeZone) {
-  const part = dateParts(expiresAt, timeZone, false);
-  return `Invited, expires ${part('day')} ${part('month')} ${part('year')}`;
+  return `Invited, expires ${dateText(expiresAt, timeZone)}`;
 }
 
 /** The last sign-in (D-3): the date and a short time, as My account's session list shows them; "Never" when there is none. */
 export function lastSignInText(lastSignedInAt, timeZone) {
   if (lastSignedInAt === null || lastSignedInAt === undefined) return USERS_MESSAGES.never;
   return dateTimeText(lastSignedInAt, timeZone);
-}
-
-/** A date and a 24-hour time in the viewer's time zone: "6 December 2026, 14:05". */
-function dateTimeText(at, timeZone) {
-  const part = dateParts(at, timeZone, true);
-  return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')}`;
 }
 
 /**

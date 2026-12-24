@@ -38,7 +38,7 @@ describe("deploy/selfhost/smoke.mjs account read check (story 1.6, spec 4b)", ()
 
 describe("deploy/selfhost/smoke.mjs access token check (story 1.19, build 14)", () => {
   it("accepts the projects read's declared reply for a token whose owner is a member of no project", () => {
-    assert.equal(tokenReadProblem(200, { canCreate: false, projects: [] }), null);
+    assert.equal(tokenReadProblem(200, { canCreate: false, projects: [], projectsTruncated: false }), null);
   });
 
   it("refuses a refusal or any other reply, naming its status and only what is in the form of a code", () => {
@@ -48,11 +48,13 @@ describe("deploy/selfhost/smoke.mjs access token check (story 1.19, build 14)", 
       [401, { error: { code: leaked } }, "answered 401 (nothing in the form of a code)"],
       [500, null, "answered 500 (nothing in the form of a code)"],
       [200, null, "answered an invalid reply"],
-      [200, { canCreate: true, projects: [] }, "answered an invalid reply"],
-      [200, { canCreate: false, projects: [{ name: leaked }] }, "answered an invalid reply"],
-      [200, { canCreate: false, projects: leaked }, "answered an invalid reply"],
-      [200, { canCreate: false, projects: [], extra: leaked }, "answered an invalid reply"],
+      [200, { canCreate: true, projects: [], projectsTruncated: false }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: [{ name: leaked }], projectsTruncated: false }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: leaked, projectsTruncated: false }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: [], projectsTruncated: false, extra: leaked }, "answered an invalid reply"],
       [200, { canCreate: false }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: [] }, "answered an invalid reply"],
+      [200, { canCreate: false, projects: [], projectsTruncated: true }, "answered an invalid reply"],
     ];
     for (const [status, body, expected] of cases) {
       const text = tokenReadProblem(status, body);

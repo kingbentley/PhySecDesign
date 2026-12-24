@@ -1,7 +1,8 @@
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { allProjectsReply, PROJECTS_READ_LIMIT } from "../shared/projects";
+import { allProjectsReply, PROJECTS_READ_LIMIT, projectsReply } from "../shared/projects";
 import { ROUTES } from "../shared/routes";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -9,26 +10,30 @@ import {
   gateAdministrator,
   get,
   insertMembership,
+  insertProjectRow,
   post,
+  projectCreatedBy,
   refusalOf,
   signOut,
   type GateBrowser,
   type Installed,
   type Wrap,
 } from "./signin-helpers";
+import { bearer, send, setAgentAccess, tokenOf, type Seed } from "./token-helpers";
 
 // The administrator's read of every project (story 1.12, spec 1; D-2, D-9, D-13): `allProjects`
 // through the router, answering each project's identifier, name, creation time and member count,
 // sorted as story 1.7's list (name by the collator, then creation time, then identifier), cut to
-// PROJECTS_READ_LIMIT after the sort, with `projectsTruncated`. Supports criteria 2, 3 and 5. Every
-// value is made up for the test.
+// PROJECTS_READ_LIMIT after the sort, with `projectsTruncated`. Supports criteria 2, 3 and 5. Since
+// story 2.1 each project carries its active work scope and last activity, here and in the projects
+// list, which is cut the same way. Every value is made up for the test.
 
 const ALL_PATH = ROUTES.allProjects.path;
 const T0 = Date.UTC(2026, 11, 6, 9, 0, 0);
 const SECOND = 1000;
 
 interface Read {
-  projects: { id: string; name: string; createdAt: string; memberCount: number }[];
+  projects: { id: string; name: string; createdAt: string; memberCount: number; scope: { name: string; state: string }; lastActivityAt: string }[];
   projectsTruncated: boolean;
 }
 
@@ -52,14 +57,7 @@ async function allOf(who: GateBrowser): Promise<Read> {
 /** Writes project rows directly, each with the given id, name and creation time (no route makes 2,001). */
 function insertProjects(installed: Installed, rows: { id: string; name: string; createdAt: number }[]) {
   return runInDurableObject(installed.stub, (_instance, state) => {
-    for (const row of rows) {
-      state.storage.sql.exec(
-        `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at) VALUES (?, ?, 'test-administrator', 'Test Administrator', NULL, ?)`,
-        row.id,
-        row.name,
-        row.createdAt,
-      );
-    }
+    for (const row of rows) insertProjectRow(state.storage.sql, row);
   });
 }
 
@@ -79,6 +77,9 @@ function seedPerson(installed: Installed, row: { id: string; email: string; name
   );
 }
 
+/** The first work scope each inserted row holds. */
+const INITIAL = { name: "Initial design", state: "in_progress" };
+
 /** A lower-case UUID ending in the given number, so tests choose the identifier order. */
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -95,13 +96,13 @@ describe("every project (supporting criterion 2; D-2)", { timeout: 300_000 }, ()
     ]);
     const read = await allOf(admin);
     expect(Object.keys(read).sort()).toEqual(["projects", "projectsTruncated"]);
-    for (const project of read.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "memberCount", "name"]);
+    for (const project of read.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "lastActivityAt", "memberCount", "name", "scope"]);
     expect(read).toEqual({
       projects: [
-        { id: uuid(1), name: "a", createdAt: new Date(T0 + SECOND).toISOString(), memberCount: 0 },
-        { id: uuid(2), name: "A", createdAt: new Date(T0 + SECOND).toISOString(), memberCount: 0 },
-        { id: uuid(3), name: "B", createdAt: new Date(T0 - SECOND).toISOString(), memberCount: 0 },
-        { id: uuid(4), name: "b", createdAt: new Date(T0).toISOString(), memberCount: 0 },
+        { id: uuid(1), name: "a", createdAt: new Date(T0 + SECOND).toISOString(), memberCount: 0, scope: INITIAL, lastActivityAt: new Date(T0 + SECOND).toISOString() },
+        { id: uuid(2), name: "A", createdAt: new Date(T0 + SECOND).toISOString(), memberCount: 0, scope: INITIAL, lastActivityAt: new Date(T0 + SECOND).toISOString() },
+        { id: uuid(3), name: "B", createdAt: new Date(T0 - SECOND).toISOString(), memberCount: 0, scope: INITIAL, lastActivityAt: new Date(T0 - SECOND).toISOString() },
+        { id: uuid(4), name: "b", createdAt: new Date(T0).toISOString(), memberCount: 0, scope: INITIAL, lastActivityAt: new Date(T0).toISOString() },
       ],
       projectsTruncated: false,
     });
@@ -189,6 +190,100 @@ describe("the cap (supporting criterion 2; D-2)", { timeout: 600_000 }, () => {
   });
 });
 
+describe("the projects list and this read together (story 2.1: E01-REQ-05 to 08)", { timeout: 600_000 }, () => {
+  const listOf = async (who: GateBrowser) => {
+    const response = await get(who.installed.env, ROUTES.projects.path, { cookies: who.cookies });
+    expect(response.status).toBe(200);
+    const body: unknown = await response.json();
+    expect(projectsReply.safeParse(body).success).toBe(true);
+    return body as { projects: { id: string; name: string; createdAt: string; scope: unknown; lastActivityAt: string }[]; projectsTruncated: boolean };
+  };
+
+  it("both answer each project's own scope name, state and last activity, which is its creation time while nothing was saved", async () => {
+    const admin = await gateAdministrator("lists:scopes");
+    const first = await projectCreatedBy(admin, "Harbour");
+    const second = await projectCreatedBy(admin, "Quay", "Cable renewal");
+    const member = await gateAccountOn(admin.installed, { email: "vi@acme.test", name: "Vi Viewer" });
+    await insertMembership(admin.installed, { projectId: second, accountId: member.accountId, role: "viewer" });
+
+    const shown = (rows: { id: string; createdAt: string; scope: unknown; lastActivityAt: string }[]) => rows.map(({ id, scope, lastActivityAt }) => ({ id, scope, lastActivityAt }));
+    const all = await allOf(admin);
+    const list = await listOf(admin);
+    expect(all.projects.map(({ id, scope }) => ({ id, scope }))).toEqual([
+      { id: first, scope: { name: "Initial design", state: "in_progress" } },
+      { id: second, scope: { name: "Cable renewal", state: "in_progress" } },
+    ]);
+    for (const project of all.projects) expect(project.lastActivityAt).toBe(project.createdAt);
+    expect(shown(list.projects)).toEqual(shown(all.projects));
+    expect(shown((await listOf(member)).projects)).toEqual(shown(all.projects).slice(1));
+  });
+
+  it("both answer the last activity the installation holds, not the creation time, once it is later", async () => {
+    const admin = await gateAdministrator("lists:activity");
+    await insertProjects(admin.installed, [{ id: uuid(1), name: "Harbour", createdAt: T0 }]);
+    await runInDurableObject(admin.installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE ${PROJECTS_TABLE} SET last_activity_at = ?`, T0 + SECOND));
+    for (const { projects } of [await allOf(admin), await listOf(admin)]) {
+      expect(projects[0]).toMatchObject({ createdAt: new Date(T0).toISOString(), lastActivityAt: new Date(T0 + SECOND).toISOString() });
+    }
+  });
+
+  it("the list answers the first 2,000 by name of those the caller may open, an administrator or a member, and says more exist; exactly 2,000 are not cut", async () => {
+    const admin = await gateAdministrator("lists:cap");
+    const member = await gateAccountOn(admin.installed, { email: "ed@acme.test", name: "Ed Editor" });
+    // "Ébène" sorts first by the collator, and is written last. "AA not the member's" is the administrator's alone.
+    const named = Array.from({ length: PROJECTS_READ_LIMIT }, (_, index) => ({ id: uuid(index + 1), name: `Project ${String(index + 1).padStart(4, "0")}`, createdAt: T0 }));
+    const first = { id: uuid(9999), name: "Ébène", createdAt: T0 };
+    await insertProjects(admin.installed, [...[...named].reverse(), first]);
+    await runInDurableObject(admin.installed.stub, (_instance, state) =>
+      void state.storage.sql.exec(
+        `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_at)
+         SELECT id, ?, 'editor', 1, 'x', 'x', 1 FROM ${PROJECTS_TABLE}`,
+        member.accountId,
+      ),
+    );
+    await insertProjects(admin.installed, [{ id: uuid(9998), name: "AA not the member's", createdAt: T0 }]);
+    const byName = [first, ...named].map((project) => project.name);
+
+    const members = await listOf(member);
+    expect(members.projectsTruncated).toBe(true);
+    expect(members.projects.map((project) => project.name)).toEqual(byName.slice(0, 2000));
+    const administrators = await listOf(admin);
+    expect(administrators.projectsTruncated).toBe(true);
+    expect(administrators.projects.map((project) => project.name)).toEqual(["AA not the member's", ...byName].slice(0, 2000));
+
+    await runInDurableObject(admin.installed.stub, (_instance, state) => void state.storage.sql.exec(`DELETE FROM ${PROJECTS_TABLE} WHERE id = ?`, first.id));
+    // The member now has exactly 2,000; the administrator still has 2,001.
+    const full = await listOf(member);
+    expect(full.projects).toHaveLength(2000);
+    expect(full.projectsTruncated).toBe(false);
+    expect((await listOf(admin)).projectsTruncated).toBe(true);
+  });
+
+  it("an access token's list is cut after the token's own projects are chosen: one late-sorting project is answered whole, every project of its owner is cut at 2,000", async () => {
+    const admin = await gateAdministrator("lists:tokens");
+    const member = await gateAccountOn(admin.installed, { email: "ed@acme.test", name: "Ed Editor" });
+    const named = Array.from({ length: PROJECTS_READ_LIMIT + 1 }, (_, index) => ({ id: uuid(index + 1), name: `Project ${String(index + 1).padStart(4, "0")}`, createdAt: T0 }));
+    await insertProjects(admin.installed, named);
+    await runInDurableObject(admin.installed.stub, (_instance, state) =>
+      void state.storage.sql.exec(
+        `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_at)
+         SELECT id, ?, 'editor', 1, 'x', 'x', 1 FROM ${PROJECTS_TABLE}`,
+        member.accountId,
+      ),
+    );
+    await setAgentAccess(admin.installed, true);
+    const listWith = async (seed: Seed) => {
+      const response = await send(admin.installed, ROUTES.projects.path, { authorization: bearer(await tokenOf(member, seed)) });
+      expect(response.status).toBe(200);
+      const body = projectsReply.parse(await response.json());
+      return { names: body.projects.map((project) => project.name), projectsTruncated: body.projectsTruncated };
+    };
+    const last = named[PROJECTS_READ_LIMIT]!;
+    expect(await listWith({ projects: [last.id] })).toEqual({ names: [last.name], projectsTruncated: false });
+    expect(await listWith({})).toEqual({ names: named.slice(0, 2000).map((project) => project.name), projectsTruncated: true });
+  });
+});
+
 describe("who may read (supporting criterion 5; D-2)", { timeout: 300_000 }, () => {
   it("refuses a standard user, an Editor of a project included, administrator_only, answering nothing of the projects", async () => {
     const admin = await gateAdministrator("all-projects:standard");
@@ -240,14 +335,15 @@ describe("the declaration (D-2)", () => {
     expect(route.input.safeParse({}).success).toBe(true);
     expect(route.input.safeParse({ projectId: uuid(1) }).success).toBe(false);
     expect(route.summary).toBe(
-      "Every project of this installation, for a signed-in administrator: each project's identifier, name, creation time " +
-        "and number of members, sorted by name, then creation time; at most 2,000, saying when more exist.",
+      "Every project of this installation, for a signed-in administrator: each project's identifier, name, creation time, " +
+        "number of members, active work scope and last activity, sorted by name, then creation time; at most 2,000, saying " +
+        "when more exist.",
     );
     expect(route.summary).toContain(PROJECTS_READ_LIMIT.toLocaleString("en"));
   });
 
   it("refuses a reply with an extra field, a negative or fractional count, or no truncation flag", () => {
-    const item = { id: uuid(1), name: "Harbour", createdAt: new Date(T0).toISOString(), memberCount: 1 };
+    const item = { id: uuid(1), name: "Harbour", createdAt: new Date(T0).toISOString(), memberCount: 1, scope: INITIAL, lastActivityAt: new Date(T0).toISOString() };
     expect(allProjectsReply.safeParse({ projects: [item], projectsTruncated: false }).success).toBe(true);
     for (const projects of [[{ ...item, role: "editor" }], [{ ...item, memberCount: -1 }], [{ ...item, memberCount: 1.5 }], [{ ...item, memberCount: undefined }]]) {
       expect(allProjectsReply.safeParse({ projects, projectsTruncated: false }).success).toBe(false);

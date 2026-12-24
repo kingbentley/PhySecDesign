@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import {
-  PROTOTYPE_PATH, PROTOTYPE_PROJECT, SECOND, answerPrototypeProject, readProjectData, renameDraft, secondServerProjects,
+  PROTOTYPE_PATH, PROTOTYPE_PROJECT, SECOND, answerPrototypeProject, placeNamedDevice, projectReplyFor, readProjectData, secondServerProjects,
   setUpSecondServer, signInThroughApi,
 } from "./project-test-helpers.mjs";
 import { SIGN_IN_ADMIN, completeSetupThroughApi, expectAccessible } from "./two-step-helpers.mjs";
@@ -20,7 +20,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 const NOT_FOUND_TEXT = "This project is not on this installation, or you do not have access to it.";
 const LOAD_FAILED = "The project could not be loaded. Check the connection and try again.";
 const RECORD_PATH = "/api/v1/project";
-const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" };
+const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" };
 
 const servers = (testInfo) => signInServers(testInfo.project.name);
 const prototype = (page) => page.locator(".studio-label");
@@ -72,7 +72,7 @@ test.beforeEach(async ({ request }, testInfo) => {
   await setUpSecondServer(request, second);
 });
 
-test("Open from list, two addresses: two projects have different addresses; opening one from the list loads its address, the prototype and a title naming it, and both addresses show the same browser draft (criterion 3; axe)", async ({ page, playwright }, testInfo) => {
+test("Open from list, two addresses: two projects have different addresses; opening one from the list loads its address, the workspace and a title naming it, and each address shows its own name (criterion 3; story 2.1; axe)", async ({ page, playwright }, testInfo) => {
   const [, second] = servers(testInfo);
   const [north, south] = await secondServerProjects(playwright, second.origin, ["Page North site", "Page South site"]);
   expect(north.id).not.toBe(south.id);
@@ -87,16 +87,15 @@ test("Open from list, two addresses: two projects have different addresses; open
   // The prototype's own header has colour-contrast failures of its own (`App.jsx`, unchanged here; build record), so axe checks the account menu in it.
   if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".account-menu" });
   await expectAccessible(page, ".account-menu");
-  await renameDraft(page, "One draft for every project");
-  await expect.poll(async () => (await readProjectData(page)).draftName).toBe("One draft for every project");
+  await expect(draftName(page)).toHaveText(north.name);
   await page.goto(`${second.origin}/projects`);
   await projectLink(page, south.id).click();
   await expect(page).toHaveURL(`${second.origin}/projects/${south.id}`);
   await expect(page).toHaveTitle(`${south.name} · Site Survey Design`);
-  await expect(draftName(page)).toHaveText("One draft for every project");
+  await expect(draftName(page)).toHaveText(south.name);
 });
 
-test("Data in browser: an edit at a project's address is autosaved to IndexedDB and no request carries it (criterion 4)", async ({ page, playwright }, testInfo) => {
+test("Data on the page only: an edit at a project's address is stored nowhere in the browser and no request carries it (criterion 4, as story 2.1 changes it)", async ({ page, playwright }, testInfo) => {
   const [, second] = servers(testInfo);
   const [project] = await secondServerProjects(playwright, second.origin, ["Page data site"]);
   await signInThroughApi(page.context(), second.origin, SECOND);
@@ -104,10 +103,11 @@ test("Data in browser: an edit at a project's address is autosaved to IndexedDB 
   await expect(prototype(page)).toHaveText("Site Survey Design");
   const requests = [];
   page.on("request", (request) => { requests.push(request); });
-  await renameDraft(page, "Drawings kept in this browser");
-  await expect(draftName(page)).toHaveText("Drawings kept in this browser");
-  await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Drawings kept in this browser");
-  // Decoded too, so a name sent as `?name=Drawings+kept+in+this+browser` or percent-encoded is caught.
+  await placeNamedDevice(page, "Drawings kept in this browser");
+  await expect(page.getByLabel("Device name")).toHaveValue("Drawings kept in this browser");
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500))); // well past the browser copy's 350 ms autosave
+  expect((await readProjectData(page)).draftName, "nothing stored in the browser").toBeNull();
+  // Decoded too, so a name sent as a query parameter or percent-encoded is caught.
   const carrying = requests.filter((request) => carries(request, "Drawings kept in this browser")).map((request) => new URL(request.url()).pathname);
   expect(carrying, "no request carries the draft").toEqual([]);
 });
@@ -115,7 +115,7 @@ test("Data in browser: an edit at a project's address is autosaved to IndexedDB 
 test("Reach the list: sent straight to the one project (mocked), the account menu's Projects, not marked current there, opens the list, and so does typing /projects (criterion 8; spec 3's V3)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await page.route(isListPath, (route) => (route.request().method() === "GET"
-    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [ONE] }) })
+    ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [ONE], projectsTruncated: false }) })
     : route.fallback()));
   await answerPrototypeProject(page, ONE);
   await signInThroughApi(page.context(), first.origin, SIGN_IN_ADMIN);
@@ -244,7 +244,7 @@ test("Opening: while the record read is held, the page shows Opening the project
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(isRecordPath, async (route) => {
     await held;
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: PROTOTYPE_PROJECT.id, name: PROTOTYPE_PROJECT.name }) });
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(PROTOTYPE_PROJECT)) });
   });
   await page.goto(`${first.origin}${PROTOTYPE_PATH}`);
   await expect(page.getByText("Opening the project…")).toBeVisible();
@@ -256,24 +256,18 @@ test("Opening: while the record read is held, the page shows Opening the project
   await expect(page.getByText("Opening the project…")).toHaveCount(0);
 });
 
-test("Restore: at a project's address, a revision saved, the draft renamed and the revision restored leave the title and the list showing the catalogue name (criterion 13)", async ({ page, playwright }, testInfo) => {
+test("Name: at a project's address the page, its title and the list show the catalogue name, with no rename and no revision to restore (criterion 13, as story 2.1 changes it)", async ({ page, playwright }, testInfo) => {
   const [, second] = servers(testInfo);
   const [project] = await secondServerProjects(playwright, second.origin, ["Page catalogue name"]);
   await signInThroughApi(page.context(), second.origin, SECOND);
   await page.goto(`${second.origin}/projects/${project.id}`);
   await expect(prototype(page)).toHaveText("Site Survey Design");
   await page.getByRole("button", { name: "Revisions" }).click();
-  await page.getByLabel("Revision name").fill("Before the rename");
-  await page.getByRole("button", { name: "Save revision" }).click();
-  await expect(page.getByRole("button", { name: "Restore Before the rename" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Not available yet in a shared project.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save revision" })).toHaveCount(0);
   await page.getByRole("button", { name: "Close dialog" }).click();
-  const savedName = await draftName(page).textContent();
-  await renameDraft(page, "A draft name that is not the catalogue's");
-  await expect(draftName(page)).toHaveText("A draft name that is not the catalogue's");
-  await page.getByRole("button", { name: "Revisions", exact: true }).click();
-  await page.getByRole("button", { name: "Restore Before the rename" }).click();
-  await expect(page.getByText("Restored Before the rename.")).toBeVisible();
-  await expect(draftName(page)).toHaveText(savedName);
+  await expect(draftName(page)).toHaveText(project.name);
+  await expect(page.getByRole("button", { name: "Rename project" })).toHaveCount(0);
   await expect(page).toHaveTitle(`${project.name} · Site Survey Design`);
   await page.goto(`${second.origin}/projects`);
   await expect(projectLink(page, project.id)).toHaveText(project.name);
@@ -340,7 +334,7 @@ test("Chunk retry: the project page's code or stylesheet failing once to load is
     const held = new Promise((resolve) => { release = resolve; });
     await page.route(isRecordPath, async (route) => {
       await held;
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: PROTOTYPE_PROJECT.id, name: PROTOTYPE_PROJECT.name }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(PROTOTYPE_PROJECT)) });
     });
     await page.goto(`${first.origin}${PROTOTYPE_PATH}`);
     await expect(page.getByText("Opening the project…"), kind).toBeVisible();

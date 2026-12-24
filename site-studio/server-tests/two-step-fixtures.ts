@@ -3,7 +3,7 @@ import { stepAt, totpAt } from "../server/auth/totp";
 import type { ObjectCallResult } from "../server/objects/call";
 import { ACCOUNT_CHECK_ROUTE_OF_PURPOSE } from "../server/installation/twoStepStore";
 import { base32Decode } from "../shared/twoStep";
-import { gateInputFor } from "./signin-helpers";
+import { gateInputFor, operationIdAt } from "./signin-helpers";
 
 // Fixture inputs for the two-step operations (story 1.5, spec 2), shared by the three sweeps that
 // run every registered operation of the installation object (setup, sign-in and invitation stores'
@@ -75,8 +75,8 @@ export function accessTokenFixtures(call: Call, cookies: () => Record<string, st
     },
     // The draft-change test route's operation, as a session asks it, on a project of its own.
     testChange: async () => {
-      const { id } = (await required("createProject", { gate: gate("projectCreate"), name: "Change fixture" })) as { id: string };
-      return { gate: gateInputFor("testProjectChange", cookies(), { project: id }), input: { projectId: id } };
+      const { id } = (await required("createProject", { gate: gate("projectCreate"), name: "Change fixture", scopeName: "Initial design" })) as { id: string };
+      return { gate: gateInputFor("testProjectChange", cookies(), { project: id, account: accountId() }), input: { projectId: id, accountId: accountId(), operationId: operationIdAt() } };
     },
   };
 }

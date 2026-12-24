@@ -205,7 +205,7 @@ test("No projects; projects fail: an empty list and a failed read each show thei
   await openUsers(page, origin);
   const invites = watch(page, "POST", INVITE_PATH);
   // None: the read answers an empty list.
-  await page.route(pathIs(PROJECTS_PATH), (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [] }) }));
+  await page.route(pathIs(PROJECTS_PATH), (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [], projectsTruncated: false }) }));
   await openInvitePanel(page);
   await expect(projectsSection(page)).toContainText(NO_PROJECTS);
   await expect(projectsSection(page).getByRole("radio")).toHaveCount(0);
@@ -224,6 +224,24 @@ test("No projects; projects fail: an empty list and a failed read each show thei
   await expect(invitePanel(page).getByLabel("Invitation link for Fay Projectsfail")).toBeVisible();
   expect(invites.map((request) => request.postDataJSON().projects ?? []), "no projects sent").toEqual([[], []]);
   await page.unroute(pathIs(PROJECTS_PATH));
+});
+
+test("Projects cut (mocked): the panel says when the projects read was cut, and not otherwise (story 2.1: E01-REQ-08; axe)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const project = {
+    id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor",
+    scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z",
+  };
+  for (const projectsTruncated of [false, true]) {
+    await page.route(pathIs(PROJECTS_PATH), (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [project], projectsTruncated }) }));
+    await openInvitePanel(page);
+    await expect(projectChoice(page, project.name)).toBeVisible();
+    await expect(projectsSection(page).getByText("Only the first 2,000 projects, by name, can be chosen.", { exact: true })).toHaveCount(projectsTruncated ? 1 : 0);
+    if (projectsTruncated) await expectAccessible(page, ".invite-panel");
+    await page.keyboard.press("Escape");
+    await page.unroute(pathIs(PROJECTS_PATH));
+  }
 });
 
 test("Project gone: an invite answered project_not_found on projects shows wording.md's line, focus on the section, the list read again without the gone project, every other field and choice kept, nothing sent again (D-18)", async ({ page, playwright }, testInfo) => {

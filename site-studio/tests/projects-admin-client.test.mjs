@@ -37,7 +37,7 @@ describe("the wording", () => {
     assert.equal(PROJECTS_ADMIN_MESSAGES.loadFailed, "Projects could not be loaded. Check the connection and try again.");
     assert.equal(PROJECTS_ADMIN_MESSAGES.tryAgain, "Try again");
     assert.equal(PROJECTS_ADMIN_MESSAGES.caption, "Projects on this installation");
-    assert.deepEqual(PROJECTS_ADMIN_MESSAGES.columns, ["Name", "Members", "Created"]);
+    assert.deepEqual(PROJECTS_ADMIN_MESSAGES.columns, ["Name", "Work scope", "Members", "Last activity", "Created"]);
     assert.equal(PROJECTS_ADMIN_MESSAGES.empty, "There are no projects yet.");
     assert.equal(PROJECTS_ADMIN_MESSAGES.capped, "Only the first 2,000 projects, by name, are shown.");
     assert.equal(PROJECTS_ADMIN_MESSAGES.create, "Create project");

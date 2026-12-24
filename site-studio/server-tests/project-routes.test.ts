@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { REFUSALS } from "../shared/refusal";
-import { PROJECT_NAME_MAX } from "../shared/projects";
+import { PROJECT_NAME_MAX, WORK_SCOPE_NAME_MAX } from "../shared/projects";
 import { ROUTES } from "../shared/routes";
 import { normalisePassword } from "../shared/setup";
 import { hashPassword, type PasswordHash } from "../server/auth/password";
@@ -55,11 +55,11 @@ async function standardOn(installed: Installed): Promise<Browser> {
   return { installed, accountId, cookies: await signedIn(installed.env, STANDARD_EMAIL, PASSWORD) };
 }
 
-function create(browser: Browser, name: string, options: { accountId?: string; cookies?: Record<string, string>; origin?: string | null; header?: string | null } = {}) {
+function create(browser: Browser, name: string, options: { scopeName?: unknown; accountId?: string; cookies?: Record<string, string>; origin?: string | null; header?: string | null } = {}) {
   return post(
     browser.installed.env,
     CREATE_PATH,
-    { accountId: options.accountId ?? browser.accountId, name },
+    { accountId: options.accountId ?? browser.accountId, name, scopeName: "scopeName" in options ? options.scopeName : "Initial design" },
     { cookies: options.cookies ?? browser.cookies, origin: options.origin, header: options.header },
   );
 }
@@ -143,6 +143,31 @@ describe("creating a project through the route (criteria 2, 11; CAP-2)", { timeo
     expect(await projectCount(admin.installed)).toBe(2);
   });
 
+  it("answers the first work scope as stored, trimmed and in progress (E01-REQ-02)", async () => {
+    const admin = await administrator("scope");
+    const response = await create(admin, "Head office", { scopeName: "  Cable renewal  " });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ project: { id: expect.any(String), name: "Head office", scope: { name: "Cable renewal", state: "in_progress" } } });
+  });
+
+  it("refuses a scope name of 0 or 81 characters, of spaces only, with nothing visible, or none at all, naming scopeName and making no project; accepts 1 and 80 (E01-REQ-04)", async () => {
+    const admin = await administrator("scope-bounds");
+    // U+1F3D7 is outside the basic plane: one character, two UTF-16 units.
+    const wide = "\u{1F3D7}";
+    for (const value of ["", "   ", "x".repeat(81), wide.repeat(81), "Phase\none", "\u200B", "\uD800"]) {
+      await refusal(await create(admin, "Head office", { scopeName: value }), 400, "invalid_input", "scopeName", value.trim() ? [value] : []);
+    }
+    for (const value of [undefined, null, 1]) await refusal(await create(admin, "Head office", { scopeName: value }), 400, "invalid_input", "scopeName");
+    expect(await projectCount(admin.installed)).toBe(0);
+    expect(WORK_SCOPE_NAME_MAX).toBe(80);
+    for (const value of ["A", wide, "y".repeat(80), wide.repeat(80)]) {
+      const response = await create(admin, "Head office", { scopeName: ` ${value} ` });
+      expect(response.status).toBe(200);
+      expect(((await response.json()) as { project: { scope: { name: string } } }).project.scope.name).toBe(value);
+    }
+    expect(await projectCount(admin.installed)).toBe(4);
+  });
+
   // Story 1.15 (spec 4; D-7): the route is person only, and with the setting off (the default) the
   // gate's creation rule refuses a standard account with the same code.
   it("refuses a standard account administrator_only, writing nothing (criterion 9)", async () => {
@@ -208,7 +233,7 @@ describe("the list and the record read (supporting 1, criteria 9, 10)", { timeou
     const standard = await standardOn(admin.installed);
     const standardList = await list(standard);
     expect(standardList.status).toBe(200);
-    expect(await standardList.json()).toEqual({ canCreate: false, projects: [] });
+    expect(await standardList.json()).toEqual({ canCreate: false, projects: [], projectsTruncated: false });
   });
 
   it("reads a known project for an administrator, and refuses an unknown id and a standard account project_not_found and a malformed id invalid_input naming id", async () => {
@@ -216,7 +241,7 @@ describe("the list and the record read (supporting 1, criteria 9, 10)", { timeou
     const project = await created(admin, "Head office");
     const known = await record(admin, project.id);
     expect(known.status).toBe(200);
-    expect(await known.json()).toEqual({ id: project.id, name: "Head office" });
+    expect(await known.json()).toMatchObject({ id: project.id, name: "Head office" });
     const notFound = await refusal(await record(admin, crypto.randomUUID()), 404, "project_not_found");
     expect(notFound.message).toBe("This project is not on this installation, or you do not have access to it.");
     const standard = await standardOn(admin.installed);
@@ -235,7 +260,7 @@ describe("the list and the record read (supporting 1, criteria 9, 10)", { timeou
     const project = await created(a, "Head office");
     const bList = await list(b);
     expect(bList.status).toBe(200);
-    expect(await bList.json()).toEqual({ canCreate: true, projects: [] });
+    expect(await bList.json()).toEqual({ canCreate: true, projects: [], projectsTruncated: false });
     await refusal(await record(b, project.id), 404, "project_not_found");
     expect(await projectCount(b.installed)).toBe(0);
     expect((await record(a, project.id)).status).toBe(200);
@@ -261,12 +286,12 @@ describe("a standard member through the routes (story 1.8: criterion 15, support
     expect(body.projects.map((project) => project.id)).toEqual([p.id, q.id]);
     // Each item carries the member's role, the strings the page shows as Editor and Viewer (spec 7).
     expect(body.projects.map((project) => project.role)).toEqual(["viewer", "editor"]);
-    for (const project of body.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "name", "role"]);
+    for (const project of body.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "lastActivityAt", "name", "role", "scope"]);
 
     for (const project of [p, q]) {
       const read = await record(member, project.id);
       expect(read.status).toBe(200);
-      expect(await read.json()).toEqual({ id: project.id, name: project.name });
+      expect(await read.json()).toMatchObject({ id: project.id, name: project.name });
     }
     for (const project of [r, s]) await refusal(await record(member, project.id), 404, "project_not_found");
     // The administrator still lists every project, each as an Editor (FR-68), whatever the memberships.
@@ -350,7 +375,7 @@ describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 120_000 }, (
     const project = await created(admin, "Head office");
     const response = await record(admin, project.id);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ id: project.id, name: "Head office" });
+    expect(await response.json()).toMatchObject({ id: project.id, name: "Head office" });
     expect(admin.installed.calls.get("projectRecord")).toBe(2);
   });
 });

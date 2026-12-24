@@ -31,6 +31,7 @@ import {
   jarFrom,
   ORIGIN,
   post,
+  PROJECT_STORE_ROUTES,
   readSession,
   refusalOf,
   seedAccount,
@@ -656,10 +657,11 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.7, spec 1.
       projectCreate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       project: async (admin) => {
-        const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Head office" }, { cookies: admin.cookies });
+        const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Head office", scopeName: "Initial design" }, { cookies: admin.cookies });
         expect(made.status, await made.clone().text()).toBe(200);
         return { setupId: "", code: "", projectId: ((await made.json()) as { project: { id: string } }).project.id };
       },
+      projectChange: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepProject(admin) }),
       // Story 1.8, spec 3: a project of its own; the administrator adds themself (any account may be
       // a member, D-10), and the role change and removal start from that membership at version 1.
       projectMembers: async (admin) => ({ setupId: "", code: "", projectId: await sweepProject(admin) }),
@@ -770,7 +772,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     }
     /** A project made through the create route; answers its id. */
     async function sweepProject(admin: Admin): Promise<string> {
-      const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members" }, { cookies: admin.cookies });
+      const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members", scopeName: "Initial design" }, { cookies: admin.cookies });
       expect(made.status, await made.clone().text()).toBe(200);
       return ((await made.json()) as { project: { id: string } }).project.id;
     }
@@ -821,8 +823,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountTokenRevoke: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, tokenId: two.tokenId }),
       // Story 1.7, spec 1: the list, the create and the record read (its id in the query string).
       projects: () => ({}),
-      projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
+      projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office", scopeName: "Initial design" }),
       project: (_secret, _installed, two) => ({ id: two.projectId }),
+      // Story 2.1: a building and its floor, added by the administrator.
+      projectChange: (_secret, _installed, two) => ({ ...PROJECT_STORE_ROUTES.projectChange!(two.projectId!), accountId: two.accountId }),
       // Story 1.12, spec 1: the administrator's read of every project.
       allProjects: () => ({}),
       // Story 1.8, spec 3: the members read (its project in the query string), the add, the role
@@ -889,6 +893,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
 
     const reached: Record<string, string[]> = {};
     const usersAdded: Record<string, number> = {};
+    const reachedRoom: string[] = [];
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;
       let installed: Installed;
@@ -910,6 +915,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       }
       const before = await countRows(installed, USERS_TABLE);
       installed.calls.clear();
+      installed.roomCalls.clear();
       const input = inputs[id](secret, installed, two);
       // A GET's input travels as its query string (story 1.7's record read takes an id).
       const query = new URLSearchParams(input as Record<string, string>).toString();
@@ -919,6 +925,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
           : await post(installed.env, route.path, input, { cookies });
       expect(response.status, `${id}: ${await response.clone().text()}`).toBe(200);
       reached[id] = [...installed.calls.keys()].sort();
+      if (installed.roomCalls.size > 0) reachedRoom.push(id);
       usersAdded[id] = (await countRows(installed, USERS_TABLE)) - before;
     }
 
@@ -929,7 +936,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     // Story 1.7, spec 1: each project route reaches its own operation only.
     expect(reaching("createProject")).toEqual(["projectCreate"]);
     expect(reaching("listProjects")).toEqual(["projects"]);
-    expect(reaching("projectRecord")).toEqual(["project"]);
+    expect(reaching("projectRecord")).toEqual(["project", "projectChange"]);
+    expect(reaching("recordProjectActivity")).toEqual(["projectChange"]);
+    // Story 2.1: the routes that reach a project's own store, each shown refused in project-room.test.ts.
+    expect(reachedRoom.sort()).toEqual(Object.keys(PROJECT_STORE_ROUTES).sort());
     // Story 1.12, spec 1: the read of every project reaches its own operation only.
     expect(reaching("listAllProjects")).toEqual(["allProjects"]);
     // Story 1.8, spec 3: each membership route reaches its own operation only (the role change's and

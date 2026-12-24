@@ -747,7 +747,7 @@ describe("the actor and the step (D-1, D-6)", { timeout: 120_000 }, () => {
       expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
     };
     await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.accountResetLinkCancel.path, { linkId: link.linkId })));
-    await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.projectCreate.path, { name: "Plant P" })));
+    await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.projectCreate.path, { name: "Plant P", scopeName: "Initial design" })));
     const state = await runInDurableObject(stub, (_instance, s) => ({
       cancelled: s.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${PASSWORD_RESETS_TABLE} WHERE cancelled_at IS NOT NULL`).one().n,
       projects: s.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${PROJECTS_TABLE}`).one().n,

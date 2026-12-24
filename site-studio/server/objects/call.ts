@@ -9,8 +9,9 @@ import { isVersionStop, isVersionStopShown } from "./versionGuard";
 // Retrying (D-2): an `updating` refusal is always retried, because the object refuses before it
 // writes anything. A thrown error is retried when it carries the version-stop reason, which the
 // object raises before any write. A bare reset of the object (`durableObjectReset` without that
-// reason) may come after a write committed, so it is retried only for a call marked idempotent
-// (a read); for any other call it reaches the caller. Whether Cloudflare passes the reason to the
+// reason) may come after a write committed, so it is retried only for a call marked idempotent:
+// one that changes nothing (a read), or gives the same result when run twice (a project's change, by its operation
+// identifier; its last activity, which keeps the later time). For any other call it reaches the caller. Whether Cloudflare passes the reason to the
 // caller is checked on a deployed installation (story 1.2, spec 4).
 //
 // A call that sends a message to an outside service (story 1.17, D-4) breaks that rule: it writes and
@@ -22,7 +23,7 @@ export type ObjectCallResult<T> = { ok: true; value: T } | { ok: false; status: 
 const OBJECT_ORIGIN = "https://object.internal/";
 
 export interface CallOptions<T = unknown> {
-  /** True for an operation that changes nothing, so running it twice is harmless. */
+  /** True for an operation that changes nothing, or gives the same result when run twice. */
   idempotent?: boolean;
   /** For an operation that must never run twice: what to answer when the object stopped during the call. */
   stopped?: T;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { MagnifyingGlass, ArrowRight, X, MapPin, Crosshair, UploadSimple, SpinnerGap } from '@phosphor-icons/react';
 import { searchAddresses, parseCoordinates } from './geocoding.js';
 
-export default function AddressSearch({onLocation, onPlacePlan, onImportPlan, planLocked, disablePlanActions=false}) {
+export default function AddressSearch({onLocation, onPlacePlan, onImportPlan, planLocked, disablePlanActions=false, mayEdit=true}) {
   const [query,setQuery]=useState('');
   const [results,setResults]=useState(null);
   const [error,setError]=useState('');
@@ -51,8 +51,8 @@ export default function AddressSearch({onLocation, onPlacePlan, onImportPlan, pl
     {picked&&<div className="property-found">
       <div className="results-heading"><span><MapPin size={14}/>Property located</span><button aria-label="Dismiss located property" onClick={()=>setPicked(null)}><X size={15}/></button></div>
       <strong>{picked.label}</strong><p>{picked.detail}</p>
-      <div className="property-actions" hidden={disablePlanActions}><button disabled={planLocked} title={planLocked?'Unlock plan alignment first':'Move the current plan to this property'} onClick={()=>{onPlacePlan(picked);setPicked(null)}}><Crosshair size={15}/>Bring plan here</button><button onClick={()=>{onImportPlan();setPicked(null)}}><UploadSimple size={15}/>Import plan</button></div>
-      <small>{disablePlanActions?'Map moved. Continue selecting your alignment points.':planLocked?'Unlock alignment to move the current plan.':'Search moves the map. Your design stays in place until you move it.'}</small>
+      {mayEdit&&<><div className="property-actions" hidden={disablePlanActions}><button disabled={planLocked} title={planLocked?'Unlock plan alignment first':'Move the current plan to this property'} onClick={()=>{onPlacePlan(picked);setPicked(null)}}><Crosshair size={15}/>Bring plan here</button><button onClick={()=>{onImportPlan();setPicked(null)}}><UploadSimple size={15}/>Import plan</button></div>
+      <small>{disablePlanActions?'Map moved. Continue selecting your alignment points.':planLocked?'Unlock alignment to move the current plan.':'Search moves the map. Your design stays in place until you move it.'}</small></>}
     </div>}
   </div>
 }

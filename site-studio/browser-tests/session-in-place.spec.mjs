@@ -774,8 +774,8 @@ test("Over the app's own pop-up: with Review the design open (a native modal), t
   await expect(popup).toBeVisible();
   expect(await documentMarked(page), "the page did not reload").toBe(true);
   // The pop-up is usable again: a press reaches it, and its own Escape closes it.
-  await popup.getByRole("button", { name: "Back to design" }).focus();
-  await expect(popup.getByRole("button", { name: "Back to design" })).toBeFocused();
+  await popup.getByRole("button", { name: "Close dialog" }).focus();
+  await expect(popup.getByRole("button", { name: "Close dialog" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(popup).toHaveCount(0);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);

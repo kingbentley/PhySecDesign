@@ -8,6 +8,14 @@ export function sameDesignValue(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameDesignValue(a[key], b[key]));
 }
 
+/**
+ * Whether a person may make `action`. One who may only view the project (story 2.1) may choose the floor shown and is
+ * given what the server holds; everything else changes the design.
+ */
+export function admitsAction(action, mayEdit) {
+  return mayEdit || action.type === 'navigate' || action.type === 'saved';
+}
+
 export function createProjectHistory({ revisions = [], ...project }) {
   return { project, revisions, past: [], future: [], group: null };
 }
@@ -32,6 +40,12 @@ export function projectHistoryReducer(state, action) {
       const earlier = coalesce ? state.past.slice(0, -1) : state.past.slice(1 - UNDO_LIMIT);
       const past = sameDesignValue(entry.before, entry.after) ? earlier : [...earlier, entry];
       return { ...state, project, past, future: [], group: action.group };
+    }
+    // What the server holds (story 2.1) is no edit: it is put into the project and into every state that undo and
+    // redo go back to, so neither takes it away.
+    case 'saved': {
+      const saved = entry => ({ ...entry, before: action.update(entry.before), after: action.update(entry.after) });
+      return { ...state, project: action.update(state.project), past: state.past.map(saved), future: state.future.map(saved), group: null };
     }
     case 'undo': {
       const entry = state.past.at(-1);

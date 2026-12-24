@@ -45,7 +45,7 @@ function uniqueId(value, label, seen) {
 // page opened over plain HTTP on a local network builds the same shape from crypto.getRandomValues,
 // which every supported browser, Worker and Node version provides in any context. With neither,
 // the runtime is unsupported, and making an ID fails rather than fall back to a weak source.
-function randomUuid() {
+export function randomUuid() {
   const cryptoApi = globalThis.crypto;
   if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
   if (typeof cryptoApi?.getRandomValues !== 'function') throw new Error('This environment cannot generate secure random IDs.');

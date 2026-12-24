@@ -143,6 +143,13 @@ test("Allowed (criterion 8): a standard user sees the new empty line and Create 
   await createButton(page).click();
   const name = nameFor("Allowed", testInfo);
   await nameField(page).fill(name);
+  // The first work scope (story 2.1: E01-REQ-01, 04): filled in, and refused by its field when empty.
+  const scope = page.getByLabel("First work scope");
+  await expect(scope).toHaveValue("Initial design");
+  await scope.fill(" ");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(scope).toHaveAccessibleDescription(/^Enter a name for the first work scope\./);
+  await scope.fill("Phase one");
   const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === PROJECTS_PATH);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const created = await reply;
@@ -151,6 +158,7 @@ test("Allowed (criterion 8): a standard user sees the new empty line and Create 
   await expect(projectsStatus(page)).toHaveText("Project created.");
   await expect(projectLink(page, project.id)).toHaveText(name);
   await expect(projectRow(page, project.id).locator(".projects-role")).toHaveText("Your role: Editor");
+  await expect(projectRow(page, project.id).locator(".projects-scope")).toHaveText("Phase one · In progress");
   await expect(nameField(page)).toHaveCount(0);
   await expectAccessible(page);
 
@@ -195,7 +203,7 @@ test("Turned off meanwhile: Create project shown, the setting turned off through
   expect(refused.status()).toBe(403);
   expect((await refused.json()).error.code).toBe("administrator_only");
   expect((await sessionRead).status(), "the session read after the refusal").toBe(200);
-  expect(await (await listRead).json(), "the list read again").toEqual({ canCreate: false, projects: [] });
+  expect(await (await listRead).json(), "the list read again").toEqual({ canCreate: false, projects: [], projectsTruncated: false });
 
   // The form has gone with Create project, and the page's own status line keeps the line (ruling on
   // review finding B1 / E2, 2026-12-11).
@@ -207,7 +215,7 @@ test("Turned off meanwhile: Create project shown, the setting turned off through
 
   // Nothing was created for them.
   const list = await page.request.get(`${second.origin}${PROJECTS_PATH}`, { headers: APP });
-  expect(await list.json()).toEqual({ canCreate: false, projects: [] });
+  expect(await list.json()).toEqual({ canCreate: false, projects: [], projectsTruncated: false });
 });
 
 // Last in the file (D-19): the settings this file changed are back.

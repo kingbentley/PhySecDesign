@@ -19,6 +19,7 @@ import {
   signOut,
   GATE_PASSWORD,
   type GateBrowser,
+  operationIdAt,
 } from "./signin-helpers";
 
 // The access gate through the router (story 1.8, spec 2; D-2, D-3, D-6, D-7, D-8, D-9): the six test
@@ -71,7 +72,7 @@ function read(who: GateBrowser, projectId: string, cookies = who.cookies) {
 }
 
 function change(who: GateBrowser, projectId: string, extra: Record<string, unknown> = {}, cookies = who.cookies) {
-  return post(who.installed.env, CHANGE_PATH, { projectId, ...extra }, { cookies });
+  return post(who.installed.env, CHANGE_PATH, { accountId: who.accountId, projectId, operationId: operationIdAt(), ...extra }, { cookies });
 }
 
 function personOnly(who: GateBrowser, projectId: string, accountId = who.accountId, cookies = who.cookies) {
@@ -300,8 +301,8 @@ describe("the gate input, built by the router (D-2)", () => {
     const projectId = crypto.randomUUID();
     const context = requestContext(request, url, routes.testPersonOnly, { accountId: "page-account", projectId, actor: "ignored" });
     expect(context.gate).toEqual({ route: "testPersonOnly", cookies: context.cookies, project: projectId, account: "page-account" });
-    expect(requestContext(request, url, routes.testProjectChange, { projectId, accountId: "not-declared" }).gate).toEqual({
-      route: "testProjectChange",
+    expect(requestContext(request, url, routes.testProjectRead, { projectId, accountId: "not-declared" }).gate).toEqual({
+      route: "testProjectRead",
       cookies: context.cookies,
       project: projectId,
       account: null,

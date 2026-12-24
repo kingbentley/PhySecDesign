@@ -12,6 +12,7 @@ import {
   inputKeys,
   isGatedClass,
   isOriginChecked,
+  draftAccountField,
   PAGE_BINDING_FIELD,
   ROUTE_CLASSES,
   ROUTE_LIST,
@@ -69,6 +70,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   invite: "administratorOnly",
   projects: "read",
   project: "read",
+  // Story 2.1: a change to a project's saved items.
+  projectChange: "draftChange",
   // Story 1.15, spec 4 (D-7): person only; the gate decides the setting for a standard account.
   projectCreate: "personOnly",
   // Story 1.12, spec 1 (D-2): the administrator's read of every project.
@@ -208,6 +211,7 @@ describe("the route classes (story 1.8, D-3)", () => {
   it("name the project field and the page binding exactly where D-3 does", () => {
     expect(ROUTE_LIST.filter((route) => Object.hasOwn(route, "projectField")).map((route) => [route.id, route.projectField])).toEqual([
       ["project", "id"],
+      ["projectChange", "projectId"],
       ["projectMembers", "projectId"],
       ["projectMemberAdd", "projectId"],
       ["projectMemberRole", "projectId"],
@@ -242,6 +246,8 @@ describe("the route classes (story 1.8, D-3)", () => {
       "invitationEmail",
       // Story 1.10 (D-6): the invite is bound to the page's account.
       "invite",
+      // Story 2.1: a person's change is bound to the page's account.
+      "projectChange",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
@@ -318,7 +324,7 @@ describe("the test routes' own sweep (story 1.8, spec 2; D-6)", () => {
       ["testProjectChange", "projectId"],
       ["testPersonOnly", "projectId"],
     ]);
-    expect(classified.filter((route) => route.bindsAccount === true).map((route) => route.id)).toEqual(["testPersonOnly"]);
+    expect(classified.filter((route) => route.bindsAccount === true).map((route) => route.id)).toEqual(["testProjectChange", "testPersonOnly"]);
   });
 
   it("count no use, and keep the derived origin rule and cookies for the gated ones", () => {
@@ -331,7 +337,8 @@ describe("the test routes' own sweep (story 1.8, spec 2; D-6)", () => {
 
   it("carry the shared operation identifier on every draft-change route, and only there (story 1.19, build 8; D-13)", () => {
     const draftChanges = SERVED_ROUTE_LIST.filter((route) => route.class === "draftChange") as RouteDeclaration[];
-    expect(draftChanges.map((route) => route.id)).toEqual(["testProjectChange"]);
+    expect(draftChanges.map((route) => route.id)).toEqual(["projectChange", "testProjectChange"]);
+    for (const route of draftChanges) expect((route.input as z.ZodObject).shape[PAGE_BINDING_FIELD], route.id).toBe(draftAccountField);
     for (const route of draftChanges) expect((route.input as z.ZodObject).shape[OPERATION_ID_FIELD], route.id).toBe(operationIdField);
     const others = SERVED_ROUTE_LIST.filter((route) => route.class !== "draftChange" && inputKeys(route.input).includes(OPERATION_ID_FIELD));
     expect(others.map((route) => route.id)).toEqual([]);
@@ -408,7 +415,7 @@ describe("declareRoute (story 1.8, D-5)", () => {
     }
     // A draft change also carries the operation identifier (story 1.19, build 8), which this input has, so that the
     // project field is the only fault of the next two.
-    const withIdentifier = { ...base, input: z.object({ projectId: z.string(), operationId: operationIdField }).strict() };
+    const withIdentifier = { ...base, input: z.object({ projectId: z.string(), accountId: draftAccountField, operationId: operationIdField }).strict(), bindsAccount: true as const };
     // @ts-expect-error: a draft change names its project.
     expect(() => declareRoute({ ...withIdentifier, class: "draftChange", countsAsUse: true })).toThrow(/draft change without a project field/);
     // @ts-expect-error: the project field must be a key of the input.
@@ -422,7 +429,7 @@ describe("declareRoute (story 1.8, D-5)", () => {
     // @ts-expect-error: a draft change's input carries the operation identifier.
     expect(() => declareRoute({ ...withProject, class: "draftChange", projectField: "projectId", countsAsUse: true })).toThrow(/draft change without operationId/);
     for (const other of [z.string().optional(), z.string(), operationIdField.unwrap()]) {
-      const withOther = { ...base, input: z.object({ projectId: z.string(), operationId: other }).strict() };
+      const withOther = { ...base, input: z.object({ projectId: z.string(), accountId: draftAccountField, operationId: other }).strict(), bindsAccount: true as const };
       expect(() => declareRoute({ ...withOther, class: "draftChange", projectField: "projectId", countsAsUse: true })).toThrow(/operationId other than the shared field/);
     }
     // No other class is required to carry it.
@@ -432,13 +439,18 @@ describe("declareRoute (story 1.8, D-5)", () => {
     expect(declareRoute({ ...base, method: "GET", class: "public" }).class).toBe("public");
   });
 
-  it("throws for a page binding outside person-only and administrator-only, one without accountId, and accountId without one", () => {
+  it("throws for a page binding on a read route, one without accountId, accountId without one, and a draft change without the shared one (story 2.1)", () => {
     const withAccount = { ...base, input: z.object({ accountId: z.string() }).strict() };
     // @ts-expect-error: a read route takes no page binding.
     expect(() => declareRoute({ ...withAccount, method: "GET", class: "read", bindsAccount: true })).toThrow(/page binding on a read route/);
-    expect(() => declareRoute({ ...withAccount, class: "draftChange", projectField: "accountId", bindsAccount: true, countsAsUse: true } as never)).toThrow(
-      /page binding on a draftChange route/,
-    );
+    const change = (accountId: z.ZodType, more: object = { bindsAccount: true }) =>
+      declareRoute({ ...base, input: z.object({ projectId: z.string(), accountId, operationId: operationIdField }).strict(), class: "draftChange", projectField: "projectId", countsAsUse: true, ...more } as never);
+    expect((change(draftAccountField) as RouteDeclaration).bindsAccount).toBe(true);
+    expect(() => change(z.string().optional())).toThrow(/accountId other than the shared field/);
+    expect(() => change(draftAccountField, {})).toThrow(/without declaring the page binding/);
+    const unbound = { ...base, input: z.object({ projectId: z.string(), operationId: operationIdField }).strict(), projectField: "projectId", countsAsUse: true } as const;
+    // @ts-expect-error: a draft change binds the page's account.
+    expect(() => declareRoute({ ...unbound, class: "draftChange" })).toThrow(/draft change without a page binding/);
     expect(() => declareRoute({ ...base, class: "personOnly", bindsAccount: true, countsAsUse: true })).toThrow(/does not carry/);
     expect(() => declareRoute({ ...withAccount, class: "personOnly", countsAsUse: true })).toThrow(/without declaring the page binding/);
     expect(() => declareRoute({ ...withAccount, class: "public" })).toThrow(/without declaring the page binding/);

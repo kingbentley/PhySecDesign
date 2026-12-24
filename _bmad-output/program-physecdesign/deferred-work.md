@@ -1074,6 +1074,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The projects list (S-28) is unpaged. Its row named "Story 1.12 or 2.1 if needed"; story 1.12 caps only its new Administration table (2,000, D-2) and hands the list's paging to story 2.1, which reshapes that list's reply (scope name, scope state, last activity) and is a proof-of-concept story, so the work stays in the proof of concept under Kevin's rule of 2026-12-04.
   owner: story 2.1.
   Status: open, deferred (2026-12-06; D-3 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-23, story 2.1, built): the projects list answers at most the first 2,000 projects the caller may open, by name, and says when more exist (`projectsTruncated`), as Administration's table does. No paging is built. Status: closed (2026-12-23).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-projects/decisions.md` (D-16; limit 6)
   summary: Story 1.12 lets an administrator create a project from Administration and add, change the role of and remove a project's members on its members page. Story 1.14's log records each (its criteria list "role and membership changes" and "project creation"): the time, the administrator, the project's name at the time, the person, and the role before and after. Until story 1.14, none is logged.
@@ -1897,3 +1898,43 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: `endSessionUnderPage` in `browser-tests/access-tokens.spec.mjs`, and the signed-in calls beside it, send a session cookie through Playwright's request; one that fails could leave the cookie in the HTML report, as the token was before `token-request.mjs`. Throwaway accounts on a local test server.
   owner: the next story that changes that file; with story 10.1's entry on traces.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-a-project-starts-with-a-named-work-scope-result.md` (the orchestrator's verdicts)
+  summary: The computed-style capture (`browser-tests/style-capture.spec.mjs`) stops at state 21, Settings: `.settings-key-state` matches two elements. Found in story 2.1, which changes neither that screen nor that locator. The capture is run by hand, never in CI, so nothing shows the fault until someone needs it.
+  owner: the next story that runs or changes the style capture.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-a-project-starts-with-a-named-work-scope-result.md` (the orchestrator's verdicts)
+  summary: In Administration's Projects table, when the list read after a create is replaced by a newer read, focus can go to the status line although the newer read then shows the new project's row. The projects list waits for the newer read since story 2.1. Focus is not lost.
+  owner: the next story that changes `src/admin/ProjectsAdmin.jsx`.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
+  summary: `useProjectStore`'s `accountId` option and its write after a claim (`src/projectStorage.js`) have no signed-in user since a shared project keeps nothing in the browser. They remain with their unit tests; the clearing of another account's draft is separate and still used.
+  owner: version 6 story 2.2, which changes how a project is saved.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
+  summary: In full local runs of the server suite, email tests waiting on the email stand-in failed in two of three runs, different ones each time, and passed by themselves. The cause is not known. Story 2.1 changes no email code.
+  owner: the next story that changes the email job.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
+  summary: On a phone the map's scale bar lies over the bottom of the open project panel and over the tools at the lower left, and the sidebar says "1 floors". Both are older than story 2.1.
+  owner: version 6 story 3.1, the project frame.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-editors-save-buildings-and-floors-for-everyone-result.md` (the orchestrator's verdicts)
+  summary: Axe finds faults in the workspace that are older than story 2.1: contrast in the floor list, sidebar, map cards, address search, properties and header; names of `.floor-select` and `.map-source` that differ from their text; `aria-label` on the map's drawn lines; and the list of estimate subtotals. `OLDER_FAULTS` in `browser-tests/view-only.spec.mjs` lists exactly the elements passed over; take each out as it is fixed. The test of a refused save checks the reason's line alone.
+  owner: version 6 story 3.1, the project frame.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-editors-save-buildings-and-floors-for-everyone-result.md` (the orchestrator's verdicts)
+  summary: `project-members.spec.mjs` "Stale role" failed once in a local chromium run: the page showed "The administration page could not be loaded" as it opened, which the error boundary in `src/main.jsx` shows for any error while drawing. It passed six times afterwards. The cause is not known, and the trace was not kept.
+  owner: the next story that changes the administration pages, or sooner if CI shows it.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-a-viewer-sees-the-project-with-nothing-to-edit-result.md` (the orchestrator's verdicts)
+  summary: When a script shared by several pages fails to load, the page's own second try (`src/main.jsx`, near line 175) asks again for the page's script only, so the page says it could not be loaded although the connection is back. Seen once in a trace of `account-state.spec.mjs` (`net::ERR_NO_BUFFER_SPACE`). Older than story 2.1. It may be the cause of the "Stale role" failure above, which showed the same kind of message; that is not shown.
+  owner: the next story that changes how pages are loaded, or sooner if CI shows it.
+  Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).

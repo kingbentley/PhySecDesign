@@ -4,7 +4,7 @@ import { actorSchema } from "./actor";
 import { INVITATION_ROLES } from "./invitation";
 import { MEMBERSHIP_ROLES, projectIdField } from "./projects";
 import { ACTIVITY_SEED_ROUTE } from "./activitySeed";
-import { accountIdField, declareRoute, ROUTE_LIST, type RouteDeclaration } from "./routes";
+import { accountIdField, declareRoute, draftAccountField, ROUTE_LIST, type RouteDeclaration } from "./routes";
 
 // The access gate's test-only routes (story 1.8, D-6). They exist only in the server tests' build:
 // `__SITE_STUDIO_TEST_ROUTES__` is `true` in server-tests/vitest.config.mjs's `define` and `false`
@@ -56,8 +56,8 @@ function declareTestRoutes() {
       projectField: "projectId",
     }),
     // `actor` is accepted and ignored: the actor is the session's account (criterion 17), or a token's owner. The
-    // test routes' own sweep excepts this key by name (server-tests/route-classes.test.ts). The only draft change
-    // there is yet, so the only route with an operation identifier (story 1.19, build 8).
+    // test routes' own sweep excepts this key by name (server-tests/route-classes.test.ts). A draft change, so it
+    // carries an operation identifier (story 1.19, build 8) and, from a session, the page's account (story 2.1).
     testProjectChange: declareRoute({
       id: "testProjectChange",
       method: "POST",
@@ -65,6 +65,7 @@ function declareTestRoutes() {
       input: z
         .object({
           projectId: projectIdField,
+          accountId: draftAccountField,
           actor: z.object({ accountId: z.string().max(100), name: z.string().max(200) }).strict().optional(),
           operationId: operationIdField,
         })
@@ -73,6 +74,7 @@ function declareTestRoutes() {
       summary: "Test build only: the gate's decision on a change to a project; records and answers the actor.",
       class: "draftChange",
       projectField: "projectId",
+      bindsAccount: true,
       countsAsUse: false,
     }),
     testPersonOnly: declareRoute({

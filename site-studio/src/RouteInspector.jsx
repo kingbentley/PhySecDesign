@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowCounterClockwise, Check, Info, Path, PencilSimple, Trash } from '@phosphor-icons/react';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
+import ItemValues, { READING_BODY } from './ItemValues.jsx';
 import './routes.css';
 
 const formatLength = value => `${value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`;
@@ -30,7 +31,7 @@ function SlackField({ value, onChange }) {
   </label>;
 }
 
-export default function RouteInspector({ route, devices = [], isDraft = false, onChange, onSave, onCancel, onEditPath, onRemove, onUndoPoint }) {
+export default function RouteInspector({ route, devices = [], isDraft = false, mayEdit = true, savedText = 'Saved', onChange, onSave, onCancel, onEditPath, onRemove, onUndoPoint }) {
   if (!route) return null;
 
   const fromId = route.fromDeviceId || '';
@@ -58,15 +59,21 @@ export default function RouteInspector({ route, devices = [], isDraft = false, o
     </label>;
   }
 
+  const deviceText = id => {
+    const device = devices.find(item => item.id === id);
+    return device ? device.id + (device.name ? ` — ${device.name}` : '') : id && `${id} — unavailable`;
+  };
+
   return <>
     <div className="inspector-header route-inspector-header">
       <div className="eyebrow">CABLE ROUTE</div>
-      <div className="title-row"><h1>{isDraft ? 'Trace a cable route' : route.name?.trim() || 'Cable route'}</h1><span className="route-status">{isDraft ? 'Draft' : 'Saved'}</span></div>
+      <div className="title-row"><h1>{isDraft ? 'Trace a cable route' : route.name?.trim() || 'Cable route'}</h1>{mayEdit && <span className="route-status">{isDraft ? 'Draft' : savedText}</span>}</div>
       <p>{isDraft ? 'Connect equipment on this floor' : CABLE_TYPES[cableType].label}</p>
     </div>
-    <div className="inspector-body route-inspector-body">
+    <div className={'inspector-body route-inspector-body' + (mayEdit ? '' : ' ui-focus-ring')} {...(mayEdit ? null : READING_BODY)}>
       {isDraft && <div className="route-guide"><Path size={20} aria-hidden="true"/><p>Choose two devices, then click the map to trace the cable path.</p></div>}
 
+      {mayEdit ? <>
       <label className="route-field">
         <span>Route name</span>
         <input value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onChange={event => onChange({ name: event.target.value })}/>
@@ -86,6 +93,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, o
         </select>
       </label>
       <SlackField value={slack} onChange={value => onChange({ slackPercent: value })}/>
+      </> : <ItemValues items={[['From device', deviceText(fromId)], ['To device', deviceText(toId)], ['Slack allowance', `${slack}%`]]}/>}
 
       <div className="route-length-card" aria-live="polite" aria-atomic="true">
         <div className="route-length-heading"><Path size={18} aria-hidden="true"/><span>Length estimate</span></div>
@@ -101,7 +109,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, o
       {isDraft ? <div className="route-actions">
         <button type="button" className="button primary full-width" onClick={onSave} disabled={!validEndpoints}><Check size={17}/>Save route</button>
         <button type="button" className="button secondary full-width" onClick={onCancel}>Cancel</button>
-      </div> : <div className="route-actions">
+      </div> : mayEdit && <div className="route-actions">
         <button type="button" className="button secondary full-width" onClick={onEditPath}><PencilSimple size={17}/>Edit path</button>
         <button type="button" className="button danger full-width" onClick={onRemove}><Trash size={17}/>Remove route</button>
       </div>}

@@ -57,10 +57,11 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.17 | 25 |
 | Story 1.18 | 31 |
 | Story 1.19 | 29 |
+| Story 2.1 | 3 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -73,7 +74,7 @@ About 296 open rows remain after merging (three fewer after story 1.12's closure
 5. **The 60-second tombstone and late-completion window.** In story 1.6, someone holding an old cookie can sign out the new session within 60 seconds. A sign-in whose ticket was written after a sign-out completes anyway. An invitation accepted with a signed-out cookie still starts a session (DW 669, Kevin 2026-11-29).
 6. **The self-hosted deployment key is a readable environment variable** (story 1.5 D-16, DW 310). Two deploys at the same time can silently replace the key (DW 301). Installations from before story 1.5 have no key, and an update cannot put one (DW 319).
 7. **The Users read is capped at 2,000, and the projects list has no paging.** The accented-name cut-off quirk goes with the cap (story 1.10 D-4, `S10\decisions.md` L167 and L181). The projects list is unpaged (story 1.7 D-13); story 1.12 handed its paging to story 2.1 with a dated DW line (its D-3). An invitation carries at most 200 projects (story 1.10 D-6). The other two are not tracked in DW.
-8. **Every project address shows the same browser-held drawings, and an edit made less than 350 ms before leaving the page is lost.** This is story 1.7 D-8 and D-4, until story 2.1. Neither is tracked in DW.
+8. **Every project address shows the same browser-held drawings, and an edit made less than 350 ms before leaving the page is lost.** This is story 1.7 D-8 and D-4, until story 2.1. Neither is tracked in DW. (Closed 2026-12-23 by story 2.1, story 2: the shared project comes from the server, and nothing at its address is kept in the browser.)
 9. **Many paths were never run against a deployed installation, or on a real phone.** These include the access-gate test routes answering 404 (DW 786), restore keeping members (DW 791), the phone keypad and autofill (DW 305), and the two-step and Administration screens on Cloudflare. Story 1.10's untested browser paths are not in DW at all.
 10. **The text sweep for "no access check outside the gate" can be evaded** (story 1.8 D-13). Values built by joining strings, renamed constants and `shared\` are not read. The sweep is the only guard on that rule, and it is not tracked.
 
@@ -360,8 +361,8 @@ D-n are Claude/K (`S7\decisions.md` L3).
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Every project address shows the same browser-held drawings, under the draft's own name | CA-49 accepted this. The testing notice is on the list but not on the project page. | D-8, A15 | S7 `decisions.md` L81, 83–84; `SPEC.md` L97 | Claude/K | Story 2.1 | Not tracked | high |
-| 2 | An edit made less than 350 ms before leaving the page is lost | | D-4, D-6; PR 18 #12 | S7 `decisions.md` L61, 71; `SPEC.md` L98; st `review-round-1.md` L52, 91 | Claude/K | Story 2.1 (implied) | Not tracked | high |
+| 1 | **Closed 2026-12-23.** Every project address shows the same browser-held drawings, under the draft's own name | Closed by story 2.1, story 2: a project's address shows the project read from its own store, with the testing notice, and never the browser's draft. CA-49 accepted this. The testing notice is on the list but not on the project page. | D-8, A15 | S7 `decisions.md` L81, 83–84; `SPEC.md` L97 | Claude/K | Story 2.1 | Not tracked | high |
+| 2 | **Closed 2026-12-23.** An edit made less than 350 ms before leaving the page is lost | Overtaken by story 2.1, story 2: a project's address no longer saves to the browser, and its notice says what is lost when the page closes. It still holds where there is no server (the Sites package). | D-4, D-6; PR 18 #12 | S7 `decisions.md` L61, 71; `SPEC.md` L98; st `review-round-1.md` L52, 91 | Claude/K | Story 2.1 (implied) | Not tracked | high |
 | 3 | The first sign-in after story 1.7 wiped any draft with no owner | | D-4 | S7 `decisions.md` L53; `SPEC.md` L99 | Claude/K | None | Not tracked | low (already past) |
 | 4 | A review-owner key written by a stale tab survives | Development review server only. | D-4 amended | S7 `decisions.md` L48; `SPEC.md` L100–101 | Claude/K | None | Not tracked | high |
 | 5 | A stale tab's last edits are refused, not kept | | D-4 | S7 `decisions.md` L57 | Claude/K | None | Not tracked | medium |
@@ -399,7 +400,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 5 | "Test routes answer 404 when deployed" was proved only on the local production build | (Update 2026-12-19, story 1.18: answered by its real run. The six test routes and a made-up path each answered "not found" on the deployed installation; run record `site-studio\deploy\acceptance\runs\smtp-2026-12-19-4.md`.) | D-6, A8 | S8 `decisions.md` L29 | Claude/K | Story 1.18 or Epic 10 | DW 786 | high |
 | 6 | "A restore leaves members unchanged" is proved by construction only | | D-12 | S8 `decisions.md` L170 | Claude/K | A story 2.x | DW 791 | high |
 | 7 | Creating a project is administrator-only | | D-3 | S8 `decisions.md` L28 | Claude/K | Story 1.15 | DW 803 | high |
-| 8 | The gate's decision and the room's write are one request apart | | D-2 | S8 `decisions.md` L52 | Claude/K | Story 2.1 | Not tracked | medium |
+| 8 | The gate's decision and the room's write are one request apart | A change by a person removed, or made a Viewer, between the two calls of one request is still saved; the next request is refused. Since story 2.1, story 3, this is so for buildings and floors. Ruled accepted with that story's epic (AD-12, step 4; FR-68). | D-2 | S8 `decisions.md` L52 | Claude, accepted on the product owner's instruction, 2026-12-23 | None | Not tracked | high |
 | 9 | The text sweep for "no access check outside the gate" can be evaded | It misses values built by joining strings, renamed constants, regular expressions, nested templates and `shared\`. | D-13; spec 6 | S8 `decisions.md` L175; st 6 L104, 124–125; st `review-round-1.md` L30, 65 | Claude/K | None | Not tracked | high |
 | 10 | **Partly closed 2026-12-07.** A retried membership change after a reset answers "already a member" or "changed" | The page's part was built by story 1.12 (`deferred-intake.md` row I9): spec 3a shows those answers as stale with Read again (`da7a823`), and spec 3b checks a change with no answer by reading again (`b46a8d4`), so the screen shows what had landed when that read answered. A change with no answer may still land after that read, and the screen then shows it not landed until the next read: story 1.12's limit 9 (`_bmad-output\specs\spec-story-1-12-administration-projects-and-members\decisions.md`, "Limits recorded"; D-12), recorded there and not counted here (pull request 24, review round 1). Still open and accepted: the server's answer itself (post-proof-of-concept). | D-10, E14 | S8 `decisions.md` L153; `review-spec.md` L49 | Claude/K | None | DW, story 1.12 entry for rows I4, I8, I9 | high |
 | 11 | A 405 on an update-secret path reveals that the path exists | | Spec 2 E1 | S8 st 2 L146, 154 | Unstated | Epic 9 | DW 837 | high |
@@ -601,6 +602,16 @@ The limits are at `S119\decisions.md` ("Limits accepted", limits 1 to 19, and "R
 | 27 | A user's detail can still ask for the Users list once more than needed in three rarer cases: after a change without an answer that did land; when a link, two-step or token change meets a role or state changed elsewhere; when a dialog closes over a person changed elsewhere | Older than story 1.19 (story 1.11's R14); each costs one request. | Pull request 39, round 2 | S119 `pr-39-round-2.md` | Claude/K | None | Not checked | high |
 | 28 | The self-hosted check `npm run smoke:selfhost-address` needs 127.0.0.2 and 127.0.0.3, which macOS does not have | As story 1.18's row 29. | Build 1 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
 | 29 | Evidence gaps: on Cloudflare only one burst of refusals and a made-up value in an address were run; self-hosted, a token is not used again after a restart; no real web server as the proxy, Docker network or Unix socket; constant-time comparison and equal refusal times are not measured; the fixes after each review had no second review; no real Safari, phone or screen reader, also not for the `required` marks | Listed in full in `evidence.md`, "What is not shown". The whole browser suite has since passed in CI on pull request 39's last head. | Build 14; pull request 39 | S119 `evidence.md` "What is not shown"; `pr-39-round-1.md` | Claude/K | None | Not checked | high |
+
+## Story 2.1: Open a project as a member and work in it together
+
+Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floors for everyone"). The rulings are in that story's result file.
+
+| # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
+|---|---|---|---|---|---|---|---|---|
+| 1 | A project holds at most 100 buildings and 250 floors | The workspace opens no more, so the server refuses the next one rather than save a project that no page can open. | Rulings | `story-editors-save-buildings-and-floors-for-everyone-result.md` | Claude/K | None | Not tracked | high |
+| 2 | After a reply was lost, closing the form with Cancel leaves the page without a building or floor that may have been saved. A request still on its way when that form is next used can be saved after all | Cancel never writes: the cancelled request is not sent again. The next save from the same form first reads the project, shows the item if it is there, and otherwise forgets it. A request that lands after that read is saved, and a reload shows it. | Rulings | The same | Claude/K | Version 6 story 2.4 shows others' changes without a reload | Not tracked | high |
+| 3 | Two names that differ only in how an emoji is joined count as one name | Characters that show nothing are left out of the comparison, and the joiner is one of them. | Rulings | The same | Claude/K | None | Not tracked | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)
 

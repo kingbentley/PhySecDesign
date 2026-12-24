@@ -245,7 +245,7 @@ async function browserApi(page, origin) {
       expect(reply.status(), "a rename from the browser's session").toBe(200);
     },
     async createProject(name) {
-      const reply = await page.request.post(`${origin}/api/v1/projects`, { headers, data: { accountId, name } });
+      const reply = await page.request.post(`${origin}/api/v1/projects`, { headers, data: { accountId, name, scopeName: "Initial design" } });
       expect(reply.status(), "creating a project from the browser's session").toBe(200);
       return (await reply.json()).project;
     },

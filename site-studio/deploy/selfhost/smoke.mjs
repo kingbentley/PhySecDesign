@@ -624,7 +624,12 @@ async function expectHostKind(base, cookies) {
 export function tokenReadProblem(status, body) {
   if (status !== 200) return `answered ${status} ${refusalCode(body)}`;
   const fields = body && typeof body === "object" ? Object.keys(body).sort().join() : "";
-  const valid = fields === "canCreate,projects" && body.canCreate === false && Array.isArray(body.projects) && body.projects.length === 0;
+  const valid =
+    fields === "canCreate,projects,projectsTruncated" &&
+    body.canCreate === false &&
+    Array.isArray(body.projects) &&
+    body.projects.length === 0 &&
+    body.projectsTruncated === false;
   return valid ? null : "answered an invalid reply";
 }
 
