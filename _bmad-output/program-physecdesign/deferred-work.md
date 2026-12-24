@@ -1923,3 +1923,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: On a phone the map's scale bar lies over the bottom of the open project panel, and the sidebar says "1 floors". Both are older than story 2.1.
   owner: version 6 story 3.1, the project frame.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-editors-save-buildings-and-floors-for-everyone-result.md` (the orchestrator's verdicts)
+  summary: Axe finds contrast faults in the workspace's floor list, older than story 2.1. The test of a refused save checks the reason's line alone.
+  owner: version 6 story 3.1, the project frame.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-editors-save-buildings-and-floors-for-everyone-result.md` (the orchestrator's verdicts)
+  summary: `project-members.spec.mjs` "Stale role" failed once in a local chromium run: the page showed "The administration page could not be loaded" as it opened, which the error boundary in `src/main.jsx` shows for any error while drawing. It passed six times afterwards. The cause is not known, and the trace was not kept.
+  owner: the next story that changes the administration pages, or sooner if CI shows it.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).

@@ -1,7 +1,7 @@
 ---
 title: "Editors save buildings and floors for everyone"
 ticket: "SCRUM-416"
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -184,3 +184,23 @@ The orchestrator's own run on `56db66c`: webkit-iphone `project-members`, `admin
 - Contrast faults that axe finds in the prototype's floor list are older than this story: the browser test checks the reason's line alone.
 - Email server tests: see the commands.
 - "1 floors" in the sidebar is older than this story and already deferred.
+
+## Orchestrator's check and verdicts (2026-12-23)
+
+Both commits' server, shared and page code was read in full, and the new tests in part. The separate review's seven findings are fixed; the fixes were read by the orchestrator and had no further independent review. Story done; the whole browser suite runs in CI on the pull request.
+
+| Leftover note | Verdict |
+| --- | --- |
+| A Viewer still sees every editing control; the workspace keeps the role it was opened with | Story 4. The role ruling is in the epic's Notes |
+| A colleague's change needs a reload | Accepted: version 6 story 2.4, as the epic's Boundaries say |
+| A change by a person removed between the gate's decision and the store's step is saved | Already in `accepted-limits.md` (story 1.8 row 8) |
+| After a lost reply and Cancel, an item that may have been saved is not shown at once | Already in `accepted-limits.md` (story 2.1) |
+| Identifiers of deleted items must be kept once deletion exists | In the epic's Notes, for version 6 stories 2.2 and 2.6 |
+| The table `access_token_operations` also keeps people's operations | Accepted: a name only, and its comment says what it holds |
+| The change log has no reader yet | Version 6 stories 2.4 and 2.18 |
+| A pasted access token can be stored as a building's or floor's name | Accepted, as for a project's name: a name is what a person types, and only members read it |
+| Axe finds contrast faults in the prototype's floor list | Deferred: entry in `deferred-work.md` |
+| Email server tests fail now and then in a full local run | Already in `deferred-work.md`; seen again here, nine tests in five files |
+| "1 floors" in the sidebar | Already in `deferred-work.md` |
+| `project-members.spec.mjs` "Stale role" failed once in chromium while the page opened, then passed six times | Deferred: entry in `deferred-work.md`. The cause is not known |
+| Docker smoke run, deployed Cloudflare, a real phone, a sleeping computer, a screen reader, style capture | Not verified |
