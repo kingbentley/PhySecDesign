@@ -23,7 +23,9 @@ Sources checked: the epic, its four stories and result files with their reviews 
 
 What went well: each separate review, made after the builder's own, found real faults the first had missed (3, 4, 7 and 7 findings, none high). Deliberate faults showed that the new tests can fail.
 
-## Environment improvements (all proposed, none applied)
+## Environment improvements (all applied on 2026-12-24, on the product owner's instruction)
+
+As applied: a local run's output is in a folder of its own in `site-studio/test-results/`, not `browser-tests/.local/`, and is kept for a week; the planning history is in `planning-history.md` in the program folder.
 
 1. **Local browser runs keep the trace of a failure.** The one "Stale role" failure has no known cause because later runs cleared its trace (story 3's verdicts; `deferred-work.md`). CI already keeps traces. Action: give each local run its own output folder under the gitignored `browser-tests/.local/`, and remove old ones by age.
 2. **A script for a browser run on the present build.** `test:browser` always builds, and `npx playwright test` without `--config` runs without the project's settings; that happened once in this epic (orchestrating session). Action: add `test:browser:built` to `site-studio/package.json`, which passes the configuration and does not build.

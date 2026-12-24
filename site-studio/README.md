@@ -58,10 +58,11 @@ Commands:
     npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
     npm run smoke:selfhost-address    # after a build: the client's address under workerd, directly and through a proxy on this machine
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
+    npm run test:browser:built    # the same on the build already in dist/, for example: npm run test:browser:built -- view-only
 
 `npm run test:server`, `npm run test:browser` and `npm run smoke:selfhost-email` need `openssl`, to make certificates for each run: on the PATH, or on Windows the one that comes with Git.
 
-`npm run test:browser` starts one local server per browser project, each with an empty state folder and a set-up code generated for the run (in the git-ignored `browser-tests/.local/`). Run one project with `npm run test:browser -- --project=chromium`. The browsers come from `npx playwright install chromium webkit`; the versions are pinned to `@playwright/test` 1.63.0.
+`npm run test:browser` starts one local server per browser project, each with an empty state folder and a set-up code generated for the run (in the git-ignored `browser-tests/.local/`). Run one project with `npm run test:browser -- --project=chromium`. The trace and screenshot of a failed test are in `test-results/`, in a folder for each run that is kept for a week. The browsers come from `npx playwright install chromium webkit`; the versions are pinned to `@playwright/test` 1.63.0.
 
 Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`). The configuration names the Worker `site-studio`; the test installation uses another name:
 
