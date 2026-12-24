@@ -18,6 +18,7 @@
 .item-values dd{margin:0;min-width:0;color:var(--color-text);font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
 .floor-refused{margin:4px 5px 12px;color:var(--color-danger-text);font-size:var(--text-sm);line-height:1.45;overflow-wrap:anywhere}
 .floor-refused strong{display:block;color:var(--color-text)}
+.view-only-note{margin:0 0 14px;color:var(--color-text-muted);font-size:var(--text-xs);line-height:1.5}
 .survey-measurements{display:grid;gap:6px;margin:0 0 14px;padding:0;list-style:none;color:var(--color-text);font-size:var(--text-sm)}
 .view-only .compact-panels button{margin-left:0}
 .view-only .compact-panels button[aria-pressed=false]{color:var(--color-text-muted)}

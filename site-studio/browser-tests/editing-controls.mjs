@@ -22,7 +22,7 @@ export const EDITING = [
   // The plan's properties, and matching it by two points
   /^inspector \/ button \/ (Plan details|Alignment|Details|Import drawing|Two-point alignment|Undo last alignment|50% overlay|Hide plan|Show plan|Bring plan to map center|Nudge plan \w+ 1 metre|Lock alignment|Unlock alignment|Reset rotation & scale|Move plan to map center|Replace drawing)$/,
   /^inspector \/ field \/ (Opacity\d+%|Rotation|Width|Latitude|Longitude|Plan name)$/,
-  /^inspector \/ button \/ (Cancel two-point alignment|Match building|Apply alignment|Start over|Back|View plan points)$/,
+  /^inspector \/ button \/ (Cancel two-point alignment|Match building|Apply alignment|Start over|Back|View plan points|Hide plan points)$/,
   /^inspector \/ field \/ Alignment preview opacity$/,
   // An item's properties
   /^inspector \/ button \/ (Add device survey note|Remove device( & connected routes)?)$/,
@@ -69,12 +69,12 @@ export const READING = [
   /^sidebar \/ button \/ (Zone 1Other area|Site visitMap pin1|Device checkC-01|Wall 13 m|Obstruction 12 m|Cable route 1)$/,
   // The map
   /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
-  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
-  /^map \/ button \/ (OpenStreetMapStreet map · no key needed|USGS ImagerySatellite \/ aerial · U\.S\. coverage|Google MapsConnect your Maps API key)$/,
+  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
+  /^map \/ button \/ (OpenStreetMapStreet map · no key needed|USGS ImagerySatellite \/ aerial · U\.S\. coverage|Google Maps(Connect your Maps API key|Satellite & street))$/,
   /^map \/ button \/ (Select|Coverage|Measure) tool$/,
   /^map \/ button \/ (Fit plan|Zoom in|Zoom out|Clear measurement)$/,
   /^map \/ button \/ ((Hide|Show) camera coverage|Visibility|DORI|Close zone overlay|Zone details|Analysis details|Camera details)$/,
-  /^map \/ link \/ (Leaflet|OpenStreetMap|USGS The National Map)$/,
+  /^map \/ link \/ (Leaflet|OpenStreetMap|USGS The National Map|Photon|© OpenStreetMap contributors)$/,
   // Items on the map, which can be chosen
   /^map \/ button \/ (C-01 — 4 MP varifocal dome|R-01 — Credential reader|SW-01 — 8-port PoE switch|Survey pin: (Site visit|New survey note))$/,
   // An item's properties
@@ -88,9 +88,9 @@ export const READING = [
   /^window .+ \/ button \/ (Close dialog|Close)$/,
   /^window Equipment \/ (field \/ (Search equipment|Filter equipment type)|button \/ Locate .+)$/,
   /^window Bill of materials \/ button \/ Export materials CSV$/,
-  /^window Capacity planning \/ button \/ (Recording|Switches|Unassigned \(\d+\)|Locate)$/,
+  /^window Capacity planning \/ button \/ (Recording|Switches(\d+ over)?|Unassigned \(\d+\)|Locate)$/,
   /^window Export design \/ field \/ (Floors|Paper size|Plan coverage|Include survey photos)$/,
-  /^window Export design \/ button \/ (Preview PDF|Download PDF|Previous report page|Next report page)$/,
+  /^window Export design \/ button \/ (Preview PDF|Preparing PDF…|Cancel|Download PDF|Previous report page|Next report page)$/,
   /^window Export design \/ field \/ Report page$/,
   /^window Connect Google Maps \/ (field \/ Maps JavaScript API key|link \/ Google Maps setup guide|button \/ (Keep current map|Connect Google Maps))$/,
   /^(page|window .+) \/ button \/ Dismiss notification$/,
@@ -98,7 +98,7 @@ export const READING = [
 
 /**
  * Every control the workspace holds now, on screen or not, as "place / kind / name". The account menu is left out:
- * it is the same on every page and holds nothing of the project.
+ * it is the same on every page and holds nothing of the project. So is the notice of input kept through a sign-in.
  */
 export function controlsOn(page) {
   return page.evaluate(() => {
@@ -127,7 +127,7 @@ export function controlsOn(page) {
     const found = new Set();
     const app = document.querySelector(".app");
     for (const element of app.querySelectorAll("button, input, select, textarea, a[href], summary, [contenteditable], [role=button], [role=tab], [role=textbox], [tabindex='0'], .leaflet-interactive.leaflet-marker-icon")) {
-      if (element.closest(".account-menu") || element.matches(".leaflet-container, .leaflet-marker-draggable:not(.physec-device-marker)")) continue;
+      if (element.closest(".account-menu, .pending-notice") || element.matches(".leaflet-container, .leaflet-marker-draggable:not(.physec-device-marker)")) continue;
       const marker = element.classList.contains("leaflet-marker-icon");
       found.add(`${placeOf(element)} / ${kindOf(element)} / ${marker ? element.title : nameOf(element)}`);
     }

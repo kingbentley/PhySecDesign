@@ -58,7 +58,7 @@ export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCou
   return <section className="combined-coverage-panel" aria-label="Combined coverage">
     <div className="combined-panel-heading"><span className="combined-eyebrow">COVERAGE ANALYSIS</span><h2>Combined coverage</h2><p>{number(totalCameras, 0)} {totalCameras === 1 ? 'camera' : 'cameras'} considered · Active floor</p></div>
     <CoverageStyleControl dori={dori} onChange={onOverlayChange}/>
-    {mayEdit ? <TargetPlaneField value={targetHeight} onCommit={onTargetHeightChange}/> : <><ItemValues items={[['Common target height', `${targetHeight} m`]]}/><p className="combined-common-plane-note">{PLANE_NOTE}</p></>}
+    {mayEdit ? <TargetPlaneField value={targetHeight} onCommit={onTargetHeightChange}/> : <><ItemValues items={[['Common target height', `${targetHeight} m`]]}/><p className="view-only-note">{PLANE_NOTE}</p></>}
     <p className="combined-common-plane-note">Includes all cameras on this floor, even hidden camera layers. This analysis overrides their individual target heights with the common plane above.</p>
     {dori && mayEdit && <p className="combined-common-plane-note">Set the plane to the height of the detail you want to assess, such as face height.</p>}
 

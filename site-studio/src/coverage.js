@@ -250,10 +250,14 @@ function prepareBarriers(barriers, frame, camera, warnings) {
   return { barriers: prepared, edgeCount };
 }
 
-const ADVICE = {
+// Every sentence of a warning that says what to change goes here (tests/coverage-advice.test.mjs).
+export const ADVICE = {
   barriers: ' Correct them before relying on coverage.',
   lens: ' Move it outside the obstacle or above its top.',
   plane: ' Adjust tilt, focal length, height, or range.',
+  combinations: ' Reduce the area or analyze fewer cameras.',
+  budget: ' Reduce the cameras or use a smaller area.',
+  edges: ' Remove crossing or overlapping edges.',
 };
 /** A warning without what it advises to change, for a person who may not edit (story 2.1). */
 export const withoutAdvice = warning => Object.values(ADVICE).reduce((text, advice) => text.replace(advice, ''), warning);
@@ -508,7 +512,7 @@ function triangulateArea(points) {
       found = true;
       break;
     }
-    if (!found) throw new RangeError('The coverage area could not be resolved. Remove crossing or overlapping edges.');
+    if (!found) throw new RangeError('The coverage area could not be resolved.' + ADVICE.edges);
   }
   if (remaining.length === 3 && polygonArea(remaining) > EPS) triangles.push({ points: remaining, bounds: bbox(remaining) });
   return triangles;
@@ -634,7 +638,7 @@ export function computeCombinedCoverage(cameras, barriers = [], options = {}) {
   if (disabled) result.warnings.push(disabled + ' disabled camera' + (disabled === 1 ? ' was' : 's were') + ' excluded.');
   result.warnings = [...new Set(result.warnings)];
   if (preparationLimit) {
-    const failed = emptyCombined('This area has too many camera and obstacle combinations. Reduce the area or analyze fewer cameras.', targetHeight);
+    const failed = emptyCombined('This area has too many camera and obstacle combinations.' + ADVICE.combinations, targetHeight);
     failed.boundaryPolygons = [boundary];
     failed.stats.area = area.area;
     failed.stats.cameraCount = models.length;
@@ -655,7 +659,7 @@ export function computeCombinedCoverage(cameras, barriers = [], options = {}) {
 
   const perCellWork = active.reduce((sum, entry) => sum + 1 + entry.model.edgeCount, 0);
   if (perCellWork > MAX_COMBINED_WORK) {
-    const failed = emptyCombined('This camera and barrier combination exceeds the analysis budget. Reduce the cameras or use a smaller area.', targetHeight);
+    const failed = emptyCombined('This camera and barrier combination exceeds the analysis budget.' + ADVICE.budget, targetHeight);
     failed.boundaryPolygons = [boundary];
     failed.stats.area = area.area;
     failed.stats.cameraCount = models.length;

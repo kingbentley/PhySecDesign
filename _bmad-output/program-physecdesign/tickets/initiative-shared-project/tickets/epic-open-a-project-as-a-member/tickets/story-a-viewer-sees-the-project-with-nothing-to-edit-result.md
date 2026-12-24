@@ -20,15 +20,15 @@ The server holds only buildings and floors so far, so a Viewer who opens a proje
 
 | ID | Implementation (file:line) | Executed Test / Command | Observed Result |
 | --- | --- | --- | --- |
-| E01-REQ-27: each tab, panel, inspector and dialog | `src/App.jsx:104` (`mayEdit`, the one place that decides), `:772` (the mark), and `mayEdit` in each panel and inspector; `src/ItemValues.jsx` (values as text) | `view:448` (a populated design, 30 views, axe on each), `:486` (a project just opened) | Pass |
-| E01-REQ-27: keys, drags, a dropped image | `src/projectStorage.js:341`, `src/projectHistory.js:15` (the guard at the store); `src/MapCanvas.jsx`, both map engines | `view:569`, `:801` (Google Maps, by a stand-in for its script); `tests/project-history.test.mjs` | Pass. The project file exported before and after is the same, and no request was sent |
-| E01-REQ-27: an Editor in the same project | Every `mayEdit` is true but for a Viewer of a shared project | `view:448`, `:569` (an Editor again), `:834` (no server); the existing browser files below | Pass |
-| E01-REQ-27: the list of controls against those an Editor is shown | `controls` | `view:448`: a control in neither list, in both, or an entry nothing matches fails. The test also puts an unlisted button on the page and checks that the comparison names it | Pass |
-| The role follows later reads and refused saves, in both directions (epic Notes) | `src/App.jsx:104`, `src/projects/projectChanges.js:133`, `:185` | `view:696` (eleven things half done), `:741`, `:768`; `server-tests/project-changes-client.test.ts:267` | Pass |
-| E01-REQ-23 with E01-REQ-27: a refused name stays when its form goes | `src/FloorManager.jsx:143` | `view:741`, `:768` | Pass |
-| INV-1 | Not touched. The server refuses a Viewer's change whatever the page shows (story 3) | `view:768` (403 to a Viewer's save) | Pass |
+| E01-REQ-27: each tab, panel, inspector and dialog | `src/App.jsx:104` (`mayEdit`, the one place that decides), `:772` (the mark), and `mayEdit` in each panel and inspector; `src/ItemValues.jsx` (values as text) | `view:463` (a populated design, 30 views, axe on each), `:501` (a project just opened) | Pass |
+| E01-REQ-27: keys, drags, a dropped image | `src/projectStorage.js:341`, `src/projectHistory.js:15` (the guard at the store); `src/MapCanvas.jsx`, both map engines | `view:584`, `:856` (Google Maps, by a stand-in for its script); `tests/project-history.test.mjs` | Pass. The project file exported before and after is the same, and no request was sent |
+| E01-REQ-27: an Editor in the same project | Every `mayEdit` is true but for a Viewer of a shared project | `view:463`, `:584` (an Editor again), `:889` (no server); the existing browser files below | Pass |
+| E01-REQ-27: the list of controls against those an Editor is shown | `controls` | `view:463`: a control in neither list, in both, or an entry nothing matches fails. The test also puts an unlisted button on the page and checks that the comparison names it | Pass |
+| The role follows later reads and refused saves, in both directions (epic Notes) | `src/App.jsx:104`, `src/projects/projectChanges.js:141`, `:193`, `src/projects/ProjectPage.jsx:83` | `view:711` (eleven things half done), `:756`, `:783`; `server-tests/project-changes-client.test.ts:267` | Pass |
+| E01-REQ-23 with E01-REQ-27: a refused name stays when its form goes | `src/FloorManager.jsx:146` | `view:756`, `:783` | Pass |
+| INV-1 | Not touched. The server refuses a Viewer's change whatever the page shows (story 3) | `view:783` (403 to a Viewer's save) | Pass |
 
-Commands, run in `site-studio/` on the final code:
+Commands, run in `site-studio/` on `6a683fd`, before the separate review's fixes (theirs are under "Separate review"):
 
 | Command | Result |
 | --- | --- |
@@ -93,9 +93,9 @@ Level medium: two fresh reviewers, one for the page's state, store and map, one 
 
 | Finding | Severity | Outcome |
 | --- | --- | --- |
-| After a save refused to a Viewer, the page stayed fully editable | Medium | Fixed: `projectChanges.js`, `finished`. Tests in `view:768` and the client's |
+| After a save refused to a Viewer, the page stayed fully editable | Medium | Fixed: `projectChanges.js`, `finished`. Tests in `view:783` and the client's |
 | A save that found out by its own read that the person is a Viewer took the typed name and its reason away | Medium | Fixed: `FloorManager.jsx`, `refused` |
-| No test checked the values a Viewer reads, or that the controls for reading stay | Medium | Fixed: `view:569` compares the values; every entry of `READING` must be found |
+| No test checked the values a Viewer reads, or that the controls for reading stay | Medium | Fixed: `view:584` compares the values; every entry of `READING` must be found |
 | The report's preview was never reached, so its controls were in no list | Medium | Fixed: the preview is made and listed |
 | Coverage warnings told a Viewer to edit | Medium | Fixed: `coverage.js`, `withoutAdvice` |
 | Capacity values were rounded for a Viewer | Medium | Fixed: shown as entered |
@@ -108,11 +108,60 @@ Level medium: two fresh reviewers, one for the page's state, store and map, one 
 | An entry of the list with several names passes when one of them is found | Low | Rejected: a name that no control has any more hides nothing |
 | The new file does not call `expectSharedClasses` | Low | Rejected: that check is for converted screens, and the workspace is not one. The mark uses `ui-chip` and `ui-focus-target` |
 
-The fixes were not reviewed again by a separate reviewer.
+The orchestrator then ran a separate review of the whole commit, below.
+
+### Separate review of `6a683fd`
+
+Run by the orchestrator. Seven findings, no high one. Each held up against the code and all are fixed in the commit after `6a683fd`; none is rejected. The orchestrator read the source changes of this round and asked for no change.
+
+| Finding | Severity | Outcome |
+| --- | --- | --- |
+| 1a: a save whose reply was lost, sent again by a person who had become a Viewer, was called "not saved" without looking whether the first sending was saved | Medium | Fixed in `src/projects/projectChanges.js`, `save`: the project is read once. Found, it is taken in and counts as saved; when it cannot be told, the words say that it may have been saved. Three tests in the client's file, and `view`, "Lost reply, then a Viewer" |
+| 1b: after Cancel, the same name typed again was found in the project and still called "not saved" | Medium | Fixed: it counts as saved, and the page is told of the role. A client test |
+| 2: the addresses found and "Hide plan points" were never visited and were in no list | Medium | Fixed: both are visited, the addresses as an Editor and as a Viewer, from an answer made in the test. See below for what else the walk does not open |
+| 3: a read that finds no such project left the page editable | Low | Fixed in the saver and in `src/projects/ProjectPage.jsx`, which keeps the open page and makes it view-only. A client test, and `view`, "Removed" |
+| 4: "Save again to check" stayed where there was no form | Low | Fixed: `NotSaved` carries the words that stay. A client test, and `view`, "Lost reply, then a Viewer" |
+| 5: a paragraph new in this story had too little contrast, and the test's exclusions hid it | Low | Fixed: its own class, `.view-only-note`. The refused name is no longer among the exclusions either. No other text new in this story is hidden by one |
+| 6: two sentences of advice were outside `ADVICE` | Low | Fixed, and a third, "Remove crossing or overlapping edges." |
+| 7: no test covered `withoutAdvice` | Low | Fixed: `tests/coverage-advice.test.mjs`. Every sentence after the first of a message in `coverage.js` must be in `ADVICE` or a listed statement. The warning about the analysis budget is checked by its text alone: no input was found that brings it about |
+
+Controls the walk does not open, now in the lists by name: the report's "Preparing PDF…" and "Cancel" while it is made, the capacity tab when switches are over their limits, and the Google Maps entry once a key is given. A PDF's password, its error and its further pages are covered by the entry for the whole import window. The notice of input kept through a sign-in is left out, as the account menu is.
+
+Added on the way: the map's card said "Check analysis settings" to a Viewer, and now "No analysis available"; a save that lands as the person loses the right to edit says both.
+
+Deliberate faults, put in and taken out again:
+
+| Fault | Result |
+| --- | --- |
+| 1a: the first sending is not looked for | client: 3 failed; `view`, "Lost reply, then a Viewer" failed |
+| 1a: "access changed" where it cannot be told | client: 1 failed |
+| 1b: refused before the found name is compared | client: 2 failed |
+| 2: a new button among the addresses found | `view`, "Every control" failed, naming it |
+| 2: "Hide plan points" taken from the list | `view`, "Every control" failed, naming it |
+| 3: the saver does not tell the page | client: 1 failed |
+| 3: the project page does not follow "not found" | `view`, "Removed" failed |
+
+Commands on the final code of this round:
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck`, `npm run build` | exit 0 each |
+| `npm test`; `npm run test:sites` | 1704 pass, 0 fail; 4 pass, 0 fail |
+| `npx vitest run --config server-tests/vitest.config.mjs project-changes` | 55 passed, 0 failed, in 2 files |
+| Playwright, chromium: `view-only`, `project-changes`, `shared-project`, `project-page`, `session-in-place`, `pending-input` | 117 passed, 0 failed |
+| Playwright, webkit-iphone: the same files | 117 passed, 0 failed |
+
+The first run of `view-only` with the addresses found failed in both on their credit line's contrast, which is older than this story and is now among the exclusions.
+
+The orchestrator's own runs on `6a683fd`, before these fixes: webkit-iphone `projects`, `project-members`, `admin-projects`, `projects-standard-create`, `membership`, `account-state`, `test-routes`, `shared-classes`: 124 passed, 14 skipped, 0 failed. Chromium `test-routes`, `shared-classes`: 21 passed.
+
+NOT VERIFIED on the final code: those files, the rest of the browser suite (CI), and what the story's own list above names.
+
+New words of this round: "not saved: the server did not answer, so this may have been saved. Reload the page to check."; "No analysis available"; "‹name› added. You can no longer edit this project."
 
 ## Leftover notes
 
-- axe finds faults in the prototype's own parts, the same for an Editor and older than this story: contrast in the sidebar, map cards, properties and header (not only in the floor list), names of `.floor-select` and `.map-source` that differ from their text, `aria-label` on the map's drawn lines, and the list of estimate subtotals. The test passes over exactly those elements, rule by rule (`OLDER_FAULTS` in `view`).
+- axe finds faults in the prototype's own parts, the same for an Editor. All that the test passes over now are older than this story; on `6a683fd` one was not (separate review, finding 5). They are: contrast in the sidebar, map cards, address search, properties and header (not only in the floor list), names of `.floor-select` and `.map-source` that differ from their text, `aria-label` on the map's drawn lines, and the list of estimate subtotals. The test passes over exactly those elements, rule by rule (`OLDER_FAULTS` in `view`).
 - When one shared script of a page fails to load, the page's own second try does not help: it asks again for the page's script and not for the shared one (`src/main.jsx:175`; seen in the trace of the failure above). The page then says it could not be loaded, though the connection is back. It is older than this story, and it may be the unknown cause of "Stale role" in `deferred-work.md`, which showed the same message; that trace was not kept, so this is not shown.
 - On a phone the map's scale lies over the tools at the lower left. It does so for an Editor too.
 - A role changed while nothing is read or saved shows only at the next read or refused save, as the epic rules (version 6 story 2.3).

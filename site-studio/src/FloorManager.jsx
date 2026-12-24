@@ -38,6 +38,8 @@ export default function FloorManager({
   const [removing, setRemoving] = useState(null);
   // What a person typed whose save was refused as they lost the right to edit: { name, reason }, shown as text.
   const [refused, setRefused] = useState(null);
+  // The words for a failed save that stay when its form goes, where they are others: { error, text }.
+  const [standing, setStanding] = useState(null);
   const [pending, setPending] = useState(false);
   const managing = mayEdit && managingChosen;
   const editor = mayEdit ? openEditor : null;
@@ -62,7 +64,7 @@ export default function FloorManager({
   useEffect(() => {
     if (mayEdit) setRefused(null);
     if (mayEdit || pending) return;
-    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: error });
+    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: standing?.error === error ? standing.text : error });
     if (openEditor) closeEditor();
     setManaging(false);
     setRemoving(null);
@@ -107,6 +109,7 @@ export default function FloorManager({
       closeEditor();
     } catch (reason) {
       setError(reason?.message || 'The name could not be saved. Try again.');
+      setStanding(reason?.standing ? { error: reason.message, text: reason.standing } : null);
     } finally { setPending(false); }
   }
 

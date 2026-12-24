@@ -103,7 +103,7 @@ async function drawingFile(page, name, width = 80, height = 60) {
   return { name, mimeType: "image/png", buffer: Buffer.from(data, "base64") };
 }
 
-/** Runs `act` with SECOND's API, from a request context used once. */
+/** Gives `member` the role `role` in `project`, or takes them out of it with null, as SECOND from outside the page. */
 async function setRole(playwright, origin, project, member, role) {
   const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   try {
@@ -111,7 +111,9 @@ async function setRole(playwright, origin, project, member, role) {
     const { accountId } = await (await api.get(`${origin}/api/v1/session`, { headers: APP })).json();
     const { members } = await (await api.get(`${origin}/api/v1/project/members?projectId=${project.id}`, { headers: APP })).json();
     const { accountId: memberId, version } = members.find(({ name }) => name === member.name);
-    const reply = await api.post(`${origin}/api/v1/project/members/role`, { headers: { origin, ...APP }, data: { accountId, projectId: project.id, memberId, role, version } });
+    const reply = await api.post(`${origin}/api/v1/project/members/${role === null ? "remove" : "role"}`, {
+      headers: { origin, ...APP }, data: { accountId, projectId: project.id, memberId, version, ...(role === null ? {} : { role }) },
+    });
     expect(reply.status(), "a member's role change through the API").toBe(200);
   } finally {
     await api.dispose();
@@ -291,6 +293,16 @@ async function visitAll(page, look) {
   await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
   await look("the Google Maps key");
   await closeWindow(page);
+  // The address service, answered here: no request leaves the computer.
+  await page.route((url) => new URL(url).hostname === "photon.komoot.io", (route) => route.fulfill({
+    contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+    body: JSON.stringify({ features: [{ geometry: { type: "Point", coordinates: [-87.6366, 41.8898] }, properties: { name: "Test Hall", street: "Example Street 1", city: "Springfield" } }] }),
+  }));
+  await fillHidden(page.getByLabel("Search address or coordinates"), "Test Hall");
+  await pressIn(page.locator(".map-topbar"), "Search property");
+  await expect(page.locator(".address-results li")).toHaveCount(1);
+  await look("the addresses found");
+  await pressIn(page.locator(".address-results"), "Dismiss search results");
   await fillHidden(page.getByLabel("Search address or coordinates"), "41.8898, -87.6366");
   await pressIn(page.locator(".map-topbar"), "Search property");
   await expect(page.locator(".property-found")).toHaveCount(1);
@@ -339,6 +351,9 @@ async function visitEditing(page, look) {
   await pointsPicked(2);
   await pressIn(inspector(page), "Match building");
   await look("alignment: the building");
+  await pressIn(inspector(page), "View plan points");
+  await look("alignment: the plan's points shown");
+  await pressIn(inspector(page), "Hide plan points");
   await clickMap(page, [0.4, 0.4]);
   await pointsPicked(1);
   await clickMap(page, [0.62, 0.5]);
@@ -397,12 +412,12 @@ async function visitEditing(page, look) {
 // these elements and no others, so what the story added is judged by every rule.
 const OLDER_FAULTS = {
   "color-contrast": [
-    ".floor-manager *", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
+    ".floor-manager *:not(.floor-refused, .floor-refused *)", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
     ".leaflet-control-attribution", ".plan-select small", ".plan-opacity", ".combined-sidebar-button small", ".workspace-label small",
     ".eyebrow", ".combined-eyebrow", ".inspector-header > p", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
     ".combined-metric-detail > span", ".combined-common-plane-note", ".combined-boundary-note", ".survey-photo-preview figcaption",
-    ".source-menu small", ".property-found > p", ".measurement > span",
+    ".source-menu small", ".address-results small", ".search-credit", ".search-credit a", ".property-found > p", ".measurement > span",
   ],
   "label-content-name-mismatch": [".floor-select", ".map-source"],
   "aria-prohibited-attr": ["path.leaflet-interactive"],
@@ -784,6 +799,46 @@ test("Refused save: a Viewer's save from a page still open as an Editor's is ref
   await page.screenshot({ path: testInfo.outputPath("refused.png") });
   await becomeEditor();
   await expect(list.getByRole("alert")).toHaveCount(0);
+});
+
+test("Lost reply, then a Viewer: a name that had been saved is shown as saved, and one not known to be saved says so without a form to save from (E01-REQ-23, 27)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, becomeViewer, becomeEditor } = await openAs(page, playwright, testInfo, "lost", "editor");
+  await showBuildings(page);
+  const list = buildings(page);
+  const loseReply = async (name) => {
+    await page.route((url) => new URL(url).pathname === "/api/v1/project/change", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
+    await list.getByRole("button", { name: "Manage" }).click();
+    await list.getByRole("button", { name: "Add floor" }).click();
+    await list.getByRole("textbox").fill(name);
+    await list.getByRole("textbox").press("Enter");
+    await expect(list.getByRole("alert")).toContainText("Save again to check");
+  };
+  await loseReply("Level 2");
+  await becomeViewer();
+  await expect(list.getByRole("alert")).toHaveText("Level 2 not saved: the server did not answer, so this may have been saved. Reload the page to check.");
+  await expectAccessiblePage(page, "a save without an answer");
+  await becomeEditor();
+  await expect(list.getByRole("alert")).toHaveCount(0);
+  await loseReply("Level 3");
+  await setRole(playwright, origin, project, member, "viewer");
+  await list.getByRole("textbox").press("Enter");
+  await expect(mark(page)).toBeVisible();
+  await expect(list.getByRole("alert")).toHaveCount(0);
+  await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2", "Level 3"]);
+  await expect(page.locator(".toast")).toHaveText("Level 3 added. " + BECAME_VIEWER);
+});
+
+test("Removed: a person taken out of the project keeps what is on the open page, which becomes view-only at its next reading (E01-REQ-27)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member } = await openAs(page, playwright, testInfo, "removed", "editor");
+  await pressTool(page, "Camera");
+  await clickMap(page, [0.6, 0.5]);
+  await expect(page.locator(".physec-device-marker")).toHaveCount(1);
+  await setRole(playwright, origin, project, member, null);
+  await readAgain(page, member);
+  await expect(mark(page)).toBeVisible();
+  await expect(page.locator(".toast")).toHaveText(BECAME_VIEWER);
+  await expect(page.locator(".physec-device-marker"), "the design stays").toHaveCount(1);
+  expect(editingAmong(await controlsOn(page))).toEqual([]);
 });
 
 /** Enough of the Google Maps script to hold what the app puts on its map. */

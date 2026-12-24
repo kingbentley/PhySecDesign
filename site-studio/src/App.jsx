@@ -269,7 +269,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     const now=working.current;
     // A field with the focus may hold a value not taken in yet; the form of the floor itself is not one.
     const typing=document.activeElement?.matches('input, textarea, select')&&!document.activeElement.closest('.floor-manager');
-    if(!now.mayEdit||now.busy||pointerHeld.current||typing||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key])){toast(name+' added.');return;}
+    if(!now.mayEdit||now.busy||pointerHeld.current||typing||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key])){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));return;}
     cancelImport();setActiveFloor(id);resetEditing();toast(name+' added. '+hint);
   }
   function addBuilding(name){
@@ -866,7 +866,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
                     ? `${(100 * detectableArea(combinedResult.dori) / combinedResult.stats.area).toFixed(1)}% Detect or better`
                     : `${combinedResult.stats.coveredPercent.toFixed(0)}% covered · ${combinedResult.stats.uncoveredPercent.toFixed(0)}% unseen`}
                   {combinedResult.stats.sampledCells > 0 && <><br/>{combinedResult.stats.cellSize.toFixed(2)} m sampling</>}
-                </> : 'Check analysis settings'}
+                </> : mayEdit ? 'Check analysis settings' : 'No analysis available'}
               </>}</p>
               <button className="text-button" onClick={()=>{
                 if(barrierDraft||routeDraft||coverageAreaDraft){toast('Save or cancel the current drawing before opening analysis settings.');return;}

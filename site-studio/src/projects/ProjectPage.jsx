@@ -71,14 +71,18 @@ export default function ProjectPage({
 
   /**
    * Reads the record. With `keepFound`, a reply that is not the record leaves a record already read
-   * as it is, so an open project is never taken away by a later read.
+   * as it is, so an open project is never taken away by a later read. "Not found" says that the person has no role in
+   * it any more, so the open project can then only be viewed (story 2.1, story 4).
    */
   const read = useCallback(async ({ keepFound = false } = {}) => {
     const mine = ++generation.current;
     const outcome = await readProject(id);
     if (!live.current || mine !== generation.current) return;
     if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return; }
-    if (keepFound && recordNow.current.state === 'found') return;
+    if (keepFound && recordNow.current.state === 'found') {
+      if (outcome.kind === 'notFound') setRecord((kept) => ({ ...kept, project: { ...kept.project, role: null } }));
+      return;
+    }
     if (outcome.kind === 'notFound') { setRecord({ state: 'notFound', message: outcome.message }); return; }
     let message = TEXT.loadFailed;
     if (outcome.kind === 'signedOut') {

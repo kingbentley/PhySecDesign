@@ -35,13 +35,18 @@ export const CHANGE_MESSAGES = {
   access: 'access changed',
   otherAccount: 'another account is signed in in this browser',
   noAnswer: 'the server did not answer, so this may have been saved. Save again to check: it is not saved twice.',
+  // The same, for a person who may no longer edit and so has no form to save from again.
+  noAnswerStanding: 'the server did not answer, so this may have been saved. Reload the page to check.',
 };
 
+/** `standing` is the message that stays where the form it was for is gone, when that is another one. */
 export class NotSaved extends Error {
-  constructor(reason) {
+  constructor(reason, standing = reason) {
     super(`${NOT_SAVED} ${reason}`);
+    this.standing = `${NOT_SAVED} ${standing}`;
   }
 }
+const mayBeSaved = (reason) => new NotSaved(reason, CHANGE_MESSAGES.noAnswerStanding);
 
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
 
@@ -129,19 +134,22 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
    */
   const open = new Map();
 
-  /** A person whom the project just read shows to be a Viewer saves nothing more. */
-  function stillEditor(project) {
-    onRole?.(project.role);
-    if (project.role === 'viewer') throw new NotSaved(CHANGE_MESSAGES.access);
+  /**
+   * Reads the project and tells the page the person's role in it, null when there is no such project for them. Answers
+   * the reading, with `barred: true` for a person who may save nothing more.
+   */
+  async function readProjectAgain() {
+    const read = await look();
+    if (read.kind === 'found') onRole?.(read.project.role);
+    if (read.kind === 'notFound') onRole?.(null);
+    return { ...read, barred: read.kind === 'notFound' || read.project?.role === 'viewer' };
   }
 
   async function serverTime() {
     if (clock.now() === null) {
-      const { project } = await look();
-      if (project) {
-        clock.set(project.serverTime);
-        stillEditor(project);
-      }
+      const { project, barred } = await readProjectAgain();
+      if (barred) throw new NotSaved(CHANGE_MESSAGES.access);
+      if (project) clock.set(project.serverTime);
     }
     return clock.now() ?? clock.guess();
   }
@@ -153,21 +161,21 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 
   /**
    * Reads the project for what `change` did, sending nothing: takes the items it names into the page as the server holds
-   * them when it had arrived, and answers whether it had. Throws the reason when the project could not be read.
+   * them when it had arrived, and answers `{ found }`, whether it had, and `barred` as the reading has it. When the
+   * project could not be read, answers `{ unread }`, the reason.
    */
   async function arrived(change) {
-    const read = await look();
+    const read = await readProjectAgain();
     if (read.kind !== 'found') {
       if (read.kind === 'signedOut') onSignedOut?.(read.message);
-      throw new NotSaved(read.kind === 'signedOut' ? read.message : read.kind === 'notFound' ? CHANGE_MESSAGES.access : CHANGE_MESSAGES.noAnswer);
+      return { unread: read.kind === 'signedOut' ? read.message : read.kind === 'notFound' ? CHANGE_MESSAGES.access : CHANGE_MESSAGES.noAnswer };
     }
     const named = ({ id }) => id === change.id || id === change.floor?.id;
     const items = { buildings: read.project.buildings.filter(named), floors: read.project.floors.filter(named) };
     const now = [...items.buildings, ...items.floors].find(({ id }) => id === change.id);
     const found = Boolean(now) && (change.action !== 'rename' || now.version > change.version);
     if (found) takeIn(items);
-    stillEditor(read.project);
-    return found;
+    return { found, barred: read.barred };
   }
 
   /** Sends `request` ({ change, body }); answers its outcome, with a saved one's items taken in. */
@@ -183,7 +191,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     if (outcome.kind === 'saved') return change.id;
     if (outcome.signedOut) onSignedOut?.(outcome.reason);
     if (outcome.notEditor) onRole?.(null);
-    throw new NotSaved(outcome.reason);
+    throw outcome.kind === 'unanswered' ? mayBeSaved(outcome.reason) : new NotSaved(outcome.reason);
   }
 
   /** The change to `name` of an item held, from the version held. */
@@ -195,17 +203,30 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     if (left?.request) {
       const { change } = left.request;
       const outcome = left.closed ? null : await sent(left.request);
-      const looks = left.closed || outcome.expired;
+      // Refused to a person who may no longer edit, which says nothing of the first sending: it is looked for once.
+      const notEditor = Boolean(outcome?.notEditor);
+      if (notEditor) onRole?.(null);
+      const looks = left.closed || outcome.expired || notEditor;
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
       if (!looks && outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
-      const saved = looks ? await arrived(change) : outcome.kind === 'saved';
+      const looked = looks ? await arrived(change) : null;
+      if (looked?.unread !== undefined) {
+        const own = change.name === name;
+        if (notEditor || looked.unread === CHANGE_MESSAGES.access) {
+          // Whether the name typed was saved cannot be told; another name typed since was never sent.
+          throw new NotSaved(own ? CHANGE_MESSAGES.noAnswerStanding : CHANGE_MESSAGES.access);
+        }
+        throw own ? mayBeSaved(looked.unread) : new NotSaved(looked.unread);
+      }
+      const saved = looks ? looked.found : outcome.kind === 'saved';
       open.delete(form);
       if (!looks && change.name === name) return finished(left.request, outcome);
       if (saved && change.action === 'add' && !left.closed) open.set(form, { added: change });
       else if (left.added) open.set(form, { added: left.added });
       if (looks && saved) {
         const now = held.get(change.id);
-        if (now.name.value === name) {
+        // Also when it was added under this name, and renamed by someone else before the page could look.
+        if (now.name.value === name || (notEditor && change.action === 'add' && change.name === name)) {
           open.delete(form);
           return change.id;
         }
@@ -213,6 +234,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
         const own = now.name.value === change.name && now.version === (change.version ?? 0) + 1;
         if (!own && !(left.closed && change.action === 'add')) throw new NotSaved(CHANGE_MESSAGES.changed);
       }
+      if (notEditor || looked?.barred) throw new NotSaved(CHANGE_MESSAGES.access);
     }
     const added = open.get(form)?.added;
     const change = added ? renamed(added.item, added.id, name) : make();

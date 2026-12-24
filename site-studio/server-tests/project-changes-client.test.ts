@@ -286,6 +286,68 @@ describe("a person who has become a Viewer (E01-REQ-27)", () => {
     expect(names().floors).toEqual(["Ground floor", "Level 2"]);
   });
 
+  it("Cancel, then the name that had been saved once more: it is saved, and the page is told of the role", async () => {
+    const { server, saver, taken, roles } = standIn();
+    server.lose = "the reply";
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    saver.formClosed();
+    server.role = "viewer";
+    expect(await saver.addFloor(BUILDING, "Level 2")).toBe(server.received[0]!.changes[0].id);
+    expect([roles, server.received.length, taken.length]).toEqual([["viewer"], 1, 1]);
+  });
+
+  it("saved again after a lost reply and refused for the role: what had been saved is found and is saved", async () => {
+    for (const save of [(from: ReturnType<typeof standIn>["saver"]) => from.addFloor(BUILDING, "Level 2"), (from: ReturnType<typeof standIn>["saver"]) => from.renameFloor(FLOOR, "Level 2")]) {
+      const { server, saver, taken, roles } = standIn();
+      server.lose = "the reply";
+      await reasonOf(save(saver));
+      server.refuse = "access_changed";
+      server.role = "viewer";
+      expect(await save(saver)).toBe(server.received[0]!.changes[0].id);
+      expect([roles, server.received.length, server.reads, taken.length]).toEqual([[null, "viewer"], 2, 1, 1]);
+    }
+  });
+
+  it("the same, with another name typed since, or a first sending that never arrived: that name is not saved", async () => {
+    for (const [lose, name, shown] of [["the reply", "Level 3", 1], ["the change", "Level 2", 0]] as const) {
+      const { server, saver, taken } = standIn();
+      server.lose = lose;
+      await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+      server.refuse = "access_changed";
+      server.role = "viewer";
+      expect(await reasonOf(saver.addFloor(BUILDING, name))).toBe("not saved: access changed");
+      expect([taken.length, server.reads]).toEqual([shown, 1]);
+    }
+  });
+
+  it("the same, and the project cannot be read: it does not say that the name was not saved as a fact", async () => {
+    for (const readAs of [{ kind: "failed" }, { kind: "notFound", message: "" }, { kind: "signedOut", message: "Sign in to do this." }]) {
+      const { server, saver } = standIn();
+      server.lose = "the reply";
+      await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+      server.refuse = "access_changed";
+      server.readAs = readAs;
+      expect(await reasonOf(saver.addFloor(BUILDING, "Level 2")), readAs.kind).toBe("not saved: the server did not answer, so this may have been saved. Reload the page to check.");
+    }
+  });
+
+  it("a read that finds no such project tells the page that there is no role any more", async () => {
+    const { server, saver, roles } = standIn();
+    server.lose = "the change";
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    saver.formClosed();
+    server.readAs = { kind: "notFound", message: "" };
+    expect(await reasonOf(saver.addFloor(BUILDING, "Level 3"))).toBe("not saved: access changed");
+    expect(roles).toEqual([null]);
+  });
+
+  it("a save without an answer has other words for where its form is gone", async () => {
+    const { server, saver } = standIn();
+    server.lose = "the reply";
+    const failure = await saver.addFloor(BUILDING, "Level 2").then(() => null, (error: Error & { standing: string }) => error);
+    expect([failure!.message, failure!.standing]).toEqual([`not saved: ${CHANGE_MESSAGES.noAnswer}`, "not saved: the server did not answer, so this may have been saved. Reload the page to check."]);
+  });
+
   it("nothing is sent once the page is view-only, and an Editor again saves", async () => {
     const { server, saver, names } = standIn();
     server.mayEdit = false;
