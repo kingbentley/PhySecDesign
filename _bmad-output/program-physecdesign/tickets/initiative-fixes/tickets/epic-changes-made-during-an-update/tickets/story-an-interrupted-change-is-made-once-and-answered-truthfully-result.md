@@ -1,7 +1,7 @@
 ---
 title: "An interrupted change is made once and answered truthfully"
 ticket: 1
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -101,7 +101,7 @@ No finding was rejected. The fix was checked with the whole server suite and not
 
 ### Second review
 
-A second review of commit `cb698d1`, asked for by the coordinator, found no fault in the server's code and six points in tests and records. This session did not start it and does not know its model or effort. All six were taken up, and no server behaviour changed.
+A second review of commit `cb698d1`, asked for by the coordinator, found no fault in the server's code and six points in tests and records. It ran as a separate agent with two subagents, all asked for on `opus` at medium effort; each reported Opus 5.6 and none could confirm its effort. All six were taken up, and no server behaviour changed.
 
 | Finding | Outcome |
 | --- | --- |
@@ -127,10 +127,10 @@ Already right: `projectsClient.js:130`, `resetLinkClient.js:92`, `adminRecoveryC
 
 ## Not verified
 
-- Cloudflare: that a stop's reason reaches the caller there (D-11). Without it every reply is still true, but a change whose own call stopped the object is not sent again by itself. One the object refused as updating still is.
+- Cloudflare: that a stop's reason reaches the caller there (D-11). Without it every reply is still true, but a change whose own call stopped the object is not sent again by itself. One the object refused as updating still is. Verdict (coordinator, 2026-12-24): stays recorded in `accepted-limits.md`, stories 1.1 and 1.2, row 1; a run on Cloudflare needs the product owner's go-ahead.
 - The self-hosted runtime: `npm run smoke:selfhost` was not run. The tests use the same runtime (workerd) through the test plugin.
 - Other browser files and Firefox or WebKit: left to CI.
 
 ## Leftover notes
 
-- A reply that does not match its declaration, after a change was saved, still answers `internal_error` ("Try again."). It needs a fault in the server's own code, and no stop or lost call, so it is outside E01-REQ-02.
+- A reply that does not match its declaration, after a change was saved, still answers `internal_error` ("Try again."). It needs a fault in the server's own code, and no stop or lost call, so it is outside E01-REQ-02. Verdict (coordinator, 2026-12-24): accepted, no work follows; the route tests check each reply against its declaration.
