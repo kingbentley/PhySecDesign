@@ -25,7 +25,7 @@
 - On 2026-12-23 an app review (`_bmad-output/program-physecdesign/app-review-2026-12-23/app-review-2026-12-23.md`) and a coverage accuracy study (`experiments/coverage-accuracy/`) led to the change proposal in `_bmad-output/program-physecdesign/sprint-change-proposal-2026-12-23-fixes-from-review/`, approved by Kevin: fixes to finished work go in Epic 12 (stories 12.1 and 12.2), findings in screens that planned stories rebuild went into those stories, and CB-15, the Target met rule, was replaced. Epic 12 in Jira (SCRUM-311) also holds the limits accepted until after the proof of concept, which are not stories.
 - Open items, in order:
   1. Story 12.1 (changes made during an update, and failing background jobs) starts from `develop` in a fresh session with Amelia (`bmad-agent-dev`), after Sofia (`bmad-agent-po`) has refined it.
-  2. Epic 2 starts with story 2.1. Story 12.2 (common passwords) can be built alongside it. Before story 2.13, Kevin decides whether zones use the 2014 image-detail levels, those of 2025, or both.
+  2. Story 2.1 (open a project as a member) was built before story 12.1 on Kevin's request and merged to `develop` through pull request 43 on 2026-12-24. Epic 2 continues with story 2.2. Story 12.2 (common passwords) can be built alongside it. Before story 2.13, Kevin decides whether zones use the 2014 image-detail levels, those of 2025, or both.
   3. Kevin has said to ignore SonarCloud on this repository: make no changes for its quality gate and do not report its failures.
 
 - BMAD Core Tools and Method 7.3.0 are installed at this workspace root (upgraded from 6.12.4 on 2026-12-23). Use this directory as `{project-root}` for BMAD commands.
