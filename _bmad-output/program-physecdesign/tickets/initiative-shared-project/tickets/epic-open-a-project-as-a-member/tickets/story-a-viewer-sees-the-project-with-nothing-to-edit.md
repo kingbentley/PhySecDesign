@@ -1,4 +1,5 @@
 ---
+tracker_id: "SCRUM-417"
 id: 4
 type: story
 title: "A Viewer sees the project with nothing to edit"
