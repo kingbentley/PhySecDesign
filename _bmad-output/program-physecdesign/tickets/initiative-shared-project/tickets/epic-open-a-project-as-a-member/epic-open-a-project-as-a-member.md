@@ -10,7 +10,7 @@ after: []
 invariants: ["INV-1", "INV-2", "INV-3", "INV-4"]
 refined: true
 risk: high
-status: in-progress
+status: done
 ---
 
 # Story 2.1: Open a project as a member and work in it together
@@ -161,5 +161,5 @@ Notes: Left to later stories: scope categories (story 6.10); later scopes and re
 - Decision: 2026-12-24, a person removed from a project they have open keeps what is on the page, which becomes view-only at its next read or refused save, as for a Viewer. The rest is version 6 story 2.3's (Claude, accepted on the product owner's instruction, 2026-12-24).
 - Decision: 2026-12-24, every control in the workspace is listed in `site-studio/browser-tests/editing-controls.mjs` as one that edits or one that stays for a Viewer. Version 6 story 2.2 and later stories add theirs there (Claude, accepted on the product owner's instruction, 2026-12-24).
 - Decision: 2026-12-24, wording, for the product owner to change at will: mark "View only"; "You can no longer edit this project."; a Viewer's notice "This build saves only buildings and floors. Nothing else is kept when a page closes. Do not use it for real project data."; an unanswered save with no form left "not saved: the server did not answer, so this may have been saved. Reload the page to check." The rest is in story 4's result file (Claude, accepted on the product owner's instruction, 2026-12-24).
-- Closure check: 2026-12-24, by the orchestrator as Sofia, against the result files and tests, not by a separate agent. All four stories are done, `tickets.py trace` is clean, and each of the 36 requirements, the four invariants and the lines of "Done when" has test evidence. E01-REQ-28 is met by construction: nothing can restore a revision yet. What was not verified is in the retrospective. The epic becomes `done` when the product owner confirms it, after the pull request is merged.
+- Closure check: 2026-12-24, by the orchestrator as Sofia, against the result files and tests, not by a separate agent. All four stories are done, `tickets.py trace` is clean, and each of the 36 requirements, the four invariants and the lines of "Done when" has test evidence. E01-REQ-28 is met by construction: nothing can restore a revision yet. What was not verified is in the retrospective. The product owner confirmed the epic done on 2026-12-24, after pull request 43 was merged into `develop` (`0815044`).
 - Decision: 2026-12-24, pull request 43, review round 1. CodeRabbit's six findings: four fixed (the self-hosted instructions, an ended session found while asking for the server's time, advice cut from an item's name, the shared alert for a refused name). Declined: the shared `Field` for the scope name, since it would move the hint and `ui-field` classes are already used; and an unavailable last activity on Administration's fallback row, since it is the approximation the creation date already has and the next read replaces it. Codacy's nine: one fixed, eight "object injection" reports read as false, as no unchecked key from a request is used (Claude, accepted on the product owner's instruction, 2026-12-24).
