@@ -36,7 +36,11 @@ import {
 // - `decide(caller, decideAt, accepts)` is synchronous. The calling operation reads the deciding
 //   clock once, after its last await, and calls it in the same synchronous step as its own read or
 //   write (inside the same `transactionSync` when it writes; `admit` writes nothing), so nothing
-//   another request does can come between the decision and the work it guards. For a session it refuses, in
+//   another request does can come between the decision and the work it guards. A request to one project's
+//   own records is the exception (story 2.1; AD-12, step 4): the decision is made here with the project's
+//   row (`projectRecord`), and the project's room works by it in a second call of the same request,
+//   without asking again. A member removed between the two calls is refused from their next request
+//   (FR-68). For a session it refuses, in
 //   this order (a token's is below):
 //   1. `internal_error` when the gate input is missing, names a route the operation does not accept
 //      (`accepts`, fixed where the operation is registered), a route that is not gated, or a

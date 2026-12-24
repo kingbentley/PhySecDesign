@@ -5,6 +5,8 @@ import './floors.css';
 const cleanName = (value) => String(value ?? '').trim().replace(/\s+/g, ' ');
 const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's'}`;
 
+// Renaming the project and removing a floor are offered only where their handler is given: a shared
+// project gives neither (story 2.1).
 export default function FloorManager({
   project,
   onSelectFloor,
@@ -102,7 +104,7 @@ export default function FloorManager({
       setManaging((value) => !value); closeEditor(); setRemoving(null);
     }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button></div>
 
-    <div className="floor-project-title"><Buildings size={18} /><strong title={project?.name}>{project?.name || 'Untitled project'}</strong>{managing && <button className="floor-icon-button" aria-label="Rename project" title="Rename project" disabled={locked} onClick={() => startEditor('project', undefined, project?.name)}><PencilSimple size={14} /></button>}</div>
+    <div className="floor-project-title"><Buildings size={18} /><strong title={project?.name}>{project?.name || 'Untitled project'}</strong>{managing && onRenameProject && <button className="floor-icon-button" aria-label="Rename project" title="Rename project" disabled={locked} onClick={() => startEditor('project', undefined, project?.name)}><PencilSimple size={14} /></button>}</div>
     {editor?.kind === 'project' && editorForm('Project name', 'Name this project')}
 
     <div className="floor-building-list">
@@ -130,7 +132,7 @@ export default function FloorManager({
                     {hasDrawing ? <FileImage size={17} /> : <Stack size={17} />}
                     <span className="floor-row-copy"><strong>{floor.name}</strong><small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{hasDrawing ? 'Drawing' : 'No drawing'}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small></span>
                   </button>
-                  {managing && <div className="floor-row-actions"><button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" disabled={locked} onClick={() => startEditor('floor', floor.id, floor.name, building.id)}><PencilSimple size={13} /></button><button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button></div>}
+                  {managing && <div className="floor-row-actions"><button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" disabled={locked} onClick={() => startEditor('floor', floor.id, floor.name, building.id)}><PencilSimple size={13} /></button>{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>
                 {editor?.kind === 'floor' && editor.id === floor.id && editorForm('Floor name', 'e.g. Ground floor')}
                 {removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>

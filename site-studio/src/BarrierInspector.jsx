@@ -28,7 +28,7 @@ function HeightField({ value, onChange }) {
   </label>;
 }
 
-export default function BarrierInspector({ barrier, isDraft = false, onChange, onSave, onCancel, onEditShape, onRemove, onUndoPoint, error }) {
+export default function BarrierInspector({ barrier, isDraft = false, savedText = 'Saved', onChange, onSave, onCancel, onEditShape, onRemove, onUndoPoint, error }) {
   if (!barrier) return null;
 
   const isWall = barrier.kind !== 'obstacle';
@@ -44,7 +44,7 @@ export default function BarrierInspector({ barrier, isDraft = false, onChange, o
       <div className="eyebrow">{label.toUpperCase()}</div>
       <div className="title-row">
         <h1>{isDraft ? isWall ? 'Trace a wall' : 'Outline an obstruction' : barrier.name?.trim() || label}</h1>
-        <span className="barrier-status">{isDraft ? 'Draft' : 'Saved'}</span>
+        <span className="barrier-status">{isDraft ? 'Draft' : savedText}</span>
       </div>
       <p>{isWall ? 'A wall on the current floor' : 'A solid footprint on the current floor'}</p>
     </div>

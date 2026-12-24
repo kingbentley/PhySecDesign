@@ -60,7 +60,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23, about 376 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -73,7 +73,7 @@ About 296 open rows remain after merging (three fewer after story 1.12's closure
 5. **The 60-second tombstone and late-completion window.** In story 1.6, someone holding an old cookie can sign out the new session within 60 seconds. A sign-in whose ticket was written after a sign-out completes anyway. An invitation accepted with a signed-out cookie still starts a session (DW 669, Kevin 2026-11-29).
 6. **The self-hosted deployment key is a readable environment variable** (story 1.5 D-16, DW 310). Two deploys at the same time can silently replace the key (DW 301). Installations from before story 1.5 have no key, and an update cannot put one (DW 319).
 7. **The Users read is capped at 2,000, and the projects list has no paging.** The accented-name cut-off quirk goes with the cap (story 1.10 D-4, `S10\decisions.md` L167 and L181). The projects list is unpaged (story 1.7 D-13); story 1.12 handed its paging to story 2.1 with a dated DW line (its D-3). An invitation carries at most 200 projects (story 1.10 D-6). The other two are not tracked in DW.
-8. **Every project address shows the same browser-held drawings, and an edit made less than 350 ms before leaving the page is lost.** This is story 1.7 D-8 and D-4, until story 2.1. Neither is tracked in DW.
+8. **Every project address shows the same browser-held drawings, and an edit made less than 350 ms before leaving the page is lost.** This is story 1.7 D-8 and D-4, until story 2.1. Neither is tracked in DW. (Closed 2026-12-23 by story 2.1, story 2: the shared project comes from the server, and nothing at its address is kept in the browser.)
 9. **Many paths were never run against a deployed installation, or on a real phone.** These include the access-gate test routes answering 404 (DW 786), restore keeping members (DW 791), the phone keypad and autofill (DW 305), and the two-step and Administration screens on Cloudflare. Story 1.10's untested browser paths are not in DW at all.
 10. **The text sweep for "no access check outside the gate" can be evaded** (story 1.8 D-13). Values built by joining strings, renamed constants and `shared\` are not read. The sweep is the only guard on that rule, and it is not tracked.
 
@@ -360,8 +360,8 @@ D-n are Claude/K (`S7\decisions.md` L3).
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Every project address shows the same browser-held drawings, under the draft's own name | CA-49 accepted this. The testing notice is on the list but not on the project page. | D-8, A15 | S7 `decisions.md` L81, 83–84; `SPEC.md` L97 | Claude/K | Story 2.1 | Not tracked | high |
-| 2 | An edit made less than 350 ms before leaving the page is lost | | D-4, D-6; PR 18 #12 | S7 `decisions.md` L61, 71; `SPEC.md` L98; st `review-round-1.md` L52, 91 | Claude/K | Story 2.1 (implied) | Not tracked | high |
+| 1 | **Closed 2026-12-23.** Every project address shows the same browser-held drawings, under the draft's own name | Closed by story 2.1, story 2: a project's address shows the project read from its own store, with the testing notice, and never the browser's draft. CA-49 accepted this. The testing notice is on the list but not on the project page. | D-8, A15 | S7 `decisions.md` L81, 83–84; `SPEC.md` L97 | Claude/K | Story 2.1 | Not tracked | high |
+| 2 | **Closed 2026-12-23.** An edit made less than 350 ms before leaving the page is lost | Overtaken by story 2.1, story 2: a project's address no longer saves to the browser, and its notice says what is lost when the page closes. It still holds where there is no server (the Sites package). | D-4, D-6; PR 18 #12 | S7 `decisions.md` L61, 71; `SPEC.md` L98; st `review-round-1.md` L52, 91 | Claude/K | Story 2.1 (implied) | Not tracked | high |
 | 3 | The first sign-in after story 1.7 wiped any draft with no owner | | D-4 | S7 `decisions.md` L53; `SPEC.md` L99 | Claude/K | None | Not tracked | low (already past) |
 | 4 | A review-owner key written by a stale tab survives | Development review server only. | D-4 amended | S7 `decisions.md` L48; `SPEC.md` L100–101 | Claude/K | None | Not tracked | high |
 | 5 | A stale tab's last edits are refused, not kept | | D-4 | S7 `decisions.md` L57 | Claude/K | None | Not tracked | medium |

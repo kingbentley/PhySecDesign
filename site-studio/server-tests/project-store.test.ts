@@ -146,9 +146,11 @@ async function listAt(name: string, cookies: Record<string, string>, now: number
   return { ok: true as const, value: { canCreate: outcome.value.canCreate, projects: outcome.value.projects.map(({ id, name: projectName, createdAt }) => ({ id, name: projectName, createdAt })) } };
 }
 
-function recordAt(name: string, cookies: Record<string, string>, id: string, now: number) {
+/** The record's project alone; what else it answers for the project's room is in project-room.test.ts (story 2.1). */
+async function recordAt(name: string, cookies: Record<string, string>, id: string, now: number) {
   const gate = gateInputFor("project", cookies, { project: id });
-  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.projects.projectRecord(gate, PROJECT_ROUTES.projectRecord, now)));
+  const outcome = await runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.projects.projectRecord(gate, PROJECT_ROUTES.projectRecord, now)));
+  return outcome.ok ? { ok: true as const, value: outcome.value.project } : outcome;
 }
 
 function rowsOf(name: string): Promise<Record<string, unknown>[]> {
@@ -537,12 +539,12 @@ describe("restore (supporting 13, standing rule 9)", () => {
     await evictDurableObject(stubFor(name));
     expect(await rowsOf(name)).toEqual(before);
 
-    // Revisions belong to project rooms, which hold no projects table and no operation.
+    // Revisions belong to project rooms, which hold no projects table; their one operation reads (story 2.1).
     const room = env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(name));
     const roomState = await runInDurableObject(room as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => ({
       operations: [...instance.ops.keys()],
       hasProjects: tableExists(state.storage.sql, PROJECTS_TABLE),
     }));
-    expect(roomState).toEqual({ operations: [], hasProjects: false });
+    expect(roomState).toEqual({ operations: ["readProject"], hasProjects: false });
   });
 });

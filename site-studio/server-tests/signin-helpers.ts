@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect } from "vitest";
-import { APP_HEADER, APP_HEADER_VALUE, ROUTES } from "../shared/routes";
+import { APP_HEADER, APP_HEADER_VALUE, ROUTES, type RouteId } from "../shared/routes";
 import { base32Decode, TOTP_STEP_SECONDS, TOTP_WINDOW } from "../shared/twoStep";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue } from "../server/auth/password";
@@ -35,6 +35,8 @@ export interface Installed {
   stub: DurableObjectStub<Installation>;
   /** Calls to each object operation, by name. */
   calls: Map<string, number>;
+  /** Calls to each operation of a project's room (story 2.1), by name. */
+  roomCalls: Map<string, number>;
   setupCode: string;
 }
 
@@ -60,9 +62,20 @@ export function installationFor(name: string, wrap?: Wrap): Installed {
       };
     },
   };
+  const roomCalls = new Map<string, number>();
+  const rooms = {
+    idFromName: (roomName: string) => env.PROJECT_ROOM.idFromName(roomName),
+    get: (id: DurableObjectId) => ({
+      fetch: (input: string, init?: RequestInit) => {
+        const operation = new URL(input).pathname.slice(1);
+        roomCalls.set(operation, (roomCalls.get(operation) ?? 0) + 1);
+        return env.PROJECT_ROOM.get(id).fetch(input, init);
+      },
+    }),
+  };
   const setupCode = randomCode();
-  const scopedEnv = { ...env, INSTALLATION: namespace, SETUP_CODE: setupCode } as unknown as Env;
-  return { env: scopedEnv, stub: env.INSTALLATION.get(scoped("installation")), calls, setupCode };
+  const scopedEnv = { ...env, INSTALLATION: namespace, PROJECT_ROOM: rooms, SETUP_CODE: setupCode } as unknown as Env;
+  return { env: scopedEnv, stub: env.INSTALLATION.get(scoped("installation")), calls, roomCalls, setupCode };
 }
 
 export interface RequestOptions {
@@ -460,6 +473,15 @@ export async function gateAccountOn(
   const cookies = await signedIn(installed.env, account.email, GATE_PASSWORD);
   return { installed, accountId, name: account.name, email: account.email, cookies };
 }
+
+/**
+ * The production routes that reach a project's own store (story 2.1). invitation-routes.test.ts calls every
+ * route with an admitted request and pins that these alone do; project-room.test.ts shows each refused, with
+ * no store made. A new such route is added here with its input.
+ */
+export const PROJECT_STORE_ROUTES: Partial<Record<RouteId, (projectId: string) => Record<string, unknown>>> = {
+  project: (projectId) => ({ id: projectId }),
+};
 
 /** Creates a project through the create route as an administrator; answers its id. */
 export async function projectCreatedBy(administrator: GateBrowser, name = "Head office", scopeName = "Initial design"): Promise<string> {

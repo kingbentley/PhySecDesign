@@ -245,7 +245,8 @@ describe("Reach, the list and changes of access", { timeout: 120_000 }, () => {
     const { installed, sam, p, q } = await worldOf("record");
     const authorization = bearer(await tokenOf(sam, { kind: "read", projects: [p] }));
     const found = await send(installed, `${ROUTES.project.path}?id=${p}`, { authorization });
-    expect([found.status, await found.json()]).toEqual([200, { id: p, name: "Head office" }]);
+    expect(found.status).toBe(200);
+    expect(await found.json()).toMatchObject({ id: p, name: "Head office" });
     expect(await codeOf(send(installed, `${ROUTES.project.path}?id=${q}`, { authorization }))).toBe("project_not_found");
   });
 

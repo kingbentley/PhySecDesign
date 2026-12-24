@@ -30,7 +30,7 @@ function SlackField({ value, onChange }) {
   </label>;
 }
 
-export default function RouteInspector({ route, devices = [], isDraft = false, onChange, onSave, onCancel, onEditPath, onRemove, onUndoPoint }) {
+export default function RouteInspector({ route, devices = [], isDraft = false, savedText = 'Saved', onChange, onSave, onCancel, onEditPath, onRemove, onUndoPoint }) {
   if (!route) return null;
 
   const fromId = route.fromDeviceId || '';
@@ -61,7 +61,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, o
   return <>
     <div className="inspector-header route-inspector-header">
       <div className="eyebrow">CABLE ROUTE</div>
-      <div className="title-row"><h1>{isDraft ? 'Trace a cable route' : route.name?.trim() || 'Cable route'}</h1><span className="route-status">{isDraft ? 'Draft' : 'Saved'}</span></div>
+      <div className="title-row"><h1>{isDraft ? 'Trace a cable route' : route.name?.trim() || 'Cable route'}</h1><span className="route-status">{isDraft ? 'Draft' : savedText}</span></div>
       <p>{isDraft ? 'Connect equipment on this floor' : CABLE_TYPES[cableType].label}</p>
     </div>
     <div className="inspector-body route-inspector-body">

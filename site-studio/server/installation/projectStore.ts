@@ -4,11 +4,11 @@ import {
   type AllProjectsReply,
   type MembershipRole,
   type ProjectCreated,
-  type ProjectReply,
   type ProjectsReply,
   type WorkScopeState,
 } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
+import type { ProjectAdmission } from "../project-room/admission";
 // gate.ts imports this file's table name; each reads the other's export only when called.
 import { mayCreateProject, type Gate, type GateInput } from "./gate";
 import { USERS_TABLE } from "./setupStore";
@@ -30,8 +30,8 @@ import type { ActivityLog } from "./activityLog";
 // - The same row holds what the lists show of the project's active work scope (story 2.1): its random
 //   identifier, its name as stored (CB-01), its state, and who started it (account id, the account's
 //   name at the time, never updated) and when. A project and its first scope are one insert, so a
-//   refused scope name leaves no project. The project's own store will hold the scope's record under
-//   the same identifier. `last_activity_at` is the creation time until a change is saved.
+//   refused scope name leaves no project. The project's own store holds the scope's record under
+//   the same identifier, and fills itself from this row on its first admitted request (`projectRecord`). `last_activity_at` is the creation time until a change is saved.
 // - Every operation is decided by the access gate (story 1.8, D-2): `identify` is its only await, the
 //   deciding clock is read once after it (story 1.6's D-15), and `decide`, for the routes the
 //   operation accepts (fixed where it is registered), runs in the same synchronous step as the read
@@ -39,7 +39,7 @@ import type { ActivityLog } from "./activityLog";
 //   (`access_changed` for a session ended by deactivation, story 1.9's D-2), `account_changed` (the create's page binding, D-9), `administrator_only` and `project_not_found`;
 //   no access check is left here. The store works for the gate's actor (D-8) and scopes the list by
 //   `seesAllProjects` and membership (D-11).
-// - No project room is made. Project records live only here; no operation of this object is on the
+// - No project room is called from here. This row lives only here; no operation of this object is on the
 //   revision restore path, so a restore leaves them, the work scope included, unchanged (standing
 //   rule 9).
 // - Story 1.14 (spec 3b; D-2, D-6, D-7): a creation appends `project_created` in its step, the gate's
@@ -103,6 +103,18 @@ type ProjectRow = {
   id: string;
   name: string;
   created_at: number;
+};
+
+/** The columns `projectRecord` reads. */
+type AdmissionRow = {
+  id: string;
+  name: string;
+  scope_id: string;
+  scope_name: string;
+  scope_state: WorkScopeState;
+  scope_started_by: string;
+  scope_started_by_name: string;
+  scope_started_at: number;
 };
 
 /** The columns both lists show beside the name (story 2.1), read from the table under the alias `p`. */
@@ -289,19 +301,42 @@ export class ProjectStore {
   }
 
   /**
-   * The gate input's project: its identifier and name (D-2, D-11). The gate decides for `accepts`
-   * (an unknown project, and a project the caller is no member of, are `project_not_found`); this
-   * reads the row in the same step. Writes nothing. `decidingClock` as for `listProjects`.
+   * The gate input's project for an admitted request (D-2, D-11), as its room is passed it (story 2.1):
+   * its identifier and name, who asked and with what role, as the gate found them, and its first work
+   * scope, which an empty room fills itself with. The gate decides for `accepts` (an unknown project,
+   * and a project the caller is no member of, are `project_not_found`); this reads the row in the same
+   * step. Writes nothing. `decidingClock` as for `listProjects`.
    */
-  async projectRecord(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<ProjectReply> {
+  async projectRecord(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<ProjectAdmission> {
     const caller = await this.gate.identify(gate);
     // From here to the return there is no await: the decision and the read are one step.
     const decideAt = Math.max(now, decidingClock());
-    this.gate.decide(caller, decideAt, accepts);
-    // The gate admitted a route that names a project, so the gate input carries one that exists.
+    const { actor, membership } = this.gate.decide(caller, decideAt, accepts);
+    // The gate admitted a route that names a project, so the gate input carries one that exists, and the
+    // caller has a role in it.
     const projectId = caller.gate?.project;
-    const row = projectId ? this.sql.exec<{ id: string; name: string }>(`SELECT id, name FROM ${PROJECTS_TABLE} WHERE id = ?`, projectId).toArray()[0] : undefined;
-    if (!row) throw new OperationRefusal("internal_error");
-    return { id: row.id, name: row.name };
+    const row = projectId
+      ? this.sql
+          .exec<AdmissionRow>(
+            `SELECT id, name, scope_id, scope_name, scope_state, scope_started_by, scope_started_by_name, scope_started_at
+               FROM ${PROJECTS_TABLE} WHERE id = ?`,
+            projectId,
+          )
+          .toArray()[0]
+      : undefined;
+    if (!row || membership === null) throw new OperationRefusal("internal_error");
+    return {
+      project: { id: row.id, name: row.name },
+      actor,
+      membership,
+      scope: {
+        id: row.scope_id,
+        name: row.scope_name,
+        state: row.scope_state,
+        startedBy: row.scope_started_by,
+        startedByName: row.scope_started_by_name,
+        startedAt: row.scope_started_at,
+      },
+    };
   }
 }

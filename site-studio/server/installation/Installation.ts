@@ -78,6 +78,7 @@ import { accountVersionField, installationRole, type AccountDetailReply, type Ac
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
 import { ProjectStore, type ProjectsListed } from "./projectStore";
+import type { ProjectAdmission } from "../project-room/admission";
 import {
   memberRole,
   membershipVersionField,
@@ -87,7 +88,6 @@ import {
   type ProjectCreated,
   type ProjectMember,
   type ProjectMembersReply,
-  type ProjectReply,
 } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
@@ -175,8 +175,8 @@ import {
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6) but the draft change, which has an
- * operation of its own (`TEST_CHANGE_ROUTES`). Story 2.1's project-room routes will add theirs, deciding here and
- * passing `Admitted` to the room in the same request.
+ * operation of its own (`TEST_CHANGE_ROUTES`). A project-room route is not served here: it is decided in
+ * `projectRecord`, whose answer the entry passes to the room in the same request (story 2.1).
  */
 export const ADMIT_ROUTES = ["testProjectRead", "testPersonOnly"] as const satisfies readonly TestRouteId[];
 
@@ -849,9 +849,10 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // A project's record: writes nothing, so it may be retried.
+    // An admitted request to one project: the decision and what the project's room needs (story 2.1).
+    // Writes nothing, so it may be retried.
     this.ops.set("projectRecord", {
-      run: (raw): Promise<ProjectReply> => {
+      run: (raw): Promise<ProjectAdmission> => {
         const input = parseOperationInput(projectRecordInput, raw);
         return this.projects.projectRecord(input.gate, PROJECT_ROUTES.projectRecord, Date.now(), () => Date.now());
       },

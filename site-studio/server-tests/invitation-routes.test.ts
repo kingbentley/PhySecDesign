@@ -31,6 +31,7 @@ import {
   jarFrom,
   ORIGIN,
   post,
+  PROJECT_STORE_ROUTES,
   readSession,
   refusalOf,
   seedAccount,
@@ -889,6 +890,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
 
     const reached: Record<string, string[]> = {};
     const usersAdded: Record<string, number> = {};
+    const reachedRoom: string[] = [];
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;
       let installed: Installed;
@@ -910,6 +912,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       }
       const before = await countRows(installed, USERS_TABLE);
       installed.calls.clear();
+      installed.roomCalls.clear();
       const input = inputs[id](secret, installed, two);
       // A GET's input travels as its query string (story 1.7's record read takes an id).
       const query = new URLSearchParams(input as Record<string, string>).toString();
@@ -919,6 +922,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
           : await post(installed.env, route.path, input, { cookies });
       expect(response.status, `${id}: ${await response.clone().text()}`).toBe(200);
       reached[id] = [...installed.calls.keys()].sort();
+      if (installed.roomCalls.size > 0) reachedRoom.push(id);
       usersAdded[id] = (await countRows(installed, USERS_TABLE)) - before;
     }
 
@@ -930,6 +934,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("createProject")).toEqual(["projectCreate"]);
     expect(reaching("listProjects")).toEqual(["projects"]);
     expect(reaching("projectRecord")).toEqual(["project"]);
+    // Story 2.1: the routes that reach a project's own store, each shown refused in project-room.test.ts.
+    expect(reachedRoom.sort()).toEqual(Object.keys(PROJECT_STORE_ROUTES).sort());
     // Story 1.12, spec 1: the read of every project reaches its own operation only.
     expect(reaching("listAllProjects")).toEqual(["allProjects"]);
     // Story 1.8, spec 3: each membership route reaches its own operation only (the role change's and

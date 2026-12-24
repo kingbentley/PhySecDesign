@@ -693,14 +693,14 @@ describe("accounts and the installation's name are outside project revisions (CA
     ]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 
-    // Revisions belong to project rooms, which hold no account or settings table and no operation.
+    // Revisions belong to project rooms, which hold no account or settings table; their one operation reads (story 2.1).
     const room = env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(name));
     const roomState = await runInDurableObject(room as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => ({
       operations: [...instance.ops.keys()],
       users: tableExists(state.storage.sql, USERS_TABLE),
       settings: tableExists(state.storage.sql, SETTINGS_TABLE),
     }));
-    expect(roomState).toEqual({ operations: [], users: false, settings: false });
+    expect(roomState).toEqual({ operations: ["readProject"], users: false, settings: false });
 
     // Nothing else changes them: reading the status and state, and a restart, leave them as they were.
     await callObject(env.INSTALLATION, idFor(name), "status");

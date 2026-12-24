@@ -6,7 +6,7 @@ import './project-panels.css';
 const ICONS = { camera: VideoCamera, reader: CreditCard, light: Lightbulb, door: Door, sensor: Broadcast, intercom: PhoneCall, switch: Network, cabinet: HardDrives };
 const safeList = value => Array.isArray(value) ? value : [];
 
-export function EquipmentPanel({ project, onPlace, onLocate, onClose }) {
+export function EquipmentPanel({ project, saved = true, onPlace, onLocate, onClose }) {
   const [tab, setTab] = useState('catalog');
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
@@ -44,7 +44,7 @@ export function EquipmentPanel({ project, onPlace, onLocate, onClose }) {
         </div>;
       })}
     </div>
-    <div className="poc-panel-footer"><span>{tab === 'catalog' ? 'Generic planning equipment · Choose final manufacturer models during design.' : 'Device positions and schedules are saved with their floor.'}</span><button type="button" className="poc-secondary" onClick={onClose}>Close</button></div>
+    <div className="poc-panel-footer"><span>{tab === 'catalog' ? 'Generic planning equipment · Choose final manufacturer models during design.' : saved ? 'Device positions and schedules are saved with their floor.' : ''}</span><button type="button" className="poc-secondary" onClick={onClose}>Close</button></div>
   </div>;
 }
 

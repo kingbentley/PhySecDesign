@@ -23,7 +23,7 @@ export const PROJECTS_MESSAGES = {
   title: 'Projects · Site Survey Design',
   heading: 'Projects',
   noticeLabel: 'Testing only',
-  notice: 'This build keeps project data only in this browser, and every project shows the same data under the name last saved in it. Do not use it for real project data.',
+  notice: 'This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.',
   create: 'Create project',
   standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
   administratorEmpty: 'There are no projects yet.',
@@ -226,7 +226,8 @@ export async function createProject(input, {
   }
 }
 
-// The project page's record read (story 1.7, spec 4; D-2, D-8).
+// The project page's read (story 1.7, spec 4; D-2, D-8): from story 2.1 the project's name, the reader's
+// role, and the scope, buildings and floors its own store holds.
 
 export const PROJECT_URL = '/api/v1/project';
 

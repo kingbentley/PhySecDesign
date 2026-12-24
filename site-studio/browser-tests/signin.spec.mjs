@@ -330,27 +330,13 @@ test("when the tab becomes visible again after a sign-out elsewhere, the session
   })), "the same app, with its account menu still open under the dialog").toEqual({ name: true, menu: true });
 });
 
-test("restoring a named revision leaves the account menu showing the name (V-13)", async ({ page }, testInfo) => {
+test("opening and closing Revisions, not available yet in a shared project, leaves the account menu showing the name (V-13, as story 2.1 changes it)", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await answerPrototypeProject(page);
   await signIn(page, server.origin, ADMIN, PROTOTYPE_PATH);
   await page.getByRole("button", { name: "Revisions" }).click();
-  await page.getByLabel("Revision name").fill("Before the rename");
-  await page.getByRole("button", { name: "Save revision" }).click();
-  await expect(page.getByRole("button", { name: "Restore Before the rename" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Not available yet in a shared project.")).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
-  // Change the draft, so the restore below really replaces it.
-  const projectPanel = page.getByRole("button", { name: "Project & layers" });
-  if (await projectPanel.isVisible()) await projectPanel.click();
-  await page.getByRole("button", { name: "Manage" }).click();
-  await page.getByRole("button", { name: "Rename project" }).click();
-  await page.getByLabel("Project name").fill("Renamed before the restore");
-  await page.getByLabel("Project name").press("Enter");
-  await expect(page.locator(".breadcrumb strong")).toHaveText("Renamed before the restore");
-  await page.getByRole("button", { name: "Revisions", exact: true }).click();
-  await page.getByRole("button", { name: "Restore Before the rename" }).click();
-  await expect(page.getByText("Restored Before the rename.")).toBeVisible();
-  await expect(page.locator(".breadcrumb strong")).not.toHaveText("Renamed before the restore");
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
   await page.reload();
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);

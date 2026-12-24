@@ -12,6 +12,8 @@
 // test that needs the prototype there opens a fixed project address whose reads are answered by
 // `page.route`. Every password here is made up for the test; none is printed.
 
+import { createDemoProject } from "../src/projectModel.js";
+
 const APP = { "x-site-survey-design": "1" };
 
 /** The second sign-in server's administrator (signin.spec.mjs's, moved here), with an 80-character name. */
@@ -40,13 +42,25 @@ export async function setUpSecondServer(request, server) {
 export const PROTOTYPE_PROJECT = { id: "00000000-0000-4000-8000-0000000000a1", name: "Prototype test project" };
 export const PROTOTYPE_PATH = `/projects/${PROTOTYPE_PROJECT.id}`;
 
+/** The project read's whole reply for `project` (`{ id, name }`) as a new project is answered to an Editor (story 2.1). */
+export function projectReplyFor({ id, name }) {
+  const entered = (value) => ({ value, source: "member", ref: "00000000-0000-4000-8000-0000000000b1" });
+  const buildingId = "00000000-0000-4000-8000-0000000000c1";
+  return {
+    id, name, role: "editor",
+    scope: { id: "00000000-0000-4000-8000-0000000000d1", name: "Initial design", state: "in_progress" },
+    buildings: [{ id: buildingId, version: 1, name: entered("Building A") }],
+    floors: [{ id: "00000000-0000-4000-8000-0000000000e1", buildingId, version: 1, name: entered("Ground floor") }],
+  };
+}
+
 /**
  * Answers the project's record read (`GET /api/v1/project`) with `project` (`{ id, name }`,
  * PROTOTYPE_PROJECT unless given), so its address opens the prototype.
  */
 export async function answerPrototypeProject(page, project = PROTOTYPE_PROJECT) {
   await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify({ id: project.id, name: project.name }),
+    status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(project)),
   }));
 }
 
@@ -57,8 +71,6 @@ const SESSION_PATH = "/api/v1/session";
 /** The project data's IndexedDB database (src/projectStorage.js) and the review owner keys' prefix (src/reviewClient.js). */
 export const PROJECT_DATABASE = "physec-site-studio";
 export const REVIEW_OWNER_PREFIX = "physec-review-owner:";
-/** The demo project's name, which a browser holding no draft shows (src/projectModel.js). */
-export const DEMO_PROJECT_NAME = "Westbrook Campus";
 
 /** Signs a request context (or a browser context, through its `request`) in through the API. */
 export async function signInThroughApi(context, origin, who) {
@@ -143,7 +155,63 @@ export function readProjectData(page) {
   }, { database: PROJECT_DATABASE, prefix: REVIEW_OWNER_PREFIX });
 }
 
-/** Renames the prototype's draft (an edit the app autosaves to IndexedDB), as signin.spec.mjs's restore test does. */
+/**
+ * Stores, in the page's origin, project data as a build before story 2.1 left it: a full draft named `draftName`
+ * (the demo project's drawing and devices) owned by `owner` (an account id, or null for nobody). A page of the
+ * origin must be showing. The database is made if there is none, and closed at once.
+ */
+export function seedProjectData(page, { owner = null, draftName }) {
+  return page.evaluate(({ database, owner, draft }) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(database, 2);
+    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains("drafts")) request.result.createObjectStore("drafts"); };
+    request.onblocked = () => reject(new Error("The project data's database is held open by another page."));
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction("drafts", "readwrite");
+      const store = tx.objectStore("drafts");
+      store.put(draft, "current");
+      if (owner === null) store.delete("owner"); else store.put(owner, "owner");
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  }), { database: PROJECT_DATABASE, owner, draft: { ...createDemoProject(), name: draftName, revisions: [] } });
+}
+
+/** The browser's stored draft, whole, as JSON text (null if none); the database must exist. */
+export function readStoredDraft(page) {
+  return page.evaluate((database) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(database);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const read = db.transaction("drafts", "readonly").objectStore("drafts").get("current");
+      read.onsuccess = () => { db.close(); resolve(read.result === undefined ? null : JSON.stringify(read.result)); };
+      read.onerror = () => { db.close(); reject(read.error); };
+    };
+  }), PROJECT_DATABASE);
+}
+
+/**
+ * Opens the workspace where there is no server, as the Sites package does: the set-up state answers 404, so
+ * the browser's own project shows with every control. `origin`'s server still serves the files.
+ */
+export async function openWithoutServer(page, origin) {
+  await page.route((url) => new URL(url).pathname === "/api/v1/setup/state", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto(`${origin}/`);
+}
+
+/** In an open project, places the catalog's first device on the map and names it `name` in its properties. */
+export async function placeNamedDevice(page, name) {
+  await page.getByRole("button", { name: "Equipment", exact: true }).click();
+  await page.getByRole("dialog", { name: "Equipment" }).getByRole("button", { name: /^Place / }).first().click();
+  await page.locator(".leaflet-container").click({ position: { x: 120, y: 260 } });
+  const field = page.getByLabel("Device name");
+  if (!(await field.isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
+  await field.fill(name);
+}
+
+/** Renames the prototype's draft where there is no server (an edit the app autosaves to IndexedDB), as signin.spec.mjs's restore test does. */
 export async function renameDraft(page, name) {
   const rename = page.getByRole("button", { name: "Rename project" });
   const manage = page.getByRole("button", { name: "Manage" });

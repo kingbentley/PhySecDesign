@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useId, useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
@@ -8,7 +8,9 @@ import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
 import { createBlankPlan, makeId, normalizeProject, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
-import { useProjectStore } from './projectStorage.js';
+import { useProjectHistory, useProjectStore } from './projectStorage.js';
+import { SHARED_PROJECT_MESSAGES, sharedProjectModel } from './projects/sharedProject.js';
+import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
 import { buildBOM, bomToCsv } from './materials.js';
@@ -36,9 +38,12 @@ import './floors.css';
 import './project-panels.css';
 import './routes.css';
 import './workflow.css';
+import './projects/shared-project.css';
 const PdfPagePicker=lazy(()=>import('./PdfPagePicker.jsx'));
 
 const INITIAL_PLAN = {url:'/assets/ground-floor.png',name:'Ground floor',filename:'Ground floor.png',lat:41.8898,lng:-87.6366,width:140,height:105,rotation:0,opacity:0.94,visible:true,locked:false};
+// What a shared project does not have yet (story 2.1), by the window that says so.
+const UNAVAILABLE_TITLES={revisions:'Design revisions',review:'Review the design','open-file':'Open a project file'};
 const EMPTY_BARRIERS=[];
 const EMPTY_ZONES=[];
 const EMPTY_SURVEY_NOTES=[];
@@ -68,9 +73,29 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // tabs of My account's own token rotation (spec 7b). `pendingInput`, `myAccountRequest` and
 // `pendingSignOut` go to the account menu, and `pendingOffer` ({ onReview, onDiscard }, or null)
 // shows the notice offering pending input again under the header (spec 8, D-14).
-export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut } = {}){
+//
+// `shared` is the project the server answered for this address (story 2.1), or null where there is no
+// server. A shared project shows the server's name, scope, buildings and floors, keeps everything else in
+// this page's memory alone, and never reads or writes the browser's stored project. It says so in a
+// notice, and says "not available yet" for what would replace the whole project: named revisions, review
+// and opening a project file. Without `shared` the project is the browser's own, with every control.
+export function App({ shared = null, ...props } = {}){
+  return shared ? <SharedWorkspace shared={shared} {...props}/> : <BrowserWorkspace {...props}/>;
+}
+function BrowserWorkspace(props){
+  const store = useProjectStore(undefined, { accountId: props.account?.accountId ?? null });
+  return <Workspace store={store} {...props}/>;
+}
+function SharedWorkspace({ shared, ...props }){
+  // The project as it was when opened: a later read of the same project never replaces what is on the page.
+  const history = useProjectHistory(() => sharedProjectModel(shared));
+  return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} {...props}/>;
+}
+function Workspace({ store, shared = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
-    undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = useProjectStore(undefined, { accountId: account?.accountId ?? null });
+    undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
+  // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
+  const savedText = shared ? 'Applied' : 'Saved';
   const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors[0];
   const building=project.buildings.find(b=>b.id===floor.buildingId);
   const plan=floor.plan,devices=floor.devices,routes=floor.routes,barriers=floor.barriers||EMPTY_BARRIERS;
@@ -80,6 +105,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
   const updateFloor=(id,update,group)=>setProject(p=>({...p,floors:p.floors.map(f=>f.id===id?update(f):f)}),group ? id + ':' + group : null);
   const setPlan=(update,group)=>updateFloor(floor.id,f=>({...f,plan:typeof update==='function'?update(f.plan):update}),group);
   const setDevices=(update,group)=>updateFloor(floor.id,f=>({...f,devices:typeof update==='function'?update(f.devices):update}),group);
+  const sharedNoticeId=useId();
   const [routeDraft,setRouteDraft]=useState(null);
   const [barrierDraft,setBarrierDraft]=useState(null);
   const [barrierError,setBarrierError]=useState('');
@@ -249,7 +275,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     if(!routeDraft||routeDraft.fromDeviceId===routeDraft.toDeviceId||!devices.some(d=>d.id===routeDraft.fromDeviceId)||!devices.some(d=>d.id===routeDraft.toDeviceId))return;
     const route={...routeDraft,id:routeDraft.id||makeId('route')};
     updateFloor(floor.id,f=>({...f,routes:routeDraft.id?f.routes.map(r=>r.id===route.id?route:r):[...f.routes,route]}));
-    setRouteDraft(null);setTool('select');setSelected({kind:'route',id:route.id});toast('Cable route saved. Length and materials updated.');
+    setRouteDraft(null);setTool('select');setSelected({kind:'route',id:route.id});toast('Cable route '+savedText.toLowerCase()+'. Length and materials updated.');
   }
   function cancelRoute(){setRouteDraft(null);setTool('select');setSelected({kind:'plan'})}
   function startBarrier(kind,existing=null){
@@ -265,7 +291,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     const barrier={...barrierDraft,id:barrierDraft.id||makeId('barrier')};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
     try{next=normalizeBarriers(next)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
-    updateFloor(floor.id,f=>({...f,barriers:next}));setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' saved. Camera coverage updated.');
+    updateFloor(floor.id,f=>({...f,barriers:next}));setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
   }
   function changeBarrier(id,partial){
     let next=barriers.map(b=>b.id===id?{...b,...partial}:b);
@@ -296,7 +322,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     if(!coverageAreaDraft)return;
     try{
       const area=normalizeCoverageArea(coverageAreaDraft.points);
-      updateFloor(floor.id,f=>({...f,coverageArea:area}));setCoverageAreaDraft(null);setCoverageAreaError('');setTool('select');setSelected({kind:'coverage-area'});toast('Analysis area saved. Combined coverage updated.');
+      updateFloor(floor.id,f=>({...f,coverageArea:area}));setCoverageAreaDraft(null);setCoverageAreaError('');setTool('select');setSelected({kind:'coverage-area'});toast('Analysis area '+savedText.toLowerCase()+'. Combined coverage updated.');
     }catch(error){setCoverageAreaError(error.message||'Check the analysis area outline.');}
   }
   function changeCoverageArea(points){
@@ -349,7 +375,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
         return { ...currentFloor, zones: nextZones };
       });
       choose({ kind: 'zone', id: zone.id });
-      toast('Security zone saved.');
+      toast('Security zone ' + savedText.toLowerCase() + '.');
     } catch (error) {
       setZoneError(error.message);
     }
@@ -428,7 +454,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     if (photoChars > SURVEY_LIMITS.totalPhotoChars) throw new Error(SURVEY_PHOTO_LIMIT_MESSAGE);
     updateFloor(floor.id, currentFloor => ({ ...currentFloor, surveyNotes: next }));
     choose({ kind: 'survey', id: note.id });
-    toast('Survey note saved.');
+    toast('Survey note ' + savedText.toLowerCase() + '.');
   }
 
   function removeSurvey(note) {
@@ -518,7 +544,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     const file=new Blob([JSON.stringify(portable,null,2)],{type:'application/json'});
     if(file.size>MAX_PROJECT_FILE_BYTES)throw new Error('This backup exceeds 100 MB. Remove unused revisions or reduce drawing and photo sizes, then export again.');
     downloadFile(file,'application/json',(project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'project')+'.physec.json');
-    setChanged(false);toast('Project backup exported with saved revisions.');
+    setChanged(false);toast(shared?'Project file exported.':'Project backup exported with saved revisions.');
   }
   function exportMaterials(){downloadFile(bomToCsv(buildBOM(project)),'text/csv;charset=utf-8','materials.csv');toast('Bill of materials exported as CSV.')}
   async function importProject(file){
@@ -555,6 +581,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
   const closeModal=()=>{cancelImport();setModal(null);setActiveTab('Design')};
   const exportAction=()=>exportProject().catch(cause=>toast(cause.message || 'Export failed. Please try again.'));
   const openExport=()=>setModal('export');
+  const openProjectFile=()=>{if(shared)setModal('open-file');else projectInput.current?.click()};
   const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
 
   function centerOnDesign(design) {
@@ -662,12 +689,16 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
       <span className="studio-label">Site Survey Design</span>
       <div className="breadcrumb"><span>Projects</span><span className="slash">/</span><strong>{project.name}</strong><CaretDown size={13}/></div>
       <span className="stage-badge">Concept design</span>
-      <span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>
+      {!shared&&<span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>}
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
       {account && <AccountMenu name={account.name} role={account.role} accountId={account.accountId} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}/>}
     </header>
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
+    {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
+      <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
+      <p>{SHARED_PROJECT_MESSAGES.notice}</p>
+    </div>}
     <nav inert={alignment?true:undefined} className="workflow-nav" aria-label="Project workflow">
       <div className="revision-edit-controls" role="group" aria-label="Edit history">
         <IconButton label="Undo" disabled={!undoTarget || historyLocked} aria-keyshortcuts="Control+Z Meta+Z" onClick={()=>travelHistory('undo')}><ArrowUUpLeft size={18}/></IconButton>
@@ -679,7 +710,8 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     <main className={'workspace'+(alignment?' aligning':'')} data-panel={compactPanel||'map'}>
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>updateFloor(id,f=>({...f,name}))} onRemoveFloor={removeFloor} onRenameProject={name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)}/>
+          {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>updateFloor(id,f=>({...f,name}))} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)}/>
           <div className="side-divider"/>
           <div className="section-heading"><h2>Floor drawing</h2><span className="count">{hasPlan?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>
@@ -713,7 +745,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
           <div className="route-sidebar-list">{routes.map(r=><button key={r.id} className={selected.kind==='route'&&selected.id===r.id?'selected':''} onClick={()=>{setRouteDraft(null);choose({kind:'route',id:r.id})}}><Path size={17}/><span>{r.name}</span></button>)}</div>
           <button className="text-button" onClick={()=>startRoute()}><Plus size={15}/>Add cable route</button>
         </div>
-        <div className="sidebar-bottom"><button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button><div className="workspace-label"><Buildings size={17}/><div>Local proof of concept<small>{project.floors.length} floors · {allDevices.length} devices</small></div><IconButton label="Open saved project" onClick={()=>projectInput.current?.click()}><UploadSimple size={16}/></IconButton></div></div>
+        <div className="sidebar-bottom"><button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button><div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{project.floors.length} floors · {allDevices.length} devices</small></div><IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton></div></div>
       </aside>
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}>
         <MapCanvas plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={devices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={point=>setRouteDraft(d=>d?{...d,via:[...d.via,point]}:d)} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={api=>mapApi.current=api} onError={message=>setMapError(message)}/>
@@ -790,7 +822,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
           onSave={saveZone} onCancel={() => choose(activeZone ? {kind:'zone', id:activeZone.id} : {kind:'plan'})}
           onFit={() => mapApi.current?.fitArea?.(currentZone.points)} onRedraw={() => startZone(currentZone)}
           onRemove={() => removeZone(currentZone)} onClose={closeZoneReview}
-        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector barrier={currentBarrier} isDraft={Boolean(barrierDraft)} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{currentDevice.id}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
+        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector barrier={currentBarrier} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{currentDevice.id}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
           <div className="device-heading" style={{color:TYPE_META[currentDevice.type].color}}>{React.createElement(TYPE_META[currentDevice.type].Icon,{size:36,weight:'duotone'})}<div><strong>{catalogItem(currentDevice.catalogId)?.name||TYPE_META[currentDevice.type].singular}</strong><small>{currentDevice.model||'Generic design object'}</small></div></div>
           <div className="survey-device-section">
             <SurveyNoteList notes={surveyNotes.filter(note => note.anchor.kind === 'device' && note.anchor.deviceId === currentDevice.id)}
@@ -826,24 +858,25 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
               <button className="button secondary full-width" disabled={plan.locked} onClick={()=>{const c=mapApi.current?.getCenter();if(c)bringPlanTo(c)}}><Crosshair size={18}/>Move plan to map center</button><button className="button secondary full-width" onClick={()=>fileInput.current?.click()}><UploadSimple size={18}/>Replace drawing</button><div className="note"><Info size={18}/><span>The sample plan is fictional and is not surveyed to this location. Align your own drawing before using measurements.</span></div>
             </>}
           </div></>}
-        <div className="inspector-footer" hidden={Boolean(alignment)}><ShieldCheck size={15}/><span>Saved on this device · export a backup</span></div>
+        {!shared&&<div className="inspector-footer" hidden={Boolean(alignment)}><ShieldCheck size={15}/><span>Saved on this device · export a backup</span></div>}
       </aside>
     </main>
     <div role="status">{!windowNoticeHost&&noticeCard}</div>
     {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
     <input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>
-    <input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>
-    {modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={()=>projectInput.current?.click()}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
+    {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
+    {modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
     {modal==='pdf'&&pdfFile&&<Modal wide className="pdf-modal" title="Choose a PDF page" description={pdfFile.name} onClose={closeModal}><Suspense fallback={<div className="pdf-opening" role="status">Opening PDF importer…</div>}><PdfPagePicker key={pdfImportToken} file={pdfFile} onImport={image=>importPdfPage(image,pdfImportToken)} onChooseAnother={()=>{cancelImport();setModal('import')}} onCancel={closeModal}/></Suspense></Modal>}
     {modal==='google'&&<Modal title="Connect Google Maps" description="Use Google's street and satellite imagery beneath your site plan." onClose={closeModal}><div className="note teal"><MapTrifold size={22}/><span>OpenStreetMap works right now without a key. Your plan and device positions are shared across map sources.</span></div><form onSubmit={e=>{e.preventDefault();if(keyDraft.trim().length<10){toast('Enter a valid Maps JavaScript API key.');return}setGoogleKey(keyDraft.trim());setProvider('google');setMapStyle('satellite');setMapError('');closeModal();toast('Connecting to Google Maps…')}}><label className="text-field"><span>Maps JavaScript API key</span><input autoComplete="off" type="password" placeholder="Paste your browser-restricted key" value={keyDraft} onChange={e=>setKeyDraft(e.target.value)} required/></label><p className="modal-note">The key is used only in this browser session and is excluded from project exports. Enable the Maps JavaScript API and allow this localhost address in its website restrictions.</p><a className="external-link" href="https://developers.google.com/maps/documentation/javascript/get-api-key" target="_blank" rel="noreferrer">Google Maps setup guide<ArrowSquareOut size={15}/></a><div className="modal-actions"><button type="button" className="button secondary" onClick={closeModal}>Keep current map</button><button className="button primary" type="submit">Connect Google Maps</button></div></form></Modal>}
-    {modal==='overview'&&<Modal title={project.name} description="A property-wide physical security concept." onClose={closeModal}><div className="project-overview"><Buildings size={40} weight="duotone"/><div><strong>{project.buildings.length} buildings · {project.floors.length} floors</strong><p>{allDevices.length} devices · {allRoutes.length} cable routes</p></div></div><div className="detail-list"><div><span>Active floor</span><strong>{building?.name} / {floor.name}</strong></div><div><span>Local save</span><strong>{saveStatus==='saved'?'Saved on this device':saveStatus}</strong></div><div><span>Basemap</span><strong>{basemapLabel}</strong></div></div><div className="note"><Info size={20}/><span>Each floor keeps its own drawing, alignment, equipment and routes. Export a project file to transfer or back up your work.</span></div><div className="modal-actions"><button className="button secondary" onClick={()=>projectInput.current?.click()}><UploadSimple size={18}/>Open project</button><button className="button primary" onClick={closeModal}>Continue designing</button></div></Modal>}
-    {modal==='equipment'&&<Modal wide className="workflow-modal" title="Equipment" description="Choose a generic device or review equipment across the property." onClose={closeModal}><EquipmentPanel project={project} onPlace={chooseCatalog} onLocate={locateDevice} onClose={closeModal}/></Modal>}
-    {modal==='revisions'&&<Modal wide className="workflow-modal" title="Design revisions" description="Save named versions, compare layouts, or return to a previous design." onClose={closeModal}>
+    {modal==='overview'&&<Modal title={project.name} description="A property-wide physical security concept." onClose={closeModal}><div className="project-overview"><Buildings size={40} weight="duotone"/><div><strong>{project.buildings.length} buildings · {project.floors.length} floors</strong><p>{allDevices.length} devices · {allRoutes.length} cable routes</p></div></div><div className="detail-list"><div><span>Active floor</span><strong>{building?.name} / {floor.name}</strong></div>{!shared&&<div><span>Local save</span><strong>{saveStatus==='saved'?'Saved on this device':saveStatus}</strong></div>}<div><span>Basemap</span><strong>{basemapLabel}</strong></div></div><div className="note"><Info size={20}/><span>Each floor keeps its own drawing, alignment, equipment and routes. Export a project file to transfer or back up your work.</span></div><div className="modal-actions"><button className="button secondary" onClick={openProjectFile}><UploadSimple size={18}/>Open project</button><button className="button primary" onClick={closeModal}>Continue designing</button></div></Modal>}
+    {modal==='equipment'&&<Modal wide className="workflow-modal" title="Equipment" description="Choose a generic device or review equipment across the property." onClose={closeModal}><EquipmentPanel project={project} saved={!shared} onPlace={chooseCatalog} onLocate={locateDevice} onClose={closeModal}/></Modal>}
+    {shared&&UNAVAILABLE_TITLES[modal]&&<Modal key={modal} title={UNAVAILABLE_TITLES[modal]} onClose={closeModal}><p>{SHARED_PROJECT_MESSAGES.unavailable}</p></Modal>}
+    {!shared&&modal==='revisions'&&<Modal wide className="workflow-modal" title="Design revisions" description="Save named versions, compare layouts, or return to a previous design." onClose={closeModal}>
       <RevisionPanel project={project} revisions={revisions} locked={historyLocked}
         onSave={name=>addRevision(createProjectRevision(project,name))} onRestore={restoreRevision} onDelete={removeRevision}
         onReview={revision => { setReviewRevision(revision); setModal('revision-review'); }}/>
     </Modal>}
-    {modal==='revision-review'&&reviewRevision&&<Modal wide className="workflow-modal" title="Share and review" onClose={closeModal}>
+    {!shared&&modal==='revision-review'&&reviewRevision&&<Modal wide className="workflow-modal" title="Share and review" onClose={closeModal}>
       <RevisionReviewOwner key={reviewRevision.id} revision={reviewRevision} onBack={() => setModal('revisions')}/>
     </Modal>}
     {modal==='materials'&&<Modal wide className="workflow-modal" title="Bill of materials" description="Review equipment, routed cable, accessories, and optional installation labor." onClose={closeModal}><MaterialsPanel project={project} onCostsChange={costs=>setProject(p=>({...p,costs}))} onEstimateChange={estimate=>setProject(p=>({...p,estimate}))} onExportCsv={exportMaterials} onClose={closeModal}/></Modal>}
@@ -855,6 +888,6 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
     {modal==='export'&&<Modal title="Export design" onClose={closeModal} wide className="report-export-modal">
       <ReportExportPanel project={project} floor={floor} dori={dori} onDownload={downloadReport} onBackup={exportAction}/>
     </Modal>}
-    {modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
+    {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
   </div></NoticeHostContext>
 }

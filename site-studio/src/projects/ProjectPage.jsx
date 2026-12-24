@@ -19,8 +19,9 @@ import './project-page.css';
 //
 // The address: an upper-case identifier or one trailing slash is replaced by the canonical address;
 // anything else under /projects/, a malformed identifier included, is "Project not found" with no
-// request. Every project's address shows the same browser draft (CA-49; a limit the list's notice
-// states).
+// request. The prototype is given what the server answered for this project (story 2.1) and shows that,
+// never the project data an earlier build kept in this browser. The claim still runs first, so another
+// account's stored data is cleared before a project opens.
 
 /**
  * The page. `path` is the address it was opened at; `account` is `{ name, role, accountId }`; `claim`
@@ -51,8 +52,9 @@ export default function ProjectPage({
   // or to "Project not found" when the retry finds no project (review round 1).
   const focusRetry = useRef(false);
   // Whether the prototype is mounted. A claim run again for the same account (main.jsx, as the page
-  // leaves the session-ended state) keeps it mounted while it runs, so the page under the dialog
-  // stays as it was; a claim that then fails or is blocked takes it away (review round 1).
+  // leaves the session-ended state) keeps it mounted however that claim ends: an open project neither
+  // reads nor writes the claimed data, and taking it away would lose what is on the page (story 2.1).
+  // A claim that failed is run again at the next opening.
   const wasOpen = useRef(false);
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
@@ -102,7 +104,7 @@ export default function ProjectPage({
     wasHeld.current = held;
   }, [held, id, replacing, read]);
 
-  const open = record.state === 'found' && (claim === 'done' || (claim === 'pending' && wasOpen.current));
+  const open = record.state === 'found' && (claim === 'done' || wasOpen.current);
   // Recorded once the render is committed, so a render React discards never counts as mounted.
   useLayoutEffect(() => { wasOpen.current = open; }, [open]);
   const projectName = record.state === 'found' ? record.project.name : null;
@@ -128,7 +130,7 @@ export default function ProjectPage({
   if (open) {
     return (
       <App
-        account={account}
+        shared={record.project} account={account}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}

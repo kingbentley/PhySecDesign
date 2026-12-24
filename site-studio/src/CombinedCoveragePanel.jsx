@@ -38,7 +38,7 @@ function CoverageMetric({ kind, label, percentage, area, detail }) {
 }
 
 /** Inspector content only; the parent owns map drawing state and calculation errors. */
-export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCount = 0, targetHeight = 0, onTargetHeightChange, areaSource = 'Camera surroundings', hasCustomArea = false, isDrawing = false, pointCount = 0, error, onStartDrawing, onFinishDrawing, onCancelDrawing, onUndoPoint, onEditArea, onResetArea, onFitArea }) {
+export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCount = 0, targetHeight = 0, onTargetHeightChange, areaSource = 'Camera surroundings', hasCustomArea = false, savedText = 'Saved', isDrawing = false, pointCount = 0, error, onStartDrawing, onFinishDrawing, onCancelDrawing, onUndoPoint, onEditArea, onResetArea, onFitArea }) {
   const stats = result?.stats;
   const area = nonnegative(stats?.area);
   const samples = nonnegative(stats?.sampledCells);
@@ -79,7 +79,7 @@ export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCou
         <div className="combined-drawing-help"><CursorClick size={18}/><p>Click the map to draw an area. Add at least 3 points around the space you want to evaluate.</p></div>
         <div className="combined-drawing-progress"><span aria-live="polite">{points} {points === 1 ? 'point' : 'points'} placed</span><button type="button" disabled={points === 0} onClick={onUndoPoint}><ArrowCounterClockwise size={14}/>Undo point</button></div>
         <div className="combined-drawing-actions"><button type="button" className="combined-primary" disabled={points < 3} onClick={onFinishDrawing}><Check size={16}/>Finish area</button><button type="button" className="combined-secondary" onClick={onCancelDrawing}><X size={15}/>Cancel</button></div>
-        <p className="combined-draft-note">Saved boundary is kept until you finish; analysis pauses while drawing.</p>
+        <p className="combined-draft-note">{savedText} boundary is kept until you finish; analysis pauses while drawing.</p>
       </div> : <div className="combined-area-actions">
         <button type="button" className="combined-primary" onClick={onStartDrawing}><BoundingBox size={17}/>{hasCustomArea ? 'Redraw area' : 'Draw area'}</button>
         <button type="button" className="combined-secondary" onClick={onFitArea} disabled={!onFitArea}><BoundingBox size={16}/>Fit area on map</button>

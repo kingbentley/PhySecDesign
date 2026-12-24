@@ -241,7 +241,7 @@ describe("the list and the record read (supporting 1, criteria 9, 10)", { timeou
     const project = await created(admin, "Head office");
     const known = await record(admin, project.id);
     expect(known.status).toBe(200);
-    expect(await known.json()).toEqual({ id: project.id, name: "Head office" });
+    expect(await known.json()).toMatchObject({ id: project.id, name: "Head office" });
     const notFound = await refusal(await record(admin, crypto.randomUUID()), 404, "project_not_found");
     expect(notFound.message).toBe("This project is not on this installation, or you do not have access to it.");
     const standard = await standardOn(admin.installed);
@@ -291,7 +291,7 @@ describe("a standard member through the routes (story 1.8: criterion 15, support
     for (const project of [p, q]) {
       const read = await record(member, project.id);
       expect(read.status).toBe(200);
-      expect(await read.json()).toEqual({ id: project.id, name: project.name });
+      expect(await read.json()).toMatchObject({ id: project.id, name: project.name });
     }
     for (const project of [r, s]) await refusal(await record(member, project.id), 404, "project_not_found");
     // The administrator still lists every project, each as an Editor (FR-68), whatever the memberships.
@@ -375,7 +375,7 @@ describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 120_000 }, (
     const project = await created(admin, "Head office");
     const response = await record(admin, project.id);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ id: project.id, name: "Head office" });
+    expect(await response.json()).toMatchObject({ id: project.id, name: "Head office" });
     expect(admin.installed.calls.get("projectRecord")).toBe(2);
   });
 });

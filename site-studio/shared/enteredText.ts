@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Entered text: a value someone or something typed, wrapped with where it came from (AD-22).
-// Declared now so that /api/v1/ never changes shape when a route first uses it. No route uses it yet.
+// Reading a project (story 2.1) answers each building's and floor's name in it.
 
 export const ENTERED_TEXT_SOURCES = ["member", "agent", "reviewer_link", "import", "file_name", "pdf_text"] as const;
 

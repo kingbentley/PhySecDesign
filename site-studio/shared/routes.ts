@@ -923,14 +923,17 @@ export const ROUTES = {
     bindsAccount: true,
     countsAsUse: true,
   }),
-  // A project's record, by its identifier in the query string: a GET, so it records no use.
+  // Opening a project (story 2.1), by its identifier in the query string: a GET, so it records no use. The
+  // gate decides in the installation, and the contents come from the project's own store.
   project: declareRoute({
     id: "project",
     method: "GET",
     path: "/api/v1/project",
     input: projectReadInput,
     reply: projectReply,
-    summary: "A project's identifier and name, for a signed-in account that may open it.",
+    summary:
+      "A project's identifier and name, the caller's role in it, its work scope, and its buildings and floors, each with " +
+      "its identifier, version and name, for an account that may open it.",
     class: "read",
     projectField: "id",
   }),

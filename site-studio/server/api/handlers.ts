@@ -51,7 +51,9 @@ import {
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectsListed } from "../installation/projectStore";
-import type { AllProjectsReply, ProjectCreated, ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
+import type { ProjectAdmission } from "../project-room/admission";
+import type { ProjectContents } from "../project-room/projectItems";
+import type { AllProjectsReply, ProjectCreated, ProjectMember, ProjectMembersReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
@@ -124,6 +126,15 @@ function busyOrGone(): { ok: false; status: number; body: RefusalBody } {
 
 export function installation(env: Env) {
   return { namespace: env.INSTALLATION, id: env.INSTALLATION.idFromName(INSTALLATION_NAME) };
+}
+
+/**
+ * The room of the project an admitted request is about (story 2.1). The only place a room is found, and only
+ * from the gate's own answer, never from a request's input: a refused request has none, so it reaches no
+ * room, makes none and fills none.
+ */
+function projectRoom(env: Env, admission: ProjectAdmission) {
+  return { namespace: env.PROJECT_ROOM, id: env.PROJECT_ROOM.idFromName(admission.project.id) };
 }
 
 type Refusal = { ok: false; status: number; body: RefusalBody };
@@ -1181,13 +1192,20 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { project: { id: projectId, name, scope: { name: scope.name, state: scope.state } } } };
   },
 
-  // A project's record: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  // Opening a project (story 2.1): the installation's gate decides, then the project's own room answers what
+  // it holds, passed the decision in the same request. The room's first filling happens once however often it
+  // is asked, so both calls are retried once after a bare reset. A GET, so no use is recorded.
   async project(_input, env, context) {
     const { namespace, id } = installation(env);
     // The project is the gate input's (the route's `id`).
-    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
-    if (!record.ok) return record;
-    return { ok: true, value: { id: record.value.id, name: record.value.name } };
+    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
+    if (!admitted.ok) return admitted;
+    const admission = admitted.value;
+    const room = projectRoom(env, admission);
+    const contents = await callObject<ProjectContents>(room.namespace, room.id, "readProject", { admission }, { idempotent: true });
+    if (!contents.ok) return contents;
+    const { scope, buildings, floors } = contents.value;
+    return { ok: true, value: { id: admission.project.id, name: admission.project.name, role: admission.membership, scope, buildings, floors } };
   },
 
   // Every project with its member count (story 1.12, D-2): read-only, so retried once after a bare

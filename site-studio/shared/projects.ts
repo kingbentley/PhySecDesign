@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { enteredText } from "./enteredText";
 import { trimmedText } from "./setup";
 
 // The project catalogue's rules (story 1.7, spec 1), written once for the browser and the server
@@ -135,11 +136,32 @@ export const projectListItem = z
  */
 export const projectsReply = z.object({ canCreate: z.boolean(), projects: z.array(projectListItem), projectsTruncated: z.boolean() }).strict();
 
-/** A project's record as the project page reads it (D-2): its identifier and name. */
-export const projectReply = z.object({ id: projectIdField, name: z.string() }).strict();
+/** A project's identifier and name. */
+const projectIdentity = z.object({ id: projectIdField, name: z.string() }).strict();
+
+/**
+ * One saved item of a project (story 2.1, AD-5): its identifier (a lower-case UUID, never changed), its
+ * version (1 when added, raised by one on every later change), and its name with where the name came from
+ * (AD-22).
+ */
+const projectItem = z.object({ id: projectIdField, version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), name: enteredText }).strict();
+
+/**
+ * A project as opening it reads it (story 2.1): its identifier and the installation's name for it, the
+ * caller's role in it (`editor` for an administrator, FR-68), and from the project's own store its work
+ * scope, its buildings and its floors, each list in the order it is shown.
+ */
+export const projectReply = projectIdentity
+  .extend({
+    role: memberRole,
+    scope: activeScope.extend({ id: projectIdField }).strict(),
+    buildings: z.array(projectItem),
+    floors: z.array(projectItem.extend({ buildingId: projectIdField }).strict()),
+  })
+  .strict();
 
 /** What creating a project confirms (D-2): the new project's identifier and name as stored, and its active work scope (story 2.1). */
-export const projectCreated = projectReply.extend({ scope: activeScope }).strict();
+export const projectCreated = projectIdentity.extend({ scope: activeScope }).strict();
 export const projectCreateReply = z.object({ project: projectCreated }).strict();
 
 export type ProjectsReply = z.infer<typeof projectsReply>;
