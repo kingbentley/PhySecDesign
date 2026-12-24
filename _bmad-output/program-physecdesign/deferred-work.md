@@ -1920,12 +1920,12 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
-  summary: On a phone the map's scale bar lies over the bottom of the open project panel, and the sidebar says "1 floors". Both are older than story 2.1.
+  summary: On a phone the map's scale bar lies over the bottom of the open project panel and over the tools at the lower left, and the sidebar says "1 floors". Both are older than story 2.1.
   owner: version 6 story 3.1, the project frame.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-editors-save-buildings-and-floors-for-everyone-result.md` (the orchestrator's verdicts)
-  summary: Axe finds contrast faults in the workspace's floor list, older than story 2.1. The test of a refused save checks the reason's line alone.
+  summary: Axe finds faults in the workspace that are older than story 2.1: contrast in the floor list, sidebar, map cards, address search, properties and header; names of `.floor-select` and `.map-source` that differ from their text; `aria-label` on the map's drawn lines; and the list of estimate subtotals. `OLDER_FAULTS` in `browser-tests/view-only.spec.mjs` lists exactly the elements passed over; take each out as it is fixed. The test of a refused save checks the reason's line alone.
   owner: version 6 story 3.1, the project frame.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
 
@@ -1933,3 +1933,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: `project-members.spec.mjs` "Stale role" failed once in a local chromium run: the page showed "The administration page could not be loaded" as it opened, which the error boundary in `src/main.jsx` shows for any error while drawing. It passed six times afterwards. The cause is not known, and the trace was not kept.
   owner: the next story that changes the administration pages, or sooner if CI shows it.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-a-viewer-sees-the-project-with-nothing-to-edit-result.md` (the orchestrator's verdicts)
+  summary: When a script shared by several pages fails to load, the page's own second try (`src/main.jsx`, near line 175) asks again for the page's script only, so the page says it could not be loaded although the connection is back. Seen once in a trace of `account-state.spec.mjs` (`net::ERR_NO_BUFFER_SPACE`). Older than story 2.1. It may be the cause of the "Stale role" failure above, which showed the same kind of message; that is not shown.
+  owner: the next story that changes how pages are loaded, or sooner if CI shows it.
+  Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).

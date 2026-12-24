@@ -1,7 +1,7 @@
 ---
 title: "A Viewer sees the project with nothing to edit"
 ticket: "SCRUM-417"
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -166,3 +166,20 @@ New words of this round: "not saved: the server did not answer, so this may have
 - On a phone the map's scale lies over the tools at the lower left. It does so for an Editor too.
 - A role changed while nothing is read or saved shows only at the next read or refused save, as the epic rules (version 6 story 2.3).
 - Story 2.2, when it brings devices and drawings to a Viewer, gets their read-only views from here; each new control goes into `controls`.
+
+## Orchestrator's check and verdicts (2026-12-24)
+
+Both commits' application code was read in full, the lists of controls and the second commit's tests in full, and the first commit's browser test through the separate review. The separate review's seven findings are fixed; the fixes were read by the orchestrator and had no further independent review. Story done; the whole browser suite runs in CI on the pull request.
+
+| Leftover note | Verdict |
+| --- | --- |
+| Older axe faults in the workspace, wider than the floor list | Deferred: the floor list's entry in `deferred-work.md` is widened to them |
+| A page's second try does not ask again for a shared script that failed to load | Deferred: entry in `deferred-work.md`, named as a possible cause of "Stale role" |
+| On a phone the map's scale lies over the tools | Deferred: added to the scale bar's entry in `deferred-work.md` |
+| A role changed while nothing is read or saved shows at the next read or refused save | Accepted: the epic's Notes; version 6 story 2.3 |
+| Each new control in the workspace goes into `browser-tests/editing-controls.mjs` | In the epic's Notes, for version 6 story 2.2 and later |
+| The walk does not open the PDF being prepared, the capacity tab over its limit, or Google Maps with a key | Accepted: they are listed by name, and none of them changes the project |
+| The analysis-budget warning is checked by its text alone | Accepted: no input was found that brings it about |
+| An unfinished drawing, survey note or typed name ends when the person becomes a Viewer | Accepted: it ends as Escape ends it |
+| `view-only` adds about five minutes in each browser to CI | Accepted: it is the evidence for E01-REQ-27 |
+| Real Google Maps script, a real phone, a screen reader, Docker, deployed Cloudflare, style capture | Not verified |
