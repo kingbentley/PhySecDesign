@@ -313,7 +313,7 @@ describe("a deactivation (criterion 29)", { timeout: 120_000 }, () => {
     await seed(world.sam, "First");
     await seed(world.sam, "Second");
     const before = await tokens(world);
-    await withAppendThrowing(world, 3, async () => expect(await deactivate(world)).toBe("internal_error"));
+    await withAppendThrowing(world, 3, async () => expect(await deactivate(world)).toBe("may_have_been_saved"));
     expect(await tokens(world)).toEqual(before);
     expect(await query(world, `SELECT active FROM ${USERS_TABLE} WHERE id = ?`, world.sam.accountId)).toEqual([{ active: 1 }]);
   });
@@ -377,7 +377,7 @@ describe("a removal from a project (criterion 30)", { timeout: 120_000 }, () => 
     await query(world, `CREATE TRIGGER no_drop BEFORE DELETE ON ${ACCESS_TOKEN_PROJECTS_TABLE} BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`);
     const state = async () => [await query(world, `SELECT * FROM ${PROJECT_MEMBERS_TABLE}`), await listAt(world, sam, Date.now()), await log(world)];
     const before = await state();
-    expect(await sent(admin, ROUTES.projectMemberRemove.path, { projectId: depot, memberId: sam.accountId, version: 1 })).toBe("internal_error");
+    expect(await sent(admin, ROUTES.projectMemberRemove.path, { projectId: depot, memberId: sam.accountId, version: 1 })).toBe("may_have_been_saved");
     expect(await state()).toEqual(before);
   });
 });
@@ -434,7 +434,7 @@ describe("a reset link and an administrator recovery code (D-3)", { timeout: 120
     await seed(who, "A");
     const password = async () => (await query<{ hash: string }>(world, `SELECT password_hash AS hash FROM ${USERS_TABLE} WHERE id = ?`, who.accountId))[0]!.hash;
     const before = { hash: await password(), tokens: await tokens(world), log: await log(world) };
-    await withAppendThrowing(world, 2, async () => expect(await use()).toBe("internal_error"));
+    await withAppendThrowing(world, 2, async () => expect(await use()).toBe("may_have_been_saved"));
     expect((await password()) === before.hash, "the password is unchanged").toBe(true);
     expect(await tokens(world)).toEqual(before.tokens);
     expect(await log(world)).toEqual(before.log);
@@ -610,7 +610,7 @@ describe("a lower longest lifetime (criterion 38)", { timeout: 120_000 }, () => 
     await seed(world.sam, "A", { expiresAt: Date.now() + 300 * DAY });
     const before = await tokens(world);
     const body = { version: 1, enabled: true, maxDays: 30 };
-    await withAppendThrowing(world, 2, async () => expect(await sent(world.admin, ROUTES.settingsAgentAccess.path, body)).toBe("internal_error"));
+    await withAppendThrowing(world, 2, async () => expect(await sent(world.admin, ROUTES.settingsAgentAccess.path, body)).toBe("may_have_been_saved"));
     expect(await tokens(world)).toEqual(before);
     expect((await inObject(world, (instance) => instance.agentAccess.group())).maxDays).toBe(365);
   });
@@ -1018,7 +1018,7 @@ describe("a due time that cannot be set after the change was made", { timeout: 1
       await withAppendThrowing(world, 1, async () => void (failed = await revoke(world.sam, id)));
       return [refused, failed];
     });
-    expect(codes).toEqual(["access_token_not_found", "internal_error"]);
+    expect(codes).toEqual(["access_token_not_found", "may_have_been_saved"]);
     expect(logged).not.toContain(DUE_FAILED);
     expect((await tokens(world)).A!.ended_at).toBeNull();
   });

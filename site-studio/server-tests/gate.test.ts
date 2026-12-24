@@ -367,7 +367,7 @@ describe("the admit operation (story 1.8, D-2; deferred-intake rows 1, 6 and 11)
     const p = await projectCreatedBy(admin);
     const before = await tables(admin.installed);
     const id = admin.installed.env.INSTALLATION.idFromName(INSTALLATION_NAME);
-    const admitted = await callObject<Admitted>(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectRead", admin.cookies, { project: p }) }, { idempotent: true });
+    const admitted = await callObject<Admitted>(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectRead", admin.cookies, { project: p }) });
     expect(admitted).toMatchObject({ ok: true, value: { membership: "editor" } });
     expect(admin.installed.calls.get("admit")).toBe(2);
     expect(await tables(admin.installed)).toBe(before);

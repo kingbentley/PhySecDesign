@@ -9,6 +9,13 @@ export const STOP_LIMIT_MS = 30_000;
 /** Text placed in the abort reason so that callers can recognise a version stop. */
 export const VERSION_STOP_REASON = "site-studio:version-stop";
 
+/** The reason an object of release `own` gives when a call from release `caller` stops it. `isStopFor` reads it. */
+export function versionStopReason(own: string, caller: string | null): string {
+  return `${VERSION_STOP_REASON}: release ${own} called by ${caller}`;
+}
+
+const STOP_CALLER = new RegExp(`${VERSION_STOP_REASON}: release \\S+ called by (\\S+)`);
+
 export type ReleaseDecision = "accept" | "stop" | "refuse";
 
 /**
@@ -39,7 +46,7 @@ export function formatRefusal(recorded: number, build: number = DATA_FORMAT_VERS
 /**
  * True when an error thrown by an object call may mean the object stopped for a version change:
  * the error names the version-stop reason, or the runtime reports a reset of the object, which a
- * stop is one cause of among others. Use `isVersionStopShown` to tell a stop apart from a reset.
+ * stop is one cause of among others.
  */
 export function isVersionStop(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -48,9 +55,10 @@ export function isVersionStop(error: unknown): boolean {
 }
 
 /**
- * True only when the error carries the version-stop reason itself, so the stop is known to have
- * happened before anything was written (D-2). A bare reset may follow a committed write.
+ * True when the object stopped because of a call from `release`. An object never stops for its own release and
+ * accepts no other, so a caller of that release that receives this stop was never accepted, and its call may be sent
+ * again. Any other caller may have been served already. The releases are compared whole: 0.0.1 is not 0.0.10.
  */
-export function isVersionStopShown(error: unknown): boolean {
-  return error instanceof Error && error.message.includes(VERSION_STOP_REASON);
+export function isStopFor(error: unknown, release: string): boolean {
+  return error instanceof Error && STOP_CALLER.exec(error.message)?.[1] === release;
 }

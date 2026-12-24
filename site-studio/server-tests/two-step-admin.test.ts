@@ -761,23 +761,23 @@ async function quietly<T>(work: () => Promise<T>): Promise<T> {
 }
 
 describe("a bare reset (Constraints: never retried)", { timeout: 600_000 }, () => {
-  it("on resetAccountTwoStep is not retried: one call, the error reaches the client, and the reset was made once", async () => {
+  it("on resetAccountTwoStep is not retried: one call, the reply says it may have been saved, and the reset was made once", async () => {
     const ann = await gateAdministrator("two-step-admin-bare-reset", resetOnce("resetAccountTwoStep"), { name: "Ann Admin", email: "ann@acme.test" });
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
     const response = await quietly(() => reset(ann, tess.accountId));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(ann.installed.calls.get("resetAccountTwoStep")).toBe(1);
     expect((await twoStepRowCounts(ann.installed, tess.accountId))[TWO_STEP_TABLE]).toBe(0);
   });
 
-  it("on requireAccountTwoStep is not retried: one call, the error reaches the client, and the version was raised once", async () => {
+  it("on requireAccountTwoStep is not retried: one call, the reply says it may have been saved, and the version was raised once", async () => {
     const ann = await gateAdministrator("two-step-admin-bare-require", resetOnce("requireAccountTwoStep"), { name: "Ann Admin", email: "ann@acme.test" });
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     const response = await quietly(() => requireFor(ann, tess.accountId, true, 1));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(ann.installed.calls.get("requireAccountTwoStep")).toBe(1);
     expect(await versionOf(ann.installed, tess.accountId)).toBe(2);
   });

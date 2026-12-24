@@ -359,7 +359,7 @@ function resetOnce(operation: string): Wrap {
 }
 
 describe("a bare reset (Constraints: never retried)", { timeout: 300_000 }, () => {
-  it("on cancelInvitation is not retried: one call, the error reaches the client, and the invitation was cancelled once", async () => {
+  it("on cancelInvitation is not retried: one call, the reply says it may have been saved, and the invitation was cancelled once", async () => {
     const ann = await gateAdministrator("link-cancel-bare", resetOnce("cancelInvitation"), { name: "Ann Admin", email: "ann@acme.test" });
     await invite(ann, "ivy@acme.test");
     const linkId = await invitationLinkId(ann, "ivy@acme.test");
@@ -372,7 +372,7 @@ describe("a bare reset (Constraints: never retried)", { timeout: 300_000 }, () =
       console.error = log;
     }
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(ann.installed.calls.get("cancelInvitation")).toBe(1);
     expect((await rows(ann.installed, `SELECT cancelled_at FROM ${INVITATIONS_TABLE}`))[0]!.cancelled_at).not.toBeNull();
   });

@@ -4,7 +4,7 @@ import { isRefusalCode, refusalBody, type CurrentItem } from "../../shared/refus
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
 import { AlarmSchedule } from "./alarmSchedule";
 import { applyConversions, CONVERSIONS, type Conversion, type ConversionResult } from "./conversions";
-import { decideRelease, formatRefusal, VERSION_STOP_REASON } from "./versionGuard";
+import { decideRelease, formatRefusal, versionStopReason } from "./versionGuard";
 
 // The shared base of the two Durable Object classes (AD-2, AD-20). It records the data-format
 // version when the object is first created, guards every call with the release and format
@@ -46,6 +46,8 @@ export const ALARM_RETRY_MS = 60_000;
 export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
   /** Changes every time the object starts; used to observe restarts. */
   readonly startId: string = crypto.randomUUID();
+  /** The release this object runs. A test gives a running object another one, as an update would find it. */
+  protected release: string = RELEASE;
   /** The operations other code may call on this object, by name. */
   readonly ops = new Map<string, ObjectOp>();
   /** Work run when the object's alarm fires, by schedule kind. */
@@ -165,16 +167,16 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
    */
   private async guardRelease(caller: string | null): Promise<Response | null> {
     const now = Date.now();
-    const decision = decideRelease({ own: RELEASE, caller, lastStopAt: this.readMeta().lastStopAt, now });
+    const decision = decideRelease({ own: this.release, caller, lastStopAt: this.readMeta().lastStopAt, now });
     if (decision === "accept") return null;
     if (decision === "refuse") {
-      this.log("version_refused", { ownRelease: RELEASE, callerRelease: caller });
+      this.log("version_refused", { ownRelease: this.release, callerRelease: caller });
       return refusalResponse("updating");
     }
     this.ctx.storage.sql.exec(`UPDATE ${META_TABLE} SET last_stop_at = ? WHERE id = 1`, now);
     await this.ctx.storage.sync();
-    this.log("version_stop", { ownRelease: RELEASE, callerRelease: caller });
-    this.ctx.abort(`${VERSION_STOP_REASON}: release ${RELEASE} called by ${caller}`);
+    this.log("version_stop", { ownRelease: this.release, callerRelease: caller });
+    this.ctx.abort(versionStopReason(this.release, caller));
     // ctx.abort() throws; this line is reached only where abort is not supported.
     return refusalResponse("updating");
   }

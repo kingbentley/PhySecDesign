@@ -82,7 +82,11 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const result = await handler(input.value, env, context);
   // Each cookie the handler set or cleared is its own Set-Cookie header (A-9, E-14).
   const cookies = result.cookies ?? [];
-  if (!result.ok) return refusalBodyResponse(result.body, {}, cookies);
+  if (!result.ok) {
+    // With the error's own text, as `request_failed` has it for an error that reaches the entry. The reply never has it.
+    if (result.body.error.code === "may_have_been_saved") console.error(JSON.stringify({ event: "change_unanswered", route: route.id, error: result.cause }));
+    return refusalBodyResponse(result.body, {}, cookies);
+  }
 
   const reply = route.reply.safeParse(result.value);
   if (!reply.success) {

@@ -874,20 +874,20 @@ describe("making a token", { timeout: 120_000 }, () => {
     expect(await lastUsed(), "revoking").toBeGreaterThan(earlier);
   });
 
-  it("An entry that cannot be written: internal_error, no token and no chosen project, the count left raised", async () => {
+  it("An entry that cannot be written: may_have_been_saved, no token and no chosen project, the count left raised", async () => {
     const { admin, sam, installed } = await people("rollback");
     const depot = await projectCreatedBy(admin, "Harbour depot");
     await insertMembership(installed, { projectId: depot, accountId: sam.accountId, role: "viewer" });
     await makesNothing(installed, () =>
       withAppendThrowing(installed, async () => {
-        expect(outcome(await create(sam, { projects: [depot] }))).toEqual(refusedAs("internal_error"));
+        expect(outcome(await create(sam, { projects: [depot] }))).toEqual(refusedAs("may_have_been_saved"));
         expect(installed.calls.get("createAccessToken"), "the writing step was reached, once").toBe(1);
       }),
     );
     expect(await counts(installed)).toEqual([1]);
   });
 
-  it("A hash that is already stored: internal_error, no token, chosen project or entry, the count left raised", async () => {
+  it("A hash that is already stored: may_have_been_saved, no token, chosen project or entry, the count left raised", async () => {
     // Sent by the route with the stored hash in the place of the new token's, so that the Worker's answer is seen.
     let storedHash: string | null = null;
     const { admin, sam, installed } = await people("same-hash", async (name, init, send) => {
@@ -899,7 +899,7 @@ describe("making a token", { timeout: 120_000 }, () => {
     const { token } = await createOk(admin);
     await makesNothing(installed, async () => {
       storedHash = await accessTokenHash(token);
-      expect(outcome(await logged([], () => create(sam, { projects: [depot] })))).toEqual(refusedAs("internal_error"));
+      expect(outcome(await logged([], () => create(sam, { projects: [depot] })))).toEqual(refusedAs("may_have_been_saved"));
     });
     expect(await counts(installed)).toEqual([1]);
   });
@@ -925,7 +925,7 @@ describe("making a token", { timeout: 120_000 }, () => {
       for (const { value } of spy.mock.results) if (value instanceof Uint8Array && value.byteLength === 32) random.push(toBase64Url(value));
       spy.mockRestore();
     });
-    expect(made.outcomes).toEqual([refusedAs("account_password_wrong"), OK, refusedAs("internal_error")]);
+    expect(made.outcomes).toEqual([refusedAs("account_password_wrong"), OK, refusedAs("may_have_been_saved")]);
     const hashes = hook.inputs.flatMap((input) => (JSON.parse(input) as { hash?: string } | null)?.hash ?? []);
     expect(hashes.length, "both hashes sent").toBe(2);
     expect(random.includes(made.token.slice(5)), "the random parts were kept").toBe(true);
@@ -1233,28 +1233,28 @@ describe("revoking a token", { timeout: 120_000 }, () => {
     expect((await rows(installed))[0]!.ended_at).toBeNull();
   });
 
-  it("An entry that cannot be written: internal_error, and the token stays as it was", async () => {
+  it("An entry that cannot be written: may_have_been_saved, and the token stays as it was", async () => {
     const { sam, installed } = await people("revoke-rollback");
     const { entry } = await createOk(sam);
     const before = await rows(installed);
     await withAppendThrowing(installed, async () => {
-      expect(outcome(await revoke(sam, entry.id))).toEqual(refusedAs("internal_error"));
+      expect(outcome(await revoke(sam, entry.id))).toEqual(refusedAs("may_have_been_saved"));
     });
     expect(await rows(installed)).toEqual(before);
   });
 });
 
 describe("a reset of the object during a call", { timeout: 60_000 }, () => {
-  it("Making a token is not sent again: one call, internal_error", async () => {
+  it("Making a token is not sent again: one call, may_have_been_saved", async () => {
     const { sam, installed } = await people("reset-create", resetOnce("createAccessToken"));
-    expect(outcome(await logged([], () => create(sam)))).toEqual(refusedAs("internal_error"));
+    expect(outcome(await logged([], () => create(sam)))).toEqual(refusedAs("may_have_been_saved"));
     expect(installed.calls.get("createAccessToken")).toBe(1);
   });
 
-  it("Revoking is not sent again: one call, internal_error", async () => {
+  it("Revoking is not sent again: one call, may_have_been_saved", async () => {
     const { sam, installed } = await people("reset-revoke", resetOnce("revokeAccessToken"));
     const id = await seedToken(sam);
-    expect(outcome(await logged([], () => revoke(sam, id)))).toEqual(refusedAs("internal_error"));
+    expect(outcome(await logged([], () => revoke(sam, id)))).toEqual(refusedAs("may_have_been_saved"));
     expect(installed.calls.get("revokeAccessToken")).toBe(1);
   });
 

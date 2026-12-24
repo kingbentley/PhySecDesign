@@ -25,7 +25,7 @@ type TestHandlers = {
 /** The gate's decision for the router's gate input; read-only, so retried once after a bare reset. */
 function admit(env: Env, context: RequestContext): Promise<ObjectCallResult<Admitted>> {
   const { namespace, id } = installation(env);
-  return callObject<Admitted>(namespace, id, "admit", { gate: context.gate }, { idempotent: true });
+  return callObject<Admitted>(namespace, id, "admit", { gate: context.gate });
 }
 
 function testHandlers(): TestHandlers {

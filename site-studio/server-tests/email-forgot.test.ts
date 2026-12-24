@@ -428,7 +428,7 @@ describe("when it is refused (criterion 13) and what it never touches", { timeou
     expect([group.version, group.working, group.lastFailure]).toEqual([3, true, null]);
   });
 
-  it("Not repeated: a bare reset after the request was stored reaches the client as an error, after one call, with one request counted and one row", async () => {
+  it("Not repeated: a bare reset after the request was stored is answered as a change that may have been saved, after one call, with one request counted and one row", async () => {
     let done = false;
     const resetOnce: Wrap = async (name, _init, send) => {
       const response = await send();
@@ -440,7 +440,7 @@ describe("when it is refused (criterion 13) and what it never touches", { timeou
     const world = await worldOf("forgot-bare-reset", "working", resetOnce);
     const typed = madeEmail("nobody", "elsewhere.test");
     const response = await forgot(world, typed, { address: "192.0.2.65" });
-    expect([response.status, (await refusalOf(response, [typed])).code]).toEqual([500, "internal_error"]);
+    expect([response.status, (await refusalOf(response, [typed])).code]).toEqual([500, "may_have_been_saved"]);
     expect([world.installed.calls.get("askPasswordReset"), (await requests(world)).length, (await waiting(world)).length]).toEqual([1, 1, 1]);
   });
 

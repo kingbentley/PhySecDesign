@@ -265,12 +265,12 @@ describe("the save", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("Rollback: a save whose entry cannot be written, the second of two included, answers internal_error and changes nothing", async () => {
+  it("Rollback: a save whose entry cannot be written, the second of two included, answers may_have_been_saved and changes nothing", async () => {
     const admin = await gateAdministrator("agent-access:rollback");
     const failsAt = async (failing: number, values: Values) => {
       const before = (await read(admin)).agentAccess;
       await writesNothing(admin.installed, async () => {
-        expect(await withAppendThrowing(admin.installed, failing, () => save(admin, values)), `entry ${failing}`).toEqual(refusedAs("internal_error"));
+        expect(await withAppendThrowing(admin.installed, failing, () => save(admin, values)), `entry ${failing}`).toEqual(refusedAs("may_have_been_saved"));
       });
       expect((await read(admin)).agentAccess).toEqual(before);
     };

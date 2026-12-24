@@ -27,6 +27,12 @@ export const REFUSALS = {
     status: 503,
     message: "An update was not completed: this data is from an earlier release and has not been converted yet.",
   },
+  // A change whose object stopped, or gave no answer, after it may have begun (story 12.1; AD-20). 500 and no wait, not
+  // the 503 of `updating`: a program that sends a 503 again by itself could make the change twice.
+  may_have_been_saved: {
+    status: 500,
+    message: "The server stopped before it could answer, so this may have been saved. Check before you try again.",
+  },
   internal_error: { status: 500, message: "Something went wrong on the server. Try again." },
   // Set-up (story 1.2).
   setup_closed: { status: 409, message: "Set-up is already complete: this installation has an administrator." },

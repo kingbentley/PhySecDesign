@@ -376,10 +376,10 @@ describe("the stored last failure, a save not repeated, and two at once", { time
     expect((await saveOk(admin, { version: 2, service: "off" })).email).toEqual({ ...OFF, version: 3 });
   });
 
-  it("Not repeated: a bare reset after the committed save reaches the client as an error, after one call, with one save stored", async () => {
+  it("Not repeated: a bare reset after the committed save is answered as a change that may have been saved, after one call, with one save stored", async () => {
     const admin = await gateAdministrator("email-settings:reset", resetOnce("settingsEmail"));
     const reply = await save(admin, { version: 1, service: "resend", sender: SENDER, key: madeKey() });
-    expect(refusal(reply)).toEqual(refusedAs("internal_error"));
+    expect(refusal(reply)).toEqual(refusedAs("may_have_been_saved"));
     expect(admin.installed.calls.get("settingsEmail")).toBe(1);
     const { email } = await read(admin);
     expect([email.version, email.service, email.sender]).toEqual([2, "resend", SENDER]);

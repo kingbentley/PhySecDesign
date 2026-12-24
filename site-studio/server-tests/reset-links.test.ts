@@ -599,23 +599,23 @@ async function quietly<T>(work: () => Promise<T>): Promise<T> {
 }
 
 describe("a bare reset (Constraints: never retried)", { timeout: 300_000 }, () => {
-  it("on issueResetLink is not retried: one call, the error reaches the client, and one link was issued", async () => {
+  it("on issueResetLink is not retried: one call, the reply says it may have been saved, and one link was issued", async () => {
     const ann = await gateAdministrator("reset-links-bare-issue", resetOnce("issueResetLink"), { name: "Ann Admin", email: "ann@acme.test" });
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     const response = await quietly(() => issue(ann, tess.accountId));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(ann.installed.calls.get("issueResetLink")).toBe(1);
     expect((await resetRows(ann.installed)).map((row) => row.cancelled_at)).toEqual([null]);
   });
 
-  it("on cancelResetLink is not retried: one call, the error reaches the client, and the link was cancelled once", async () => {
+  it("on cancelResetLink is not retried: one call, the reply says it may have been saved, and the link was cancelled once", async () => {
     const ann = await gateAdministrator("reset-links-bare-cancel", resetOnce("cancelResetLink"), { name: "Ann Admin", email: "ann@acme.test" });
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     const link = await issued(ann, tess.accountId);
     const response = await quietly(() => post(ann.installed.env, CANCEL_PATH, { accountId: ann.accountId, linkId: link.linkId }, { cookies: ann.cookies }));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(ann.installed.calls.get("cancelResetLink")).toBe(1);
     expect((await resetRows(ann.installed))[0]!.cancelled_at).not.toBeNull();
   });

@@ -13,7 +13,7 @@ import { installationFor, post, refusalOf, seedAccount, signedIn, signIn, type I
 // Retrying the invitation routes' object calls (story 1.2's D-2 as amended; story 1.4, spec 2).
 // The invitation read writes nothing, so after a bare reset (`durableObjectReset` without the
 // version-stop reason) it is sent once more. Creating and accepting an invitation write, so neither
-// is sent again and the error reaches the client.
+// is sent again and the reply says that it may have been saved.
 
 const ADMIN_EMAIL = "dana@acme.test";
 const ADMIN_PASSWORD = "correct horse battery staple";
@@ -76,24 +76,24 @@ describe("a bare reset", { timeout: 60_000 }, () => {
     expect(installed.calls.get("invitationInfo")).toBe(2);
   });
 
-  it("on createInvitation is not retried: one call, and the error reaches the client", async () => {
+  it("on createInvitation is not retried: one call, and the reply says it may have been saved", async () => {
     const { installed, accountId, cookies } = await adminFor("create", "createInvitation");
     const response = await quietly(() => post(installed.env, ROUTES.invite.path, { accountId, email: INVITEE, name: "Robin New", role: "standard" }, { cookies }));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [INVITEE])).code).toBe("internal_error");
+    expect((await refusalOf(response, [INVITEE])).code).toBe("may_have_been_saved");
     expect(installed.calls.get("createInvitation")).toBe(1);
     // The write had committed before the reset; it is not repeated.
     expect(await count(installed, INVITATIONS_TABLE)).toBe(1);
   });
 
-  it("on acceptInvitation is not retried: one call, the error reaches the client and no cookie is set", async () => {
+  it("on acceptInvitation is not retried: one call, the reply says it may have been saved and no cookie is set", async () => {
     const { installed, accountId, cookies } = await adminFor("accept", "acceptInvitation");
     const secret = await invite(installed, cookies, accountId);
     const response = await quietly(() =>
       post(installed.env, ROUTES.acceptInvite.path, { secret, name: "Robin New", password: NEW_PASSWORD }),
     );
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [secret, NEW_PASSWORD])).code).toBe("internal_error");
+    expect((await refusalOf(response, [secret, NEW_PASSWORD])).code).toBe("may_have_been_saved");
     expect(response.headers.getSetCookie()).toEqual([]);
     expect(installed.calls.get("acceptInvitation")).toBe(1);
     expect(installed.calls.get("invitationInfo")).toBe(1);
