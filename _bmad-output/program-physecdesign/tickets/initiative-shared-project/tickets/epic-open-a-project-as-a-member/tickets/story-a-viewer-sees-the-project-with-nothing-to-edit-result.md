@@ -42,7 +42,7 @@ Commands, run in `site-studio/` on `6a683fd`, before the separate review's fixes
 
 `view-only` takes about five minutes in each browser.
 
-NOT VERIFIED: the rest of the browser suite (it runs in CI), the style capture among it; the server tests but for the files above; the real Google Maps script; a real phone; a screen reader; Docker and a deployed installation.
+NOT VERIFIED: the rest of the browser suite (it runs in CI); the style capture (a manual tool that CI never runs); the server tests but for the files above; the real Google Maps script; a real phone; a screen reader; Docker and a deployed installation.
 
 ### Tests shown able to fail
 

@@ -42,7 +42,7 @@ What went well: each separate review, made after the builder's own, found real f
 
 ## Verdict
 
-**Accepted with open items.** Every requirement and every line of "Done when" has evidence in a result file, on local servers. Open until the pull request: the whole browser suite, the self-hosted smoke run in Docker and the style capture, which run in CI. Not verified anywhere: a deployed Cloudflare installation, a real phone, a screen reader and the real Google Maps script.
+**Accepted with open items.** Every requirement and every line of "Done when" has evidence in a result file, on local servers. Open until the pull request: the whole browser suite and the self-hosted smoke run in Docker, which run in CI. Not verified anywhere: the style capture past state 21 (a manual tool that never runs in CI; `deferred-work.md`), a deployed Cloudflare installation, a real phone, a screen reader and the real Google Maps script.
 
 ## Assumptions
 
