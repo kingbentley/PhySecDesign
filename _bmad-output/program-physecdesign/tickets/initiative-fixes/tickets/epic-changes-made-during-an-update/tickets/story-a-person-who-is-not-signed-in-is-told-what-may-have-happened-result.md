@@ -1,7 +1,7 @@
 ---
 title: "A person who is not signed in is told what may have happened"
 ticket: 2
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -102,3 +102,15 @@ No finding was rejected. The fixes were not reviewed again.
 - Sign-in and set-up still say "The server could not be reached" after no answer, and set-up says "could not be completed" after a fault, though the change may have been made. Trying again is safe on both. Left as the ticket's "Must not change" asks.
 - After no answer, the reset and recovery pages say to try signing in but give the link only after a second sending.
 - "Sign out everywhere else" and the name change in My account still show the general text for the new reply: story 3.
+
+## Verdicts on the leftover notes (orchestrator, 2026-12-24)
+
+The orchestrator read the whole source diff and found no fault. Rulings below are Claude's.
+
+| Note | Verdict |
+| --- | --- |
+| A used link opened in a new page says "no longer works" | Accepted: it is true, and its words say that the link may have been used. Recorded in `accepted-limits.md`, story 1.4 row 3 |
+| The invitation's Sign in link when someone else is signed in and nothing was saved | Accepted: the page names who is signed in, and nothing is changed |
+| Sign-in and set-up after no answer, and set-up after a fault | Accepted: sending again is safe, and set-up then says that it is already complete |
+| The reset and recovery pages give the link only on the second sending | Accepted: the words already say to sign in |
+| "Sign out everywhere else" and the name change | Story 3 of this epic |
