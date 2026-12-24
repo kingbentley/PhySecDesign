@@ -40,6 +40,8 @@ export const INVITATION_MESSAGES = {
   busy: 'Site Survey Design is busy. Try again in a moment.',
   updating: 'Site Survey Design is updating. Try again in a moment.',
   inviteOther: 'The invitation could not be created. Try again.',
+  // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
+  mayBeInvited: 'The invitation may have been made, but its link cannot be shown. Make a new one.',
   invalidInput: 'Some of the details were not accepted. Check each field and try again.',
   acceptFailed:
     'Your password may not have been set. Try again; if the link then no longer works, try signing in with your email and this password.',
@@ -122,7 +124,8 @@ const isProjectsField = (field) => field === 'projects' || (typeof field === 'st
  * `message` is the refusal's own, shown when that read cannot be checked), `{ kind: 'adminOnly',
  * message }` (`administrator_only`: "Not saved: access changed." is shown, then the session is read,
  * D-17), `{ kind: 'accountChanged', message }` (`account_changed`: shown, then the session is read,
- * D-18) or `{ kind: 'refused', message }` (shown above the panel's button). Every refusal keeps what
+ * D-18), `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: shown there too, and Users is
+ * read again) or `{ kind: 'refused', message }` (shown above the panel's button). Every refusal keeps what
  * was entered (D-18).
  */
 export function inviteOutcome(status, body) {
@@ -163,6 +166,8 @@ export function inviteOutcome(status, body) {
       return { kind: 'accountChanged', message: `Not saved: ${REFUSALS.account_changed.message}` };
     case 'updating':
       return { kind: 'refused', message: INVITATION_MESSAGES.updating };
+    case 'may_have_been_saved':
+      return { kind: 'noAnswer', message: INVITATION_MESSAGES.mayBeInvited };
     default:
       // A refusal that names no field shows its server message; anything else is a failure.
       if (typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code)) {

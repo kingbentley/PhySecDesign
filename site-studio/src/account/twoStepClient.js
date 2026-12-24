@@ -42,6 +42,9 @@ export const TWO_STEP_MESSAGES = {
   copyKeyFailed: 'The key could not be copied. Select it and copy it.',
   passwordField: `Enter your password, of at most ${SIGNIN_PASSWORD_MAX_UNITS} characters.`,
   codeField: 'Enter the 6 digits from your authenticator app.',
+  // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
+  mayBeOn: 'Two-step verification may be on, but its recovery codes cannot be shown. Sign in with your authenticator app, then make new codes in My account.',
+  mayHaveFreshCodes: 'New recovery codes may have been made, but they cannot be shown. The old ones may no longer work. Make new ones.',
 };
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -155,7 +158,8 @@ function isCodeSet(codes) {
 /**
  * Maps a refusal of one of the account actions to what the page shows. Returns one of
  * `{ kind: 'signedOut', message }` (as `stateOutcome`), `{ kind: 'field', field }` (`password` or `code`),
- * `{ kind: 'expired', message }` (`two_step_setup_expired`: back to the start) or
+ * `{ kind: 'expired', message }` (`two_step_setup_expired`: back to the start),
+ * `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: the change may have been made) or
  * `{ kind: 'refused', message }` (shown in the alert).
  * @param {number} status
  * @param {unknown} body
@@ -183,6 +187,8 @@ export function refusalOutcome(status, body, retryAfter = null) {
       return { kind: 'refused', message: SIGN_IN_MESSAGES.busy };
     case 'updating':
       return { kind: 'refused', message: SIGN_IN_MESSAGES.updating };
+    case 'may_have_been_saved':
+      return { kind: 'noAnswer', message: REFUSALS.may_have_been_saved.message };
     default:
       if (typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code)) {
         return { kind: 'refused', message: REFUSALS[error.code].message };
@@ -290,12 +296,15 @@ export function startTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIME
  * times out, is a success without the codes, is `internal_error`, or is a 5xx with no known refusal
  * code carries `noAnswer: true` besides its kind and message: the confirm may have been done, and a
  * set-up that was owed gives the session a new cookie (story 1.16, D-19), so the page reads the
- * session once more. A known refusal (any status, a busy or updating reply too) does not carry it.
+ * session once more. So does `may_have_been_saved` (story 12.1), whose kind is `noAnswer` and whose
+ * message says that the codes cannot be shown. Any other known refusal (any status, a busy or updating
+ * reply too) does not carry it.
  */
 export async function confirmTwoStep(input, fetcher = fetch, { timeoutMs = CONFIRM_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, CONFIRM_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
   if (reply === NO_ANSWER) return { ...NO_ANSWER_OUTCOME, noAnswer: true };
   const outcome = codesOutcome(reply.status, reply.body, reply.retryAfter);
+  if (outcome.kind === 'noAnswer') return { ...outcome, message: TWO_STEP_MESSAGES.mayBeOn, noAnswer: true };
   if (reply.status >= 200 && reply.status < 300 && outcome.kind !== 'codes') return { ...outcome, noAnswer: true };
   const { code } = refusalOf(reply.body);
   const known = typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
@@ -308,7 +317,8 @@ export function turnOffTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TI
   return post(fetcher, TURN_OFF_URL, input, timeoutMs, loadHeaders, turnOffOutcome);
 }
 
-/** Makes fresh recovery codes with `{ password, code }`; resolves as `codesOutcome` does. */
-export function freshRecoveryCodes(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  return post(fetcher, RECOVERY_CODES_URL, input, timeoutMs, loadHeaders, codesOutcome);
+/** Makes fresh recovery codes with `{ password, code }`; resolves as `codesOutcome` does, `noAnswer` with its own message. */
+export async function freshRecoveryCodes(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  const outcome = await post(fetcher, RECOVERY_CODES_URL, input, timeoutMs, loadHeaders, codesOutcome);
+  return outcome.kind === 'noAnswer' ? { ...outcome, message: TWO_STEP_MESSAGES.mayHaveFreshCodes } : outcome;
 }

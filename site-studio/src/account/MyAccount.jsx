@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Warning, X } from '@phosphor-icons/react';
+import { REFUSALS } from '../../shared/refusal.ts';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
 import { PanelDialog } from '../ui/PanelDialog.jsx';
@@ -107,8 +108,11 @@ function UnsavedShape() {
  * change of the field, `saved(sent)` when a name was saved, `discarded()` on "Discard change", and
  * `shown(true|false)` while this section is mounted. So closing My account keeps it, and a sign-out
  * that removes it resets the field to the saved name. Without `pendingInput` it is kept here only.
+ *
+ * Story 12.1: after `may_have_been_saved`, `onUnsettled()` reads the account again and resolves to it, or null. A name
+ * found saved is no longer unsaved; until a read has answered, the field does not say that it is not saved.
  */
-function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAccount, onBusy, pendingInput }) {
+function ProfileSection({ account, headingRef, onSaved, onUnsettled, onSessionLost, onWrongAccount, onBusy, pendingInput }) {
   const headingId = useId();
   const fieldId = useId();
   const fieldRef = useRef(null);
@@ -140,7 +144,16 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
   const [alert, setAlert] = useState(QUIET);
   const [status, setStatus] = useState(QUIET);
   const [sending, setSending] = useState(false);
+  const [unsettled, setUnsettled] = useState(false);
   const inFlight = useRef(false);
+  // A later read, also after My account was closed and opened again, may be the first to find the held name saved.
+  useEffect(() => {
+    if (saving.current || held === null || held !== account.name) return;
+    settle(held);
+    setUnsettled(false);
+    onWrongAccount();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when an account is shown, never as the person types
+  }, [account]);
 
   async function submit(event) {
     event.preventDefault();
@@ -154,12 +167,19 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
     onBusy(true);
     setAlert(QUIET);
     setStatus(QUIET);
+    setUnsettled(false);
     let result;
     let lost = null;
+    let found = null;
     try {
       result = await saveName({ accountId: account.accountId, name });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
       if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
+      if (result.kind === 'noAnswer') {
+        setUnsettled(true);
+        setAlert({ message: result.message, at: Date.now() });
+        found = await onUnsettled();
+      }
     } finally {
       inFlight.current = false;
       saving.current = false;
@@ -173,6 +193,17 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
       if (result.name !== name) settle(result.name);
       setStatus({ message: ACCOUNT_MESSAGES.nameSaved, at: Date.now() });
       onSaved(result.name);
+      return;
+    }
+    if (result.kind === 'noAnswer') {
+      if (!found) return;
+      setUnsettled(false);
+      // Found saved, as the server trims it: the menu shows it too.
+      if (found.name === name.trim()) {
+        settle(name);
+        onWrongAccount();
+      }
+      settle(found.name);
       return;
     }
     // Not saved: an edit typed back to the saved name while the request was pending is nothing unsaved.
@@ -209,13 +240,13 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
           <label htmlFor={fieldId}>Name</label>
           <input
             id={fieldId} ref={fieldRef} className="ui-field-control" type="text" autoComplete="name" value={name}
-            onChange={(event) => { setName(event.target.value); setError(''); setStatus(QUIET); }}
+            onChange={(event) => { setName(event.target.value); setError(''); setStatus(QUIET); if (!inFlight.current) setUnsettled(false); }}
             aria-invalid={error ? true : undefined}
-            aria-describedby={[error ? errorId : null, held !== null ? unsavedId : null, hintId].filter(Boolean).join(' ')}
+            aria-describedby={[error ? errorId : null, held !== null && !unsettled ? unsavedId : null, hintId].filter(Boolean).join(' ')}
           />
           {held !== null && (
             <div className="account-unsaved-row">
-              <p id={unsavedId} className="account-unsaved" data-testid="account-name-unsaved"><UnsavedShape/>{NOT_SAVED}</p>
+              {!unsettled && <p id={unsavedId} className="account-unsaved" data-testid="account-name-unsaved"><UnsavedShape/>{NOT_SAVED}</p>}
               <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={discard}>Discard change</button>
             </div>
           )}
@@ -551,7 +582,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
 }
 
 /** "Turn off two-step verification": the password (CAP-7). */
-function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
+function TurnOffForm({ email, onOff, onUnsettled, onCancel, onSessionLost, onBusy }) {
   const passwordRef = useFocusOnMount();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -584,6 +615,8 @@ function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
       onBusy(false);
     }
     if (result.kind === 'off') return onOff();
+    // It may be off (story 12.1): the overview shows what the server holds.
+    if (result.kind === 'noAnswer') return onUnsettled(result.message);
     if (result.kind === 'signedOut') {
       if (lost) setAlert({ message: lost, at: Date.now() });
       return;
@@ -824,6 +857,8 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       wrongAccount();
     }
     if (ok && accountMine === accountGeneration.current) ok = showAccount(read.account);
+    // Found off after all: nothing to sign in with, and no codes to make (story 12.1).
+    if (ok && !state.state.enabled) setNotice((shown) => (shown === TWO_STEP_MESSAGES.mayBeOn ? REFUSALS.may_have_been_saved.message : shown));
     if (ok) setData({ state: state.state, installationName: session.installationName, administrator: session.role === 'administrator' });
     if (kept) return ok;
     // A failure keeps the account as last read (D-18: the failure text names My account).
@@ -832,18 +867,18 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     return ok;
   }, [showAccount, sessionLost, wrongAccount]);
 
-  /** Reads the account again after a change of Profile, Password or the sessions; a failure leaves it as last read. */
+  /** Reads the account again after a change of Profile, Password or the sessions, and resolves to it; a failure leaves it as last read and gives null. */
   const refreshAccount = useCallback(async () => {
     const mine = ++accountGeneration.current;
     const rotationsAtStart = rotations.current;
     const read = await readAccount();
-    if (!live.current || mine !== accountGeneration.current) return;
+    if (!live.current || mine !== accountGeneration.current) return null;
     if (read.kind === 'signedOut') {
       // E1's read; the change's own line stays, so no line of E1 is added to it.
       if (rotationsAtStart === rotations.current) sessionLost();
-      return;
+      return null;
     }
-    if (read.kind === 'account') showAccount(read.account);
+    return read.kind === 'account' && showAccount(read.account) ? read.account : null;
   }, [showAccount, sessionLost]);
 
   // After a change, what its successful reply proves is shown whether or not the read after it
@@ -935,7 +970,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
 
   let body = null;
   if (view === 'failed') {
-    body = failure;
+    body = <>{notice && <p className="two-step-notice" role="status">{notice}</p>}{failure}</>;
   } else if (view === 'overview' && data) {
     body = (
       <Overview
@@ -948,6 +983,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       <TwoStepSetup
         email={data.state.email} headingLevel={4} doneLabel="I have saved my codes"
         onDone={() => backToOverview()} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}
+        onMayBeOn={(message) => { backToOverview(message); return null; }}
         runConfirm={runConfirm}
       />
     );
@@ -961,7 +997,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       />
     );
   } else if (view === 'off' && data) {
-    body = <TurnOffForm email={data.state.email} onOff={() => backToOverview(TWO_STEP_MESSAGES.turnedOff)} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
+    body = <TurnOffForm email={data.state.email} onOff={() => backToOverview(TWO_STEP_MESSAGES.turnedOff)} onUnsettled={backToOverview} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
   }
 
   let content;
@@ -971,7 +1007,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   } else {
     content = (
       <>
-        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onSessionLost={sessionLost} onWrongAccount={wrongAccount} onBusy={onBusy} pendingInput={pendingInput}/>
+        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onUnsettled={refreshAccount} onSessionLost={sessionLost} onWrongAccount={wrongAccount} onBusy={onBusy} pendingInput={pendingInput}/>
         <PasswordSection
           account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSessionLost={sessionLost} onWrongAccount={wrongAccount}
           onSessionChanging={sessionChanging} onBusy={onBusy}

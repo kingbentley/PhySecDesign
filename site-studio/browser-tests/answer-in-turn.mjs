@@ -38,3 +38,22 @@ export async function expectNoneSentByItself(page, sent, count) {
   await page.waitForTimeout(500);
   expect(sent.count(), "no request the person did not ask for").toBe(count);
 }
+
+/**
+ * An answer for `answerInTurn`: the server really makes the change, and the page is told that it may have been saved, as
+ * when the store stops between the two. The cookies the lost reply would have set do not reach the browser, unless
+ * `cookies` keeps them.
+ */
+export function madeButNotKnown({ cookies = false } = {}) {
+  return async (route) => {
+    const context = route.request().frame().page().context();
+    const before = await context.cookies();
+    const made = await route.fetch();
+    expect(made.status(), "the server made the change").toBe(200);
+    if (!cookies) {
+      await context.clearCookies();
+      await context.addCookies(before);
+    }
+    await route.fulfill(refusalFor("may_have_been_saved"));
+  };
+}

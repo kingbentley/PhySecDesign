@@ -234,7 +234,7 @@ function strongerSource(a, b) {
  * sign-in) and putting focus back on the element that had it before the dialog opened, when it
  * closes.
  */
-function SessionEndedDialog({ installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+function SessionEndedDialog({ notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -303,6 +303,7 @@ function SessionEndedDialog({ installationName, passwordResetByEmail, checkFaile
     >
       <h2 id="session-ended-heading" ref={heading} tabIndex={-1} className="ui-focus-target">{SESSION_ENDED_HEADING}</h2>
       <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
+      {notice && <p className="ui-notice signin-status">{notice}</p>}
       {body}
     </ModalDialog>
   );
@@ -500,18 +501,20 @@ function noticeDate(at) {
  * criterion 6): who reset the password and when, with Dismiss. A status region that is always there,
  * so the text is announced when it arrives, and that takes no focus. `notice` is `{ by, at }` or null.
  * Dismiss moves focus to the account menu's button, which stays, as the pending-input notice does.
+ * `line`, when given, is shown in its place, the notice waiting behind it: two-step verification that may be on
+ * (story 12.1, `setupNotice`).
  */
-function ResetNotice({ notice, onDismiss }) {
+function ResetNotice({ notice, line, onDismiss }) {
   function dismiss() {
     onDismiss();
     document.querySelector(".account-trigger")?.focus();
   }
   return (
     <div role="status" className="reset-notice-region">
-      {notice && (
-        <div className="reset-notice" data-testid="reset-notice">
+      {(line || notice) && (
+        <div className="reset-notice" data-testid={line ? "may-be-on-notice" : "reset-notice"}>
           <p className="reset-notice-text">
-            {`Your password was reset by ${notice.by} on ${noticeDate(notice.at)}. If you did not ask for this, tell an administrator.`}
+            {line ?? `Your password was reset by ${notice.by} on ${noticeDate(notice.at)}. If you did not ask for this, tell an administrator.`}
           </p>
           <button type="button" className="ui-button ui-button-secondary ui-button-compact reset-notice-dismiss" onClick={dismiss}>Dismiss</button>
         </div>
@@ -567,6 +570,10 @@ function Start() {
   // offer): the account's identifier, from "Set up two-step verification" to the codes' closing
   // button, or null. Held, the set-up-only dialog is not drawn and the offer stays.
   const [offerSetupHeld, setOfferSetupHeld] = useState(null);
+  // Story 12.1 (E01-REQ-13): the line of a set-up in one of the two-step dialogs that may have been done, or null. What
+  // is read after it closes that dialog, or finds the session ended (its new cookie went with the reply), so the page
+  // says it: in the session-ended dialog, then in the notice's place until Dismiss. Gone with the account.
+  const [setupNotice, setSetupNotice] = useState(null);
   // Story 1.16, spec 4 (rulings 2 and 3 of 2026-12-16): the set-up's confirm in flight. One that
   // completes owed set-up gives the session a new cookie, so a session read that crossed it is never
   // applied (`crossed`), and the reads that follow a refusal wait for it (`readConfirmed`).
@@ -742,6 +749,7 @@ function Start() {
     else if (next.kind === "signedIn") keepSignInInfoFor(next.accountId);
     // The held recovery codes go with the signed-in page they were shown on.
     if (next.kind !== "signedIn") { setSetupHeld(null); setOfferSetupHeld(null); }
+    if (next.kind !== "signedIn" && next.kind !== "ended") setSetupNotice(null);
     // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
@@ -1284,6 +1292,7 @@ function Start() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
   }, [signedInAgain]);
   const dismissResetNotice = useCallback(() => setResetNotice(null), []);
+  const dismissSetupNotice = useCallback(() => setSetupNotice(null), []);
   // The projects list's first read has used the landing mark: it is dropped from the session, so the
   // list mounted again later in this page (after a reviewer link and Back) is not a landing.
   const landingUsed = useCallback(() => {
@@ -1375,9 +1384,29 @@ function Start() {
         discardedCheck.current = source;
       }
     }
-    if (result?.kind === "codes") postSessionChange("session-changed");
+    if (result?.kind === "codes") {
+      setSetupNotice(null);
+      postSessionChange("session-changed");
+    }
     return result;
   }, [sessionChanging]);
+  // The confirm of the set-up-only dialog or of the offer answered `may_have_been_saved` (`setupNotice`): the session
+  // and the two-step state are read, and the line the dialog shows is resolved, or null when it closes. Found off, the
+  // line does not hold; not read, it stays, here and for when the dialog closes later.
+  const setupMayBeOn = useCallback(async (line) => {
+    setSetupNotice(line);
+    await sessionLost(line);
+    if (sessionNow.current?.kind !== "signedIn") return null;
+    const read = await import("./account/twoStepClient.js").then(({ readTwoStepState }) => readTwoStepState()).catch(() => null);
+    if (read?.kind !== "state") return line;
+    if (!read.state.enabled) {
+      setSetupNotice(null);
+      return REFUSALS.may_have_been_saved.message;
+    }
+    setOfferSetupHeld(null);
+    setTwoStepOffer(null);
+    return sessionNow.current?.twoStepSetupRequired === true ? line : null;
+  }, [sessionLost]);
   const offerWanted = twoStepOffer === "wanted";
 
   // A request refused `two_step_setup_required` (`twoStepRequired.js`): one session read, shared by
@@ -1733,6 +1762,7 @@ function Start() {
       onSessionRotated={sessionRotated}
       runSetupConfirm={runSetupConfirm}
       ended={{
+        notice: setupNotice,
         checkFailed: endedCheckFailed,
         onRecheck: signedInAgain,
         onSignedIn: signedInAgainFromDialog,
@@ -1759,7 +1789,7 @@ function Start() {
     {setupShown && (
       <QuietBoundary>
         <TwoStepRequiredDialog
-          key={session.accountId} onCheck={setupCheck} onHold={holdSetup} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
+          key={session.accountId} onCheck={setupCheck} onHold={holdSetup} onMayBeOn={setupMayBeOn} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
           runSetupConfirm={runSetupConfirm}
           onSignedOut={signedOut} pendingSignOut={signOutPending.current} closingDone={closingToPage}
         />
@@ -1769,14 +1799,18 @@ function Start() {
     {offerShown && (
       <QuietBoundary onFailed={continueFromOffer}>
         <TwoStepOfferDialog
-          state={twoStepOffer} onContinue={continueFromOffer} onDone={doneFromOffer} onHold={holdOfferSetup}
+          state={twoStepOffer} onContinue={continueFromOffer} onDone={doneFromOffer} onHold={holdOfferSetup} onMayBeOn={setupMayBeOn}
           onSessionLost={sessionLost} runSetupConfirm={runSetupConfirm} closingDone={closingToPage}
         />
       </QuietBoundary>
     )}
     {/* After the page, so its Dismiss comes after the page's own controls in focus order. Spec 7
         (D-6): only once neither the offer nor the set-up-only dialog is due. */}
-    <ResetNotice notice={session.kind === "signedIn" && !setupShown && twoStepOffer === null ? resetNotice : null} onDismiss={dismissResetNotice}/>
+    <ResetNotice
+      notice={session.kind === "signedIn" && !setupShown && twoStepOffer === null ? resetNotice : null}
+      line={session.kind === "signedIn" && !setupShown && twoStepOffer === null ? setupNotice : null}
+      onDismiss={setupNotice ? dismissSetupNotice : dismissResetNotice}
+    />
     </>
   );
 }

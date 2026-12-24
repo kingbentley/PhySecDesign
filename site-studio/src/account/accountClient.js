@@ -182,7 +182,8 @@ function signedOutOutcome(code) {
  * Maps a refusal of one of the account changes. Returns one of `{ kind: 'signedOut', message }`,
  * `{ kind: 'accountChanged', message }` (D-8: shown by the form), `{ kind: 'field', field, message? }`
  * (`account_password_wrong` by Current password with its message; `invalid_input` naming a field,
- * which the page words) or `{ kind: 'refused', message }`.
+ * which the page words), `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: the page
+ * reads the account again) or `{ kind: 'refused', message }`.
  * @param {number} status
  * @param {unknown} body
  * @param {string | null} [retryAfter]
@@ -211,6 +212,8 @@ export function changeRefusal(status, body, retryAfter = null) {
       return { kind: 'refused', message: SIGN_IN_MESSAGES.busy };
     case 'updating':
       return { kind: 'refused', message: SIGN_IN_MESSAGES.updating };
+    case 'may_have_been_saved':
+      return { kind: 'noAnswer', message: REFUSALS.may_have_been_saved.message };
     default:
       if (typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code)) {
         return { kind: 'refused', message: REFUSALS[error.code].message };

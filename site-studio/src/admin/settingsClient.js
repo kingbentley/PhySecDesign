@@ -401,6 +401,8 @@ const loadSettingsRules = () => import('../../shared/settings.ts');
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const errorOf = (body) => (isObject(body?.error) ? body.error : {});
 const isKnownCode = (code) => typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
+/** Whether a refusal's code leaves open what the server did. */
+const saysNothing = (code) => !isKnownCode(code) || code === 'internal_error' || code === 'may_have_been_saved';
 /** A known refusal's message: the reply's own, else the code's. */
 const refusalMessage = (error) => (typeof error.message === 'string' && error.message.length > 0 ? error.message : REFUSALS[error.code].message);
 
@@ -442,7 +444,7 @@ export function readOutcome(status, body, schema) {
  *   of the group); for the Email group, either deployment key refusal reads the group's own line, for the
  *   `service` saved to, in place of the refusal's text, which speaks of two-step verification (story 1.17's
  *   wording.md);
- * - `{ kind: 'noAnswer' }`: a refusal with no known code, `internal_error` (the router answers it
+ * - `{ kind: 'noAnswer' }`: `may_have_been_saved` (story 12.1), a refusal with no known code, `internal_error` (the router answers it
  *   when a committed save's reply fails its schema, as `projectsClient.js` reads it; Kevin,
  *   2026-12-11), or a success that is not the declared reply: it is not known whether the save was
  *   made (D-12, wording.md).
@@ -456,7 +458,7 @@ export function saveOutcome(group, status, body, schema, { service } = {}) {
   }
   const error = errorOf(body);
   const { code } = error;
-  if (!isKnownCode(code) || code === 'internal_error') return { kind: 'noAnswer' };
+  if (saysNothing(code)) return { kind: 'noAnswer' };
   switch (code) {
     case 'settings_changed':
       return { kind: 'stale' };
@@ -489,7 +491,7 @@ export function saveOutcome(group, status, body, schema, { service } = {}) {
  *   as a save's, with "Not sent: ";
  * - `{ kind: 'refused', message }`: "Not sent: " and any other known refusal's text (`email_off`,
  *   `email_limit`, `updating`, `invalid_input`);
- * - `{ kind: 'noAnswer' }`: a refusal with no known code, `internal_error` (on this route a connection lost
+ * - `{ kind: 'noAnswer' }`: `may_have_been_saved` (story 12.1), a refusal with no known code, `internal_error` (on this route a connection lost
  *   to the object ends there: build 2's note), or a success that is not the declared reply. The message
  *   may have gone.
  */
@@ -502,7 +504,7 @@ export function emailTestOutcome(status, body, schema, { service } = {}) {
   }
   const error = errorOf(body);
   const { code } = error;
-  if (!isKnownCode(code) || code === 'internal_error') return { kind: 'noAnswer' };
+  if (saysNothing(code)) return { kind: 'noAnswer' };
   if (code === 'settings_changed') return { kind: 'stale' };
   if (DEPLOYMENT_KEY_CODES.has(code)) return { kind: 'keyRefused', message: notSent(deploymentKeyLine(service)) };
   if (code === 'not_signed_in' || code === 'access_changed') return { kind: 'signedOut', message: refusalMessage(error) };

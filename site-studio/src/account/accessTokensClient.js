@@ -103,12 +103,12 @@ export function tokensOutcome(status, body, accountId) {
 }
 
 /**
- * Whether a reply that is not a success says nothing of what the server did: one that is no refusal, a failure of the
- * server (`internal_error`), or a 5xx with a code this page does not know.
+ * Whether a reply that is not a success leaves open what the server did: one that is no refusal, a failure of the
+ * server (`internal_error`), `may_have_been_saved` (story 12.1), or a 5xx with a code this page does not know.
  */
 function saysNothing(status, body) {
   const code = codeOf(body);
-  return code === null || code === 'internal_error' || (status >= 500 && !Object.hasOwn(REFUSALS, code));
+  return code === null || code === 'internal_error' || code === 'may_have_been_saved' || (status >= 500 && !Object.hasOwn(REFUSALS, code));
 }
 
 // The Create panel's field for a field the server names; `projects` may name one of its items.

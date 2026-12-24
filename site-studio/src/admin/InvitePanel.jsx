@@ -179,8 +179,9 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // account at once; the panel stays with what was entered. The read is the page's, so it runs even
     // when the panel has closed meanwhile (pull request 20, review round 1, finding 1).
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') onAccountChanged?.();
-    // A new invitation: the page reads Users again, whether or not the panel is still open (D-8).
-    if (result.kind === 'invited') onCreated?.();
+    // A new invitation, or one that may have been made (story 12.1): the page reads Users again, whether or not the
+    // panel is still open (D-8).
+    if (result.kind === 'invited' || result.kind === 'noAnswer') onCreated?.();
     // Otherwise a reply arriving after the panel closed is ignored (story 1.9's D-10, review finding
     // E13). An invitation the server made is then live without its link being shown (the ruled limit
     // of E13).
@@ -375,7 +376,7 @@ function InviteResult({ result, accountId, onAnother, onSessionLost, onAccountCh
  * takes an invite refused as not signed in: it reads the session first and resolves to the line the
  * form shows, or null (story 1.6, spec 7a2, E1). `onAccountChanged` reads the session after an
  * invite refused `administrator_only` or `account_changed`, whether or not the panel is still open.
- * `onInviteCreated` is told of each invitation made (Users is read again, D-8). `accountId` is the
+ * `onInviteCreated` is told of each invitation made, or that may have been (Users is read again, D-8). `accountId` is the
  * account the page shows, sent with each invite (story 1.10, D-6). `administrator` is the role as the
  * session now shows it: when it drops, a panel showing a just-made link closes, as the demotion
  * cancelled that invitation (story 1.9's D-8 as extended; D-17 (a)), while a panel with unsaved

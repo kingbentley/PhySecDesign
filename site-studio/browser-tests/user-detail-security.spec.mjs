@@ -51,7 +51,7 @@ const REQUIRE_DETAIL = "If they have not set it up, they must do so before anyth
 const REQUIRED_CHIP = "Required but not set up";
 /** The header chip's visually hidden prefix: the section heading's own text. */
 const HEADER_PREFIX = { prefix: "Two-step verification: " };
-const NO_ANSWER = "Not saved: there was no answer from the server. Read this person again before trying once more.";
+const NO_ANSWER = "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.";
 const READ_FIRST = "Not saved: this person was read again first. Check what is shown, then try once more.";
 const RENAME_PATH = "/api/v1/accounts/name";
 
