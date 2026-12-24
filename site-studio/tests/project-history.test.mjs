@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createBlankPlan, createDemoProject, createProjectRevision, exportPortableProject, normalizeProject } from '../src/projectModel.js';
 import { createProjectPersistence } from '../src/projectStorage.js';
-import { createProjectHistory, projectHistoryReducer as reduce, UNDO_LIMIT } from '../src/projectHistory.js';
+import { admitsAction, createProjectHistory, projectHistoryReducer as reduce, UNDO_LIMIT } from '../src/projectHistory.js';
 import { compareFloorDevices, comparisonFloors, comparisonFrame } from '../src/revisionComparison.js';
 
 const edit = (history, update, group = null, time = 0) => reduce(history, { type: 'edit', update, group, time });
@@ -122,4 +123,12 @@ test('layout comparison identifies changed, removed and added devices and works 
   assert.ok(frame.project(after.floors[0].devices[0]).x > frame.project(first).x);
   assert.ok(frame.viewBox.split(' ').every(part => Number.isFinite(Number(part))));
   assert.ok(comparisonFrame(undefined, floor).marker > 0);
+});
+
+test('a person who may only view admits a floor chosen and what the server holds, and no action that changes the design', () => {
+  const source = readFileSync(new URL('../src/projectHistory.js', import.meta.url), 'utf8');
+  const types = [...source.matchAll(/case '([\w-]+)':/g)].map(([, type]) => type);
+  assert.ok(types.includes('edit') && types.includes('undo') && types.includes('saved'), 'the reducer\'s actions were found');
+  assert.deepEqual(types.filter(type => admitsAction({ type }, false)).sort(), ['navigate', 'saved']);
+  assert.deepEqual(types.filter(type => !admitsAction({ type }, true)), []);
 });

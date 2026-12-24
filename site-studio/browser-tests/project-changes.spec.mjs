@@ -210,7 +210,9 @@ test("Refused by the server: a stale rename, a name taken meanwhile, access remo
   }
   await field(page).fill("Level 3");
   await field(page).press("Enter");
-  await expectNotSaved(page, "Level 3", "access changed");
+  // The form goes with the right to edit (story 2.1, story 4); what was typed stays with the reason.
+  await expect(refusal(page)).toHaveText("Level 3 not saved: access changed");
+  await expect(field(page)).toHaveCount(0);
   await page.waitForTimeout(1500);
   expect(sent.map(({ changes: [change] }) => change.name), "each was sent once").toEqual(["Reception", "Lobby", "Level 2", "Level 3"]);
 });

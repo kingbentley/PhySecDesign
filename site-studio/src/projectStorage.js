@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createDemoProject, normalizeProject } from './projectModel.js';
-import { createProjectHistory, projectHistoryReducer } from './projectHistory.js';
+import { admitsAction, createProjectHistory, projectHistoryReducer } from './projectHistory.js';
 
 const DATABASE_NAME = 'physec-site-studio';
 // Version 2 adds nothing to version 1. Opening it makes a tab still running the pre-1.7 code close
@@ -332,11 +332,15 @@ export function createProjectPersistence(adapter = createIndexedDbAdapter()) {
 
 /**
  * The project shown, its saved revisions and its edit history, held in memory alone. `useProjectStore` adds the
- * browser's stored copy to it; a shared project (story 2.1) uses it as it is, so it neither reads nor writes one.
+ * browser's stored copy to it; a shared project (story 2.1) uses it as it is, so it neither reads nor writes one. While `mayEdit` is false, no function given here changes the design (story 2.1),
+ * not even one that a caller kept from when the person could edit.
  */
-export function useProjectHistory(initial) {
-  const [{ project, revisions, past, future }, dispatch] = useReducer(projectHistoryReducer, initial,
+export function useProjectHistory(initial, { mayEdit = true } = {}) {
+  const [{ project, revisions, past, future }, apply] = useReducer(projectHistoryReducer, initial,
     value => createProjectHistory(typeof value === 'function' ? value() : value));
+  const mayEditNow = useRef(mayEdit);
+  useLayoutEffect(() => { mayEditNow.current = mayEdit; }, [mayEdit]);
+  const dispatch = useCallback(action => { if (admitsAction(action, mayEditNow.current)) apply(action); }, []);
   const setProject = useCallback((update, group = null) => dispatch({ type: 'edit', update, group, time: Date.now() }), []);
   const loadHistory = useCallback(history => dispatch({ type: 'load', history }), []);
   const replaceProject = useCallback(value => loadHistory(createProjectHistory(value)), [loadHistory]);

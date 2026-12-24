@@ -104,7 +104,7 @@ export default function ReportExportPanel({ project, floor, dori, onDownload, on
       {busy && <p className="report-status" role="status">{progress ? progress + ' page(s) prepared' : 'Rendering floor plans…'}</p>}
       {error && <p className="report-error" role="alert">{error}</p>}
       {!!report?.warnings.length && <p className="report-error" role="status">{report.warnings.length} image(s) unavailable. The report marks missing images.</p>}
-      <button type="button" className="text-button report-backup" onClick={onBackup} disabled={busy}><FileCode size={16}/>Download editable project (JSON)</button>
+      {onBackup && <button type="button" className="text-button report-backup" onClick={onBackup} disabled={busy}><FileCode size={16}/>Download editable project (JSON)</button>}
     </form>
     <section className="report-preview" aria-label="PDF report preview">
       {report && page ? <>

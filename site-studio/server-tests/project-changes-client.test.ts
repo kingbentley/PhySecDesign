@@ -206,7 +206,8 @@ function standIn() {
     buildings: [{ id: BUILDING, version: 3, name: nameOf("Building A") }],
     floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }],
   };
-  const server = { received: [] as Body[], reads: 0, lose: null as "the reply" | "the change" | null, refuse: null as RefusalCode | null, readAs: null as unknown };
+  const server = { received: [] as Body[], reads: 0, lose: null as "the reply" | "the change" | null, refuse: null as RefusalCode | null, readAs: null as unknown, role: "editor", mayEdit: true };
+  const roles: (string | null)[] = [];
   const results = new Map<string, unknown>();
   const taken: { buildings: { id: string }[]; floors: { id: string }[] }[] = [];
   const signedOut: string[] = [];
@@ -237,9 +238,11 @@ function standIn() {
     accountId: "account-1",
     onSaved: (saved: (typeof taken)[number]) => void taken.push(saved),
     onSignedOut: (reason: string) => void signedOut.push(reason),
+    onRole: (role: string | null) => void roles.push(role),
+    mayEdit: () => server.mayEdit,
     look: async () => {
       server.reads += 1;
-      return server.readAs ?? { kind: "found", project: { id: PROJECT, serverTime: SERVER_TIME, ...copy(items) } };
+      return server.readAs ?? { kind: "found", project: { id: PROJECT, role: server.role, serverTime: SERVER_TIME, ...copy(items) } };
     },
     ask: async (body: Body) => {
       const lose = server.lose;
@@ -258,8 +261,41 @@ function standIn() {
     const now = (item === "building" ? items.buildings : items.floors).find((found) => found.id === id)!;
     apply({ action: "rename", item, id, version: now.version, name });
   };
-  return { server, saver, taken, signedOut, names, colleague };
+  return { server, saver, taken, signedOut, roles, names, colleague };
 }
+
+describe("a person who has become a Viewer (E01-REQ-27)", () => {
+  it("a save refused because the person may no longer edit says so to the page, and another refusal does not", async () => {
+    const { server, saver, roles } = standIn();
+    server.refuse = "item_name_taken";
+    expect(await reasonOf(saver.addFloor(BUILDING, "Level 2"))).toBe("not saved: A floor in this building already uses this name.");
+    expect(roles).toEqual([]);
+    server.refuse = "access_changed";
+    expect(await reasonOf(saver.addFloor(BUILDING, "Level 2"))).toBe("not saved: access changed");
+    expect(roles).toEqual([null]);
+  });
+
+  it("a read made by a save that finds a Viewer: what had arrived is shown, and nothing more is sent", async () => {
+    const { server, saver, taken, roles, names } = standIn();
+    server.lose = "the reply";
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    saver.formClosed();
+    server.role = "viewer";
+    expect(await reasonOf(saver.addFloor(BUILDING, "Level 3"))).toBe("not saved: access changed");
+    expect([roles, server.received.length, taken.length]).toEqual([["viewer"], 1, 1]);
+    expect(names().floors).toEqual(["Ground floor", "Level 2"]);
+  });
+
+  it("nothing is sent once the page is view-only, and an Editor again saves", async () => {
+    const { server, saver, names } = standIn();
+    server.mayEdit = false;
+    expect(await reasonOf(saver.renameFloor(FLOOR, "Lobby"))).toBe("not saved: access changed");
+    expect(server.received).toEqual([]);
+    server.mayEdit = true;
+    await saver.renameFloor(FLOOR, "Lobby");
+    expect(names().floors).toEqual(["Lobby"]);
+  });
+});
 
 describe("a save without an answer, then Cancel: the closed form writes nothing again", () => {
   it("an addition that had arrived: found by a read and shown, and the next name is an item of its own", async () => {

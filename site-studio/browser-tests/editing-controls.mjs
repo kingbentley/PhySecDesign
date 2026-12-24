@@ -1,0 +1,156 @@
+// The workspace's controls, in one place (Story 2.1, story 4; E01-REQ-27): `EDITING` are those that change the
+// project, or are only there to, and are left out for a Viewer; `READING` stay for everyone. view-only.spec.mjs finds
+// every control an Editor is shown and fails on one that is in neither list, or in both, so a control added to the
+// workspace has to be put in one of them; it then fails if a Viewer's page holds one of `EDITING`.
+//
+// A control is written "place / kind / name", as `controlsOn` answers it. The place is the window or the part of the
+// page it is in; the kind is button, field, file, link or drag (something on the map that can be dragged).
+
+export const EDITING = [
+  // Header, toolbar and the narrow page's bar
+  /^nav \/ button \/ (Undo|Redo)$/,
+  /^panels \/ button \/ Import plan$/,
+  // Buildings and floors
+  /^buildings \/ button \/ (Manage|Done|Rename .+|Add floor|Add building|Cancel|Add|Save)$/,
+  /^buildings \/ field \/ (Building name|Floor name|New building|New floor in .+)$/,
+  // The other lists beside the map
+  /^sidebar \/ button \/ (Lock plan|Unlock plan|Draw zone|Pin survey note|Wall|Obstruction|Add cable route|Import site plan|Open saved project|Catalog & equipment)$/,
+  // The map
+  /^map \/ button \/ (Camera|Reader|Light|Wall|Obstacle|Zone|Survey|Catalog|Cable) tool$/,
+  /^map \/ button \/ (Bring plan here|Import plan|Import floor drawing|Zone settings|Area & analysis settings|Adjust camera)$/,
+  /^map \/ drag \/ .+$/,
+  // The plan's properties, and matching it by two points
+  /^inspector \/ button \/ (Plan details|Alignment|Details|Import drawing|Two-point alignment|Undo last alignment|50% overlay|Hide plan|Show plan|Bring plan to map center|Nudge plan \w+ 1 metre|Lock alignment|Unlock alignment|Reset rotation & scale|Move plan to map center|Replace drawing)$/,
+  /^inspector \/ field \/ (Opacity\d+%|Rotation|Width|Latitude|Longitude|Plan name)$/,
+  /^inspector \/ button \/ (Cancel two-point alignment|Match building|Apply alignment|Start over|Back|View plan points)$/,
+  /^inspector \/ field \/ Alignment preview opacity$/,
+  // An item's properties
+  /^inspector \/ button \/ (Add device survey note|Remove device( & connected routes)?)$/,
+  /^inspector \/ field \/ (Device name|Model \/ specification|Installation status|Mounting \/ installation|Design intent|Installation notes)$/,
+  /^inspector \/ field \/ (Horizontal stream resolution|Lens focal length|Horizontal FOV|Mounting height|Tilt downward|Target plane height|Analysis distance|Aim \/ bearing|Adjust camera bearing|Sensor width|Camera aspect ratio|Width \/ height ratio)$/,
+  /^inspector \/ button \/ Advanced optics$/,
+  /^inspector \/ field \/ .+ (stream bitrate|recording time|PoE allocation|copper ports|PoE ports|total PoE budget|max PoE per port)$/,
+  /^inspector \/ field \/ Requires a switch port$/,
+  /^inspector \/ field \/ (Route name|From device|To device|Cable type|Slack allowance)$/,
+  /^inspector \/ button \/ (Edit path|Remove route|Save route|Undo last waypoint)$/,
+  /^inspector \/ field \/ (Wall name|Obstruction name|Height above floor|Blocks camera views)$/,
+  /^inspector \/ button \/ (Edit shape|Remove wall|Remove obstruction|Save wall|Save obstruction|Undo last point)$/,
+  /^inspector \/ field \/ (Zone name|Zone type|DORI target|Required zone coverage \(%\))$/,
+  /^inspector \/ button \/ (Redraw boundary|Remove zone|Remove|Keep|Save zone|Undo point)$/,
+  /^inspector \/ field \/ Combined coverage target height$/,
+  /^inspector \/ button \/ (Draw area|Redraw area|Edit boundary|Use default area|Finish area)$/,
+  /^inspector \/ field \/ (Survey title|Measurement \d+|Value|Unit)$/,
+  /^inspector \/ button \/ (Add measurement|Remove measurement \d+|Add photos|Remove photo \d+|Save survey note|Delete note|Remove note)$/,
+  /^inspector \/ button \/ (Cancel|Close)$/,
+  // Windows
+  /^page \/ file \/ /,
+  /^inspector \/ file \/ /,
+  /^window (Bring your site into focus|Choose a PDF page) \/ (?!button \/ (Close dialog|Dismiss notification)$)/,
+  /^window .+ \/ button \/ Open project$/,
+  /^window .+ \/ button \/ Continue designing$/,
+  /^window Equipment \/ button \/ (Equipment catalog \d+|Project schedule \d+|Place .+)$/,
+  /^window Bill of materials \/ field \/ (Include installation labor|Unit cost for .+|Description|Quantity|Unit|Unit cost \(USD\))$/,
+  /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
+  /^window Capacity planning \/ field \/ /,
+  /^window Export design \/ button \/ Download editable project \(JSON\)$/,
+];
+
+export const READING = [
+  /^header \/ link \/ PhySec$/,
+  /^header \/ button \/ (Export|Review design)$/,
+  /^nav \/ button \/ (Overview|Design|Revisions|Equipment|Materials|Capacity|Review)$/,
+  /^panels \/ button \/ (Project & layers|Properties)$/,
+  // Floors, and what is on the floor shown
+  /^buildings \/ button \/ (Building A|Annexe) ?\d+$/,
+  /^buildings \/ button \/ (Ground floor|Level 2), (no drawing|drawing attached), \d+ devices?, \d+ barriers?$/,
+  /^sidebar \/ button \/ (Hide|Show) (site plan|cameras|access control|network switches)$/i,
+  /^sidebar \/ button \/ Ground\.pngGround floor · Plan overlay$/,
+  /^sidebar \/ button \/ (Import a drawingLevel 2 · Plan overlay|Equipment schedule|Combined coverage ?Overlap & blind spots)$/,
+  /^sidebar \/ button \/ (Zone 1Other area|Site visitMap pin1|Device checkC-01|Wall 13 m|Obstruction 12 m|Cable route 1)$/,
+  // The map
+  /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
+  /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
+  /^map \/ button \/ (OpenStreetMapStreet map · no key needed|USGS ImagerySatellite \/ aerial · U\.S\. coverage|Google MapsConnect your Maps API key)$/,
+  /^map \/ button \/ (Select|Coverage|Measure) tool$/,
+  /^map \/ button \/ (Fit plan|Zoom in|Zoom out|Clear measurement)$/,
+  /^map \/ button \/ ((Hide|Show) camera coverage|Visibility|DORI|Close zone overlay|Zone details|Analysis details|Camera details)$/,
+  /^map \/ link \/ (Leaflet|OpenStreetMap|USGS The National Map)$/,
+  // Items on the map, which can be chosen
+  /^map \/ button \/ (C-01 — 4 MP varifocal dome|R-01 — Credential reader|SW-01 — 8-port PoE switch|Survey pin: (Site visit|New survey note))$/,
+  // An item's properties
+  /^inspector \/ button \/ (Visibility|DORI|Zone 1|View combined summary|Fit zone|Close zone review|Fit area on map|Locate on map|Close survey note|Preview photo \d+, .+)$/,
+  /^inspector \/ button \/ (Device check|Recording & PoE|Switch capacity|Network & PoE)$/,
+  // Not controls: values that scroll, and so take the focus.
+  /^inspector \/ button \/ Values$/,
+  /^window Bill of materials \/ button \/ Estimate lines$/,
+  /^inspector \/ link \/ IEC 62676-4:2014 DORI thresholds$/,
+  // Windows
+  /^window .+ \/ button \/ (Close dialog|Close)$/,
+  /^window Equipment \/ (field \/ (Search equipment|Filter equipment type)|button \/ Locate .+)$/,
+  /^window Bill of materials \/ button \/ Export materials CSV$/,
+  /^window Capacity planning \/ button \/ (Recording|Switches|Unassigned \(\d+\)|Locate)$/,
+  /^window Export design \/ field \/ (Floors|Paper size|Plan coverage|Include survey photos)$/,
+  /^window Export design \/ button \/ (Preview PDF|Download PDF|Previous report page|Next report page)$/,
+  /^window Export design \/ field \/ Report page$/,
+  /^window Connect Google Maps \/ (field \/ Maps JavaScript API key|link \/ Google Maps setup guide|button \/ (Keep current map|Connect Google Maps))$/,
+  /^(page|window .+) \/ button \/ Dismiss notification$/,
+];
+
+/**
+ * Every control the workspace holds now, on screen or not, as "place / kind / name". The account menu is left out:
+ * it is the same on every page and holds nothing of the project.
+ */
+export function controlsOn(page) {
+  return page.evaluate(() => {
+    const placeOf = (element) => {
+      const dialog = element.closest("dialog");
+      if (dialog) return `window ${dialog.getAttribute("aria-label")}`;
+      const places = [[".floor-manager", "buildings"], [".sidebar", "sidebar"], [".inspector", "inspector"], [".map-viewport", "map"],
+        [".app-header", "header"], [".workflow-nav", "nav"], [".compact-panels", "panels"]];
+      return places.find(([selector]) => element.closest(selector))?.[1] ?? "page";
+    };
+    const nameOf = (element) => {
+      const label = [...(element.labels ?? [])].map((each) => {
+        // A label around its field: its caption, without the field's own words.
+        const copy = each.cloneNode(true);
+        copy.querySelectorAll("input, select, textarea, small, .unit, .route-number-field, .barrier-number-field").forEach((part) => part.remove());
+        return copy.textContent;
+      }).join(" ");
+      return (element.getAttribute("aria-label") || label || element.textContent.trim() || element.getAttribute("title") || element.querySelector("img")?.alt || "")
+        .replace(/\s+/g, " ").trim();
+    };
+    const kindOf = (element) => {
+      if (element.matches("input[type=file]")) return "file";
+      if (element.matches("input, select, textarea, [contenteditable]")) return "field";
+      return element.matches("a") ? "link" : "button";
+    };
+    const found = new Set();
+    const app = document.querySelector(".app");
+    for (const element of app.querySelectorAll("button, input, select, textarea, a[href], summary, [contenteditable], [role=button], [role=tab], [role=textbox], [tabindex='0'], .leaflet-interactive.leaflet-marker-icon")) {
+      if (element.closest(".account-menu") || element.matches(".leaflet-container, .leaflet-marker-draggable:not(.physec-device-marker)")) continue;
+      const marker = element.classList.contains("leaflet-marker-icon");
+      found.add(`${placeOf(element)} / ${kindOf(element)} / ${marker ? element.title : nameOf(element)}`);
+    }
+    for (const element of app.querySelectorAll(".leaflet-marker-draggable, [draggable=true]")) found.add(`${placeOf(element)} / drag / ${element.title}`);
+    return [...found];
+  });
+}
+
+const inList = (list, control) => list.some((pattern) => pattern.test(control));
+
+/** What is wrong with the lists for `controls`: those in neither list, and those in both. */
+export function listProblems(controls) {
+  return controls.flatMap((control) => {
+    const [editing, reading] = [inList(EDITING, control), inList(READING, control)];
+    if (editing === reading) return [`${editing ? "in both lists" : "in neither list"}: ${control}`];
+    return [];
+  });
+}
+
+export const editingAmong = (controls) => controls.filter((control) => inList(EDITING, control));
+
+/** The entries of `EDITING` that none of `controls` matches. */
+export const unseenEditing = (controls) => unseen(EDITING, controls);
+/** The entries of `READING` that none of `controls` matches. */
+export const unseenReading = (controls) => unseen(READING, controls);
+const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

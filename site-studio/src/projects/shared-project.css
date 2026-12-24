@@ -10,3 +10,22 @@
 }
 /* A new project opens on an empty floor. Where the side panels lie over the map, its card would cover the open one. */
 @media(max-width:850px){.shared-project-notice~.workspace:is([data-panel="project"],[data-panel="inspector"]) .blank-floor-card{display:none}}
+/* A Viewer's project (E01-REQ-27): the mark in the header, and items' values as text. */
+.view-only-mark{flex-shrink:0;min-height:var(--target-dense);padding:0 10px;border:1px solid var(--color-accent-border-soft);background:var(--color-accent-soft);color:var(--color-accent-text);font-size:var(--text-xs)}
+.item-values{display:grid;margin:0 0 18px;font-size:var(--text-sm);line-height:1.45}
+.item-values>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--color-border)}
+.item-values dt{color:var(--color-text-muted)}
+.item-values dd{margin:0;min-width:0;color:var(--color-text);font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
+.floor-refused{margin:4px 5px 12px;color:var(--color-danger-text);font-size:var(--text-sm);line-height:1.45;overflow-wrap:anywhere}
+.floor-refused strong{display:block;color:var(--color-text)}
+.survey-measurements{display:grid;gap:6px;margin:0 0 14px;padding:0;list-style:none;color:var(--color-text);font-size:var(--text-sm)}
+.view-only .compact-panels button{margin-left:0}
+.view-only .compact-panels button[aria-pressed=false]{color:var(--color-text-muted)}
+.view-only .blank-floor-card p{color:var(--color-text-muted)}
+/* On a phone the mark takes the room of the brand's word and the two buttons' icons, so the account menu stays on screen. */
+@media(max-width:500px){
+ .view-only .app-header{padding:0 8px}
+ .view-only .brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .view-only .app-header>.button svg{display:none}
+ .view-only-mark{padding:0 7px}
+}

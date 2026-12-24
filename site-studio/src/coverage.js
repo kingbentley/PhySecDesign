@@ -246,9 +246,17 @@ function prepareBarriers(barriers, frame, camera, warnings) {
     const containsCamera = barrier.kind === 'obstacle' && inPolygon({ x: 0, y: 0 }, points);
     prepared.push({ id: String(barrier.id ?? prepared.length), name: String(barrier.name || (barrier.kind === 'wall' ? 'Wall' : 'Obstacle')), kind: barrier.kind, height: barrier.height, points, edges, bounds, containsCamera });
   }
-  if (ignored) warnings.push('Some barriers have invalid geometry or height and were excluded. Correct them before relying on coverage.');
+  if (ignored) warnings.push('Some barriers have invalid geometry or height and were excluded.' + ADVICE.barriers);
   return { barriers: prepared, edgeCount };
 }
+
+const ADVICE = {
+  barriers: ' Correct them before relying on coverage.',
+  lens: ' Move it outside the obstacle or above its top.',
+  plane: ' Adjust tilt, focal length, height, or range.',
+};
+/** A warning without what it advises to change, for a person who may not edit (story 2.1). */
+export const withoutAdvice = warning => Object.values(ADVICE).reduce((text, advice) => text.replace(advice, ''), warning);
 
 function buildModel(camera, barriers, preparedInput = null) {
   if (!validLocation(camera)) throw new RangeError('Set a valid camera location to calculate coverage.');
@@ -276,7 +284,7 @@ function buildModel(camera, barriers, preparedInput = null) {
   const warnings = [];
   const prepared = preparedInput || prepareBarriers(barriers, frame, normalized, warnings);
   const solidAtCamera = prepared.barriers.find(barrier => barrier.containsCamera && normalized.height <= barrier.height + EPS);
-  if (solidAtCamera) warnings.push('The camera lens is inside ' + solidAtCamera.name + '. Move it outside the obstacle or above its top.');
+  if (solidAtCamera) warnings.push('The camera lens is inside ' + solidAtCamera.name + '.' + ADVICE.lens);
   else if (prepared.barriers.some(barrier => barrier.containsCamera)) warnings.push('The camera is above an obstacle footprint. Coverage accounts for its top and sides.');
   const lowerAngle = tilt + verticalFov * DEG / 2;
   const upperAngle = tilt - verticalFov * DEG / 2;
@@ -382,7 +390,7 @@ export function computeCameraCoverage(camera, barriers = [], options = {}) {
     result.nearBlindPolygons = [sector.map(model.frame.toGeo)];
   }
   if (model.nominal.length < 3 || polygonArea(model.nominal) <= EPS) {
-    result.warnings.push('The camera does not intersect the target plane within the analysis range. Adjust tilt, focal length, height, or range.');
+    result.warnings.push('The camera does not intersect the target plane within the analysis range.' + ADVICE.plane);
     return result;
   }
   result.nominalPolygons = [model.nominal.map(model.frame.toGeo)];

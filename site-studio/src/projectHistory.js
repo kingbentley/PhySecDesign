@@ -8,6 +8,14 @@ export function sameDesignValue(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameDesignValue(a[key], b[key]));
 }
 
+/**
+ * Whether a person may make `action`. One who may only view the project (story 2.1) may choose the floor shown and is
+ * given what the server holds; everything else changes the design.
+ */
+export function admitsAction(action, mayEdit) {
+  return mayEdit || action.type === 'navigate' || action.type === 'saved';
+}
+
 export function createProjectHistory({ revisions = [], ...project }) {
   return { project, revisions, past: [], future: [], group: null };
 }

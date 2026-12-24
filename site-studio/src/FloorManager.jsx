@@ -15,7 +15,7 @@ const OWN_NAME_RULES = {
 const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's'}`;
 
 // Renaming the project and removing a floor are offered only where their handler is given: a shared
-// project gives neither (story 2.1).
+// project gives neither (story 2.1). Without `mayEdit` nothing is: the list only shows and chooses floors.
 export default function FloorManager({
   project,
   onSelectFloor,
@@ -28,14 +28,19 @@ export default function FloorManager({
   nameRules = OWN_NAME_RULES,
   onEditorClosed,
   disabled = false,
+  mayEdit = true,
 }) {
-  const [managing, setManaging] = useState(false);
+  const [managingChosen, setManaging] = useState(false);
   const [collapsed, setCollapsed] = useState({});
-  const [editor, setEditor] = useState(null);
+  const [openEditor, setEditor] = useState(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(null);
+  // What a person typed whose save was refused as they lost the right to edit: { name, reason }, shown as text.
+  const [refused, setRefused] = useState(null);
   const [pending, setPending] = useState(false);
+  const managing = mayEdit && managingChosen;
+  const editor = mayEdit ? openEditor : null;
   const inputId = useId();
   const input = useRef(null);
   const buildings = project?.buildings ?? [];
@@ -52,6 +57,16 @@ export default function FloorManager({
   useEffect(() => {
     if (!pending && error && document.activeElement === document.body) input.current?.focus();
   }, [pending]);
+
+  // A person who may no longer edit: a form left open is closed, once a save under way has ended.
+  useEffect(() => {
+    if (mayEdit) setRefused(null);
+    if (mayEdit || pending) return;
+    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: error });
+    if (openEditor) closeEditor();
+    setManaging(false);
+    setRemoving(null);
+  }, [mayEdit, pending]);
 
   function startEditor(kind, id, name = '', buildingId) {
     onEditorClosed?.();
@@ -120,11 +135,12 @@ export default function FloorManager({
   }
 
   return <section className="floor-manager" aria-label="Project buildings and floors">
-    <div className="floor-heading"><h2>Project</h2><button className={'floor-manage-button' + (managing ? ' is-active' : '')} disabled={locked} aria-expanded={managing} onClick={() => {
+    <div className="floor-heading"><h2>Project</h2>{mayEdit && <button className={'floor-manage-button' + (managing ? ' is-active' : '')} disabled={locked} aria-expanded={managing} onClick={() => {
       setManaging((value) => !value); closeEditor(); setRemoving(null);
-    }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button></div>
+    }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button>}</div>
 
     <div className="floor-project-title"><Buildings size={18} /><strong title={project?.name}>{project?.name || 'Untitled project'}</strong>{managing && onRenameProject && <button className="floor-icon-button" aria-label="Rename project" title="Rename project" disabled={locked} onClick={() => startEditor('project', undefined, project?.name)}><PencilSimple size={14} /></button>}</div>
+    {refused && <p className="floor-refused" role="alert"><strong>{refused.name}</strong> {refused.reason}</p>}
     {editor?.kind === 'project' && editorForm('Project name', 'Name this project')}
 
     <div className="floor-building-list">
@@ -155,7 +171,7 @@ export default function FloorManager({
                   {managing && <div className="floor-row-actions"><button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" disabled={locked} onClick={() => startEditor('floor', floor.id, floor.name, building.id)}><PencilSimple size={13} /></button>{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>
                 {editor?.kind === 'floor' && editor.id === floor.id && editorForm('Floor name', 'e.g. Ground floor')}
-                {removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>
+                {mayEdit && removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>
                   <div className="floor-remove-title"><WarningCircle size={16} /><strong>Remove “{floor.name}”?</strong></div>
                   <p>This removes {hasDrawing ? 'its drawing, ' : ''}{plural(deviceCount, 'device')}, {plural(routeCount, 'route')}, {plural(barrierCount, 'barrier')}, and {plural(floor.surveyNotes?.length ?? 0, 'survey note')} including attached photos.</p>
                   {error && <p className="floor-form-error" role="alert">{error}</p>}

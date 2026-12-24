@@ -1,14 +1,17 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { CaretDown, Info, SlidersHorizontal, WarningCircle } from '@phosphor-icons/react';
-import { horizontalFov, focalLength } from './coverage.js';
+import { horizontalFov, focalLength, withoutAdvice } from './coverage.js';
 import { imageWidth, MIN_IMAGE_WIDTH, MAX_IMAGE_WIDTH } from './dori.js';
 import { CoverageStyleControl, DoriBreakdown } from './DoriControls.jsx';
+import ItemValues from './ItemValues.jsx';
 import './coverage-ui.css';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const finite = (value, fallback) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 const formatted = (value, digits = 2) => Number(Number(value).toFixed(digits)).toString();
 const ratioPreset = ratio => Math.abs(ratio - 16 / 9) < 0.0001 ? '16:9' : Math.abs(ratio - 4 / 3) < 0.0001 ? '4:3' : 'custom';
+
+const PLANE_NOTE = 'The target plane defaults to ground level (0 m). Analysis distance limits the calculation; it is not a detection guarantee.';
 
 /** Intersect the schema's lens and FOV limits for this sensor width. */
 export function cameraOpticsLimits(sensorWidth = 6.4) {
@@ -48,7 +51,7 @@ function CameraNumberField({ label, value, min, max, step = 0.1, unit, digits = 
 }
 
 /** Geometry controls only; model, mounting type, status and notes belong to the parent inspector. */
-export function CameraControls({ camera, onChange, analysis, dori, reviewingZone, onOverlayChange }) {
+export function CameraControls({ camera, onChange, analysis, dori, reviewingZone, onOverlayChange, mayEdit = true }) {
   const sensorWidth = clamp(finite(camera?.sensorWidth, 6.4), 1, 36);
   const limits = useMemo(() => cameraOpticsLimits(sensorWidth), [sensorWidth]);
   const lens = clamp(finite(camera?.lens, focalLength(finite(camera?.fov, 77.3196), sensorWidth)), limits.minLens, limits.maxLens);
@@ -89,17 +92,18 @@ export function CameraControls({ camera, onChange, analysis, dori, reviewingZone
   }
 
   return <section key={camera?.id} className="coverage-camera-controls" aria-label="Camera geometry">
-    <div className="camera-dori-settings">
+    {(mayEdit || !reviewingZone) && <div className="camera-dori-settings">
       {!reviewingZone && <CoverageStyleControl dori={dori} onChange={onOverlayChange}/>}
-      {(dori || reviewingZone) && <CameraNumberField
+      {mayEdit && (dori || reviewingZone) && <CameraNumberField
         label="Horizontal stream resolution" value={imageWidth(camera)}
         min={MIN_IMAGE_WIDTH} max={MAX_IMAGE_WIDTH} unit="px" step={1} digits={0} wholeNumber
         help="Use the width in pixels of the configured video stream. Generic cameras start with a catalog estimate."
         validationMessage={`Enter a whole number from ${MIN_IMAGE_WIDTH} to ${MAX_IMAGE_WIDTH} px. Previous value kept.`}
         onCommit={value => onChange?.({ imageWidth: value })}
       />}
-    </div>
+    </div>}
     <div className="coverage-section-heading"><h3>Camera geometry</h3><span title="Estimated rectilinear camera coverage"><Info size={16}/></span></div>
+    {mayEdit ? <>
     <div className="coverage-field-grid">
       <CameraNumberField label="Lens focal length" value={lens} min={limits.minLens} max={limits.maxLens} unit="mm" digits={3} onCommit={setLens}/>
       <CameraNumberField label="Horizontal FOV" value={fov} min={limits.minFov} max={limits.maxFov} unit="°" digits={2} onCommit={setFov}/>
@@ -111,7 +115,7 @@ export function CameraControls({ camera, onChange, analysis, dori, reviewingZone
       <CameraNumberField label="Target plane height" value={targetHeight} min={0} max={maxTarget} unit="m" digits={4} help="Must be strictly below the camera." validationMessage={`Enter 0–10 m, strictly below the ${formatted(height)} m camera. Previous value kept.`} onCommit={value => onChange?.({ targetHeight: value })}/>
       <CameraNumberField label="Analysis distance" value={distance} min={1} max={150} unit="m" step={1} onCommit={value => onChange?.({ range: value })}/>
     </div>
-    <p className="coverage-field-explanation">The target plane defaults to ground level (0 m). Analysis distance limits the calculation; it is not a detection guarantee.</p>
+    <p className="coverage-field-explanation">{PLANE_NOTE}</p>
     <div className="coverage-bearing">
       <CameraNumberField label="Aim / bearing" value={bearing} min={0} max={360} unit="°" step={1} onCommit={value => onChange?.({ bearing: value })}/>
       <label className="sr-only" htmlFor={bearingId}>Adjust camera bearing</label><input id={bearingId} className="coverage-bearing-slider" type="range" min="0" max="360" step="1" value={bearing} onChange={event => onChange?.({ bearing: Number(event.target.value) })}/>
@@ -127,6 +131,16 @@ export function CameraControls({ camera, onChange, analysis, dori, reviewingZone
         <p className="coverage-field-explanation">Generic rectilinear lens model. Match sensor width and aspect ratio to the camera specification. Fisheye and lens distortion are not modeled.</p>
       </div>
     </details>
+    </> : <><ItemValues items={[
+      ['Lens focal length', `${formatted(lens, 3)} mm`], ['Horizontal FOV', `${formatted(fov, 2)}°`],
+      ['Mounting height', `${formatted(height)} m`], ['Tilt downward', `${formatted(tilt)}°`],
+      ['Target plane height', `${formatted(targetHeight, 4)} m`], ['Analysis distance', `${formatted(distance)} m`],
+      ['Aim / bearing', `${formatted(bearing)}°`], ['Horizontal stream resolution', `${imageWidth(camera)} px`],
+      ['Sensor width', `${formatted(sensorWidth)} mm`],
+      ['Aspect ratio', ratioPreset(aspectRatio) === 'custom' ? formatted(aspectRatio, 4) : ratioPreset(aspectRatio)],
+    ]}/>
+    <p className="coverage-field-explanation">{PLANE_NOTE}</p>
+    <p className="coverage-field-explanation">Generic rectilinear lens model. Fisheye and lens distortion are not modeled.</p></>}
 
     <div className="coverage-analysis-summary">
       <h4>{dori ? 'Estimated DORI coverage' : 'Estimated visibility'}</h4>
@@ -135,11 +149,11 @@ export function CameraControls({ camera, onChange, analysis, dori, reviewingZone
         <p>Of the sampled field of view on the target plane.</p>
         <div className="coverage-analysis-detail"><span>Sample resolution</span><strong>{cellSize !== null ? `${formatted(cellSize, 2)} m grid` : 'Adaptive grid'}</strong></div>
         <div className="coverage-analysis-detail"><span>Samples evaluated</span><strong>{Math.round(sampledCells).toLocaleString('en-US')}</strong></div>
-      </> : <p className="coverage-no-samples">{analysis ? 'No sampled target-plane footprint in this view. Adjust tilt, height or analysis distance.' : 'Select this camera on the map to calculate its estimated visibility.'}</p>}
+      </> : <p className="coverage-no-samples">{analysis ? 'No sampled target-plane footprint in this view.' + (mayEdit ? ' Adjust tilt, height or analysis distance.' : '') : 'Select this camera on the map to calculate its estimated visibility.'}</p>}
       {dori && sampledCells > 0 && cellSize !== null && <div className="coverage-analysis-detail"><span>Sample resolution</span><strong>{formatted(cellSize, 2)} m grid</strong></div>}
       {nearBlind !== null && <div className="coverage-analysis-detail"><span>Centerline near limit</span><strong>{formatted(nearBlind, 1)} m</strong></div>}
       <p className="coverage-field-explanation">The amber near zone approximates the blind area using the centerline near limit. Obstruction height matters. Lighting, detail quality and unmodeled objects require field verification.</p>
-      {warnings.length > 0 && <div className="coverage-analysis-warnings" role="status"><WarningCircle size={16}/><div>{warnings.map((warning, index) => <p key={`${index}:${warning}`}>{warning}</p>)}</div></div>}
+      {warnings.length > 0 && <div className="coverage-analysis-warnings" role="status"><WarningCircle size={16}/><div>{warnings.map((warning, index) => <p key={`${index}:${warning}`}>{mayEdit ? warning : withoutAdvice(warning)}</p>)}</div></div>}
     </div>
   </section>;
 }

@@ -63,7 +63,7 @@ export const SHARED_NAME_RULES = {
 
 /**
  * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', reason }`, with `signedOut: true` for a
- * session that ended, `settled: true` when the project's store refused, so that an earlier sending of the same request
+ * session that ended, `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an earlier sending of the same request
  * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
  * a 5xx, or a reply that is not the declared one.
  */
@@ -82,7 +82,9 @@ export function changeOutcome(reply, item) {
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
   if (code === 'item_changed') return { kind: 'refused', settled, reason: CHANGE_MESSAGES.changed };
-  if (code === 'access_changed' || code === 'project_not_found') return { kind: 'refused', reason: CHANGE_MESSAGES.access };
+  // The gate's answer to a Viewer, and to a person who is no member any more.
+  if (code === 'access_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.access, notEditor: true };
+  if (code === 'project_not_found') return { kind: 'refused', reason: CHANGE_MESSAGES.access };
   if (code === 'account_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.otherAccount };
   if (code === 'item_name_taken') return { kind: 'refused', settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
   return { kind: 'refused', settled, expired, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
@@ -114,9 +116,11 @@ const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeo
 /**
  * Saves the buildings and floors of the project `contents` (the project read's reply) for the account the page shows.
  * An addition resolves to the identifier of the floor to show: the one added, or the new building's first. Each function calls `onSaved` with what the server
- * holds after each operation that was saved, and throws `NotSaved` otherwise; `onSignedOut` hears of an ended session.
+ * holds after each operation that was saved, and throws `NotSaved` otherwise; `onSignedOut` hears of an ended session,
+ * and `onRole` of the person's role each time the project is read again, null when a save is refused because they may no longer edit. Nothing is
+ * sent while `mayEdit()` is false.
  */
-export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, mayEdit = () => true, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
   /** Each item as the server last answered it. */
   const held = new Map([...contents.buildings, ...contents.floors].map((item) => [item.id, item]));
   /**
@@ -125,10 +129,19 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask
    */
   const open = new Map();
 
+  /** A person whom the project just read shows to be a Viewer saves nothing more. */
+  function stillEditor(project) {
+    onRole?.(project.role);
+    if (project.role === 'viewer') throw new NotSaved(CHANGE_MESSAGES.access);
+  }
+
   async function serverTime() {
     if (clock.now() === null) {
       const { project } = await look();
-      if (project) clock.set(project.serverTime);
+      if (project) {
+        clock.set(project.serverTime);
+        stillEditor(project);
+      }
     }
     return clock.now() ?? clock.guess();
   }
@@ -151,13 +164,15 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask
     const named = ({ id }) => id === change.id || id === change.floor?.id;
     const items = { buildings: read.project.buildings.filter(named), floors: read.project.floors.filter(named) };
     const now = [...items.buildings, ...items.floors].find(({ id }) => id === change.id);
-    if (!now || (change.action === 'rename' && now.version <= change.version)) return false;
-    takeIn(items);
-    return true;
+    const found = Boolean(now) && (change.action !== 'rename' || now.version > change.version);
+    if (found) takeIn(items);
+    stillEditor(read.project);
+    return found;
   }
 
   /** Sends `request` ({ change, body }); answers its outcome, with a saved one's items taken in. */
   async function sent(request) {
+    if (!mayEdit()) throw new NotSaved(CHANGE_MESSAGES.access);
     const outcome = changeOutcome(await ask(request.body), request.change.item);
     if (outcome.kind === 'saved') takeIn(outcome.items);
     return outcome;
@@ -167,6 +182,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask
   function finished({ change }, outcome) {
     if (outcome.kind === 'saved') return change.id;
     if (outcome.signedOut) onSignedOut?.(outcome.reason);
+    if (outcome.notEditor) onRole?.(null);
     throw new NotSaved(outcome.reason);
   }
 

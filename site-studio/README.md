@@ -246,6 +246,8 @@ Self-hosted installations get their own form of this command in story 2.23; unti
 
 These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project; undo and redo leave it.
 
+A Viewer opens the same project with "View only" in the header and none of the controls that change it, and has no project file export. They can switch floors, select and read items, choose map styles, measure, show and hide layers and the drawing for themselves, read coverage, zone results and schedules, and export the design report and the materials CSV. When an Editor becomes a Viewer while the project is open, the page follows at its next reading of the project or refused save.
+
 1. Open **Manage** in the Project sidebar. Rename the project, add a building, and add or select a floor. A new building starts with a blank ground floor; additional floors start without a drawing.
 2. Search for an address or place and select a result, or enter latitude, longitude. Choose Street or Satellite.
 3. Choose **Import site plan** for the active floor and select a PDF, PNG, JPG, or WebP drawing. For a PDF, preview and select one page. Use another floor for an additional PDF page.

@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CellSignalFull, Crosshair, HardDrives, Info, Network, VideoCamera, WarningCircle, Lightning } from '@phosphor-icons/react';
 import { buildCapacityPlan, CAPACITY_LIMITS, normalizeDeviceCapacity } from './capacity.js';
+import ItemValues from './ItemValues.jsx';
 import './capacity.css';
 
 const formatNumber = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const number = value => formatNumber.format(value);
 const storage = value => value > 0 && value < 1 ? number(value * 1000) + ' GB' : number(value) + ' TB';
 const count = (value, noun) => value + ' ' + noun + (value === 1 ? '' : 's');
+
+// A value somebody entered is shown as entered; only what is worked out from it is rounded.
+const entered = (value, unit) => value + (unit === '%' ? '' : ' ') + unit;
 
 function CapacityInput({ name, value, onCommit, setting, whole = false, maximum, unit }) {
   const [draft, setDraft] = useState(String(value));
@@ -38,12 +42,21 @@ function CapacityInput({ name, value, onCommit, setting, whole = false, maximum,
   </span>;
 }
 
+/** A value in a table: a field, or its text for a person who may not change it (story 2.1). */
+function CapacityValue({ mayEdit, ...props }) {
+  return mayEdit ? <CapacityInput {...props}/> : <span className="capacity-nowrap">{entered(props.value, props.unit)}</span>;
+}
+
 function LabeledInput({ label, ...props }) {
   return <label className="capacity-label"><span>{label}</span><CapacityInput {...props}/></label>;
 }
 
-function SwitchBudgetFields({ device, capacity, onChange }) {
+function SwitchBudgetFields({ device, capacity, mayEdit, onChange }) {
   const id = device.id;
+  if (!mayEdit) return <ItemValues items={[
+    ['Copper ports', capacity.copperPorts], ['PoE ports', capacity.poePorts],
+    ['Total PoE budget', entered(capacity.poeBudgetWatts, 'W')], ['Max PoE per port', entered(capacity.poePerPortWatts, 'W')],
+  ]}/>;
   return <div className="capacity-device-fields">
     <LabeledInput label="Copper ports" name={id + ' copper ports'} value={capacity.copperPorts} setting="copperPorts" whole
       onCommit={value => onChange({ copperPorts: value, poePorts: Math.min(value, capacity.poePorts) })}/>
@@ -56,13 +69,17 @@ function SwitchBudgetFields({ device, capacity, onChange }) {
   </div>;
 }
 
-export function CapacityDeviceSettings({ device, onChange }) {
+export function CapacityDeviceSettings({ device, mayEdit = true, onChange }) {
   const capacity = normalizeDeviceCapacity(device);
   const camera = device.type === 'camera';
   const isSwitch = device.type === 'switch';
   return <details className="capacity-device-settings">
     <summary><Network size={16}/>{camera ? 'Recording & PoE' : isSwitch ? 'Switch capacity' : 'Network & PoE'}</summary>
-    {isSwitch ? <SwitchBudgetFields device={device} capacity={capacity} onChange={onChange}/> : <>
+    {isSwitch ? <SwitchBudgetFields device={device} capacity={capacity} mayEdit={mayEdit} onChange={onChange}/> : !mayEdit ? <ItemValues items={[
+      ...(camera ? [] : [['Requires a switch port', capacity.networked ? 'Yes' : 'No']]),
+      ...(camera && capacity.networked ? [['Stream bitrate', entered(capacity.bitrateMbps, 'Mbps')], ['Recording time', entered(capacity.recordingPercent, '%')]] : []),
+      ...(capacity.networked ? [['PoE allocation', entered(capacity.poeWatts, 'W')]] : []),
+    ]}/> : <>
       {!camera && <label className="capacity-checkbox">
         <input type="checkbox" checked={capacity.networked} onChange={event => onChange({ networked: event.target.checked })}/>
         Requires a switch port
@@ -78,9 +95,9 @@ export function CapacityDeviceSettings({ device, onChange }) {
           unit="W" onCommit={value => onChange({ poeWatts: value })}/>
       </div>}
     </>}
-    <p>{isSwitch ? 'Use the switch’s usable copper ports and rated PoE limits.' :
+    {mayEdit && <p>{isSwitch ? 'Use the switch’s usable copper ports and rated PoE limits.' :
       capacity.networked ? 'Use the switch-side PoE allocation. Enter 0 W for a locally powered device.' :
-      'Enable this for an IP device that connects directly to a switch.'}</p>
+      'Enable this for an IP device that connects directly to a switch.'}</p>}
   </details>;
 }
 
@@ -105,10 +122,10 @@ function Locate({ row, onLocate }) {
   </button>;
 }
 
-function RecordingTable({ plan, onChangeDevice, onLocate }) {
+function RecordingTable({ plan, mayEdit, onChangeDevice, onLocate }) {
   return <>
-    <p className="capacity-section-note">Enter the configured average bitrate for each camera stream. Recording time reduces storage; the bandwidth figure assumes every listed stream is active.</p>
-    {!plan.cameras.length ? <p className="capacity-empty">Place cameras to estimate recording requirements.</p> :
+    <p className="capacity-section-note">{mayEdit && 'Enter the configured average bitrate for each camera stream. '}Recording time reduces storage; the bandwidth figure assumes every listed stream is active.</p>
+    {!plan.cameras.length ? <p className="capacity-empty">{mayEdit ? 'Place cameras to estimate recording requirements.' : 'No cameras yet.'}</p> :
       <div className="capacity-table-wrap"><table className="capacity-table">
         <thead><tr><th scope="col">Camera</th><th scope="col">Bitrate</th><th scope="col">Recorded time</th><th scope="col">Storage</th><th scope="col">PoE allocation</th><th scope="col">Switch</th><th scope="col"><span className="sr-only">Map</span></th></tr></thead>
         <tbody>{plan.cameras.map(row => {
@@ -116,12 +133,12 @@ function RecordingTable({ plan, onChangeDevice, onLocate }) {
           const update = partial => onChangeDevice(row.floorId, id, partial);
           return <tr key={id}>
             <td><DeviceCell row={row}/></td>
-            <td><CapacityInput name={id + ' stream bitrate'} value={row.capacity.bitrateMbps} setting="bitrateMbps" unit="Mbps"
+            <td><CapacityValue mayEdit={mayEdit} name={id + ' stream bitrate'} value={row.capacity.bitrateMbps} setting="bitrateMbps" unit="Mbps"
               onCommit={value => update({ bitrateMbps: value })}/></td>
-            <td><CapacityInput name={id + ' recording time'} value={row.capacity.recordingPercent} setting="recordingPercent" unit="%"
+            <td><CapacityValue mayEdit={mayEdit} name={id + ' recording time'} value={row.capacity.recordingPercent} setting="recordingPercent" unit="%"
               onCommit={value => update({ recordingPercent: value })}/></td>
             <td className="capacity-nowrap">{storage(row.storageTB)}</td>
-            <td><CapacityInput name={id + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
+            <td><CapacityValue mayEdit={mayEdit} name={id + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
               onCommit={value => update({ poeWatts: value })}/></td>
             <td className="capacity-nowrap">{row.switchId || <span className="capacity-attention">Unassigned</span>}</td>
             <td><Locate row={row} onLocate={onLocate}/></td>
@@ -131,10 +148,10 @@ function RecordingTable({ plan, onChangeDevice, onLocate }) {
   </>;
 }
 
-function SwitchTable({ plan, onChangeDevice, onLocate }) {
+function SwitchTable({ plan, mayEdit, onChangeDevice, onLocate }) {
   return <>
-    <p className="capacity-section-note">A direct same-floor Cat6 route assigns a network endpoint to a switch. Each drawn Cat6 link between switches uses one copper port at each end. Set the available budget for each switch.</p>
-    {!plan.switches.length && <p className="capacity-empty">Place switches and connect your endpoints to compare demand with available ports and power.</p>}
+    <p className="capacity-section-note">A direct same-floor Cat6 route assigns a network endpoint to a switch. Each drawn Cat6 link between switches uses one copper port at each end.{mayEdit && ' Set the available budget for each switch.'}</p>
+    {!plan.switches.length && <p className="capacity-empty">{mayEdit ? 'Place switches and connect your endpoints to compare demand with available ports and power.' : 'No switches yet.'}</p>}
     <div className="capacity-switches">{plan.switches.map(row => <article className="capacity-switch" key={row.device.id}>
       <header>
         <DeviceCell row={row}/>
@@ -146,7 +163,7 @@ function SwitchTable({ plan, onChangeDevice, onLocate }) {
         <div><dt>PoE ports used</dt><dd>{row.poweredPorts} / {row.capacity.poePorts}</dd></div>
         <div><dt>PoE allocated</dt><dd>{number(row.poeWatts)} / {number(row.capacity.poeBudgetWatts)} W</dd></div>
       </dl>
-      <SwitchBudgetFields device={row.device} capacity={row.capacity}
+      <SwitchBudgetFields device={row.device} capacity={row.capacity} mayEdit={mayEdit}
         onChange={partial => onChangeDevice(row.floorId, row.device.id, partial)}/>
       <p className="capacity-section-note">{count(row.endpoints.length, 'endpoint')} · {count(row.uplinks, 'copper uplink port')}
         {row.endpoints.length > 0 && <> · {row.endpoints.map(endpoint => endpoint.device.id).join(', ')}</>}</p>
@@ -157,7 +174,7 @@ function SwitchTable({ plan, onChangeDevice, onLocate }) {
   </>;
 }
 
-function UnassignedTable({ plan, onChangeDevice, onLocate }) {
+function UnassignedTable({ plan, mayEdit, onChangeDevice, onLocate }) {
   return <>
     <p className="capacity-section-note">{count(plan.unassigned.length, 'endpoint')} and {number(plan.unassignedPoEWatts)} W need a switch assignment. Their demand is included in the project totals.</p>
     {!plan.unassigned.length ? <p className="capacity-empty">All network endpoints have an unambiguous switch assignment.</p> :
@@ -166,7 +183,7 @@ function UnassignedTable({ plan, onChangeDevice, onLocate }) {
         <tbody>{plan.unassigned.map(row => <tr key={row.device.id}>
           <td><DeviceCell row={row}/></td>
           <td>{row.reason}</td>
-          <td><CapacityInput name={row.device.id + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
+          <td><CapacityValue mayEdit={mayEdit} name={row.device.id + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
             onCommit={value => onChangeDevice(row.floorId, row.device.id, { poeWatts: value })}/></td>
           <td><Locate row={row} onLocate={onLocate}/></td>
         </tr>)}</tbody>
@@ -174,7 +191,7 @@ function UnassignedTable({ plan, onChangeDevice, onLocate }) {
   </>;
 }
 
-export default function CapacityPanel({ project, onRetentionChange, onChangeDevice, onLocate }) {
+export default function CapacityPanel({ project, mayEdit = true, onRetentionChange, onChangeDevice, onLocate }) {
   const plan = useMemo(() => buildCapacityPlan(project), [project]);
   const [view, setView] = useState('recording');
   const overLimit = plan.switches.filter(row => row.limits.length).length;
@@ -186,17 +203,17 @@ export default function CapacityPanel({ project, onRetentionChange, onChangeDevi
       <Metric icon={Lightning} title="PoE required" value={number(plan.poeWatts) + ' W'} detail={count(plan.poweredPorts, 'powered endpoint')}/>
     </div>
     <div className="capacity-controls">
-      <LabeledInput label="Retention days" name="Retention days" value={plan.retentionDays} setting="retentionDays" whole unit="days"
-        onCommit={onRetentionChange}/>
+      {mayEdit ? <LabeledInput label="Retention days" name="Retention days" value={plan.retentionDays} setting="retentionDays" whole unit="days"
+        onCommit={onRetentionChange}/> : <ItemValues items={[['Retention', count(plan.retentionDays, 'day')]]}/>}
       <div className="capacity-tabs" role="group" aria-label="Capacity details">
         <button type="button" aria-pressed={view === 'recording'} onClick={() => setView('recording')}><VideoCamera size={16}/>Recording</button>
         <button type="button" aria-pressed={view === 'switches'} onClick={() => setView('switches')}><Network size={16}/>Switches{overLimit > 0 && <span className="capacity-tab-alert">{overLimit} over</span>}</button>
         <button type="button" aria-pressed={view === 'unassigned'} onClick={() => setView('unassigned')}>Unassigned ({plan.unassigned.length})</button>
       </div>
     </div>
-    {view === 'recording' && <RecordingTable plan={plan} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
-    {view === 'switches' && <SwitchTable plan={plan} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
-    {view === 'unassigned' && <UnassignedTable plan={plan} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
-    <div className="capacity-assumptions"><Info size={17}/><p>Cameras and IP intercoms start as network endpoints. Enable others under Network &amp; PoE in device properties. Storage uses decimal units. Allow separately for RAID, recorder overhead, peak traffic and undrawn uplinks.</p></div>
+    {view === 'recording' && <RecordingTable plan={plan} mayEdit={mayEdit} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
+    {view === 'switches' && <SwitchTable plan={plan} mayEdit={mayEdit} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
+    {view === 'unassigned' && <UnassignedTable plan={plan} mayEdit={mayEdit} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
+    <div className="capacity-assumptions"><Info size={17}/><p>Cameras and IP intercoms start as network endpoints. {mayEdit && 'Enable others under Network & PoE in device properties. '}Storage uses decimal units. Allow separately for RAID, recorder overhead, peak traffic and undrawn uplinks.</p></div>
   </section>;
 }

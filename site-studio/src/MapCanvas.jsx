@@ -389,7 +389,7 @@ function makeLeaflet(host, current, viewport) {
         line.bindTooltip(escapeHtml((route.name || route.id) + ' · ' + routeLengthMeters(route, props.devices).toFixed(1) + ' m'), { sticky: true });
         line.getElement()?.setAttribute('aria-label', 'Cable route ' + (route.name || route.id));
       }
-      if (selected || draft) (route.via || []).forEach((position, index) => {
+      if ((selected && props.mayEdit) || draft) (route.via || []).forEach((position, index) => {
         const size = selected ? 26 : 22;
         const icon = L.divIcon({
           className: 'physec-route-handle',
@@ -484,7 +484,7 @@ function makeLeaflet(host, current, viewport) {
   function renderArea(props, { area, label, selection, draft, selected, active }) {
     const points = barrierGeometry(area);
     if (!points.length || (!draft && points.length < 3)) return;
-    const canEdit = selected && props.tool === 'select';
+    const canEdit = props.mayEdit && selected && props.tool === 'select';
     const zone = selection.kind === 'zone';
     const tint = zone ? '#4d626a' : '#6553b9';
     const options = { color: tint, weight: draft || selected || active ? 3 : 2, dashArray: '8 5', opacity: 0.95, fill: draft && points.length >= 3, fillColor: tint, fillOpacity: 0.08, interactive: !draft && props.tool === 'select', bubblingMouseEvents: false, className: 'physec-coverage-area' };
@@ -494,7 +494,7 @@ function makeLeaflet(host, current, viewport) {
       shape.bindTooltip(escapeHtml(label), { sticky: true });
       shape.getElement()?.setAttribute('aria-label', label);
     }
-    if (selected || draft) points.forEach((position, index) => {
+    if ((selected && props.mayEdit) || draft) points.forEach((position, index) => {
       const size = draft ? 22 : 26;
       const icon = L.divIcon({
         className: 'physec-coverage-area-handle',
@@ -524,7 +524,7 @@ function makeLeaflet(host, current, viewport) {
       if (!points.length) return;
       const obstacle = barrier.kind === 'obstacle';
       const selected = !draft && props.selected?.kind === 'barrier' && props.selected.id === barrier.id;
-      const canEdit = selected && props.tool === 'select';
+      const canEdit = props.mayEdit && selected && props.tool === 'select';
       const enabled = barrier.enabled !== false;
       const tint = draft || selected ? '#c98224' : enabled ? (obstacle ? '#9a673b' : '#50656d') : '#9aa3a1';
       const options = { color: tint, weight: selected || draft ? 4 : obstacle ? 2 : 5, opacity: enabled || draft ? 0.95 : 0.55, dashArray: draft || !enabled ? '8 6' : undefined, fillColor: tint, fillOpacity: obstacle ? (enabled ? 0.18 : 0.06) : 0, interactive: !draft && props.tool === 'select', bubblingMouseEvents: false, className: 'physec-barrier-shape' };
@@ -534,7 +534,7 @@ function makeLeaflet(host, current, viewport) {
         shape.bindTooltip(escapeHtml((barrier.name || barrier.id) + ' · ' + (barrier.height ?? 3) + ' m high' + (enabled ? '' : ' · excluded')), { sticky: true });
         shape.getElement()?.setAttribute('aria-label', (obstacle ? 'Obstacle ' : 'Wall ') + (barrier.name || barrier.id));
       }
-      if (selected || draft) points.forEach((position, index) => {
+      if ((selected && props.mayEdit) || draft) points.forEach((position, index) => {
         const size = draft ? 22 : 26;
         const icon = L.divIcon({
           className: 'physec-barrier-handle',
@@ -577,7 +577,7 @@ function makeLeaflet(host, current, viewport) {
       if (props.selected?.kind === 'plan') {
         const corners = planCorners(plan);
         const outline = L.polygon(corners, { color: '#087f74', weight: 1.5, dashArray: '7 6', fill: false, interactive: false }).addTo(scene);
-        if (!props.alignment && !plan.locked && props.tool === 'select') {
+        if (props.mayEdit && !props.alignment && !plan.locked && props.tool === 'select') {
           const move = L.marker([plan.lat, plan.lng], { icon: handleIcon(ArrowsOutCardinal, 'Move site plan'), draggable: true, title: 'Move site plan', zIndexOffset: 600 }).addTo(scene);
           const resize = L.marker(corners[2], { icon: handleIcon(ArrowsOutSimple, 'Resize site plan'), draggable: true, title: 'Resize site plan', zIndexOffset: 600 }).addTo(scene);
           move.on('drag', () => {
@@ -639,11 +639,11 @@ function makeLeaflet(host, current, viewport) {
       const markup = renderToStaticMarkup(<Icon size={18} weight="regular" />);
       const icon = L.divIcon({ className: 'physec-device-marker', html: `<div style="position:relative;width:32px;height:32px;display:grid;place-items:center;background:${isSelected ? tint : '#fff'};color:${isSelected ? '#fff' : tint};border:2px solid ${tint};border-radius:50%;box-shadow:${isSelected ? `0 0 0 5px ${tint}26,` : ''}0 2px 7px #142b2b20">${markup}<span style="position:absolute;left:37px;top:5px;white-space:nowrap;color:${isSelected ? '#fff' : '#263b37'};background:${isSelected ? tint : '#ffffffee'};border-radius:4px;padding:3px 5px;font:600 10px Inter,Arial,sans-serif;box-shadow:0 1px 3px #142b2b15">${escapeHtml(device.id)}</span></div>`, iconSize: [32, 32], iconAnchor: [16, 16] });
       const interactive = !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool);
-      const marker = L.marker(device, { icon, draggable: props.tool === 'select', interactive, keyboard: interactive, title: `${device.id} — ${device.name}`, zIndexOffset: isSelected ? 400 : 200, bubblingMouseEvents: false }).addTo(scene);
+      const marker = L.marker(device, { icon, draggable: props.mayEdit && props.tool === 'select', interactive, keyboard: interactive, title: `${device.id} — ${device.name}`, zIndexOffset: isSelected ? 400 : 200, bubblingMouseEvents: false }).addTo(scene);
       marker.on('click', (event) => { L.DomEvent.stopPropagation(event); current.current.onSelect?.({ kind: 'device', id: device.id }); });
       marker.on('dragstart', () => hideAnalysis(device.id));
       marker.on('dragend', () => { const position = marker.getLatLng(); current.current.onDeviceChange?.(device.id, { lat: position.lat, lng: position.lng }); });
-      if (deviceSelected && device.type === 'camera' && props.tool === 'select') {
+      if (props.mayEdit && deviceSelected && device.type === 'camera' && props.tool === 'select') {
         const aim = L.marker(destination(device, Number(device.bearing) || 0, Number(device.range) || 28), { icon: handleIcon(Crosshair, 'Aim camera'), draggable: true, title: 'Drag to aim camera', zIndexOffset: 500 }).addTo(scene);
         aim.on('dragstart', () => hideAnalysis(device.id));
         aim.on('dragend', () => current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, aim.getLatLng())) }));
@@ -773,7 +773,7 @@ function makeGoogle(host, maps, current, viewport) {
         strokeOpacity: draft ? 0.65 : 0.95, clickable: canSelect, zIndex: 110,
       }));
       if (canSelect) line.addListener('click', () => current.current.onSelect?.({ kind: 'route', id: route.id }));
-      if (selected || draft) (route.via || []).forEach((position, index) => {
+      if ((selected && props.mayEdit) || draft) (route.via || []).forEach((position, index) => {
         const handle = marker(position, {
           title: 'Route bend ' + (index + 1), draggable: selected && props.tool === 'select', clickable: selected && props.tool === 'select', zIndex: 900,
           icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 13 : 11, fillColor: '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 },
@@ -867,14 +867,14 @@ function makeGoogle(host, maps, current, viewport) {
   function renderArea(props, { area, label, selection, draft, selected, active }) {
     const points = barrierGeometry(area);
     if (!points.length || (!draft && points.length < 3)) return;
-    const canEdit = selected && props.tool === 'select';
+    const canEdit = props.mayEdit && selected && props.tool === 'select';
     const zone = selection.kind === 'zone';
     const tint = zone ? '#4d626a' : '#6553b9';
     const areaShape = points.length >= 3 ? add(new maps.Polygon({ map, paths: points, strokeOpacity: 0, fillColor: tint, fillOpacity: draft ? 0.08 : 0, clickable: false, zIndex: 45 })) : null;
     const boundary = points.length >= 3 ? [...points, points[0]] : points;
     const outline = points.length >= 2 ? add(new maps.Polyline({ map, path: boundary, strokeOpacity: 0, clickable: !draft && props.tool === 'select', zIndex: 46, icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: tint, strokeOpacity: 0.95, scale: selected || draft || active ? 2 : 1.5 }, offset: '0', repeat: '12px' }] })) : null;
     if (outline && !draft && props.tool === 'select') outline.addListener('click', () => current.current.onSelect?.(selection));
-    if (selected || draft) points.forEach((position, index) => {
+    if ((selected && props.mayEdit) || draft) points.forEach((position, index) => {
       const handle = marker(position, {
         title: label + ' corner ' + (index + 1), draggable: canEdit, clickable: canEdit, zIndex: 975,
         icon: { path: maps.SymbolPath.CIRCLE, scale: draft ? 11 : 13, fillColor: '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 },
@@ -902,7 +902,7 @@ function makeGoogle(host, maps, current, viewport) {
       if (!points.length) return;
       const obstacle = barrier.kind === 'obstacle';
       const selected = !draft && props.selected?.kind === 'barrier' && props.selected.id === barrier.id;
-      const canEdit = selected && props.tool === 'select';
+      const canEdit = props.mayEdit && selected && props.tool === 'select';
       const enabled = barrier.enabled !== false;
       const tint = draft || selected ? '#c98224' : enabled ? (obstacle ? '#9a673b' : '#50656d') : '#9aa3a1';
       const options = { map, strokeColor: tint, strokeWeight: selected || draft ? 4 : obstacle ? 2 : 5, strokeOpacity: enabled || draft ? 0.95 : 0.55, fillColor: tint, fillOpacity: obstacle ? (enabled ? 0.18 : 0.06) : 0, clickable: !draft && props.tool === 'select', zIndex: 50 };
@@ -913,7 +913,7 @@ function makeGoogle(host, maps, current, viewport) {
         add(new maps.Polyline({ map, path: boundary, strokeOpacity: 0, clickable: false, zIndex: 51, icons: [{ icon: { path: 'M 0,-1 0,1', strokeColor: tint, strokeOpacity: 0.95, scale: 2 }, offset: '0', repeat: '12px' }] }));
       }
       if (shape && !draft && props.tool === 'select') shape.addListener('click', () => current.current.onSelect?.({ kind: 'barrier', id: barrier.id }));
-      if (selected || draft) points.forEach((position, index) => {
+      if ((selected && props.mayEdit) || draft) points.forEach((position, index) => {
         const handle = marker(position, {
           title: (obstacle ? 'Obstacle vertex ' : 'Wall vertex ') + (index + 1), draggable: canEdit, clickable: canEdit, zIndex: 950,
           icon: { path: maps.SymbolPath.CIRCLE, scale: draft ? 11 : 13, fillColor: '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 },
@@ -950,7 +950,7 @@ function makeGoogle(host, maps, current, viewport) {
       planHitArea.addListener('click', () => current.current.onSelect?.({ kind: 'plan' }));
       if (props.selected?.kind === 'plan') {
         const outline = add(new maps.Polygon({ map, paths: planCorners(plan), fillOpacity: 0, strokeColor: '#087f74', strokeWeight: 1.5, clickable: false }));
-        if (!props.alignment && !plan.locked && props.tool === 'select') {
+        if (props.mayEdit && !props.alignment && !plan.locked && props.tool === 'select') {
           const move = marker({ lat: plan.lat, lng: plan.lng }, { draggable: true, icon: glyphHandle(ArrowsOutCardinal), title: 'Move site plan', zIndex: 1000 });
           const resize = marker(planCorners(plan)[2], { draggable: true, icon: glyphHandle(ArrowsOutSimple), title: 'Resize site plan', zIndex: 1000 });
           move.addListener('drag', (event) => { overlay.plan = { ...plan, ...point(event.latLng) }; outline.setPath(planCorners(overlay.plan)); planHitArea.setPath(planCorners(overlay.plan)); resize.setPosition(planCorners(overlay.plan)[2]); overlay.draw(); });
@@ -984,11 +984,11 @@ function makeGoogle(host, maps, current, viewport) {
       const deviceSelected = props.selected?.kind === 'device' && props.selected.id === device.id;
       const selected = deviceSelected || props.surveyDeviceId === device.id;
       const tint = color[device.type] || color.camera;
-      const item = marker({ lat: device.lat, lng: device.lng }, { draggable: props.tool === 'select', clickable: !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool), title: `${device.id} — ${device.name}`, zIndex: selected ? 700 : 500, icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 17 : 15, fillColor: selected ? tint : '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 }, label: { text: String(device.id), color: selected ? '#fff' : tint, fontSize: '10px', fontWeight: '600' } });
+      const item = marker({ lat: device.lat, lng: device.lng }, { draggable: props.mayEdit && props.tool === 'select', clickable: !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool), title: `${device.id} — ${device.name}`, zIndex: selected ? 700 : 500, icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 17 : 15, fillColor: selected ? tint : '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 }, label: { text: String(device.id), color: selected ? '#fff' : tint, fontSize: '10px', fontWeight: '600' } });
       item.addListener('click', () => current.current.onSelect?.({ kind: 'device', id: device.id }));
       item.addListener('dragstart', () => hideAnalysis(device.id));
       item.addListener('dragend', (event) => current.current.onDeviceChange?.(device.id, point(event.latLng)));
-      if (deviceSelected && device.type === 'camera' && props.tool === 'select') {
+      if (props.mayEdit && deviceSelected && device.type === 'camera' && props.tool === 'select') {
         const aim = marker(destination(device, Number(device.bearing) || 0, Number(device.range) || 28), { icon: glyphHandle(Crosshair), draggable: true, title: 'Drag to aim camera', zIndex: 800 });
         aim.addListener('dragstart', () => hideAnalysis(device.id));
         aim.addListener('dragend', (event) => current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, point(event.latLng))) }));
@@ -1009,7 +1009,9 @@ function makeGoogle(host, maps, current, viewport) {
   };
 }
 
-export default function MapCanvas(props) {
+// Without `mayEdit` nothing on the map can be dragged and no corner is marked: items can only be chosen (story 2.1).
+export default function MapCanvas({ mayEdit = true, ...given }) {
+  const props = { ...given, mayEdit };
   const host = useRef(null);
   const current = useRef(props);
   const engine = useRef(null);
@@ -1071,7 +1073,7 @@ export default function MapCanvas(props) {
     };
   }, [props.provider, props.googleKey]);
 
-  useEffect(() => { engine.current?.render(); }, [props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
+  useEffect(() => { engine.current?.render(); }, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
 
   return <div ref={host} className="physec-map-canvas" role="region" aria-label="Interactive security site map" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#e9ede5' }} />;
 }

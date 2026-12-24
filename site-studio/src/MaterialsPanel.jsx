@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { DownloadSimple, Package, Plus, PencilSimple, Trash } from '@phosphor-icons/react';
 import { buildBOM, ESTIMATE_LINE_LIMIT, ESTIMATE_UNITS, estimateLineTotal, estimateTotals } from './materials.js';
 import { makeId, normalizeEstimate } from './projectModel.js';
+import { READING_BODY } from './ItemValues.jsx';
 import './project-panels.css';
 import './materials-estimate.css';
 
@@ -70,10 +71,11 @@ function EstimateLineEditor({ line, existing, onSave, onCancel }) {
   </form>;
 }
 
-export function MaterialsPanel({ project, onCostsChange, onEstimateChange, onExportCsv, onClose }) {
+export function MaterialsPanel({ project, mayEdit = true, onCostsChange, onEstimateChange, onExportCsv, onClose }) {
   const estimate = project.estimate ?? EMPTY_ESTIMATE;
   const rows = useMemo(() => buildBOM(project), [project]);
-  const [editor, setEditor] = useState(null);
+  const [openEditor, setEditor] = useState(null);
+  const editor = mayEdit ? openEditor : null;
   const equipment = rows.filter(row => row.category === 'equipment');
   const cables = rows.filter(row => row.category === 'cable');
   const proposed = equipment.reduce((sum, row) => sum + row.quantity, 0);
@@ -111,8 +113,8 @@ export function MaterialsPanel({ project, onCostsChange, onEstimateChange, onExp
   return <div className="poc-panel">
     <div className="poc-materials-overview">
       <div><span>{estimate.includeLabor ? 'Materials and installation estimate' : 'Materials estimate'}</span><strong>{dollars(totals.total)}</strong></div>
-      <label className="estimate-labor-toggle"><input type="checkbox" checked={estimate.includeLabor}
-        onChange={event => onEstimateChange({ ...estimate, includeLabor: event.target.checked })}/>Include installation labor</label>
+      {mayEdit && <label className="estimate-labor-toggle"><input type="checkbox" checked={estimate.includeLabor}
+        onChange={event => onEstimateChange({ ...estimate, includeLabor: event.target.checked })}/>Include installation labor</label>}
     </div>
     <dl className="estimate-breakdown" aria-label="Estimate subtotals">
       <div><dt>Equipment</dt><dd>{dollars(totals.equipment)}</dd><small>{proposed} proposed · {existing} existing</small></div>
@@ -121,16 +123,16 @@ export function MaterialsPanel({ project, onCostsChange, onEstimateChange, onExp
       <div><dt>Installation labor</dt><dd>{dollars(estimate.includeLabor ? totals.labor : omittedLaborCost)}</dd>
         <small>{estimate.includeLabor ? 'Included in estimate' : 'Excluded from estimate'}</small></div>
     </dl>
-    <div className="estimate-toolbar">
+    {(mayEdit || displayRows.length > 0) && <div className="estimate-toolbar">
       <h3>Estimate lines</h3>
-      <button className="poc-secondary" type="button" onClick={() => addLine('accessory')} disabled={estimate.lines.length >= ESTIMATE_LINE_LIMIT}><Plus size={15}/>Add accessory</button>
-      <button className="poc-secondary" type="button" onClick={() => addLine('labor')} disabled={estimate.lines.length >= ESTIMATE_LINE_LIMIT}><Plus size={15}/>Add labor</button>
-    </div>
+      {mayEdit && <><button className="poc-secondary" type="button" onClick={() => addLine('accessory')} disabled={estimate.lines.length >= ESTIMATE_LINE_LIMIT}><Plus size={15}/>Add accessory</button>
+      <button className="poc-secondary" type="button" onClick={() => addLine('labor')} disabled={estimate.lines.length >= ESTIMATE_LINE_LIMIT}><Plus size={15}/>Add labor</button></>}
+    </div>}
     {editor && <EstimateLineEditor key={editor.id} line={editor} existing={estimate.lines.some(line => line.id === editor.id)}
       onSave={saveLine} onCancel={() => setEditor(null)}/>}
-    {!displayRows.length ? <div className="poc-empty"><Package size={34}/><strong>No estimate lines yet</strong><p>Place equipment, draw cable routes, or add accessories and labor here.</p></div> :
-      <div className="poc-table-wrap"><table className="poc-materials-table">
-        <thead><tr><th scope="col">Item</th><th scope="col">Proposed</th><th scope="col">Existing</th><th scope="col">Unit cost</th><th scope="col">Line total</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+    {!displayRows.length ? <div className="poc-empty"><Package size={34}/><strong>No estimate lines yet</strong>{mayEdit && <p>Place equipment, draw cable routes, or add accessories and labor here.</p>}</div> :
+      <div className={'poc-table-wrap' + (mayEdit ? '' : ' ui-focus-ring')} {...(mayEdit ? null : { ...READING_BODY, 'aria-label': 'Estimate lines' })}><table className="poc-materials-table">
+        <thead><tr><th scope="col">Item</th><th scope="col">Proposed</th><th scope="col">Existing</th><th scope="col">Unit cost</th><th scope="col">Line total</th>{mayEdit && <th scope="col"><span className="sr-only">Actions</span></th>}</tr></thead>
         <tbody>{displayRows.map(row => {
           const manual = row.category === 'accessory' || row.category === 'labor';
           const detail = row.category === 'cable'
@@ -141,19 +143,19 @@ export function MaterialsPanel({ project, onCostsChange, onEstimateChange, onExp
             <td><strong>{row.description}</strong><span>{detail}</span></td>
             <td className="poc-numeric">{quantity(row.quantity)} <span>{row.unit}</span></td>
             <td className="poc-numeric">{row.category === 'equipment' ? row.existingQuantity : '—'}</td>
-            <td>{manual ? <strong>{dollars(row.unitCost)}</strong> :
+            <td>{manual || !mayEdit ? <strong>{dollars(row.unitCost)}</strong> :
               <CostInput value={row.unitCost} label={`Unit cost for ${row.description}`} onCommit={cost => changeCost(row, cost)}/>}
               <span className="poc-cost-unit">USD / {row.unit}</span></td>
             <td className="poc-numeric poc-total">{dollars(row.totalCost)}</td>
-            <td>{manual && <div className="estimate-row-actions">
+            {mayEdit && <td>{manual && <div className="estimate-row-actions">
               <button className="icon-button" type="button" aria-label={'Edit ' + row.description} title="Edit line"
                 onClick={() => setEditor(estimate.lines.find(line => line.id === row.id))}><PencilSimple size={16}/></button>
               <button className="icon-button" type="button" aria-label={'Remove ' + row.description} title="Remove line"
                 onClick={() => removeLine(row.id)}><Trash size={16}/></button>
-            </div>}</td>
+            </div>}</td>}
           </tr>;
         })}</tbody>
-        <tfoot><tr><th colSpan="4" scope="row">Estimate total <span>USD</span></th><td className="poc-numeric">{dollars(totals.total)}</td><td/></tr></tfoot>
+        <tfoot><tr><th colSpan="4" scope="row">Estimate total <span>USD</span></th><td className="poc-numeric">{dollars(totals.total)}</td>{mayEdit && <td/>}</tr></tfoot>
       </table></div>}
     <p className="poc-context poc-materials-footnote">Prices are planning allowances in USD. Cable quantities include saved slack. Allow separately for taxes and freight.</p>
     <div className="poc-panel-footer"><button className="poc-secondary" type="button" onClick={onClose}>Close</button><button className="poc-primary" type="button" disabled={!rows.length} onClick={() => onExportCsv?.()}><DownloadSimple size={18}/>Export materials CSV</button></div>
