@@ -198,7 +198,7 @@ describe("Kind x owner x class", { timeout: 120_000 }, () => {
     const who = owners["Viewer, an administrator"]!;
     const all = await tokenOf(who);
     const chosen = await tokenOf(who, { projects: [p], name: "Chosen" });
-    const answered = { role: "administrator", membership: "viewer", membershipRow: "viewer", seesAllProjects: false, session: null };
+    const answered = { role: "administrator", membership: "viewer", membershipRow: "viewer", seesAllProjects: false, session: null, sessionRef: null };
     const actor = (made: Token) => ({ accountId: who.accountId, name: who.name, via: { tokenId: made.id, tokenName: made.name } });
     expect(await admitted(installed, tokenGate("testProjectRead", all.hash, { project: p }))).toEqual({ ...answered, actor: actor(all), projects: "all" });
     expect(await admitted(installed, tokenGate("testProjectRead", chosen.hash, { project: p }))).toEqual({ ...answered, actor: actor(chosen), projects: [p] });
@@ -440,7 +440,7 @@ describe("What counts as carrying a token", { timeout: 120_000 }, () => {
     const identifier = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.identifier());
     expect(await codeOf(send(installed, readPath(p), { cookies: { [sessionCookieName(identifier)]: token } })), "a session's cookie").toBe("not_signed_in");
     expect(await codeOf(send(installed, readPath(p), { cookies: { token } })), "another cookie").toBe("not_signed_in");
-    const body = { projectId: p, actor: { accountId: token, name: token } };
+    const body = { accountId: sam.accountId, projectId: p, operationId: operationIdAt(), actor: { accountId: token, name: token } };
     expect(await codeOf(send(installed, CHANGE.path, { body, fromApp: true })), "a body").toBe("not_signed_in");
     for (const scheme of ["Basic", "Token", "Bearerx", "Bearer:"]) {
       expect(await codeOf(send(installed, readPath(p), { authorization: `${scheme} ${token}` })), scheme).toBe("not_signed_in");
@@ -477,12 +477,12 @@ describe("What counts as carrying a token", { timeout: 120_000 }, () => {
     const { installed, sam, p } = await worldOf("origin");
     const body = { projectId: p };
     expect(await codeOf(send(installed, CHANGE.path, { authorization: bearer(await tokenOf(sam)), body: { ...body, operationId: operationIdAt() }, origin: ELSEWHERE }))).toBe("ok");
-    expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body, origin: ELSEWHERE }))).toBe("origin_refused");
+    expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: { ...body, accountId: sam.accountId, operationId: operationIdAt() }, origin: ELSEWHERE }))).toBe("origin_refused");
   });
 
   it("A made-up bearer on a session's change from another origin: like ours, session_and_token; another, origin_refused", async () => {
     const { installed, sam, p } = await worldOf("made-up");
-    const from = (authorization: string) => codeOf(send(installed, CHANGE.path, { authorization, cookies: sam.cookies, body: { projectId: p }, origin: ELSEWHERE }));
+    const from = (authorization: string) => codeOf(send(installed, CHANGE.path, { authorization, cookies: sam.cookies, body: { accountId: sam.accountId, projectId: p, operationId: operationIdAt() }, origin: ELSEWHERE }));
     expect(await from(bearer({ token: newAccessToken() }))).toBe("session_and_token");
     expect(await from("Bearer made-up")).toBe("origin_refused");
     expect(await from("Bearer")).toBe("origin_refused");
@@ -494,7 +494,7 @@ describe("What counts as carrying a token", { timeout: 120_000 }, () => {
     const authorization = "Bearer header.payload.signature";
     const read = (cookies = {}) => codeOf(send(installed, readPath(p), { authorization, cookies }));
     expect(await read(sam.cookies)).toBe("ok");
-    expect(await codeOf(send(installed, CHANGE.path, { authorization, cookies: sam.cookies, body: { projectId: p }, fromApp: true }))).toBe("ok");
+    expect(await codeOf(send(installed, CHANGE.path, { authorization, cookies: sam.cookies, body: { accountId: sam.accountId, projectId: p, operationId: operationIdAt() }, fromApp: true }))).toBe("ok");
     expect(await actors(installed)).toEqual([{ accountId: sam.accountId, name: sam.name, via: null }]);
     expect(await read()).toBe("token_not_accepted");
     await setAgentAccess(installed, false);
@@ -519,11 +519,11 @@ describe("What counts as carrying a token", { timeout: 120_000 }, () => {
       const before = uses();
       expect(await changes(sam, await tokenOf(sam), p)).toBe("ok");
       expect(uses()).toBe(before);
-      expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: { projectId: p }, fromApp: true }))).toBe("ok");
+      expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: { accountId: sam.accountId, projectId: p, operationId: operationIdAt() }, fromApp: true }))).toBe("ok");
       expect(uses()).toBe(before + 1);
-      // One refused for carrying an operation identifier (build 8) is refused before its use would be recorded.
-      const carrying = { projectId: p, operationId: operationIdAt() };
-      expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: carrying, fromApp: true }))).toBe("invalid_input");
+      // One refused for carrying no operation identifier (story 2.1) is refused before its use would be recorded.
+      const without = { accountId: sam.accountId, projectId: p };
+      expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: without, fromApp: true }))).toBe("invalid_input");
       expect(uses()).toBe(before + 1);
     } finally {
       route.countsAsUse = declared;

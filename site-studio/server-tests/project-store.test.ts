@@ -448,9 +448,9 @@ describe("a standard member's list and record (story 1.8: criterion 15, supporti
 });
 
 describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout: 120_000 }, () => {
-  it("listProjects, createProject, projectRecord, listAllProjects, createInvitation and cancelInvitation each accept only their own route, and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
+  it("listProjects, createProject, projectRecord, listAllProjects, createInvitation and cancelInvitation each accept only their own route (projectRecord the read's and the change's), and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
     // Story 1.12, spec 1 (D-2) adds the read of every project.
-    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project"], listAllProjects: ["allProjects"] });
+    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project", "projectChange"], listAllProjects: ["allProjects"] });
     // Story 1.11 (D-10) adds cancelling one invitation, swept here with the invite.
     expect(INVITATION_ROUTES).toEqual({ createInvitation: ["invite"], cancelInvitation: ["invitationCancel"] });
     const admin = await gateAdministrator("project-store-accepts");
@@ -479,7 +479,7 @@ describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout
     };
     const accepted: Record<string, readonly string[]> = { ...PROJECT_ROUTES, ...INVITATION_ROUTES };
     // Every gated production route these four serve or sit beside, a membership route, and the gate's own test routes.
-    const others = ["projects", "project", "projectCreate", "allProjects", "invite", "invitationCancel", "accountResetLinkCancel", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
+    const others = ["projects", "project", "projectChange", "projectCreate", "allProjects", "invite", "invitationCancel", "accountResetLinkCancel", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
     const rows = () =>
       runInDurableObject(admin.installed.stub, (_instance, state) =>
         JSON.stringify([PROJECTS_TABLE, INVITATIONS_TABLE].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())),
@@ -539,12 +539,12 @@ describe("restore (supporting 13, standing rule 9)", () => {
     await evictDurableObject(stubFor(name));
     expect(await rowsOf(name)).toEqual(before);
 
-    // Revisions belong to project rooms, which hold no projects table; their one operation reads (story 2.1).
+    // Revisions belong to project rooms, which hold no projects table; neither of their operations restores (story 2.1).
     const room = env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(name));
     const roomState = await runInDurableObject(room as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => ({
       operations: [...instance.ops.keys()],
       hasProjects: tableExists(state.storage.sql, PROJECTS_TABLE),
     }));
-    expect(roomState).toEqual({ operations: ["readProject"], hasProjects: false });
+    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], hasProjects: false });
   });
 });

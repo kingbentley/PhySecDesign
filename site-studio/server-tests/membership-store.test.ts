@@ -135,7 +135,7 @@ describe("restore (story 1.8, criterion 18; D-12, standing rule 9)", { timeout: 
       operations: [...instance.ops.keys()],
       members: state.storage.sql.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, PROJECT_MEMBERS_TABLE).toArray().length,
     }));
-    expect(roomState).toEqual({ operations: ["readProject"], members: 0 });
+    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], members: 0 });
     // Which operations write the table is pinned by the operation sweeps (signin-store, invitation-store
     // and two-step-store): addProjectMember, changeProjectMemberRole and removeProjectMember only.
   });

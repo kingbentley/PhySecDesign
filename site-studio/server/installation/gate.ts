@@ -132,12 +132,15 @@ export interface PresentedSession {
   identifier: string;
 }
 
-/** What the gate answers for an admitted request (D-2), a session's or a token's (story 1.19). */
+/**
+ * What the gate answers for an admitted request (D-2), a session's or a token's (story 1.19). `sessionRef` is the
+ * random reference stored with the session, by which a project's change log names it (story 2.1).
+ */
 export type Admitted = AdmittedRequest &
   (
-    | { session: PresentedSession; projects?: undefined }
+    | { session: PresentedSession; sessionRef: string; projects?: undefined }
     /** A token's: no session, and the projects it may reach, which a list is cut to. */
-    | { session: null; projects: "all" | readonly string[] }
+    | { session: null; sessionRef: null; projects: "all" | readonly string[] }
   );
 
 interface AdmittedRequest {
@@ -186,10 +189,12 @@ interface SessionAccount {
   active: boolean;
   /** Owes two-step set-up (story 1.11, D-16; story 1.16, D-1: by its flag or the setting, without a `two_step` row). */
   setupRequired: boolean;
+  /** The session's reference (story 2.1). */
+  sessionRef: string;
 }
 
 /** A token's owner as the gate reads them. */
-type TokenOwner = Omit<SessionAccount, "id">;
+type TokenOwner = Omit<SessionAccount, "id" | "sessionRef">;
 
 /** A live token and its active owner, as both decisions find them. */
 interface FoundToken {
@@ -247,7 +252,9 @@ export class Gate {
     const routeClass: GatedClass = route.class;
     const namesProject = typeof route.projectField === "string";
     const bindsAccount = route.bindsAccount === true;
-    if (namesProject !== (gate.project !== null) || bindsAccount !== (gate.account !== null)) throw new OperationRefusal("internal_error");
+    // A token's draft change names no account (story 2.1), so nothing of a request can seem to say who acts.
+    const namesAccount = bindsAccount && !(routeClass === "draftChange" && gate.token !== undefined);
+    if (namesProject !== (gate.project !== null) || namesAccount !== (gate.account !== null)) throw new OperationRefusal("internal_error");
     if (gate.token !== undefined) {
       // One request is a session's or a token's, never both.
       if (Object.keys(gate.cookies).length > 0) throw new OperationRefusal("internal_error");
@@ -287,6 +294,7 @@ export class Gate {
       membershipRow,
       seesAllProjects: isAdministrator,
       session: { tokenHash: caller.tokenHash, identifier: caller.identifier },
+      sessionRef: account.sessionRef,
     };
   }
 
@@ -341,6 +349,7 @@ export class Gate {
       membershipRow: membership,
       seesAllProjects: false,
       session: null,
+      sessionRef: null,
       projects,
     };
   }
@@ -391,8 +400,8 @@ export class Gate {
   private sessionAccount(tokenHash: string | null, decideAt: number): SessionAccount | null {
     if (tokenHash === null) return null;
     const found = this.storage.sql
-      .exec<{ id: string; name: string; role: string; active: number; setup_required: number }>(
-        `SELECT u.id AS id, u.name AS name, u.role AS role, u.active AS active, ${twoStepOwedSql("u")} AS setup_required
+      .exec<{ id: string; name: string; role: string; active: number; setup_required: number; ref: string }>(
+        `SELECT s.ref AS ref, u.id AS id, u.name AS name, u.role AS role, u.active AS active, ${twoStepOwedSql("u")} AS setup_required
            FROM ${SESSIONS_TABLE} s
            JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")}`,
         tokenHash,
@@ -400,7 +409,7 @@ export class Gate {
       )
       .toArray()[0];
     if (!found) return null;
-    return { id: found.id, name: found.name, role: found.role as AccountRole, active: found.active === 1, setupRequired: found.setup_required === 1 };
+    return { id: found.id, name: found.name, role: found.role as AccountRole, active: found.active === 1, setupRequired: found.setup_required === 1, sessionRef: found.ref };
   }
 
   /**

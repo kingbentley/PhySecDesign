@@ -341,12 +341,13 @@ export function useProjectHistory(initial) {
   const loadHistory = useCallback(history => dispatch({ type: 'load', history }), []);
   const replaceProject = useCallback(value => loadHistory(createProjectHistory(value)), [loadHistory]);
   const setActiveFloor = useCallback(id => dispatch({ type: 'navigate', id }), []);
+  const takeSaved = useCallback(update => dispatch({ type: 'saved', update }), []);
   const addRevision = useCallback(revision => dispatch({ type: 'save-revision', revision }), []);
   const removeRevision = useCallback(id => dispatch({ type: 'remove-revision', id }), []);
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
   return {
-    project, revisions, setProject, loadHistory, replaceProject, setActiveFloor, addRevision, removeRevision,
+    project, revisions, setProject, loadHistory, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget: past.at(-1)?.before, redoTarget: future.at(-1)?.after,
   };
 }

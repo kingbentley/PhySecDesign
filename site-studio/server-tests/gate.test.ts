@@ -101,7 +101,7 @@ describe("the gate's object half: D-3's table (story 1.8, criterion 1)", { timeo
     await insertMembership(admin.installed, { projectId: p, accountId: second.accountId, role: "viewer" });
     const decision = await decided(admin.installed, gateInputFor("testProjectRead", second.cookies, { project: p }), ADMIT_ROUTES);
     expect(decision).toMatchObject({ ok: true, admitted: { membership: "editor", membershipRow: "viewer", seesAllProjects: true } });
-    expect(await outcome(admin.installed, gateInputFor("testProjectChange", second.cookies, { project: p }))).toBe("admitted");
+    expect(await outcome(admin.installed, gateInputFor("testProjectChange", second.cookies, { project: p, account: second.accountId }))).toBe("admitted");
   });
 
   it("a read without a project (the list's class): any live account, scoped by seesAllProjects", async () => {
@@ -114,7 +114,7 @@ describe("the gate's object half: D-3's table (story 1.8, criterion 1)", { timeo
 
   it("a draft change: an administrator and an Editor admitted; a Viewer, a non-member and a removed member access_changed", async () => {
     const { admin, editor, viewer, outsider, removed, p } = cast;
-    const change = (who: GateBrowser) => outcome(admin.installed, gateInputFor("testProjectChange", who.cookies, { project: p }));
+    const change = (who: GateBrowser) => outcome(admin.installed, gateInputFor("testProjectChange", who.cookies, { project: p, account: who.accountId }));
     expect(await change(admin)).toBe("admitted");
     expect(await change(editor)).toBe("admitted");
     expect(await change(viewer)).toBe("access_changed");
@@ -149,17 +149,17 @@ describe("the gate's object half: D-3's table (story 1.8, criterion 1)", { timeo
     const { admin } = cast;
     const unknown = crypto.randomUUID();
     expect(await outcome(admin.installed, gateInputFor("testProjectRead", admin.cookies, { project: unknown }))).toBe("project_not_found");
-    expect(await outcome(admin.installed, gateInputFor("testProjectChange", admin.cookies, { project: unknown }))).toBe("project_not_found");
+    expect(await outcome(admin.installed, gateInputFor("testProjectChange", admin.cookies, { project: unknown, account: admin.accountId }))).toBe("project_not_found");
     expect(await outcome(admin.installed, gateInputFor("testPersonOnly", admin.cookies, { project: unknown, account: admin.accountId }))).toBe("project_not_found");
   });
 
   it("answers the actor as the session's account, its name read at the deciding step, and via null (D-8, criterion 8)", async () => {
     const { admin, editor, p } = cast;
-    const before = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p }), TEST_CHANGE_ROUTES);
+    const before = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p, account: editor.accountId }), TEST_CHANGE_ROUTES);
     expect(before).toMatchObject({ ok: true, admitted: { actor: { accountId: editor.accountId, name: "Eddie Editor", via: null } } });
     await runInDurableObject(admin.installed.stub, (_i, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET name = 'Eddie Renamed' WHERE id = ?`, editor.accountId));
     try {
-      const after = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p }), TEST_CHANGE_ROUTES);
+      const after = await decided(admin.installed, gateInputFor("testProjectChange", editor.cookies, { project: p, account: editor.accountId }), TEST_CHANGE_ROUTES);
       expect(after).toMatchObject({ ok: true, admitted: { actor: { accountId: editor.accountId, name: "Eddie Renamed", via: null } } });
       if (after.ok) expect(Object.keys(after.admitted.actor)).toEqual(["accountId", "name", "via"]);
     } finally {
@@ -167,11 +167,11 @@ describe("the gate's object half: D-3's table (story 1.8, criterion 1)", { timeo
     }
   });
 
-  it("answers the presented session's hash and the installation's identifier", async () => {
+  it("answers the presented session's hash, the installation's identifier and the session's reference (story 2.1)", async () => {
     const { admin, p } = cast;
     const decision = await decided(admin.installed, gateInputFor("testProjectRead", admin.cookies, { project: p }), ADMIT_ROUTES);
     const identifier = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.signIn.identifier());
-    expect(decision).toMatchObject({ ok: true, admitted: { session: { identifier, tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/) } } });
+    expect(decision).toMatchObject({ ok: true, admitted: { session: { identifier, tokenHash: expect.stringMatching(/^[0-9a-f]{64}$/) }, sessionRef: expect.stringMatching(/^[0-9a-f]{32}$/) } });
   });
 });
 
@@ -181,7 +181,7 @@ describe("the gate's object half: no live session (deferred-intake row 21)", { t
     const gates = (cookies: Record<string, string>, accountId: string) => [
       gateInputFor("testProjectRead", cookies, { project: p }),
       gateInputFor("projects", cookies),
-      gateInputFor("testProjectChange", cookies, { project: p }),
+      gateInputFor("testProjectChange", cookies, { project: p, account: accountId }),
       gateInputFor("testPersonOnly", cookies, { project: p, account: accountId }),
       gateInputFor("account", cookies),
       gateInputFor("invite", cookies, { account: accountId }),
@@ -254,13 +254,13 @@ describe("the gate's object half: the order of the refusals (D-3, D-7)", { timeo
 
   it("decides the project's existence before the membership: a non-member's change of an unknown project is project_not_found", async () => {
     const { admin, outsider } = cast;
-    expect(await outcome(admin.installed, gateInputFor("testProjectChange", outsider.cookies, { project: crypto.randomUUID() }))).toBe("project_not_found");
+    expect(await outcome(admin.installed, gateInputFor("testProjectChange", outsider.cookies, { project: crypto.randomUUID(), account: outsider.accountId }))).toBe("project_not_found");
   });
 
   it("decides a role change and a removal on the very next decision, holding nothing between requests (D-1)", async () => {
     const { admin, p } = cast;
     const member = await gateAccountOn(admin.installed, { email: "max@acme.test", name: "Max Member" });
-    const change = () => outcome(admin.installed, gateInputFor("testProjectChange", member.cookies, { project: p }));
+    const change = () => outcome(admin.installed, gateInputFor("testProjectChange", member.cookies, { project: p, account: member.accountId }));
     const read = () => outcome(admin.installed, gateInputFor("testProjectRead", member.cookies, { project: p }));
     await insertMembership(admin.installed, { projectId: p, accountId: member.accountId, role: "editor" });
     expect(await change()).toBe("admitted");
@@ -295,11 +295,11 @@ describe("the gate's object half: what the operation accepts, and the presence c
     const { admin, p } = cast;
     const cases: [string, GateInput][] = [
       ["read with its project missing", gateInputFor("testProjectRead", admin.cookies)],
-      ["change with its project missing", gateInputFor("testProjectChange", admin.cookies)],
+      ["change with its project missing", gateInputFor("testProjectChange", admin.cookies, { account: admin.accountId })],
       ["person only with its project missing", gateInputFor("testPersonOnly", admin.cookies, { account: admin.accountId })],
       ["person only with its binding missing", gateInputFor("testPersonOnly", admin.cookies, { project: p })],
       ["the list with a project", gateInputFor("projects", admin.cookies, { project: p })],
-      ["a change with a binding", gateInputFor("testProjectChange", admin.cookies, { project: p, account: admin.accountId })],
+      ["a change with its binding missing (story 2.1)", gateInputFor("testProjectChange", admin.cookies, { project: p })],
       ["account with a binding", gateInputFor("account", admin.cookies, { account: admin.accountId })],
     ];
     for (const [what, gate] of cases) expect(await outcome(admin.installed, gate), what).toBe("internal_error");
@@ -345,7 +345,7 @@ describe("the admit operation (story 1.8, D-2; deferred-intake rows 1, 6 and 11)
     expect(asAdministrator).toMatchObject({ ok: true, value: { membership: "editor", membershipRow: null, seesAllProjects: true } });
     const refused = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testPersonOnly", viewer.cookies, { project: p, account: viewer.accountId }) });
     expect(refused).toMatchObject({ ok: false, status: 403, body: { error: { code: "access_changed" } } });
-    const change = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectChange", admin.cookies, { project: p }) });
+    const change = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("testProjectChange", admin.cookies, { project: p, account: admin.accountId }) });
     expect(change, "the draft change is not admit's").toMatchObject({ ok: false, status: 500, body: { error: { code: "internal_error" } } });
     const missing = await callObject(admin.installed.env.INSTALLATION, id, "admit", {});
     expect(missing).toMatchObject({ ok: false, status: 500, body: { error: { code: "internal_error" } } });

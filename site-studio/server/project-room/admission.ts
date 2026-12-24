@@ -8,7 +8,8 @@ import { memberRole, projectIdField, WORK_SCOPE_STATES } from "../../shared/proj
 // record's own `project.id` (`projectRoom` in server/api/handlers.ts), so a decision about one project
 // cannot be used on another's room.
 //
-// It carries no session and no token, so neither reaches a room.
+// It carries no session's and no token's secret, nor a hash of one, so none reaches a room. The change log names
+// a session by the random reference stored with it.
 
 /** The project's first work scope as the installation holds it: what a room fills itself with. */
 export const firstScope = z
@@ -31,6 +32,10 @@ export const projectAdmission = z
     actor: actorSchema,
     /** The effective role the gate found: `editor` for an administrator's session (FR-68). */
     membership: memberRole,
+    /** The session's reference for the change log, null for an access token's request. */
+    sessionRef: z.string().min(1).max(100).nullable(),
+    /** The project's last activity as the installation has it, which the entry corrects from the room's (UTC, milliseconds). */
+    lastActivityAt: z.number().int(),
     scope: firstScope,
   })
   .strict();

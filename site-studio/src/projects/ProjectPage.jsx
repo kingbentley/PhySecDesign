@@ -4,6 +4,7 @@ import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
 import { PROJECT_MESSAGES as TEXT, readProject } from './projectsClient.js';
+import { ITEM_SAVING } from './projectChanges.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
 import './project-page.css';
@@ -130,7 +131,7 @@ export default function ProjectPage({
   if (open) {
     return (
       <App
-        shared={record.project} account={account}
+        shared={record.project} saving={ITEM_SAVING} account={account}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}

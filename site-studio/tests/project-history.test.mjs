@@ -29,6 +29,30 @@ test('undo and redo group rapid field edits without merging discrete actions', (
   assert.equal(history.future.length, 0);
 });
 
+test('what the server holds goes into every state, is no edit, and undo and redo leave it (story 2.1)', () => {
+  const original = createDemoProject();
+  const floorNames = history => history.project.floors.map(floor => floor.name);
+  const noDevices = design => replaceDevices(design, () => []);
+  let history = edit(createProjectHistory(original), noDevices);
+  history = edit(history, rename('North'));
+  history = reduce(history, { type: 'undo' });
+  const upper = { ...original.floors[0], id: 'floor-upper', name: 'Upper', devices: [] };
+  history = reduce(history, { type: 'saved', update: design => ({ ...design, floors: [{ ...design.floors[0], name: 'Lobby' }, ...design.floors.slice(1), upper] }) });
+  const saved = floorNames(history);
+  assert.deepEqual([saved[0], saved.at(-1)], ['Lobby', 'Upper']);
+  assert.deepEqual([history.past.length, history.future.length], [1, 1], 'no edit was added, and none to redo was lost');
+  assert.equal(history.project.floors[0].devices.length, 0);
+  history = reduce(history, { type: 'undo' });
+  assert.deepEqual(floorNames(history), saved);
+  assert.equal(history.project.floors[0].devices.length, original.floors[0].devices.length);
+  for (const devices of [0, 0]) {
+    history = reduce(history, { type: 'redo' });
+    assert.deepEqual(floorNames(history), saved);
+    assert.equal(history.project.floors[0].devices.length, devices);
+  }
+  assert.equal(history.project.name, 'North');
+});
+
 test('floor navigation and revision saves preserve undo and restore is itself undoable', () => {
   const demo = createDemoProject();
   const upper = { ...demo.floors[0], id: 'floor-upper', name: 'Upper', devices: [] };

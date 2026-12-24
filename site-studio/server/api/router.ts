@@ -5,6 +5,7 @@ import {
   getsSessionCookie,
   isGatedClass,
   isOriginChecked,
+  PAGE_BINDING_FIELD,
   type RouteDeclaration,
 } from "../../shared/routes";
 import { OPERATION_ID_FIELD } from "../../shared/accessTokens";
@@ -24,8 +25,8 @@ import { TEST_HANDLERS } from "./testHandlers";
 // decided a first time by the installation object, before its body is read, then goes on without the origin
 // rule, the use of a session and any cookie. For the others, check
 // the origin rule where it applies (by the route's class, or a public route's own flag: D-4), check
-// the input against its schema, and on a draft change that a token's request has an operation identifier and a
-// session's has none (story 1.19, D-13), record a counted use of the session (story 1.6, D-1), build the gate
+// the input against its schema, and that a draft change has an operation identifier (story 1.19, D-13) and, for a
+// session alone, names the account its page shows (story 2.1), record a counted use of the session (story 1.6, D-1), build the gate
 // input for a gated route, run the handler, check the reply, append the cookies the handler set. In
 // the test build the gate's test routes are found and handled as the others (D-6); in a production
 // build they do not exist, so their paths answer not found.
@@ -59,11 +60,13 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   if (!raw.ok) return refusalResponse("invalid_input");
   const input = checkInput(route.input, raw.value);
   if (!input.ok) return refusalResponse("invalid_input", { field: input.field });
-  // The one place that asks for the operation identifier (story 1.19, build 8; D-7 step 10), for every draft change:
-  // of a token's request, never of a session's. Its age is judged in the step of the work alone.
+  // The one place that asks for the operation identifier (story 1.19, build 8; D-7 step 10) of every draft change,
+  // a person's and an agent's (story 2.1); its age is judged later, by the objects. And for the page's account,
+  // which a session's change names, for the gate to compare, and a token's does not.
   if (route.class === "draftChange") {
-    const carried = (input.value as Record<string, unknown>)[OPERATION_ID_FIELD] !== undefined;
-    if (carried !== (tokenHash !== null)) return refusalResponse("invalid_input", { field: OPERATION_ID_FIELD });
+    const carries = (field: string) => (input.value as Record<string, unknown>)[field] !== undefined;
+    if (!carries(OPERATION_ID_FIELD)) return refusalResponse("invalid_input", { field: OPERATION_ID_FIELD });
+    if (carries(PAGE_BINDING_FIELD) !== (tokenHash === null)) return refusalResponse("invalid_input", { field: PAGE_BINDING_FIELD });
   }
 
   const handler = handlerFor(route.id);

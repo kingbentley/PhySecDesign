@@ -1,8 +1,17 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Buildings, CaretDown, CaretRight, FileImage, Plus, PencilSimple, Trash, Check, WarningCircle, Stack } from '@phosphor-icons/react';
 import './floors.css';
 
 const cleanName = (value) => String(value ?? '').trim().replace(/\s+/g, ' ');
+// The rules for a name in the browser's own project. A shared project gives the server's instead (story 2.1), with
+// the words before a reason; its form then takes any length, so that a name too long is refused and not cut.
+const OWN_NAME_RULES = {
+  clean: cleanName,
+  same: (a, b) => cleanName(a).toLocaleLowerCase() === cleanName(b).toLocaleLowerCase(),
+  problem: (name) => !name ? 'Enter a name to continue.' : name.length > 80 ? 'Use 80 characters or fewer.' : '',
+  refused: (reason) => reason,
+  maxLength: 80,
+};
 const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's'}`;
 
 // Renaming the project and removing a floor are offered only where their handler is given: a shared
@@ -16,6 +25,8 @@ export default function FloorManager({
   onRenameFloor,
   onRemoveFloor,
   onRenameProject,
+  nameRules = OWN_NAME_RULES,
+  onEditorClosed,
   disabled = false,
 }) {
   const [managing, setManaging] = useState(false);
@@ -26,6 +37,7 @@ export default function FloorManager({
   const [removing, setRemoving] = useState(null);
   const [pending, setPending] = useState(false);
   const inputId = useId();
+  const input = useRef(null);
   const buildings = project?.buildings ?? [];
   const floors = project?.floors ?? [];
   const locked = disabled || pending;
@@ -35,7 +47,14 @@ export default function FloorManager({
     if (activeBuildingId) setCollapsed((state) => ({ ...state, [activeBuildingId]: false }));
   }, [project?.activeFloorId, activeBuildingId]);
 
+  // The field is disabled while a save is asked for, so the browser takes the focus from it. A refused one gives it back,
+  // unless the person has gone on elsewhere.
+  useEffect(() => {
+    if (!pending && error && document.activeElement === document.body) input.current?.focus();
+  }, [pending]);
+
   function startEditor(kind, id, name = '', buildingId) {
+    onEditorClosed?.();
     setEditor({ kind, id, buildingId });
     setDraft(name);
     setError('');
@@ -44,6 +63,7 @@ export default function FloorManager({
   }
 
   function closeEditor() {
+    onEditorClosed?.();
     setEditor(null);
     setDraft('');
     setError('');
@@ -52,14 +72,14 @@ export default function FloorManager({
   async function saveName(event) {
     event.preventDefault();
     if (locked || !editor) return;
-    const name = cleanName(draft);
-    if (!name) { setError('Enter a name to continue.'); return; }
-    if (name.length > 80) { setError('Use 80 characters or fewer.'); return; }
+    const name = nameRules.clean(draft);
+    const problem = nameRules.problem(name);
+    if (problem) { setError(nameRules.refused(problem)); return; }
     let siblings = [];
     if (editor.kind === 'building' || editor.kind === 'newBuilding') siblings = buildings;
     if (editor.kind === 'floor' || editor.kind === 'newFloor') siblings = floors.filter((floor) => floor.buildingId === editor.buildingId);
-    if (siblings.some((item) => item.id !== editor.id && cleanName(item.name).toLocaleLowerCase() === name.toLocaleLowerCase())) {
-      setError(editor.kind.includes('Building') || editor.kind === 'building' ? 'A building already uses this name.' : 'A floor in this building already uses this name.');
+    if (siblings.some((item) => item.id !== editor.id && nameRules.same(item.name, name))) {
+      setError(nameRules.refused(editor.kind.includes('Building') || editor.kind === 'building' ? 'A building already uses this name.' : 'A floor in this building already uses this name.'));
       return;
     }
     setPending(true);
@@ -89,7 +109,7 @@ export default function FloorManager({
       if (event.key === 'Escape' && !pending) { event.stopPropagation(); closeEditor(); }
     }}>
       <label htmlFor={inputId}>{label}</label>
-      <input id={inputId} autoFocus autoComplete="off" maxLength={80} value={draft} placeholder={placeholder} disabled={locked} aria-invalid={Boolean(error)} aria-describedby={error ? `${inputId}-error` : undefined} onChange={(event) => { setDraft(event.target.value); setError(''); }} />
+      <input ref={input} id={inputId} autoFocus autoComplete="off" maxLength={nameRules.maxLength} value={draft} placeholder={placeholder} disabled={locked} aria-invalid={Boolean(error)} aria-describedby={error ? `${inputId}-error` : undefined} onChange={(event) => { setDraft(event.target.value); setError(''); }} />
       {editor?.kind === 'newFloor' && <p className="floor-form-help">Import a drawing after adding the floor.</p>}
       {error && <p id={`${inputId}-error`} className="floor-form-error" role="alert">{error}</p>}
       <div className="floor-form-actions">

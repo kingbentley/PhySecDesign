@@ -60,6 +60,7 @@ import {
   turnedOnByRoutes,
   type Installed,
   type Wrap,
+  PROJECT_STORE_ROUTES,
 } from "./signin-helpers";
 import { distinctCodes, wrongCodeLive } from "./totp-codes";
 import { newDeploymentKey } from "./two-step-fixtures";
@@ -729,6 +730,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
       projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office", scopeName: "Initial design" }, { cookies }),
       project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
+      projectChange: () => post(installed.env, ROUTES.projectChange.path, { ...PROJECT_STORE_ROUTES.projectChange!(crypto.randomUUID()), accountId: "another-account" }, { cookies }),
       // Story 1.12, spec 1: the administrator's read of every project; it holds no secret or code.
       allProjects: () => get(installed.env, ROUTES.allProjects.path, { cookies }),
       // Story 1.8, spec 3: the members read of an unknown project, and each change refused

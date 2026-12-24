@@ -652,6 +652,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "projectMembers",
       "projectRecord",
       "reactivateAccount",
+      // Story 2.1: a project's last activity, after its own store saved a change.
+      "recordProjectActivity",
       "recordUse",
       "removeProjectMember",
       "renameAccount",
@@ -700,7 +702,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       users: tableExists(state.storage.sql, USERS_TABLE),
       settings: tableExists(state.storage.sql, SETTINGS_TABLE),
     }));
-    expect(roomState).toEqual({ operations: ["readProject"], users: false, settings: false });
+    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], users: false, settings: false });
 
     // Nothing else changes them: reading the status and state, and a restart, leave them as they were.
     await callObject(env.INSTALLATION, idFor(name), "status");

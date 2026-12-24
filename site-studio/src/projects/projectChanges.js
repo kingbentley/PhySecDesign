@@ -1,0 +1,191 @@
+// Saving a shared project's buildings and floors from the workspace (story 2.1; AD-5): each addition or rename is one
+// operation sent to the project's change route, with an identifier made here and dated by the server's clock.
+//
+// - A refused save throws `NotSaved`, whose message starts with "not saved:" and says why (standing rule 11); the
+//   form keeps what was typed. Nothing is sent again by itself.
+// - A change the server did not answer may have been saved. It is kept, and the next save from the same form sends
+//   that same request first, which the server answers with its first result, so it is never made twice. When the
+//   name was changed meanwhile and the first one turns out to be saved, the new name is saved as a rename of it, or
+//   as an item of its own when the form was closed between.
+//
+// No message repeats what was typed. The names' rules are the server's own (shared/projectItems.ts).
+import { changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey } from '../../shared/projectItems.ts';
+import { REFUSALS } from '../../shared/refusal.ts';
+import { NO_ANSWER, postJson } from '../admin/postJson.js';
+import { randomUuid } from '../projectModel.js';
+import { readProject } from './projectsClient.js';
+
+export const CHANGE_URL = '/api/v1/project/change';
+/** How long a save may take before it counts as no answer. */
+export const CHANGE_TIMEOUT_MS = 15000;
+/** How far the computer's two clocks may drift apart before the server's is asked for again. */
+const CLOCK_DRIFT_MS = 60000;
+/** The first floor of a new building. */
+const FIRST_FLOOR_NAME = 'Ground floor';
+
+export const NOT_SAVED = 'not saved:';
+export const CHANGE_MESSAGES = {
+  empty: 'Enter a name to continue.',
+  tooLong: 'Use 80 characters or fewer.',
+  buildingTaken: 'A building already uses this name.',
+  floorTaken: 'A floor in this building already uses this name.',
+  changed: 'someone else changed this. Reload the page to see the latest.',
+  access: 'access changed',
+  otherAccount: 'another account is signed in in this browser',
+  noAnswer: 'the server did not answer, so this may have been saved. Save again to check: it is not saved twice.',
+};
+
+export class NotSaved extends Error {
+  constructor(reason) {
+    super(`${NOT_SAVED} ${reason}`);
+  }
+}
+
+/** The form's rules for a name in a shared project, as FloorManager.jsx takes them: the server's. */
+export const SHARED_NAME_RULES = {
+  clean: cleanItemName,
+  same: (a, b) => itemNameKey(a) === itemNameKey(b),
+  /** Why a cleaned name is refused, or ''. */
+  problem: (name) => (itemNameField.safeParse(name).success ? '' : [...name].length > ITEM_NAME_MAX ? CHANGE_MESSAGES.tooLong : CHANGE_MESSAGES.empty),
+  refused: (reason) => `${NOT_SAVED} ${reason}`,
+};
+
+/**
+ * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', reason }`, with `signedOut: true` for a
+ * session that ended and `settled: true` when the project's store refused, so that asking the same
+ * again can tell no more; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
+ * a 5xx, or a reply that is not the declared one.
+ */
+export function changeOutcome(reply, item) {
+  const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
+  if (reply === NO_ANSWER) return unanswered;
+  if (reply.status >= 200 && reply.status < 300) {
+    const parsed = changedItems.safeParse(reply.body);
+    return parsed.success ? { kind: 'saved', items: parsed.data } : unanswered;
+  }
+  const code = reply.body?.error?.code;
+  const known = typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code].message : null;
+  if (known === null || code === 'internal_error') return unanswered;
+  // The server tries an update's refusal again itself, so an earlier try of its own may have been saved.
+  if (reply.status >= 500) return { kind: 'unanswered', reason: known };
+  const settled = /^(item|operation)_|^invalid_input$/.test(code);
+  if (code === 'item_changed') return { kind: 'refused', settled, reason: CHANGE_MESSAGES.changed };
+  if (code === 'access_changed' || code === 'project_not_found') return { kind: 'refused', reason: CHANGE_MESSAGES.access };
+  if (code === 'account_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.otherAccount };
+  if (code === 'item_name_taken') return { kind: 'refused', settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
+  return { kind: 'refused', settled, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+}
+
+/**
+ * The server's clock, from its time at a reading. The computer's own clock may be wrong, or be set while the page is
+ * open, and the page's running time may stop while the computer sleeps: `now()` answers null when the two disagree,
+ * and `set` takes a new reading.
+ */
+export function serverClock(serverTime, { date = () => Date.now(), elapsed = () => performance.now() } = {}) {
+  let start;
+  const set = (time) => { start = { server: Date.parse(time), date: date(), elapsed: elapsed() }; };
+  const running = () => elapsed() - start.elapsed;
+  set(serverTime);
+  return {
+    set,
+    now: () => (Math.abs(date() - start.date - running()) > CLOCK_DRIFT_MS ? null : start.server + running()),
+    /** The best there is when the server cannot be asked. */
+    guess: () => start.server + Math.max(running(), date() - start.date),
+  };
+}
+
+/** An operation's identifier: the second it was made, by the server's clock, and a random part (shared/accessTokens.ts). */
+export const operationIdFor = (time, random = randomUuid()) => `${new Date(time).toISOString().slice(0, 19)}Z.${random}`;
+
+const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeoutMs: CHANGE_TIMEOUT_MS });
+
+/**
+ * Saves the buildings and floors of the project `contents` (the project read's reply) for the account the page shows.
+ * An addition resolves to the identifier of the floor to show: the one added, or the new building's first. Each function calls `onSaved` with what the server
+ * holds after each operation that was saved, and throws `NotSaved` otherwise; `onSignedOut` hears of an ended session.
+ */
+export function createItemSaver({ contents, accountId, onSaved, onSignedOut, ask = send, readTime = async () => (await readProject(contents.id)).project?.serverTime, clock = serverClock(contents.serverTime) }) {
+  /** Each item as the server last answered it. */
+  const held = new Map([...contents.buildings, ...contents.floors].map((item) => [item.id, item]));
+  /**
+   * What each form left open: `request`, sent and not known to be saved or not, with `closed` once its form was; and
+   * `added`, the addition that turned out to be saved while the form asks for another name, which is then its rename.
+   */
+  const open = new Map();
+
+  async function serverTime() {
+    if (clock.now() === null) {
+      const time = await readTime();
+      if (time) clock.set(time);
+    }
+    return clock.now() ?? clock.guess();
+  }
+
+  /** Sends `request` ({ change, body }); answers its outcome, with a saved one's items taken in. */
+  async function sent(request) {
+    const outcome = changeOutcome(await ask(request.body), request.change.item);
+    if (outcome.kind === 'saved') {
+      for (const item of [...outcome.items.buildings, ...outcome.items.floors]) held.set(item.id, item);
+      onSaved(outcome.items);
+    }
+    return outcome;
+  }
+
+  /** The identifier saved, or the reason thrown. */
+  function finished({ change }, outcome) {
+    if (outcome.kind === 'saved') return change.id;
+    if (outcome.signedOut) onSignedOut?.(outcome.reason);
+    throw new NotSaved(outcome.reason);
+  }
+
+  /** The change to `name` of an item held, from the version held. */
+  const renamed = (item, id, name) => ({ action: 'rename', item, id, version: held.get(id).version, name });
+
+  /** Saves `name` from `form`; `make` makes the change, once what the form left open is settled. */
+  async function save(form, name, make) {
+    const left = open.get(form);
+    if (left?.request) {
+      const { change } = left.request;
+      const outcome = await sent(left.request);
+      // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
+      if (outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
+      open.delete(form);
+      if (change.name === name) return finished(left.request, outcome);
+      if (outcome.kind === 'saved' && change.action === 'add' && !left.closed) open.set(form, { added: change });
+      else if (left.added) open.set(form, { added: left.added });
+    }
+    const added = open.get(form)?.added;
+    const change = added ? renamed(added.item, added.id, name) : make();
+    const request = { change, body: { projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] } };
+    const outcome = await sent(request);
+    if (outcome.kind === 'saved') open.delete(form);
+    if (outcome.kind === 'unanswered') open.set(form, { request, added });
+    return finished(request, outcome);
+  }
+
+  const rename = (item) => async (id, name) => {
+    const form = `rename ${id}`;
+    // Nothing to save, unless an earlier rename may have been saved.
+    if (held.get(id).name.value === name && !open.has(form)) return id;
+    return save(form, name, () => renamed(item, id, name));
+  };
+  return {
+    addBuilding: async (name) => {
+      const id = await save('add a building', name, () => ({ action: 'add', item: 'building', id: randomUuid(), name, floor: { id: randomUuid(), name: FIRST_FLOOR_NAME } }));
+      return [...held.values()].find((item) => item.buildingId === id).id;
+    },
+    addFloor: (buildingId, name) => save(`add a floor to ${buildingId}`, name, () => ({ action: 'add', item: 'floor', id: randomUuid(), buildingId, name })),
+    renameBuilding: rename('building'),
+    renameFloor: rename('floor'),
+    /** The form was closed or another opened: what it left open is still settled first, but another name is another item. */
+    formClosed() {
+      for (const [form, { request }] of [...open]) {
+        if (request) open.set(form, { request, closed: true });
+        else open.delete(form);
+      }
+    },
+  };
+}
+
+/** What the workspace is given to save a shared project's buildings and floors (App.jsx's `saving`). */
+export const ITEM_SAVING = { createSaver: createItemSaver, nameRules: SHARED_NAME_RULES };

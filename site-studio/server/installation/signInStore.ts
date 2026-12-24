@@ -219,7 +219,10 @@ const SCHEMA = [
      user_id TEXT NOT NULL,
      signed_in_at INTEGER NOT NULL,
      last_used_at INTEGER NOT NULL,
-     expires_at INTEGER NOT NULL
+     expires_at INTEGER NOT NULL,
+     -- Names the session in a project's change log (story 2.1): random, never made from the token, kept when the
+     -- session's token is rotated, and in no reply.
+     ref TEXT NOT NULL DEFAULT (lower(hex(randomblob(16))))
    )`,
   `CREATE INDEX IF NOT EXISTS sessions_expires_at ON ${SESSIONS_TABLE} (expires_at)`,
   // For the idle prune (story 1.6, D-2).
@@ -1488,7 +1491,7 @@ export class SignInStore {
 
   /**
    * Gives a live session a new token (story 1.6, D-5, D-7; finding 4): the new hash gets the old
-   * row's account, sign-in time, last use and expiry (CA-47 not extended), the details row moves to
+   * row's account, sign-in time, last use, expiry (CA-47 not extended) and reference (story 2.1), the details row moves to
    * it, and the old hash is deleted and kept as a tombstone (`replaceSession`). Synchronous: call it
    * inside the caller's step, after `prepareSession` made the new token and after the caller found
    * the old session live. Used through `endOthersAndRotate`. Throws (rolling the caller's
@@ -1497,8 +1500,8 @@ export class SignInStore {
    */
   rotateSession(oldHash: string, newHash: string, now: number): string {
     const moved = this.exec<{ user_id: string }>(
-      `INSERT INTO ${SESSIONS_TABLE} (token_hash, user_id, signed_in_at, last_used_at, expires_at)
-         SELECT ?, user_id, signed_in_at, last_used_at, expires_at FROM ${SESSIONS_TABLE} WHERE token_hash = ?
+      `INSERT INTO ${SESSIONS_TABLE} (token_hash, user_id, signed_in_at, last_used_at, expires_at, ref)
+         SELECT ?, user_id, signed_in_at, last_used_at, expires_at, ref FROM ${SESSIONS_TABLE} WHERE token_hash = ?
        RETURNING user_id`,
       newHash,
       oldHash,

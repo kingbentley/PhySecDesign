@@ -95,6 +95,8 @@ describe("the route declarations", () => {
       ["invitationEmail", "POST"],
       ["invite", "POST"],
       ["project", "GET"],
+      // Story 2.1: a change to a project's saved items.
+      ["projectChange", "POST"],
       ["projectCreate", "POST"],
       ["projectMemberAdd", "POST"],
       ["projectMemberRemove", "POST"],
@@ -195,6 +197,7 @@ describe("the route declarations", () => {
       "invite",
       // Story 1.17, spec 5: "Forgot password".
       "passwordForgot",
+      "projectChange",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
@@ -252,6 +255,7 @@ describe("the route declarations", () => {
       // Story 1.17, spec 6: emailing an invitation.
       "invitationEmail",
       "invite",
+      "projectChange",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",

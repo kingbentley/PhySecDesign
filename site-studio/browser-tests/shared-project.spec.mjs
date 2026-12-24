@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import {
-  SECOND, openWithoutServer, placeNamedDevice, readProjectData, readStoredDraft, renameDraft, secondServerProjects, seedProjectData,
-  setUpSecondServer, signInThroughApi,
+  SECOND, buildings, openWithoutServer, person, placeNamedDevice, readProjectData, readStoredDraft, renameDraft, secondServerProjects, seedProjectData,
+  setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 
@@ -14,7 +14,6 @@ import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } f
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const PASSWORD = "a shared project tester's long passphrase";
 const NOTICE = "This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.";
 const UNAVAILABLE = "Not available yet in a shared project.";
 const BACKUP_ADVICE = "Export a project file to transfer or back up your work.";
@@ -23,35 +22,9 @@ const OLD_DRAFT = "Old drawings from an earlier build";
 const servers = (testInfo) => signInServers(testInfo.project.name);
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "sharedproject");
 const projectName = (page) => page.locator(".breadcrumb strong");
-const buildings = (page) => page.getByRole("region", { name: "Project buildings and floors" });
 const notice = (page) => page.locator(".shared-project-notice");
 /** Waits well past the browser copy's 350 ms autosave, so a write that should not happen would show. */
 const pastAutosave = (page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
-
-/** Makes an account with `role` through an invitation from SECOND, a member of `projects` (`[{ projectId, role }]`). */
-async function person(playwright, origin, { email, name, role = "standard", projects }) {
-  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  const invited = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    await signInThroughApi({ request: admin }, origin, SECOND);
-    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role, ...(projects ? { projects } : {}) } });
-    expect(invite.status(), "inviting through the API").toBe(200);
-    const { link } = await invite.json();
-    const accept = await invited.post(`${origin}/api/v1/invitations/accept`, { headers: { origin, ...APP }, data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD } });
-    expect(accept.status(), "accepting through the API").toBe(200);
-  } finally {
-    await admin.dispose();
-    await invited.dispose();
-  }
-  return { email, name, password: PASSWORD };
-}
-
-/** Shows the project panel, which a phone opens from "Project & layers". */
-async function showBuildings(page) {
-  if (!(await buildings(page).isVisible())) await page.getByRole("button", { name: "Project & layers" }).click();
-  await expect(buildings(page)).toBeVisible();
-}
 
 /** Adds a floor named `name` to the one building, from the managed floor list. */
 async function addFloor(page, name) {
@@ -83,9 +56,6 @@ async function expectNewProject(page, name) {
   await expect(page.locator(".shared-project-scope")).toHaveText(/^Work scope Initial design/);
 }
 
-/** Refuses everything but this computer, map tiles included, so the tests use no outside service. */
-const stayLocal = (context) => context.route((url) => new URL(url).hostname !== "127.0.0.1" && /^https?:$/.test(new URL(url).protocol), (route) => route.abort());
-
 test.beforeEach(async ({ request, context }, testInfo) => {
   await stayLocal(context);
   const [first, second] = servers(testInfo);
@@ -113,7 +83,8 @@ test("One shared copy: an Editor and a Viewer open one new project from two brow
     }
   }
   expect(opened.map(({ role }) => role)).toEqual(["editor", "viewer"]);
-  expect({ ...opened[1], role: "editor" }).toEqual(opened[0]);
+  // The same but for the role and the time of each reading.
+  expect({ ...opened[1], role: "editor", serverTime: null }).toEqual({ ...opened[0], serverTime: null });
 });
 
 test("Not a member: a standard user typing the project's address sees Project not found and nothing of the project (E01-REQ-11)", async ({ page, playwright }, testInfo) => {

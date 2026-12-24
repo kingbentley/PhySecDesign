@@ -189,7 +189,7 @@ const NO_SECRET_TABLES: Record<string, string> = {
   // Story 1.19 (build 8, D-15): the server writes no token here; the hash is of the request's route and input, never
   // of a token. The identifier is the caller's own, and its field refuses a token with its prefix (build 9;
   // token-operations.test.ts, token-secrets.test.ts); one written without it is not recognised.
-  [ACCESS_TOKEN_OPERATIONS_TABLE]: "an access token's id, its operation identifiers, a hash of each request, and the change's own reply",
+  [ACCESS_TOKEN_OPERATIONS_TABLE]: "an access token's id or an account's, its operation identifiers, a hash of each request, and the change's own reply",
   [TEST_CHANGES_TABLE]: "the actors of the test route's changes, in the test build only",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
   // Story 1.18 (spec 2, D-13): the password is a row of `settings_secrets`.
@@ -243,7 +243,7 @@ const OTHER_COLUMNS: Record<string, string> = {
   [EMAIL_REQUESTS_TABLE]: "id address at",
   [AGENT_ACCESS_TABLE]: "id version enabled max_days",
   [IDENTITY_TABLE]: "id installation_id",
-  [SESSIONS_TABLE]: "user_id signed_in_at last_used_at expires_at",
+  [SESSIONS_TABLE]: "user_id signed_in_at last_used_at expires_at ref",
   [SESSION_ROTATIONS_TABLE]: "until",
   [SESSIONS_DEACTIVATED_TABLE]: "user_id until",
   [SESSION_DETAILS_TABLE]: "device address city country",
@@ -268,7 +268,7 @@ const OTHER_COLUMNS: Record<string, string> = {
   [ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE]: "account_id address_failure_id email expires_at",
   [ACCESS_TOKENS_TABLE]: "id account_id name kind reach created_at expires_at last_used_at shortened_at ended_at ended_reason",
   [ACCESS_TOKEN_PROJECTS_TABLE]: "token_id project_id",
-  [ACCESS_TOKEN_OPERATIONS_TABLE]: "token_id operation_id request_hash result until",
+  [ACCESS_TOKEN_OPERATIONS_TABLE]: "caller operation_id request_hash result until",
   [TEST_CHANGES_TABLE]: "id actor",
   [ADMIN_RECOVERY_CURRENT_TABLE]: "id email expires_at",
   [ADMIN_RECOVERY_REPLACED_TABLE]: "replaced_at",

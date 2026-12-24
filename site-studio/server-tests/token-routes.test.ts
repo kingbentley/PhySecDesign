@@ -210,6 +210,14 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
   // Read.
   projects: nothing,
   project: ({ world }) => ({ input: { id: world.p } }),
+  // As a token sends it: no account, and new identifiers and a new name each time.
+  projectChange: ({ world }) => ({
+    input: {
+      projectId: world.p,
+      operationId: operationIdAt(),
+      changes: [{ action: "add", item: "building", id: crypto.randomUUID(), name: `Annexe ${crypto.randomUUID()}`, floor: { id: crypto.randomUUID(), name: "Ground floor" } }],
+    },
+  }),
   // Administrator only.
   invite: ({ who }) => ({ input: { accountId: who.accountId, email: madeEmail(), name: "Nina New", role: "administrator" } }),
   invitationEmail: ({ world, who }) => ({ input: { accountId: who.accountId, secret: world.invitation.secret } }),
@@ -439,7 +447,9 @@ describe("Every gated route x both kinds x four owners", { timeout: 180_000 }, (
         expect(own.length, who.name).toBe(1);
         expect(await listOf({ authorization }), who.name).toEqual(own);
         const path = `${ROUTES.project.path}?id=${own[0]!.id}`;
-        expect(await (await send(installed, path, { authorization })).json(), who.name).toEqual(await (await send(installed, path, { cookies: who.cookies })).json());
+        // The same but for the time of each reading (story 2.1).
+        const read = async (sent: Parameters<typeof send>[2]) => ({ ...((await (await send(installed, path, sent)).json()) as object), serverTime: null });
+        expect(await read({ authorization }), who.name).toEqual(await read({ cookies: who.cookies }));
       }
       expect(await listOf({ authorization: bearer(await tokenOf(admin, { kind })) })).toEqual([]);
       expect((await listOf({ cookies: admin.cookies })).length).toBe(2);
@@ -665,7 +675,7 @@ describe.runIf(TEST_ROUTES_ON)("The gate's tables of stories 1.8 and 1.9, for bo
       }
       const recorded = await runInDurableObject(installed.stub, (instance: Installation) => instance.testActors.map((each) => structuredClone(each)));
       expect(recorded.filter(({ accountId }) => accountId === who.accountId)).toEqual(kind === "read" ? [] : [actor("Rene Before"), actor("Rene After")]);
-      const results = await query(installed, `SELECT until FROM ${ACCESS_TOKEN_OPERATIONS_TABLE} WHERE token_id = ?`, made.id);
+      const results = await query(installed, `SELECT until FROM ${ACCESS_TOKEN_OPERATIONS_TABLE} WHERE caller = ?`, made.id);
       expect(results.length, "a stored result beside each change").toBe(kind === "read" ? 0 : 2);
     });
   }

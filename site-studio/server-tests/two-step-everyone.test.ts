@@ -49,6 +49,7 @@ import {
   turnedOnByRoutes,
   type GateBrowser,
   type Installed,
+  PROJECT_STORE_ROUTES,
 } from "./signin-helpers";
 import { wrongCodeLive } from "./totp-codes";
 
@@ -360,6 +361,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     projectCreate: { accountId, name: "Head office", scopeName: "Initial design" },
     project: { id: projectId },
     allProjects: {},
+    projectChange: { ...PROJECT_STORE_ROUTES.projectChange!(projectId), accountId },
     projectMembers: { projectId },
     projectMemberAdd: { accountId, projectId, memberId: userId, role: "viewer" },
     projectMemberRole: { accountId, projectId, memberId: userId, role: "editor", version: 1 },

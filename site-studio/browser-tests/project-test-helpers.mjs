@@ -12,6 +12,7 @@
 // test that needs the prototype there opens a fixed project address whose reads are answered by
 // `page.route`. Every password here is made up for the test; none is printed.
 
+import { expect } from "@playwright/test";
 import { createDemoProject } from "../src/projectModel.js";
 
 const APP = { "x-site-survey-design": "1" };
@@ -51,6 +52,7 @@ export function projectReplyFor({ id, name }) {
     scope: { id: "00000000-0000-4000-8000-0000000000d1", name: "Initial design", state: "in_progress" },
     buildings: [{ id: buildingId, version: 1, name: entered("Building A") }],
     floors: [{ id: "00000000-0000-4000-8000-0000000000e1", buildingId, version: 1, name: entered("Ground floor") }],
+    serverTime: new Date().toISOString(),
   };
 }
 
@@ -201,11 +203,11 @@ export async function openWithoutServer(page, origin) {
   await page.goto(`${origin}/`);
 }
 
-/** In an open project, places the catalog's first device on the map and names it `name` in its properties. */
-export async function placeNamedDevice(page, name) {
+/** In an open project, places the catalog's first device on the map, at `position` in it, and names it `name` in its properties. */
+export async function placeNamedDevice(page, name, position = { x: 120, y: 260 }) {
   await page.getByRole("button", { name: "Equipment", exact: true }).click();
   await page.getByRole("dialog", { name: "Equipment" }).getByRole("button", { name: /^Place / }).first().click();
-  await page.locator(".leaflet-container").click({ position: { x: 120, y: 260 } });
+  await page.locator(".leaflet-container").click({ position });
   const field = page.getByLabel("Device name");
   if (!(await field.isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
   await field.fill(name);
@@ -225,3 +227,37 @@ export async function renameDraft(page, name) {
   await page.getByLabel("Project name").fill(name);
   await page.getByLabel("Project name").press("Enter");
 }
+
+const PERSON_PASSWORD = "a shared project tester's long passphrase";
+
+/** Makes an account with `role` through an invitation from SECOND, a member of `projects` (`[{ projectId, role }]`). */
+export async function person(playwright, origin, { email, name, role = "standard", projects }) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  const invited = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await signInThroughApi({ request: admin }, origin, SECOND);
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role, ...(projects ? { projects } : {}) } });
+    expect(invite.status(), "inviting through the API").toBe(200);
+    const { link } = await invite.json();
+    const accept = await invited.post(`${origin}/api/v1/invitations/accept`, { headers: { origin, ...APP }, data: { secret: new URL(link).hash.slice(1), name, password: PERSON_PASSWORD } });
+    expect(accept.status(), "accepting through the API").toBe(200);
+  } finally {
+    await admin.dispose();
+    await invited.dispose();
+  }
+  return { email, name, password: PERSON_PASSWORD };
+}
+
+/** The list of the project's buildings and floors. */
+export const buildings = (page) => page.getByRole("region", { name: "Project buildings and floors" });
+
+/** Shows the project panel, which a phone opens from "Project & layers". */
+export async function showBuildings(page) {
+  await expect(page.locator("main.workspace"), "the workspace is open").toBeVisible();
+  if (!(await buildings(page).isVisible())) await page.getByRole("button", { name: "Project & layers" }).click();
+  await expect(buildings(page)).toBeVisible();
+}
+
+/** Refuses everything but this computer, map tiles included, so the tests use no outside service. */
+export const stayLocal = (context) => context.route((url) => new URL(url).hostname !== "127.0.0.1" && /^https?:$/.test(new URL(url).protocol), (route) => route.abort());

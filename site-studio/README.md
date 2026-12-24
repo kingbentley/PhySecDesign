@@ -22,7 +22,7 @@ While the local installation has no administrator, every address opens the set-u
 
     SETUP_CODE=<at least 20 letters and digits>
 
-Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail. The same goes for one made before story 1.17: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail.
+Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail. The same goes for one made before story 1.17: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. And for one made before story 2.1 saved buildings and floors: its `sessions` table has no `ref` column, so every signed-in page fails.
 
 A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloudflare/wrangler.jsonc`) has no deployment key, so two-step verification (story 1.5) answers that it is not available, and a Google Maps key or an email service (story 1.17) cannot be saved. To try them locally, add a `DEPLOYMENT_KEY` line to the same `deploy/cloudflare/.dev.vars`: 32 random bytes written as 43 base64url characters. This prints a new one:
 
@@ -45,7 +45,7 @@ One TypeScript Worker build serves the app and the API on both hosts: Cloudflare
 | `server-tests/` | Server tests run inside the Workers runtime with Vitest and `@cloudflare/vitest-plugin`. |
 | `worker/`, `scripts/prepare-sites-build.mjs`, `.openai/` | The separate static Sites package, unchanged. |
 
-Every server address apart from the app's pages and files is under `/api/v1/` (plus `/mcp` and `/.well-known/`, none declared yet) and is declared in `shared/routes.ts`. Every refusal is `{ "error": { "code", "message", "field"? } }` and never repeats an entered value. The deployed Worker refuses `/api/reviews/` with `not_available`; review links work only in the Vite development server for now.
+Every server address apart from the app's pages and files is under `/api/v1/` (plus `/mcp` and `/.well-known/`, none declared yet) and is declared in `shared/routes.ts`. Every refusal is `{ "error": { "code", "message", "field"? } }`, with a few more fields where a reason needs them, and never repeats an entered value. The deployed Worker refuses `/api/reviews/` with `not_available`; review links work only in the Vite development server for now.
 
 Commands:
 
@@ -67,7 +67,7 @@ Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`)
 
     npm run deploy:cloudflare -- --name site-studio-test
 
-An installation made before story 1.17 must be created again, since deploying over it keeps its stored data: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. Everything in it is lost: accounts, projects, settings and Activity. The stored data is the Worker's two Durable Object classes, `Installation` and `ProjectRoom`, and goes with the Worker: check the name, delete the Worker (`npx wrangler delete --name <worker>`, run from `site-studio/`; this cannot be undone), then run the deploy command again and complete set-up. The deployment key goes with the Worker too, so the deploy is a first deploy again: it makes and prints a new key unless you supply one. This follows Cloudflare's documentation and has not been tried on an installation. One made before story 1.16 cannot be signed in to at all (see **Run locally**); the remedy is the same.
+An installation made before story 1.17 must be created again, since deploying over it keeps its stored data: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. And for one made before story 2.1 saved buildings and floors: its `sessions` table has no `ref` column, so every signed-in page fails. Everything in it is lost: accounts, projects, settings and Activity. The stored data is the Worker's two Durable Object classes, `Installation` and `ProjectRoom`, and goes with the Worker: check the name, delete the Worker (`npx wrangler delete --name <worker>`, run from `site-studio/`; this cannot be undone), then run the deploy command again and complete set-up. The deployment key goes with the Worker too, so the deploy is a first deploy again: it makes and prints a new key unless you supply one. This follows Cloudflare's documentation and has not been tried on an installation. One made before story 1.16 cannot be signed in to at all (see **Run locally**); the remedy is the same.
 
 Run self-hosted after a build (Linux in production, inside the Docker image of a later story):
 
@@ -142,11 +142,30 @@ An access token lets an AI agent or another program use the API for the person w
 
 **A sign-in proxy in front of the installation** must not send a bearer header of its own on to it. If it does, a page left open does not notice that its session has ended until it is reloaded.
 
-**Changing a draft.** A request that changes a draft with a token must carry the field `operationId` in its JSON body, so that a change sent twice is made once. No server address changes a draft yet; the first ones come with story 2.1. The identifier is the UTC time at which it was made, to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the agent's own choice:
+**Changing a draft.** A request that changes a draft with a token must carry the field `operationId` in its JSON body, so that a change sent twice is made once. The identifier is the UTC time at which it was made, to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the agent's own choice:
 
     2026-12-19T14:05:00Z.4fQ9c1xT
 
 Make a new one for each change, and send the same one again when no answer came. Its time may be at most 5 minutes ahead of the server's clock and at most 24 hours old. It must not contain `ssat_`, with which every token starts.
+
+**Buildings and floors.** `POST /api/v1/project/change` adds and renames them, for an agent and for the app's own page alike. One request is one operation: all of its changes are saved, or none.
+
+    {
+      "projectId": "<the project>",
+      "operationId": "2026-12-23T14:05:00Z.4fQ9c1xT",
+      "changes": [
+        { "action": "add", "item": "building", "id": "<new UUID>", "name": "Annexe", "floor": { "id": "<new UUID>", "name": "Ground floor" } },
+        { "action": "add", "item": "floor", "id": "<new UUID>", "buildingId": "<a building>", "name": "Level 2" },
+        { "action": "rename", "item": "floor", "id": "<a floor>", "version": 1, "name": "Lobby" }
+      ]
+    }
+
+- A new item takes an identifier the caller makes: a lower-case UUID. A new building comes with its first floor.
+- A rename names the version it was based on, as `GET /api/v1/project?id=<the project>` answered it. If the item was changed since, the request is refused with `item_changed`, and `error.current` is a list of the items changed since, each as it is now.
+- A name has 1 to 80 characters. Two buildings of a project, or two floors of a building, cannot share a name; letter case does not count.
+- The reply holds each item added or changed, with its new version. Each name says where it came from: `agent` with the token's identifier, or `member` with the account's.
+
+An agent's request does not name an account; a page's names the account it shows, in `accountId`.
 
 **Limits.**
 
@@ -176,6 +195,11 @@ A minute is always the last 60 seconds. A request over one of the limits by the 
 | `project_not_found` | 404 | The project does not exist, the token does not reach it, or its owner is not a member of it. |
 | `access_changed` | 403 | The token's owner is only a Viewer in this project. |
 | `operation_reused` | 409 | This `operationId` was already used for a different request. |
+| `item_changed` | 409 | The building or floor was changed after the version the request named. `error.current` lists each such item as it is now. |
+| `item_name_taken` | 409 | Another building of the project, or another floor of the building, already uses this name. |
+| `item_not_found` | 404 | The project has no such building or floor. |
+| `item_exists` | 409 | The project already uses the identifier given to a new item. |
+| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors. |
 | `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
 
 ## The deployment key on Cloudflare
@@ -220,7 +244,7 @@ Self-hosted installations get their own form of this command in story 2.23; unti
 
 ## Try the workflow
 
-These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor.
+These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project; undo and redo leave it.
 
 1. Open **Manage** in the Project sidebar. Rename the project, add a building, and add or select a floor. A new building starts with a blank ground floor; additional floors start without a drawing.
 2. Search for an address or place and select a result, or enter latitude, longitude. Choose Street or Satellite.

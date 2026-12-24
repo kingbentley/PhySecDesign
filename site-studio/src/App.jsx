@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useId, useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useId, useState, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
@@ -9,7 +9,7 @@ import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
 import { createBlankPlan, makeId, normalizeProject, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
-import { SHARED_PROJECT_MESSAGES, sharedProjectModel } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
@@ -75,10 +75,12 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // shows the notice offering pending input again under the header (spec 8, D-14).
 //
 // `shared` is the project the server answered for this address (story 2.1), or null where there is no
-// server. A shared project shows the server's name, scope, buildings and floors, keeps everything else in
+// server. A shared project shows the server's name, scope, buildings and floors, saves an added or renamed
+// building or floor on the server, outside undo and redo (story 2.1, story 3), keeps everything else in
 // this page's memory alone, and never reads or writes the browser's stored project. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
-// and opening a project file. Without `shared` the project is the browser's own, with every control.
+// and opening a project file. `saving` comes with it: how its buildings and floors are saved and their names'
+// rules (projects/projectChanges.js), passed in so that a page with no server does not load them. Without `shared` the project is the browser's own, with every control.
 export function App({ shared = null, ...props } = {}){
   return shared ? <SharedWorkspace shared={shared} {...props}/> : <BrowserWorkspace {...props}/>;
 }
@@ -87,12 +89,13 @@ function BrowserWorkspace(props){
   return <Workspace store={store} {...props}/>;
 }
 function SharedWorkspace({ shared, ...props }){
-  // The project as it was when opened: a later read of the same project never replaces what is on the page.
+  // The project as it was when opened: a later read of the same project never replaces what is on the page. A
+  // save from this page does, with what the server then holds.
   const history = useProjectHistory(() => sharedProjectModel(shared));
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} {...props}/>;
 }
-function Workspace({ store, shared = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
-  const { project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
+function Workspace({ store, shared = null, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+  const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
   const savedText = shared ? 'Applied' : 'Saved';
@@ -221,13 +224,31 @@ function Workspace({ store, shared = null, account = null, onSignedOut, onAccoun
     setActiveFloor(id);
     const next=project.floors.find(f=>f.id===id);if(next)mapApi.current?.goTo(next.plan.lat,next.plan.lng,19);
   }
+  // A shared project's buildings and floors are saved on the server (story 2.1). What it holds after each save goes
+  // into the page at once, outside undo and redo; a save that is refused throws, and the form shows why. The floor
+  // added is then shown, unless something else was begun, or another floor chosen, while it was saved.
+  const working=useRef(null);
+  const [saver]=useState(()=>shared&&saving.createSaver({
+    contents:shared,accountId:account?.accountId,
+    onSaved:items=>{const blank=createBlankPlan(mapApi.current?.getCenter()||working.current.plan);takeSaved(p=>withSavedItems(p,items,blank));},
+    onSignedOut:reason=>working.current.onSessionLost?.(reason),
+  }));
+  async function saveAdded(added,name,hint){
+    const begun=working.current;
+    const id=await added;
+    const now=working.current;
+    if(now.busy||['floorId','tool','selected','placementItem'].some(key=>now[key]!==begun[key])){toast(name+' added.');return;}
+    cancelImport();setActiveFloor(id);resetEditing();toast(name+' added. '+hint);
+  }
   function addBuilding(name){
+    if(shared)return saveAdded(saver.addBuilding(name),name,'Import a drawing for its ground floor.');
     const id=makeId('building'),floorId=makeId('floor'),center=mapApi.current?.getCenter()||plan;
     cancelImport();setModal(null);
     setProject(p=>({...p,buildings:[...p.buildings,{id,name}],floors:[...p.floors,{id:floorId,buildingId:id,name:'Ground floor',plan:createBlankPlan(center),devices:[],routes:[],barriers:[]}],activeFloorId:floorId}));
     resetEditing();toast(name+' added. Import a drawing for its ground floor.');
   }
   function addFloor(buildingId,name){
+    if(shared)return saveAdded(saver.addFloor(buildingId,name),name,'Import its drawing to begin.');
     const id=makeId('floor'),center=mapApi.current?.getCenter()||plan;
     cancelImport();setModal(null);
     setProject(p=>({...p,floors:[...p.floors,{id,buildingId,name,plan:createBlankPlan(center),devices:[],routes:[],barriers:[]}],activeFloorId:id}));
@@ -583,6 +604,7 @@ function Workspace({ store, shared = null, account = null, onSignedOut, onAccoun
   const openExport=()=>setModal('export');
   const openProjectFile=()=>{if(shared)setModal('open-file');else projectInput.current?.click()};
   const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
+  useLayoutEffect(() => { working.current = { busy: historyLocked || Boolean(modal), floorId: floor.id, tool, selected, placementItem, plan, onSessionLost }; });
 
   function centerOnDesign(design) {
     const target = design.floors.find(item => item.id === design.activeFloorId);
@@ -711,7 +733,7 @@ function Workspace({ store, shared = null, account = null, onSignedOut, onAccoun
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>updateFloor(id,f=>({...f,name}))} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)}/>
           <div className="side-divider"/>
           <div className="section-heading"><h2>Floor drawing</h2><span className="count">{hasPlan?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>

@@ -144,19 +144,24 @@ const projectIdentity = z.object({ id: projectIdField, name: z.string() }).stric
  * version (1 when added, raised by one on every later change), and its name with where the name came from
  * (AD-22).
  */
-const projectItem = z.object({ id: projectIdField, version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), name: enteredText }).strict();
+export const projectItem = z.object({ id: projectIdField, version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), name: enteredText }).strict();
+
+/** A floor: an item that names its building. */
+export const projectFloor = projectItem.extend({ buildingId: projectIdField }).strict();
 
 /**
  * A project as opening it reads it (story 2.1): its identifier and the installation's name for it, the
  * caller's role in it (`editor` for an administrator, FR-68), and from the project's own store its work
- * scope, its buildings and its floors, each list in the order it is shown.
+ * scope, its buildings and its floors, each list in the order it is shown. `serverTime` is the server's clock
+ * at the reading, by which a caller dates its operation identifiers whatever its own clock says.
  */
 export const projectReply = projectIdentity
   .extend({
     role: memberRole,
     scope: activeScope.extend({ id: projectIdField }).strict(),
     buildings: z.array(projectItem),
-    floors: z.array(projectItem.extend({ buildingId: projectIdField }).strict()),
+    floors: z.array(projectFloor),
+    serverTime: z.iso.datetime(),
   })
   .strict();
 
@@ -165,6 +170,8 @@ export const projectCreated = projectIdentity.extend({ scope: activeScope }).str
 export const projectCreateReply = z.object({ project: projectCreated }).strict();
 
 export type ProjectsReply = z.infer<typeof projectsReply>;
+export type ProjectItem = z.infer<typeof projectItem>;
+export type ProjectFloor = z.infer<typeof projectFloor>;
 export type ProjectReply = z.infer<typeof projectReply>;
 export type ProjectCreated = z.infer<typeof projectCreated>;
 

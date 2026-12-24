@@ -31,7 +31,8 @@ import type { ActivityLog } from "./activityLog";
 //   identifier, its name as stored (CB-01), its state, and who started it (account id, the account's
 //   name at the time, never updated) and when. A project and its first scope are one insert, so a
 //   refused scope name leaves no project. The project's own store holds the scope's record under
-//   the same identifier, and fills itself from this row on its first admitted request (`projectRecord`). `last_activity_at` is the creation time until a change is saved.
+//   the same identifier, and fills itself from this row on its first admitted request (`projectRecord`). `last_activity_at` is the creation time until a change is saved, then the
+//   latest saved change's, written after the change (`recordActivity`).
 // - Every operation is decided by the access gate (story 1.8, D-2): `identify` is its only await, the
 //   deciding clock is read once after it (story 1.6's D-15), and `decide`, for the routes the
 //   operation accepts (fixed where it is registered), runs in the same synchronous step as the read
@@ -115,6 +116,7 @@ type AdmissionRow = {
   scope_started_by: string;
   scope_started_by_name: string;
   scope_started_at: number;
+  last_activity_at: number;
 };
 
 /** The columns both lists show beside the name (story 2.1), read from the table under the alias `p`. */
@@ -301,24 +303,41 @@ export class ProjectStore {
   }
 
   /**
+   * Notes that a project's store saved a change at `at` (story 2.1): its last activity becomes the later of the
+   * two times, so changes that finish out of order never move it back. An unknown project is left alone. The
+   * entry calls it, never a request, after the project's store answered; it may be repeated.
+   */
+  recordActivity(projectId: string, at: number): void {
+    this.sql.exec(`UPDATE ${PROJECTS_TABLE} SET last_activity_at = ? WHERE id = ? AND last_activity_at < ?`, at, projectId, at);
+  }
+
+  /**
    * The gate input's project for an admitted request (D-2, D-11), as its room is passed it (story 2.1):
    * its identifier and name, who asked and with what role, as the gate found them, and its first work
    * scope, which an empty room fills itself with. The gate decides for `accepts` (an unknown project,
    * and a project the caller is no member of, are `project_not_found`); this reads the row in the same
-   * step. Writes nothing. `decidingClock` as for `listProjects`.
+   * step. Writes nothing. `decidingClock` as for `listProjects`. For a change, `checkAge` judges its operation
+   * identifier at the deciding time before the gate decides (story 1.19, D-7), as the project's store does again.
    */
-  async projectRecord(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<ProjectAdmission> {
+  async projectRecord(
+    gate: GateInput | null | undefined,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+    checkAge?: (decideAt: number) => void,
+  ): Promise<ProjectAdmission> {
     const caller = await this.gate.identify(gate);
     // From here to the return there is no await: the decision and the read are one step.
     const decideAt = Math.max(now, decidingClock());
-    const { actor, membership } = this.gate.decide(caller, decideAt, accepts);
+    checkAge?.(decideAt);
+    const { actor, membership, sessionRef } = this.gate.decide(caller, decideAt, accepts);
     // The gate admitted a route that names a project, so the gate input carries one that exists, and the
     // caller has a role in it.
     const projectId = caller.gate?.project;
     const row = projectId
       ? this.sql
           .exec<AdmissionRow>(
-            `SELECT id, name, scope_id, scope_name, scope_state, scope_started_by, scope_started_by_name, scope_started_at
+            `SELECT id, name, scope_id, scope_name, scope_state, scope_started_by, scope_started_by_name, scope_started_at, last_activity_at
                FROM ${PROJECTS_TABLE} WHERE id = ?`,
             projectId,
           )
@@ -329,6 +348,8 @@ export class ProjectStore {
       project: { id: row.id, name: row.name },
       actor,
       membership,
+      sessionRef,
+      lastActivityAt: row.last_activity_at,
       scope: {
         id: row.scope_id,
         name: row.scope_name,

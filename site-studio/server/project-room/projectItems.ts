@@ -1,7 +1,11 @@
-import type { EnteredTextSource } from "../../shared/enteredText";
-import type { ProjectReply, WorkScopeState } from "../../shared/projects";
+import type { Actor } from "../../shared/actor";
+import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
+import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey, type ChangedItems, type ItemChange } from "../../shared/projectItems";
+import type { ProjectFloor, ProjectItem, ProjectReply, WorkScopeState } from "../../shared/projects";
+import type { CurrentItem } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
+import type { LoggedChange } from "./changeLog";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
 // format 1, as the installation's are (standing rule 8).
@@ -15,6 +19,10 @@ import type { ProjectAdmission } from "./admission";
 // The first filling writes one building, its ground floor and the scope in one transaction. It is not a
 // person's change, so it adds no change-log entry and does not move the project's last activity. The two
 // names it writes are recorded as the member's who created the project, by their account id.
+//
+// `apply` makes the changes of one operation, inside the operation's transaction (ProjectRoom.ts): whatever it
+// refuses rolls the whole operation back. A name it writes comes from who acted: `agent` with the token's id, or
+// `member` with the account's.
 
 export const ROOM_PROJECT_TABLE = "project";
 export const SCOPES_TABLE = "scopes";
@@ -61,13 +69,22 @@ const SCHEMA = [
 /** What opening a project reads from its room. */
 export type ProjectContents = Pick<ProjectReply, "scope" | "buildings" | "floors">;
 
+type ItemKind = CurrentItem["item"];
+const TABLE_OF = { building: BUILDINGS_TABLE, floor: FLOORS_TABLE } as const satisfies Record<ItemKind, string>;
+
 type ItemRow = { id: string; version: number; name: string; name_source: EnteredTextSource; name_ref: string };
 
-const itemOf = (row: ItemRow) => ({
+type FloorRow = ItemRow & { building_id: string };
+
+const itemOf = (row: ItemRow): ProjectItem => ({
   id: row.id,
   version: row.version,
   name: { value: row.name, source: row.name_source, ref: row.name_ref },
 });
+const floorOf = (row: FloorRow): ProjectFloor => ({ ...itemOf(row), buildingId: row.building_id });
+
+/** Where a name comes from when `actor` writes it (AD-22). */
+const writtenBy = ({ accountId, via }: Actor): Pick<EnteredText, "source" | "ref"> => (via === null ? { source: "member", ref: accountId } : { source: "agent", ref: via.tokenId });
 
 export class ProjectItems {
   constructor(private readonly storage: DurableObjectStorage) {
@@ -124,9 +141,142 @@ export class ProjectItems {
       scope: sql.exec<{ id: string; name: string; state: WorkScopeState }>(`SELECT id, name, state FROM ${SCOPES_TABLE}`).one(),
       buildings: sql.exec<ItemRow>(`SELECT id, version, name, name_source, name_ref FROM ${BUILDINGS_TABLE} ORDER BY position, id`).toArray().map(itemOf),
       floors: sql
-        .exec<ItemRow & { building_id: string }>(`SELECT id, building_id, version, name, name_source, name_ref FROM ${FLOORS_TABLE} ORDER BY position, id`)
+        .exec<FloorRow>(`SELECT id, building_id, version, name, name_source, name_ref FROM ${FLOORS_TABLE} ORDER BY position, id`)
         .toArray()
-        .map((row) => ({ ...itemOf(row), buildingId: row.building_id })),
+        .map(floorOf),
+    };
+  }
+
+  /**
+   * Makes an operation's changes, in their order, and answers each item before and after. Synchronous: call it
+   * inside the operation's `transactionSync`, which a refusal rolls back. It refuses, naming the field:
+   * - first, before any write: `item_exists` for a new identifier the project uses for anything or that comes twice;
+   *   `item_not_found` for an item, or a floor's building, that is not in the project; `invalid_input` for a second
+   *   change of one item; then `item_changed`, with every item whose version is no longer the one named;
+   * - then the rules that span items, on the project as the whole operation leaves it, so that two items may
+   *   exchange their names: `item_name_taken` and `item_limit`.
+   */
+  apply(changes: readonly ItemChange[], actor: Actor): LoggedChange[] {
+    this.check(changes);
+    const from = writtenBy(actor);
+    const made = changes.flatMap((change) => (change.action === "rename" ? [this.rename(change, from)] : this.add(change, from)));
+    changes.forEach((change, index) => this.checkNames(change, index));
+    const { buildings, floors } = this.storage.sql
+      .exec<{ buildings: number; floors: number }>(`SELECT (SELECT COUNT(*) FROM ${BUILDINGS_TABLE}) AS buildings, (SELECT COUNT(*) FROM ${FLOORS_TABLE}) AS floors`)
+      .one();
+    const adds = changes.some((change) => change.action === "add");
+    if (adds && (buildings > BUILDINGS_MAX || floors > FLOORS_MAX)) throw new OperationRefusal("item_limit");
+    return made;
+  }
+
+  private check(changes: readonly ItemChange[]): void {
+    const added = new Map<string, ItemKind>();
+    const renamed = new Set<string>();
+    const stale: CurrentItem[] = [];
+    let staleField: string | undefined;
+    const addNew = (kind: ItemKind, id: string, field: string) => {
+      if (added.has(id) || this.uses(id)) throw new OperationRefusal("item_exists", field);
+      added.set(id, kind);
+    };
+    changes.forEach((change, index) => {
+      const at = `changes.${index}`;
+      if (change.action === "rename") {
+        if (renamed.has(change.id)) throw new OperationRefusal("invalid_input", `${at}.id`);
+        renamed.add(change.id);
+        const now = this.item(change.item, change.id);
+        if (now === null) throw new OperationRefusal("item_not_found", `${at}.id`);
+        if (now.version === change.version) return;
+        stale.push({ item: change.item, id: now.id, version: now.version, name: now.name });
+        staleField ??= `${at}.version`;
+      } else if (change.item === "building") {
+        addNew("building", change.id, `${at}.id`);
+        addNew("floor", change.floor.id, `${at}.floor.id`);
+      } else {
+        if (added.get(change.buildingId) !== "building" && this.item("building", change.buildingId) === null) throw new OperationRefusal("item_not_found", `${at}.buildingId`);
+        addNew("floor", change.id, `${at}.id`);
+      }
+    });
+    if (stale.length > 0) throw new OperationRefusal("item_changed", staleField, undefined, stale);
+  }
+
+  /** Whether the project has this identifier already, for an item of any kind, its scope or itself. */
+  private uses(id: string): boolean {
+    return (
+      this.storage.sql
+        .exec(
+          `SELECT id FROM ${BUILDINGS_TABLE} WHERE id = ?1 UNION ALL SELECT id FROM ${FLOORS_TABLE} WHERE id = ?1
+           UNION ALL SELECT id FROM ${SCOPES_TABLE} WHERE id = ?1 UNION ALL SELECT project_id FROM ${ROOM_PROJECT_TABLE} WHERE project_id = ?1`,
+          id,
+        )
+        .toArray().length > 0
+    );
+  }
+
+  private item(kind: "floor", id: string): ProjectFloor | null;
+  private item(kind: ItemKind, id: string): ProjectItem | null;
+  private item(kind: ItemKind, id: string): ProjectItem | null {
+    const [row] = this.storage.sql.exec<ItemRow | FloorRow>(`SELECT * FROM ${TABLE_OF[kind]} WHERE id = ?`, id).toArray();
+    if (!row) return null;
+    return "building_id" in row ? floorOf(row) : itemOf(row);
+  }
+
+  private add(change: Extract<ItemChange, { action: "add" }>, from: Pick<EnteredText, "source" | "ref">): LoggedChange[] {
+    const next = (table: string) => `(SELECT COALESCE(MAX(position), 0) + 1 FROM ${table})`;
+    const addFloor = (id: string, buildingId: string, name: string): LoggedChange => {
+      this.storage.sql.exec(
+        `INSERT INTO ${FLOORS_TABLE} (id, building_id, version, position, name, name_source, name_ref) VALUES (?, ?, 1, ${next(FLOORS_TABLE)}, ?, ?, ?)`,
+        id,
+        buildingId,
+        name,
+        from.source,
+        from.ref,
+      );
+      return { item: "floor", before: null, after: { id, version: 1, name: { value: name, ...from }, buildingId } };
+    };
+    if (change.item === "floor") return [addFloor(change.id, change.buildingId, change.name)];
+    this.storage.sql.exec(
+      `INSERT INTO ${BUILDINGS_TABLE} (id, version, position, name, name_source, name_ref) VALUES (?, 1, ${next(BUILDINGS_TABLE)}, ?, ?, ?)`,
+      change.id,
+      change.name,
+      from.source,
+      from.ref,
+    );
+    return [
+      { item: "building", before: null, after: { id: change.id, version: 1, name: { value: change.name, ...from } } },
+      addFloor(change.floor.id, change.id, change.floor.name),
+    ];
+  }
+
+  private rename(change: Extract<ItemChange, { action: "rename" }>, from: Pick<EnteredText, "source" | "ref">): LoggedChange {
+    const before = this.item(change.item, change.id);
+    if (before === null) throw new Error("An item was renamed that `check` did not find.");
+    this.storage.sql.exec(
+      `UPDATE ${TABLE_OF[change.item]} SET version = version + 1, name = ?, name_source = ?, name_ref = ? WHERE id = ?`,
+      change.name,
+      from.source,
+      from.ref,
+      change.id,
+    );
+    const after = { ...before, version: before.version + 1, name: { value: change.name, ...from } };
+    return { item: change.item, before, after } as LoggedChange;
+  }
+
+  /** Refuses a name `change` gave that another building, or another floor of the same building, has. */
+  private checkNames(change: ItemChange, index: number): void {
+    const taken = (id: string, name: string, siblings: ItemRow[]) => siblings.some((sibling) => sibling.id !== id && itemNameKey(sibling.name) === itemNameKey(name));
+    // A new building's one floor has no siblings, but for one added to it in the same operation, which is checked itself.
+    const siblings =
+      change.item === "building"
+        ? this.storage.sql.exec<ItemRow>(`SELECT * FROM ${BUILDINGS_TABLE}`).toArray()
+        : this.storage.sql.exec<ItemRow>(`SELECT * FROM ${FLOORS_TABLE} WHERE building_id = (SELECT building_id FROM ${FLOORS_TABLE} WHERE id = ?)`, change.id).toArray();
+    if (taken(change.id, change.name, siblings)) throw new OperationRefusal("item_name_taken", `changes.${index}.name`);
+  }
+
+  /** What an operation answers: each item it added or changed, as it is after it. */
+  static changed(changes: readonly LoggedChange[]): ChangedItems {
+    return {
+      buildings: changes.flatMap((change) => (change.item === "building" ? [change.after] : [])),
+      floors: changes.flatMap((change) => (change.item === "floor" ? [change.after] : [])),
     };
   }
 }

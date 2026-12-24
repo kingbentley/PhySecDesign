@@ -36,6 +36,7 @@ import {
   resetLinkUseInput,
   resetLinkUseReply,
 } from "./resetLink";
+import { changedItems, itemChanges } from "./projectItems";
 import {
   allProjectsReply,
   projectCreateReply,
@@ -104,10 +105,16 @@ export const GATED_CLASSES = ["read", "draftChange", "personOnly", "administrato
 export type GatedClass = (typeof GATED_CLASSES)[number];
 
 /** The classes that may declare a page binding (D-4, D-9). */
-export const BINDS_ACCOUNT_CLASSES: readonly RouteClass[] = ["personOnly", "administratorOnly"];
+export const BINDS_ACCOUNT_CLASSES: readonly RouteClass[] = ["draftChange", "personOnly", "administratorOnly"];
 
 /** The input key a page binding names (D-9): story 1.6's `accountIdField`. */
 export const PAGE_BINDING_FIELD = "accountId";
+
+/**
+ * The page binding of a draft change (story 2.1): the one schema of the field there. Optional, because a token's
+ * change names no account; that a session's has it and a token's has not is the router's check.
+ */
+export const draftAccountField = accountIdField.optional();
 
 export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply extends z.ZodType = z.ZodType> {
   /** Stable identifier, also the name a later MCP tool takes. */
@@ -132,7 +139,7 @@ export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply ext
   projectField?: string;
   /**
    * The input carries the account the page shows (`accountId`, D-9), which the gate
-   * binds to the session's account. Only on
+   * binds to the session's account. Only on `draftChange`, where it is required (story 2.1),
    * `personOnly` and `administratorOnly`, and required on any route whose input has an `accountId`.
    */
   bindsAccount?: true;
@@ -220,19 +227,25 @@ type CarriesOperationId<Input extends z.ZodType> = typeof OPERATION_ID_FIELD ext
   ? unknown
   : { "a draft change's input carries operationId, the shared operationIdField": never };
 
+/** The same for the account the page shows (story 2.1). */
+type CarriesPageAccount<Input extends z.ZodType> = typeof PAGE_BINDING_FIELD extends InputKey<Input>
+  ? unknown
+  : { "a draft change's input carries accountId, the shared draftAccountField": never };
+
 /** The explicit flags, which only a public route states (D-4). */
 type NoFlags = { appOriginOnly?: never; readsSessionCookie?: never };
 
 /**
  * What each class allows beside it (D-4), checked by the type checker as well as by `declareRoute`
  * when the module loads: the explicit flags only on public routes; a project field only on a gated
- * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`; the
+ * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`, and
+ * required on `draftChange` (story 2.1); the
  * operation identifier in the input of every `draftChange` (story 1.19, build 8).
  */
 type ClassFields<Class extends RouteClass, Input extends z.ZodType> = Class extends "public"
   ? { projectField?: never; bindsAccount?: never }
   : Class extends "draftChange"
-    ? NoFlags & CarriesOperationId<Input> & { projectField: InputKey<Input>; bindsAccount?: never }
+    ? NoFlags & CarriesOperationId<Input> & CarriesPageAccount<Input> & { projectField: InputKey<Input>; bindsAccount: true }
     : Class extends "read"
       ? NoFlags & { projectField?: InputKey<Input>; bindsAccount?: never }
       : Class extends "personOnly" | "administratorOnly"
@@ -257,7 +270,8 @@ type UseFlag<Method, Class, ReadsCookie> = Method extends "GET"
  * the module loads, so the Worker cannot start with a path outside the allowed address spaces, a
  * missing or unknown class, an explicit flag on a route that is not public, a project field or
  * page binding that is misplaced, missing or not in the input (story 1.8, D-4, D-5), or a draft change
- * whose input does not carry the shared operation identifier (story 1.19, build 8; D-13).
+ * whose input does not carry the shared operation identifier (story 1.19, build 8; D-13) or that does not bind
+ * the page's account by the shared field (story 2.1).
  */
 export function declareRoute<
   Input extends z.ZodType,
@@ -305,6 +319,10 @@ function checkDeclaration(route: RouteDeclaration): void {
     // The very schema, so that its form cannot differ between routes.
     if ((route.input as z.ZodObject).shape[OPERATION_ID_FIELD] !== operationIdField) {
       throw new Error(`${where} declares ${OPERATION_ID_FIELD} other than the shared field.`);
+    }
+    if (route.bindsAccount !== true) throw new Error(`${where} is a draft change without a page binding.`);
+    if ((route.input as z.ZodObject).shape[PAGE_BINDING_FIELD] !== draftAccountField) {
+      throw new Error(`${where} declares ${PAGE_BINDING_FIELD} other than the shared field.`);
     }
   }
 }
@@ -522,6 +540,11 @@ export const projectCreateInput = z.object({ accountId: accountIdField, name: pr
 
 /** A project's record read (D-2): its identifier, in the query string (paths take no parameters). */
 export const projectReadInput = z.object({ id: projectIdField }).strict();
+
+/** Changing a project's saved items (story 2.1; AD-5): one operation, from a page or an agent. */
+export const projectChangeInput = z
+  .object({ projectId: projectIdField, [PAGE_BINDING_FIELD]: draftAccountField, [OPERATION_ID_FIELD]: operationIdField, changes: itemChanges })
+  .strict();
 
 /** "Forgot password"'s input (story 1.17, spec 5): the email, by the sign-in's email field (trimmed, lower-cased, 1 to 254 code points). */
 export const passwordForgotInput = z.object({ email: signInEmailField }).strict();
@@ -932,10 +955,29 @@ export const ROUTES = {
     input: projectReadInput,
     reply: projectReply,
     summary:
-      "A project's identifier and name, the caller's role in it, its work scope, and its buildings and floors, each with " +
+      "A project's identifier and name, the caller's role in it, the server's time, its work scope, and its buildings and floors, each with " +
       "its identifier, version and name, for an account that may open it.",
     class: "read",
     projectField: "id",
+  }),
+  // Changing the project's saved items (story 2.1; AD-5): the one route for a page and an agent, and for every
+  // later kind of item. Decided as the read is, then applied in one step by the project's own store. A
+  // deliberate action, so it counts as use. Its identifier makes it safe to send again.
+  projectChange: declareRoute({
+    id: "projectChange",
+    method: "POST",
+    path: "/api/v1/project/change",
+    input: projectChangeInput,
+    reply: changedItems,
+    summary:
+      "Adds and renames a project's buildings and floors, as one operation: all of its changes are saved, or none. A new item takes " +
+      "an identifier the caller makes, a new building comes with its first floor, and a rename names the version it was based on. " +
+      "Answers each item added or changed as it is now. An old version is refused with the item's current version and name. " +
+      "The same operationId with the same request answers the first result again.",
+    class: "draftChange",
+    projectField: "projectId",
+    bindsAccount: true,
+    countsAsUse: true,
   }),
   // Every project with its member count (story 1.12, D-2), for Administration's Projects table:
   // administrator only, naming no project. A GET, so it records no use and takes no page binding.

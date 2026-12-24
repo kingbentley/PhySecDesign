@@ -6,7 +6,7 @@ import { TEST_ROUTES, TEST_ROUTES_ON, type TestRouteId } from "../../shared/test
 import type { Env } from "../env";
 import { TOKEN_HASH_PATTERN } from "../auth/session";
 import { ObjectBase } from "../objects/ObjectBase";
-import { operationRequestHash, TokenOperations } from "../objects/tokenOperations";
+import { operationCaller, operationRequestHash, TokenOperations } from "../objects/tokenOperations";
 import { emailField, personNameField, type SetupState } from "../../shared/setup";
 import { signInEmailField } from "../../shared/signin";
 import {
@@ -82,6 +82,7 @@ import type { ProjectAdmission } from "../project-room/admission";
 import {
   memberRole,
   membershipVersionField,
+  projectIdField,
   projectNameField,
   workScopeNameField,
   type AllProjectsReply,
@@ -113,7 +114,7 @@ import {
   smtpPortField,
   smtpUserField,
 } from "../../shared/email";
-import { accessTokenIdField, accessTokenMaxDaysField, type AccessTokensReply } from "../../shared/accessTokens";
+import { accessTokenIdField, accessTokenMaxDaysField, operationIdField, type AccessTokensReply } from "../../shared/accessTokens";
 import {
   agentAccessEnabledField,
   invitationDaysField,
@@ -171,7 +172,7 @@ import {
 // (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts); from story
 // 1.19 the agent-access setting (agentAccessStore.ts), people's access tokens, as hashes (tokenStore.ts), the
 // alarm work that records their expiries and deletes them 30 days after their end (tokenJob.ts), and the results of
-// the changes agents made here (../objects/tokenOperations.ts), which today only the test build's change route makes.
+// the changes agents made here (../objects/tokenOperations.ts), which only the test build's change route makes: a project's are kept in its own store.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6) but the draft change, which has an
@@ -229,7 +230,7 @@ export const removeProjectMemberInput = z.object({ gate: gateField, memberId: ac
 export const PROJECT_ROUTES = {
   listProjects: ["projects"],
   createProject: ["projectCreate"],
-  projectRecord: ["project"],
+  projectRecord: ["project", "projectChange"],
   // Story 1.12, spec 1 (D-2): every project with its member count, for Administration.
   listAllProjects: ["allProjects"],
 } as const satisfies Record<string, readonly RouteId[]>;
@@ -289,7 +290,10 @@ export const revokeAccountTokenInput = z.object({ gate: gateField, userId: accou
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField, scopeName: workScopeNameField }).strict();
-export const projectRecordInput = z.object({ gate: gateField }).strict();
+/** An admitted request to one project (story 2.1): the gate input, and a change's operation identifier, whose age is judged first. */
+export const projectRecordInput = z.object({ gate: gateField, operationId: operationIdField }).strict();
+/** What the entry notes after a project's store saved a change (story 2.1): the project and the time. */
+export const recordProjectActivityInput = z.object({ projectId: projectIdField, at: z.number().int().min(0).max(8_640_000_000_000_000) }).strict();
 /** The administrator's read of every project (story 1.12, D-2): the gate input only. */
 export const listAllProjectsInput = z.object({ gate: gateField }).strict();
 
@@ -854,7 +858,20 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("projectRecord", {
       run: (raw): Promise<ProjectAdmission> => {
         const input = parseOperationInput(projectRecordInput, raw);
-        return this.projects.projectRecord(input.gate, PROJECT_ROUTES.projectRecord, Date.now(), () => Date.now());
+        const { operationId } = input;
+        return this.projects.projectRecord(input.gate, PROJECT_ROUTES.projectRecord, Date.now(), () => Date.now(), (at) => {
+          if (operationId !== undefined) this.tokenOperations.checkAge(operationId, at);
+        });
+      },
+    });
+
+    // A project's last activity after its store saved a change (story 2.1). No gate: the entry calls it after an
+    // admitted request, with the store's own time. It keeps the later time, so it may be repeated.
+    this.ops.set("recordProjectActivity", {
+      run: (raw): Record<string, never> => {
+        const { projectId, at } = parseOperationInput(recordProjectActivityInput, raw);
+        this.projects.recordActivity(projectId, at);
+        return {};
       },
     });
 
@@ -1450,10 +1467,10 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Test build only (story 1.19, build 8; D-14): the change of `testProjectChange`, one row that holds its actor, so
-    // that a test counts the changes and reads who made them (criterion 17). It is the shape a real draft change will
-    // have: one await, one reading of the deciding clock, then one step that judges the identifier's age, lets the
+    // that a test counts the changes and reads who made them (criterion 17). It is the shape of a draft change made
+    // in this object (a project's is made in its room, story 2.1): one await, one reading of the deciding clock, then one step that judges the identifier's age, lets the
     // gate decide, and makes the change with its result kept beside it, or answers the result of the same request
-    // before. A signed-in person's change carries no identifier and keeps no result. Never retried after a bare reset.
+    // before. Never retried after a bare reset.
     if (TEST_ROUTES_ON && TEST_ROUTES) {
       ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ${TEST_CHANGES_TABLE} (id INTEGER PRIMARY KEY, actor TEXT NOT NULL)`);
       const route = TEST_ROUTES.testProjectChange;
@@ -1465,16 +1482,15 @@ export class Installation extends ObjectBase<Env> {
           const now = this.testChangeClock.now();
           return ctx.storage.transactionSync(() => {
             const { operationId } = input;
-            if (operationId !== undefined) this.tokenOperations.checkAge(operationId, now);
+            // The router has refused a request without an identifier.
+            if (operationId === undefined) throw new OperationRefusal("internal_error");
+            this.tokenOperations.checkAge(operationId, now);
             const { actor } = this.gate.decide(caller, now, TEST_CHANGE_ROUTES);
             const change = () => {
               ctx.storage.sql.exec(`INSERT INTO ${TEST_CHANGES_TABLE} (actor) VALUES (?)`, JSON.stringify(actor));
               return { actor };
             };
-            if (operationId === undefined && actor.via === null) return change();
-            // The router has refused a token's request without an identifier, and a session's with one.
-            if (operationId === undefined || actor.via === null) throw new OperationRefusal("internal_error");
-            return this.tokenOperations.run(actor.via.tokenId, operationId, requestHash, now, change);
+            return this.tokenOperations.run(operationCaller(actor), operationId, requestHash, now, change);
           });
         },
       });

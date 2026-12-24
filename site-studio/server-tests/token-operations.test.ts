@@ -64,7 +64,7 @@ const replyOf = async (response: Response | Promise<Response>) => {
 const changes = async (installed: Installed) => (await query<{ n: number }>(installed, `SELECT COUNT(*) AS n FROM ${TEST_CHANGES_TABLE}`))[0]!.n;
 
 interface StoredRow {
-  token_id: string;
+  caller: string;
   operation_id: string;
   request_hash: string;
   result: string;
@@ -309,22 +309,43 @@ describe("The matrix", { timeout: 120_000 }, () => {
     expect(await changes(world.installed)).toBe(2);
   });
 
-  it("A session with the field: invalid_input naming operationId; a token without it: the same; a session without it works and stores nothing", async () => {
+  it("A session or a token without the field: invalid_input naming operationId; a session's change is made once, its result kept for the account (story 2.1)", async () => {
     const world = await worldOf("session");
     const { installed, sam, p } = world;
     const calls = () => installed.calls.get("testChange") ?? 0;
     const identifier = operationIdAt();
     const bySession = (body: Record<string, unknown>) => post(installed.env, CHANGE.path, body, { cookies: sam.cookies });
     for (const [what, reply] of [
-      ["a session with it", await bySession({ projectId: p, operationId: identifier })],
+      ["a session without it", await bySession({ accountId: sam.accountId, projectId: p })],
       ["a token without it", await changed(world, await tokenOf(sam), p, null)],
     ] as const) {
       const { error } = (await reply.json()) as { error?: { code: string; field?: string } };
       expect([reply.status, error?.code, error?.field], what).toEqual([400, "invalid_input", "operationId"]);
     }
     expect(calls(), "the operation was not asked").toBe(0);
-    expect((await bySession({ projectId: p })).status).toBe(200);
-    expect([await changes(installed), (await storedRows(installed)).length]).toEqual([1, 0]);
+    const body = { accountId: sam.accountId, projectId: p, operationId: identifier };
+    const first = await replyOf(bySession(body));
+    expect(first.startsWith("200 ")).toBe(true);
+    expect(await replyOf(bySession(body))).toBe(first);
+    expect((await storedRows(installed)).map((row) => row.caller)).toEqual([`account:${sam.accountId}`]);
+    // The same identifier of the account's token is another caller's.
+    expect(await codeOf(changed(world, await tokenOf(sam), p, identifier))).toBe("ok");
+    expect(await changes(installed)).toBe(2);
+  });
+
+  it("The page's account (story 2.1): a session without it, and a token with it: invalid_input naming accountId; another account's: account_changed", async () => {
+    const world = await worldOf("page-account");
+    const { installed, admin, sam, p } = world;
+    const bySession = (body: Record<string, unknown>) => post(installed.env, CHANGE.path, { projectId: p, operationId: operationIdAt(), ...body }, { cookies: sam.cookies });
+    for (const [what, reply] of [
+      ["a session without it", await bySession({})],
+      ["a token with its owner's", await changed(world, await tokenOf(sam), p, operationIdAt(), { accountId: sam.accountId })],
+    ] as const) {
+      const { error } = (await reply.json()) as { error?: { code: string; field?: string } };
+      expect([reply.status, error?.code, error?.field], what).toEqual([400, "invalid_input", "accountId"]);
+    }
+    expect(await codeOf(bySession({ accountId: admin.accountId }))).toBe("account_changed");
+    expect(await changes(installed)).toBe(0);
   });
 
   it("A token in an operation identifier: invalid_input naming operationId, nothing changed and nothing stored", async () => {
@@ -352,7 +373,7 @@ describe("The matrix", { timeout: 120_000 }, () => {
       throw Object.assign(new Error("Durable Object reset because its code was updated."), { durableObjectReset: true });
     };
     const { installed, sam, p } = await worldOf("cut", cut);
-    expect(await codeOf(post(installed.env, CHANGE.path, { projectId: p }, { cookies: sam.cookies }))).toBe("internal_error");
+    expect(await codeOf(post(installed.env, CHANGE.path, { accountId: sam.accountId, projectId: p, operationId: operationIdAt() }, { cookies: sam.cookies }))).toBe("internal_error");
     expect([installed.calls.get("testChange"), await changes(installed)]).toEqual([1, 1]);
   });
 
@@ -426,7 +447,7 @@ describe("The matrix", { timeout: 120_000 }, () => {
     await stepClock(world.installed, now);
     expect(await codeOf(changed(world, made, world.p, operationIdAt(time)))).toBe("ok");
     const [row] = await storedRows(world.installed);
-    expect([row?.token_id, row?.until]).toEqual([made.id, time + DAY]);
+    expect([row?.caller, row?.until]).toEqual([made.id, time + DAY]);
     await jobAt(world.installed, time + DAY);
     expect((await storedRows(world.installed)).length).toBe(1);
     await jobAt(world.installed, time + DAY + 1);
@@ -483,12 +504,15 @@ describe("The matrix", { timeout: 120_000 }, () => {
     expect(await changes(world.installed)).toBe(0);
   });
 
-  it("The operation refuses, as a wiring fault, a token's request without an identifier and a session's with one", async () => {
+  it("The operation refuses, as a wiring fault, a request without an identifier, a session's without the page's account and a token's with one", async () => {
     const world = await worldOf("wiring");
     const { installed, sam, p } = world;
-    const sessionGate: GateInput = { route: CHANGE.id, cookies: sam.cookies, project: p, account: null };
+    const sessionGate: GateInput = { route: CHANGE.id, cookies: sam.cookies, project: p, account: sam.accountId };
     expect(await askStep(installed, tokenGate(await tokenOf(sam), p), { projectId: p })).toMatchObject(refusedWith("internal_error"));
-    expect(await askStep(installed, sessionGate, { projectId: p, operationId: operationIdAt() })).toMatchObject(refusedWith("internal_error"));
+    expect(await askStep(installed, sessionGate, { projectId: p })).toMatchObject(refusedWith("internal_error"));
+    const whole = { projectId: p, operationId: operationIdAt() };
+    expect(await askStep(installed, { ...sessionGate, account: null }, whole)).toMatchObject(refusedWith("internal_error"));
+    expect(await askStep(installed, { ...tokenGate(await tokenOf(sam), p), account: sam.accountId }, whole)).toMatchObject(refusedWith("internal_error"));
     expect(await changes(installed)).toBe(0);
   });
 });

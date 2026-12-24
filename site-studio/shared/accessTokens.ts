@@ -174,10 +174,10 @@ export type AccessTokenProject = z.infer<typeof accessTokenProject>;
 export type AccessTokenEntry = z.infer<typeof accessTokenEntry>;
 export type AccessTokensReply = z.infer<typeof accessTokensReply>;
 
-// An operation identifier (build 8; D-13): with it, a change an agent asks for twice is made once. The agent makes a
-// new one for each change and sends the same one again when it got no answer. It is the UTC time at which it was made,
-// to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the agent's own: `2026-12-19T14:05:00Z.4fQ9c1xT`.
-// It is stored, so the agent's own part may not hold `ssat_` anywhere: a token with its prefix is refused. One
+// An operation identifier (build 8; D-13): with it, a change asked for twice is made once. The caller, a page or an agent,
+// makes a new one for each change and sends the same one again when it got no answer. It is the UTC time at which it was made,
+// to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the caller's own: `2026-12-19T14:05:00Z.4fQ9c1xT`.
+// It is stored, so the caller's own part may not hold `ssat_` anywhere: a token with its prefix is refused. One
 // written without it is not recognised.
 
 /** The field of every draft change's input that carries it. */
@@ -200,8 +200,7 @@ export function operationIdTime(identifier: string): number | null {
 
 /**
  * The one schema of that field: a draft change declared without it, or with another, is refused when `routes.ts`
- * loads. Optional, because a signed-in person's request carries none: that a token's has it and a session's has not
- * is the router's check. An identifier that holds a token's prefix is refused here alone: the two functions beside it read
+ * loads. Optional here, and required of every draft change, a person's and an agent's (story 2.1), by the router. An identifier that holds a token's prefix is refused here alone: the two functions beside it read
  * only its time.
  */
 export const operationIdField = z

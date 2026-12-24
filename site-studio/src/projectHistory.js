@@ -33,6 +33,12 @@ export function projectHistoryReducer(state, action) {
       const past = sameDesignValue(entry.before, entry.after) ? earlier : [...earlier, entry];
       return { ...state, project, past, future: [], group: action.group };
     }
+    // What the server holds (story 2.1) is no edit: it is put into the project and into every state that undo and
+    // redo go back to, so neither takes it away.
+    case 'saved': {
+      const saved = entry => ({ ...entry, before: action.update(entry.before), after: action.update(entry.after) });
+      return { ...state, project: action.update(state.project), past: state.past.map(saved), future: state.future.map(saved), group: null };
+    }
     case 'undo': {
       const entry = state.past.at(-1);
       if (!entry) return state;

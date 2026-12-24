@@ -477,11 +477,28 @@ export async function gateAccountOn(
 /**
  * The production routes that reach a project's own store (story 2.1). invitation-routes.test.ts calls every
  * route with an admitted request and pins that these alone do; project-room.test.ts shows each refused, with
- * no store made. A new such route is added here with its input.
+ * no store made. A new such route is added here with its input, as a token sends it: a session's change also
+ * names the page's account.
  */
 export const PROJECT_STORE_ROUTES: Partial<Record<RouteId, (projectId: string) => Record<string, unknown>>> = {
   project: (projectId) => ({ id: projectId }),
+  projectChange: (projectId) => ({
+    projectId,
+    operationId: operationIdAt(),
+    changes: [{ action: "add", item: "building", id: crypto.randomUUID(), name: "Annexe", floor: { id: crypto.randomUUID(), name: "Ground floor" } }],
+  }),
 };
+
+const IDENTIFIER_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/**
+ * A new operation identifier (story 1.19, build 8; D-13) whose time is the second of `at`, now unless given: the UTC
+ * time, a dot and 12 random characters made here.
+ */
+export function operationIdAt(at = Date.now()): string {
+  const random = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => IDENTIFIER_CHARACTERS[byte & 63]).join("");
+  return `${new Date(Math.floor(at / 1000) * 1000).toISOString().slice(0, 19)}Z.${random}`;
+}
 
 /** Creates a project through the create route as an administrator; answers its id. */
 export async function projectCreatedBy(administrator: GateBrowser, name = "Head office", scopeName = "Initial design"): Promise<string> {

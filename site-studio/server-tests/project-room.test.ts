@@ -6,10 +6,12 @@ import { isGatedClass, ROUTES, type RouteId } from "../shared/routes";
 import type { Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { callObject } from "../server/objects/call";
+import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import type { ProjectAdmission } from "../server/project-room/admission";
+import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
 import { BUILDINGS_TABLE, FLOORS_TABLE, ROOM_PROJECT_TABLE, SCOPES_TABLE } from "../server/project-room/projectItems";
 import type { ProjectRoom } from "../server/project-room/ProjectRoom";
-import { get, gateAccountOn, gateAdministrator, insertMembership, post, PROJECT_STORE_ROUTES, projectCreatedBy, type GateBrowser } from "./signin-helpers";
+import { get, gateAccountOn, gateAdministrator, insertMembership, operationIdAt, PROJECT_STORE_ROUTES, projectCreatedBy, type GateBrowser } from "./signin-helpers";
 import { bearer, codeOf, everything, query, send, setAgentAccess, tokenOf } from "./token-helpers";
 
 // A project's own store (story 2.1): what opening a project reads from it, its one filling, who may open it,
@@ -25,6 +27,9 @@ async function roomExists(projectId: string): Promise<boolean> {
 
 const ROOM_TABLES = [ROOM_PROJECT_TABLE, SCOPES_TABLE, BUILDINGS_TABLE, FLOORS_TABLE];
 
+/** The tables only a change writes; opening leaves them empty. */
+const CHANGE_TABLES = [CHANGE_LOG_TABLE, ACCESS_TOKEN_OPERATIONS_TABLE];
+
 /** The rows of the store's own tables, by table, and the names of every table it has. */
 const roomRows = (projectId: string) =>
   runInDurableObject(roomOf(projectId), (_room: ProjectRoom, state) => ({
@@ -38,9 +43,12 @@ const roomRows = (projectId: string) =>
 
 const pathOf = (projectId: string) => `${ROUTES.project.path}?id=${projectId}`;
 
-async function opened(response: Response): Promise<ProjectReply> {
+/** What an opening answers, but the time of the reading, which is checked here. */
+async function opened(response: Response): Promise<Omit<ProjectReply, "serverTime">> {
   expect(response.status, await response.clone().text()).toBe(200);
-  return projectReply.parse(await response.json());
+  const { serverTime, ...contents } = projectReply.parse(await response.json());
+  expect(Math.abs(Date.now() - Date.parse(serverTime))).toBeLessThan(60_000);
+  return contents;
 }
 
 const open = async (who: GateBrowser, projectId: string) => opened(await get(who.installed.env, pathOf(projectId), { cookies: who.cookies }));
@@ -153,14 +161,14 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
     await open(viewer, id);
     await open(editor, id);
     expect((await everything(admin.installed)) === before, "the installation's tables are unchanged").toBe(true);
-    // The store has no table a change-log entry could be in.
-    expect((await roomRows(id)).tables).toEqual(["_alarm_schedule", "_meta", ...ROOM_TABLES].sort());
+    expect((await roomRows(id)).tables).toEqual(["_alarm_schedule", "_meta", ...ROOM_TABLES, ...CHANGE_TABLES].sort());
+    for (const table of CHANGE_TABLES) expect(await runInDurableObject(roomOf(id), (_room: ProjectRoom, state) => state.storage.sql.exec(`SELECT * FROM ${table}`).toArray()), table).toEqual([]);
   });
 
   it("two projects share no records", async () => {
     const [p, q] = [await sharedProject("Plant P"), await sharedProject("Quay Q", "Survey")];
     const [inP, inQ] = [await open(editor, p), await open(editor, q)];
-    const ids = ({ scope, buildings, floors }: ProjectReply) => [scope, ...buildings, ...floors].map((item) => item.id);
+    const ids = ({ scope, buildings, floors }: Awaited<ReturnType<typeof open>>) => [scope, ...buildings, ...floors].map((item) => item.id);
     expect(new Set([...ids(inP), ...ids(inQ)]).size).toBe(6);
     expect([inP.scope.name, inQ.scope.name]).toEqual(["Initial design", "Survey"]);
   });
@@ -181,18 +189,22 @@ describe("every route that reaches a project's store refuses who may not reach i
   it("no session, a non-member, a token of a non-member, a token without the project and an administrator's token without a membership: refused, no call to a store, none made", async () => {
     const id = await sharedProject("Refused");
     const other = await sharedProject("Another");
-    const answered = async (routeId: RouteId, input: Record<string, unknown>, sent: { cookies?: Record<string, string>; authorization?: string }) => {
+    // A person's change to a project they are no member of is refused as a Viewer's is (story 1.8, D-3).
+    const refusalOf = (routeId: RouteId, code: string, sent: object) => (ROUTES[routeId].class === "draftChange" && "cookies" in sent && code === "project_not_found" ? "access_changed" : code);
+    const answered = async (routeId: RouteId, input: Record<string, unknown>, sent: { cookies?: Record<string, string>; authorization?: string; accountId?: string }) => {
       const route = ROUTES[routeId];
       const reading = route.method === "GET";
       const path = reading ? `${route.path}?${new URLSearchParams(input as Record<string, string>)}` : route.path;
-      return codeOf(send(admin.installed, path, { ...sent, ...(reading ? {} : { body: input }), fromApp: sent.authorization === undefined }));
+      const asPage = sent.authorization === undefined;
+      const body = "bindsAccount" in route && asPage ? { ...input, accountId: sent.accountId ?? outsider.accountId } : input;
+      return codeOf(send(admin.installed, path, { cookies: sent.cookies, authorization: sent.authorization, ...(reading ? {} : { body }), fromApp: asPage }));
     };
     const removed = await gateAccountOn(admin.installed, { email: "remy@acme.test", name: "Remy Removed" });
     await insertMembership(admin.installed, { projectId: id, accountId: removed.accountId, role: null });
-    const cases: [string, { cookies?: Record<string, string>; authorization?: string }, string][] = [
+    const cases: [string, { cookies?: Record<string, string>; authorization?: string; accountId?: string }, string][] = [
       ["no session", {}, "not_signed_in"],
       ["a non-member", { cookies: outsider.cookies }, "project_not_found"],
-      ["a removed member", { cookies: removed.cookies }, "project_not_found"],
+      ["a removed member", { cookies: removed.cookies, accountId: removed.accountId }, "project_not_found"],
       ["a non-member's token", { authorization: bearer(await tokenOf(outsider)) }, "project_not_found"],
       ["an Editor's token for another project", { authorization: bearer(await tokenOf(editor, { projects: [other] })) }, "project_not_found"],
       ["an administrator's token without a membership", { authorization: bearer(await tokenOf(admin)) }, "project_not_found"],
@@ -200,11 +212,11 @@ describe("every route that reaches a project's store refuses who may not reach i
     ];
     admin.installed.roomCalls.clear();
     for (const [routeId, inputOf] of routes) {
-      for (const [who, sent, code] of cases) expect(await answered(routeId, inputOf(id), sent), `${routeId}: ${who}`).toBe(code);
+      for (const [who, sent, code] of cases) expect(await answered(routeId, inputOf(id), sent), `${routeId}: ${who}`).toBe(refusalOf(routeId, code, sent));
     }
     // An unknown project, asked for by an administrator, who may open every one.
     const unknown = crypto.randomUUID();
-    for (const [routeId, inputOf] of routes) expect(await answered(routeId, inputOf(unknown), { cookies: admin.cookies }), routeId).toBe("project_not_found");
+    for (const [routeId, inputOf] of routes) expect(await answered(routeId, inputOf(unknown), { cookies: admin.cookies, accountId: admin.accountId }), routeId).toBe("project_not_found");
     expect([...admin.installed.roomCalls.keys()]).toEqual([]);
     expect(await roomExists(id)).toBe(false);
     expect(await roomExists(unknown)).toBe(false);
@@ -240,13 +252,22 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
   const admissionOf = (projectId: string): ProjectAdmission => ({
     project: { id: projectId, name: "Made up" },
     actor: { accountId: "account-1", name: "Ana", via: null },
-    membership: "viewer",
+    membership: "editor",
+    sessionRef: "0123456789abcdef0123456789abcdef",
+    lastActivityAt: 1_700_000_000_000,
     scope: { id: crypto.randomUUID(), name: "Initial design", state: "in_progress", startedBy: "account-1", startedByName: "Ana", startedAt: 1_700_000_000_000 },
   });
   const ask = (projectId: string, operation: string, input: unknown) => callObject(env.PROJECT_ROOM, env.PROJECT_ROOM.idFromName(projectId), operation, input);
   const operationsOf = (projectId: string) => runInDurableObject(roomOf(projectId), (room: ProjectRoom) => [...room.ops.keys()]);
   /** Each operation's input beside the admission; an operation added later needs its entry here. */
-  const INPUTS: Record<string, Record<string, unknown>> = { readProject: {} };
+  const INPUTS: Record<string, Record<string, unknown>> = {
+    readProject: {},
+    changeItems: {
+      operationId: operationIdAt(),
+      requestHash: "0".repeat(64),
+      changes: [{ action: "add", item: "building", id: crypto.randomUUID(), name: "Annexe", floor: { id: crypto.randomUUID(), name: "Lower floor" } }],
+    },
+  };
 
   it("each one, when it is the first request, fills the store", async () => {
     for (const operation of await operationsOf(crypto.randomUUID())) {
@@ -256,8 +277,9 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
       expect((await ask(id, operation, { admission, ...INPUTS[operation] })).ok, operation).toBe(true);
       const { rows } = await roomRows(id);
       expect(rows[SCOPES_TABLE], operation).toMatchObject([{ id: admission.scope.id }]);
-      expect(rows[BUILDINGS_TABLE], operation).toMatchObject([{ name: "Building A", version: 1 }]);
-      expect(rows[FLOORS_TABLE], operation).toMatchObject([{ name: "Ground floor", version: 1, building_id: rows[BUILDINGS_TABLE]![0]!.id }]);
+      expect(rows[BUILDINGS_TABLE]![0], operation).toMatchObject({ name: "Building A", version: 1 });
+      expect(rows[FLOORS_TABLE]![0], operation).toMatchObject({ name: "Ground floor", version: 1, building_id: rows[BUILDINGS_TABLE]![0]!.id });
+      expect([rows[BUILDINGS_TABLE]!.length, rows[FLOORS_TABLE]!.length], operation).toEqual(operation === "changeItems" ? [2, 2] : [1, 1]);
     }
   });
 
@@ -294,7 +316,7 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
     // The store's: the whole list, and each one leaves the filled scope as it is, even when the installation's
     // record passed with it says otherwise.
     const operations = await operationsOf(id);
-    expect(operations).toEqual(["readProject"]);
+    expect(operations).toEqual(["readProject", "changeItems"]);
     const before = (await roomRows(id)).rows[SCOPES_TABLE];
     for (const operation of operations) {
       const admission = admissionOf(id);
@@ -309,11 +331,14 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
     const sources = import.meta.glob<string>(["../server/project-room/*.ts", "../server/installation/*.ts"], { query: "?raw", import: "default", eager: true });
     const statements = Object.values(sources).join("\n");
     expect(statements.match(/INSERT INTO \$\{(?:SCOPES_TABLE|PROJECTS_TABLE)\}/g)).toHaveLength(2);
-    expect(statements).not.toMatch(/(?:UPDATE|DELETE FROM|REPLACE INTO|DROP TABLE) \$\{(?:SCOPES_TABLE|PROJECTS_TABLE)\}/);
+    // One statement updates a project's row, and sets its last activity alone.
+    expect(statements.match(/UPDATE \$\{(?:SCOPES_TABLE|PROJECTS_TABLE)\}[^`]*/g)).toEqual(["UPDATE ${PROJECTS_TABLE} SET last_activity_at = ? WHERE id = ? AND last_activity_at < ?"]);
+    expect(statements).not.toMatch(/(?:DELETE FROM|REPLACE INTO|DROP TABLE) \$\{(?:SCOPES_TABLE|PROJECTS_TABLE)\}/);
   });
 
-  it("a change request to the record's address is not a route: nothing writes a building or floor yet", async () => {
-    const id = await sharedProject("Read only so far");
-    expect(await codeOf(post(admin.installed.env, ROUTES.project.path, { id }, { cookies: editor.cookies }))).toBe("method_not_allowed");
+  it("a change without an Editor's decision is a wiring fault: refused, and nothing of it written", async () => {
+    const id = crypto.randomUUID();
+    expect(await ask(id, "changeItems", { admission: { ...admissionOf(id), membership: "viewer" }, ...INPUTS.changeItems })).toMatchObject({ ok: false, body: { error: { code: "internal_error" } } });
+    expect((await roomRows(id)).rows[BUILDINGS_TABLE]).toHaveLength(1);
   });
 });

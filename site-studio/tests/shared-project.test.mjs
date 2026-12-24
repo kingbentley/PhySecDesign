@@ -2,7 +2,7 @@
 // server's identifiers, with nothing of the demo project or of a browser's stored draft.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sharedProjectModel } from "../src/projects/sharedProject.js";
+import { sharedProjectModel, withSavedItems } from "../src/projects/sharedProject.js";
 
 const id = (last) => `00000000-0000-4000-8000-00000000000${last}`;
 const name = (value) => ({ value, source: "member", ref: id(9) });
@@ -25,4 +25,21 @@ test("the model holds the server's buildings and floors in order, each floor emp
     assert.deepEqual([floor.devices, floor.routes, floor.barriers], [[], [], []]);
     assert.ok(!floor.plan.url, "no drawing");
   }
+});
+
+test("what a change answers goes into the model: a new name on the item, a new building and floor at the end, and everything on a floor kept", () => {
+  const opened = sharedProjectModel({
+    id: id(1), name: "Head office", buildings: [{ id: id(3), version: 1, name: name("Building A") }],
+    floors: [{ id: id(5), buildingId: id(3), version: 1, name: name("Ground floor") }],
+  });
+  const model = { ...opened, floors: [{ ...opened.floors[0], devices: ["a camera"] }] };
+  const plan = { url: null };
+  const after = withSavedItems(model, {
+    buildings: [{ id: id(4), version: 1, name: name("Annexe") }],
+    floors: [{ id: id(6), buildingId: id(4), version: 1, name: name("Lower") }, { id: id(5), buildingId: id(3), version: 2, name: name("Lobby") }],
+  }, plan);
+  assert.deepEqual(after.buildings, [{ id: id(3), name: "Building A" }, { id: id(4), name: "Annexe" }]);
+  assert.deepEqual(after.floors, [{ ...model.floors[0], name: "Lobby" }, { id: id(6), buildingId: id(4), name: "Lower", plan, devices: [], routes: [], barriers: [] }]);
+  assert.equal(after.activeFloorId, model.activeFloorId);
+  assert.deepEqual(withSavedItems(after, { buildings: [], floors: [] }, plan), after);
 });

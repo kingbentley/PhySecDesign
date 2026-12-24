@@ -1,12 +1,17 @@
 import { z } from "zod";
+import { operationIdField } from "../../shared/accessTokens";
 import type { Env } from "../env";
+import { itemChanges, type ChangedItems } from "../../shared/projectItems";
 import { ObjectBase, OperationRefusal, type ObjectOp } from "../objects/ObjectBase";
+import { operationCaller, TokenOperations } from "../objects/tokenOperations";
 import { projectAdmission, type ProjectAdmission } from "./admission";
+import { ChangeLog } from "./changeLog";
 import { ProjectItems, type ProjectContents } from "./projectItems";
 
 // The project room: one per project (AD-2), reached only for the project the access gate decided on.
 // From story 2.1 it holds the project's own records: its work scope, its buildings and its floors
-// (projectItems.ts). Every operation is registered through `admittedOp`: its input carries the gate's
+// (projectItems.ts), its change log (changeLog.ts), and the results of the operations of the last 24 hours
+// (../objects/tokenOperations.ts). Every operation is registered through `admittedOp`: its input carries the gate's
 // decision, passed in the same request (admission.ts), and the room fills itself before the operation
 // runs when this is its first admitted request, whichever operation that is. No operation restores or
 // replaces a work scope (standing rule 9).
@@ -14,17 +19,58 @@ import { ProjectItems, type ProjectContents } from "./projectItems";
 /** `readProject`'s input: the gate's decision alone. */
 export const readProjectInput = z.object({ admission: projectAdmission }).strict();
 
+/**
+ * `changeItems`'s input: the gate's decision, the operation's identifier, the hash of the whole request
+ * (`operationRequestHash`), and its changes as the route checked them.
+ */
+export const changeItemsInput = z
+  .object({ admission: projectAdmission, operationId: operationIdField.unwrap(), requestHash: z.string().regex(/^[0-9a-f]{64}$/), changes: itemChanges })
+  .strict();
+
+/** What opening a project reads from its room: what it holds, and when it was last changed, null when it never was. */
+export type ProjectOpened = ProjectContents & { lastChangeAt: number | null };
+/** What an operation answers the entry: its items, and when it was applied. */
+export type ItemsChanged = ChangedItems & { at: number };
+
 export class ProjectRoom extends ObjectBase<Env> {
   protected readonly objectKind = "project-room";
   private readonly items: ProjectItems;
+  private readonly changeLog: ChangeLog;
+  private readonly operations: TokenOperations;
+  /** The clock of `changeItems`, which a test replaces. */
+  clock: { now(): number } = { now: () => Date.now() };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.items = new ProjectItems(ctx.storage);
+    this.changeLog = new ChangeLog(ctx.storage);
+    this.operations = new TokenOperations(ctx.storage);
 
     // What opening the project shows. Its only write is the first filling, which happens once, so it may
     // be retried after a bare reset.
-    this.ops.set("readProject", this.admittedOp(readProjectInput, (): ProjectContents => this.items.read()));
+    this.ops.set("readProject", this.admittedOp(readProjectInput, (): ProjectOpened => ({ ...this.items.read(), lastChangeAt: this.changeLog.lastAt() })));
+
+    // One operation on the project's items (AD-5), in one transaction with one reading of the clock: the
+    // identifier's age, the stored result of the same request before, or the changes, their one log entry and the
+    // result kept beside them. Whatever refuses or fails leaves none of it. It may be sent again after a bare
+    // reset: the identifier makes a second sending answer the first one's result.
+    this.ops.set(
+      "changeItems",
+      this.admittedOp(changeItemsInput, ({ admission, operationId, requestHash, changes }): ItemsChanged => {
+        // The gate refuses a change without an Editor's access, so another role here is a wiring fault.
+        if (admission.membership !== "editor") throw new OperationRefusal("internal_error");
+        const { actor, sessionRef } = admission;
+        const at = this.clock.now();
+        return ctx.storage.transactionSync(() => {
+          this.operations.checkAge(operationId, at);
+          return this.operations.run(operationCaller(actor), operationId, requestHash, at, () => {
+            const made = this.items.apply(changes, actor);
+            this.changeLog.append({ operationId, at, actor, sessionRef, changes: made });
+            return { ...ProjectItems.changed(made), at };
+          });
+        });
+      }),
+    );
   }
 
   /** Whether this object is the one the entry finds for the project. */

@@ -503,7 +503,7 @@ describe("completing an attempt", () => {
     // The presented session ended; only the new one is stored, by hash, last use = sign-in.
     const sessions = await sessionsOf(name);
     expect(sessions).toEqual([
-      { token_hash: await sessionTokenHash(done.sessionToken), user_id: userId, signed_in_at: now, last_used_at: now, expires_at: now + SESSION_MAX_AGE_MS },
+      { token_hash: await sessionTokenHash(done.sessionToken), user_id: userId, signed_in_at: now, last_used_at: now, expires_at: now + SESSION_MAX_AGE_MS, ref: expect.stringMatching(/^[0-9a-f]{32}$/) },
     ]);
     expect((await sessionInfoAt(name, first.cookies, now + SECOND)).signedIn).toBe(false);
   });
@@ -883,6 +883,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "projectMembers",
       "projectRecord",
       "reactivateAccount",
+      // Story 2.1: a project's last activity, after its own store saved a change.
+      "recordProjectActivity",
       "recordUse",
       "removeProjectMember",
       "renameAccount",
@@ -1086,6 +1088,12 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!made.ok) throw new Error(made.body.error.code);
         return { gate: gateInputFor("project", live.cookies, { project: (made.value as { id: string }).id }) };
       },
+      // Story 2.1: a change saved a minute from now in a project of its own.
+      recordProjectActivity: async () => {
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Activity fixture", scopeName: "Initial design" });
+        if (!made.ok) throw new Error(made.body.error.code);
+        return { projectId: (made.value as { id: string }).id, at: Date.now() + 60_000 };
+      },
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       admit: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Gate fixture", scopeName: "Initial design" });
@@ -1262,7 +1270,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if (["resetLinkInfo", "useResetLink", "adminRecoveryAttempt", "adminRecoveryInfo", "adminRecoveryUse"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "admit" || operation === "admitToken" || operation === "testChange" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation) || Object.hasOwn(TOKEN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
-      if (["createProject", "listProjects", "projectRecord", "listAllProjects"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (["createProject", "listProjects", "projectRecord", "recordProjectActivity", "listAllProjects"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);
       // Each two-step operation must succeed, so its success is what the sessions table is compared against.
       if (twoStepOperations.includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
@@ -1295,8 +1303,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     ].sort());
     // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
-    // The project catalogue (story 1.7, spec 1): only createProject writes it.
-    expect(changedProjects).toEqual(["createProject"]);
+    // The project catalogue (story 1.7, spec 1): only createProject writes it, and recordProjectActivity its last activity (story 2.1).
+    expect(changedProjects).toEqual(["createProject", "recordProjectActivity"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.
     expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
 

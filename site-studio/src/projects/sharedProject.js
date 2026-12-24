@@ -28,3 +28,20 @@ export function sharedProjectModel(contents) {
     costs: {},
   });
 }
+
+/**
+ * `project` with the buildings and floors the server answered after a change (story 2.1): each one there gets the
+ * server's name, and each new one is added at the end, a floor with `plan` and nothing on it.
+ */
+export function withSavedItems(project, items, plan) {
+  const merged = (list, saved, added) => {
+    const known = new Set(list.map(({ id }) => id));
+    const names = new Map(saved.map(({ id, name }) => [id, name.value]));
+    return [...list.map(item => names.has(item.id) ? { ...item, name: names.get(item.id) } : item), ...saved.filter(({ id }) => !known.has(id)).map(added)];
+  };
+  return {
+    ...project,
+    buildings: merged(project.buildings, items.buildings, ({ id, name }) => ({ id, name: name.value })),
+    floors: merged(project.floors, items.floors, ({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan, devices: [], routes: [], barriers: [] })),
+  };
+}

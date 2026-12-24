@@ -194,7 +194,7 @@ describe("projects created by standard users (criteria 8, 13)", { timeout: 120_0
     const record = await get(admin.installed.env, `${ROUTES.project.path}?id=${encodeURIComponent(id)}`, { cookies: sam.cookies });
     expect(record.status).toBe(200);
     for (const route of ["project", "testProjectChange"]) {
-      const decision = await decided(admin.installed, gateInputFor(route, sam.cookies, { project: id }));
+      const decision = await decided(admin.installed, gateInputFor(route, sam.cookies, { project: id, account: route === "testProjectChange" ? sam.accountId : null }));
       expect(decision.ok, route).toBe(true);
       if (decision.ok) {
         expect(decision.admitted.membership, route).toBe("editor");
@@ -238,7 +238,7 @@ describe("projects created by standard users (criteria 8, 13)", { timeout: 120_0
     await setCreation(admin, false);
     expect(await projectsAndMembers(admin.installed)).toBe(before);
     for (const [who, own] of [[sam, samsProject], [una, unasProject]] as const) {
-      const decision = await decided(admin.installed, gateInputFor("testProjectChange", who.cookies, { project: own }));
+      const decision = await decided(admin.installed, gateInputFor("testProjectChange", who.cookies, { project: own, account: who.accountId }));
       expect(decision.ok && decision.admitted.membership, who.name).toBe("editor");
       const list = await listOf(who);
       expect(list.canCreate, who.name).toBe(false);

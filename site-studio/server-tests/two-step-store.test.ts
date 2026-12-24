@@ -1262,6 +1262,15 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("project", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
       ],
+      // Story 2.1: a change saved a minute from now in a project of its own.
+      [
+        "recordProjectActivity",
+        async () => {
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Activity fixture", scopeName: "Initial design" });
+          if (!made.ok) throw new Error(`recordProjectActivity fixture: ${made.body.error.code}`);
+          return { projectId: (made.value as { id: string }).id, at: Date.now() + 60_000 };
+        },
+      ],
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       [
         "admit",
@@ -1533,7 +1542,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       "adminRecoveryUse",
     ].sort());
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
-    expect(changedProjects).toEqual(["createProject"]);
+    expect(changedProjects).toEqual(["createProject", "recordProjectActivity"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.
     expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
