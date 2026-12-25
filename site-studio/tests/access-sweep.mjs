@@ -92,6 +92,10 @@ const EQUALITY = new Set([
   ts.SyntaxKind.ExclamationEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
 ]);
+/** Assignments that may leave the value as it is. */
+const PERHAPS = new Set([ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken]);
+const isAssignment = (node) =>
+  ts.isBinaryExpression(node) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
 const EITHER = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken]);
 /** Methods that ask whether a text is, begins or ends with another, or whether a list or a set has it. */
 const ASKING = new Set(["includes", "indexOf", "lastIndexOf", "has", "startsWith", "endsWith", "localeCompare", "is", "search", "match"]);
@@ -136,6 +140,8 @@ class Values {
     }
     if (ts.isBinaryExpression(node)) {
       if (node.operatorToken.kind === ts.SyntaxKind.PlusToken) return this.joined([this.of(node.left), this.of(node.right)], node);
+      // An assignment used as a value: what it assigns, or for `+=` and the like what the name can hold.
+      if (isAssignment(node)) return this.of(node.operatorToken.kind === ts.SyntaxKind.EqualsToken ? node.right : node.left);
       if (EITHER.has(node.operatorToken.kind)) return [...this.of(node.left), ...this.of(node.right)];
       return [];
     }
@@ -209,11 +215,10 @@ class Values {
     const held = [...first];
     let now = first;
     const visit = (node) => {
-      const { FirstAssignment, LastAssignment, PlusEqualsToken } = ts.SyntaxKind;
-      if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.operatorToken.kind >= FirstAssignment && node.operatorToken.kind <= LastAssignment) {
+      if (isAssignment(node) && ts.isIdentifier(node.left)) {
         if (this.symbolOf(node.left) === symbol) {
-          const next = node.operatorToken.kind === PlusEqualsToken ? this.joined([now, this.of(node.right)], node) : this.of(node.right);
-          const isSure = ts.isExpressionStatement(node.parent) && node.parent.parent === block;
+          const next = node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken ? this.joined([now, this.of(node.right)], node) : this.of(node.right);
+          const isSure = !PERHAPS.has(node.operatorToken.kind) && ts.isExpressionStatement(node.parent) && node.parent.parent === block;
           now = isSure ? next : bounded([...now, ...next], node);
           held.push(...next);
         }
@@ -411,7 +416,8 @@ function isBeingNamed(node) {
   const { parent } = node;
   if (ts.isShorthandPropertyAssignment(parent)) return false;
   if (ts.isDeclarationStatement(parent) || parent.name === node) return true;
-  return ts.isBinaryExpression(parent) && parent.left === node && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+  // A compound assignment used as a value is read as well.
+  return isAssignment(parent) && parent.left === node && (parent.operatorToken.kind === ts.SyntaxKind.EqualsToken || ts.isExpressionStatement(parent.parent));
 }
 
 /** Whether `part` is a piece of the text `whole` makes, not something worked out inside it. */

@@ -22,13 +22,18 @@
 // (access-sweep.mjs), not its text: joined strings, constants under another name or from another file, regular
 // expressions and nested templates are followed, and shared/ is read too.
 //
-// Limits: a value the source does not fix is not known (one part of a joined text that is a parameter, or read
-// from storage; a text a function returns; a text added to in a loop, a list filled or an object changed after it is made; other string
-// methods than `concat`, `join` and `toLowerCase`), nor is a role used as a key to look something up, nor one
-// met only as the item of a loop or of a callback (`TOPS.some((top) => top === role)`). Inside an SQL statement only
-// `!=`, `==` and `<>` beside a written role are uses: a single `=` is not, since the stores' own rules on the last
-// administrator and the recovered account are written so, nor are `IN`, `IS`, `IS NOT` or a role passed as a parameter. `within` is the outermost function, method or handler; two
-// functions of one name in one file share an entry.
+// The sweep is there for a check written outside the gate by mistake or by habit, not for one hidden on purpose,
+// which no reading of the source can rule out. Its limits:
+// - a value the source does not fix is not known: one part of a joined text that is a parameter or read from
+//   storage; a text a function returns; a text added to in a loop; a list filled or an object changed after it is
+//   made; a name given its value by taking an object apart in an assignment; string methods other than `concat`,
+//   `join` and `toLowerCase`;
+// - a role used as a key to look something up, or met only as the item of a loop or of a callback
+//   (`TOPS.some((top) => top === role)`), is not seen;
+// - inside an SQL statement only `!=`, `==` and `<>` beside a written role are uses. A single `=` is not, since the
+//   stores' own rules on the last administrator and the recovered account are written so, nor are `IN`, `IS`,
+//   `IS NOT` or a role passed as a parameter;
+// - `within` is the outermost function, method or handler, so two functions of one name in one file share an entry.
 //
 // A second sweep, further down (story 1.16, D-1; whole-story review finding 7), holds the two-step rule
 // to one place, `server/installation/twoStepRule.ts`: it reads server/ and shared/ except that file and
@@ -706,6 +711,8 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["given its value later", `let top = "";\ntop = "administrator";\nexport const f = (role) => role === top;`, ["role test"]],
       ["given its value in pieces", `let top = "adm";\ntop += "in";\ntop += "istrator";\nexport const f = (role) => role === top;`, ["role test"]],
       ["given its value in pieces, one of them on a condition", `export function f(role, x) {\n  let top = "not_";\n  if (x) top += "un";\n  top += "signed_in";\n  return refused(top);\n}`, ["gate code"]],
+      ["given its last piece where it is used", `export function f() {\n  let code = "not_";\n  return refused((code += "signed_in"));\n}`, ["gate code"]],
+      ["kept by an assignment that may not be made", `let code = "not_";\ncode ||= "other";\ncode += "signed_in";\nexport const f = () => refused(code);`, ["gate code"]],
       ["passed on in a shorthand", `import { REFUSALS } from "../../shared/refusal";\nconst { administrator_only: status } = REFUSALS;\nconst gone = "access_changed";\nexport const reply = { gone, status };`, ["gate code", "gate code", "gate code"]],
       ["in a list or a set", `const TOP = new Set(["administrator"]);\nexport const f = (role) => TOP.has(role) || ["standard"].includes(role);`, ["role test", "role test"]],
       ["holding a code: its value and its use", `const GONE = "access_changed";\nexport const f = () => refused(GONE);`, ["gate code", "gate code"]],
