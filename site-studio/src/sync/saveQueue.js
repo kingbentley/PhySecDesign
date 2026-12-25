@@ -10,10 +10,12 @@
 //   refusal names: an edit sent on that would write over what someone else did.
 // - Refused because someone else changed or deleted the item, or not answered: nothing more of that item is sent. The
 //   page keeps the person's value.
-// - Answered that the server is updating, or cannot open its data yet: that was no refusal, and the same request is sent
-//   again by itself until it is answered (`sendLater`). Later edits of the item wait for that.
+// - Answered that the server is updating, or cannot open its data yet: that is no refusal, and does not say either that
+//   nothing was made. The same request is sent again by itself until it is answered (`sendLater`). Later edits of the item
+//   wait for that.
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
-//   longer the refused ones, also when they were changed before the refusal came.
+//   longer the refused ones, also when they were changed before the refusal came. One refused because a floor or the
+//   project is full goes again as it is once a deletion of this page has made room there.
 // - A deletion that is refused, or that may not be sent any more, is taken back: the page is given the item again
 //   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
 //   as its addition was refused or never sent or someone else deleted it, is gone with its deletion, and nothing is sent.
@@ -78,10 +80,10 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
    *   was gone;
    * - `wanted`, its values there (null for a deletion), and `held`, what the store holds as this page knows it (null for
    *   nothing);
-   * - `refused`, `{ values, reason }` the store refused;
+   * - `refused`, `{ values, reason, isFull }` the store refused, `isFull` when it was for how many there are already;
    * - `stuck`, why nothing more of it is sent: 'changed' or 'deleted' by someone else, or with the answer still open
-   *   'unanswered', 'updating' or 'data'. `asked` is then the sending that is open: `{ request, change, sent, tries,
-   *   mayBeMade }`, `tries` being how often it was to be sent again, and `mayBeMade` whether one sending got no answer;
+   *   'unanswered', 'updating' or 'data'. `asked` is then the request that is open, which may have been made whatever the
+   *   answer was: `{ request, change, sent, tries }`, `tries` being how often it was to be sent again;
    * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again.
    *
    * They stay in the order of their floors' lists, to which the page adds at the end.
@@ -117,9 +119,9 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
    */
   function stateOf(key, entry) {
     // First: a request sent again does not make the item look as if all were well.
-    if (entry.stuck || entry.kept) return UNSAVED;
+    if (entry.stuck) return UNSAVED;
     if (entry === onItsWay) return SAVING;
-    if (!changeOf(entry)) return null;
+    if (!changeOf(entry)) return entry.kept ? UNSAVED : null;
     return waiting.has(key) && !isRefused(entry) && maySend() ? SAVING : UNSAVED;
   }
 
@@ -128,11 +130,12 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     const { stuck, asked } = entry;
     if (asked && maySend()) return stuck === 'unanswered' && asked.tries ? REASONS.unansweredAgain : REASONS[stuck];
     // Nothing is sent again now. What may have been made is not said to be refused.
-    if (asked && (asked.mayBeMade || entry === onItsWay)) return REASONS.unanswered;
-    if (stuck && !asked) return REASONS[stuck];
+    if (asked) return REASONS.unanswered;
+    if (stuck) return REASONS[stuck];
     // Before the deletion's: this is what the person has to correct.
-    if (!asked && isRefused(entry)) return entry.refused.reason;
-    if (entry.kept) return entry.kept;
+    if (isRefused(entry)) return entry.refused.reason;
+    // An edit of its own that still waits has the present reason.
+    if (entry.kept && !changeOf(entry)) return entry.kept;
     return REASONS[!mayEdit() ? 'access' : stopped ?? 'unanswered'];
   }
 
@@ -149,16 +152,10 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       const { stuck, asked, refused, last } = entry;
       if (entry.object !== null || entry === onItsWay) continue;
       if (stuck === 'deleted') Object.assign(entry, { held: null, stuck: null });
-      const isOpenEdit = Boolean(asked?.mayBeMade) && asked.change.action !== 'delete';
-      if (asked?.mayBeMade && !(isOpenEdit && isBarred())) continue;
-      if (entry.held === null && !isOpenEdit) {
-        // Its addition was answered that it was not made, and can no longer be.
-        if (asked && isBarred()) Object.assign(entry, { stuck: null, asked: null });
-        continue;
-      }
+      if (asked && (asked.change.action === 'delete' || !isBarred())) continue;
+      if (entry.held === null && !asked) continue;
       const reason = stuck === 'changed' ? REASONS.changed : refused?.values === null ? refused.reason : isBarred() ? REASONS.access : null;
       if (reason === null) continue;
-      if (asked && !isOpenEdit) Object.assign(entry, { stuck: null, asked: null });
       // What the store refused of its values stays refused.
       Object.assign(entry, { object: last, wanted: ITEM_KINDS[entry.item].values(last), refused: refused?.values === null ? undefined : refused, kept: reason, comingBack: true });
       const all = [...entries.values()];
@@ -219,13 +216,29 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     }, ms);
   }
 
-  /** The request got no answer, or with `again` ('updating' or 'data') one that says it was not made and may be sent again. */
+  /**
+   * It is not known whether the request was made: it got no answer, or with `again` ('updating' or 'data') one that lets it
+   * be sent again.
+   */
   function leftOpen(entry, { request, change, sent }, again) {
-    const before = entry.asked;
-    const asked = { request, change, sent, tries: before?.tries ?? 0, mayBeMade: !again || Boolean(before?.mayBeMade) };
+    const asked = { request, change, sent, tries: entry.asked?.tries ?? 0 };
     Object.assign(entry, { stuck: again ?? 'unanswered', asked });
     // One that got no answer is sent again only when it was being sent again already (the rest is story 4's).
     if (again || asked.tries) sendLater(itemKey(entry), asked);
+  }
+
+  /**
+   * A deletion of `gone` was made: what the store refused because there were too many is sent again, the first edited first.
+   * It counts by kind, on each floor or in the project (`limit` of itemKinds.js).
+   */
+  function roomMade(gone) {
+    const { per } = ITEM_KINDS[gone.item].limit;
+    const freed = [...unsettled].filter(key => {
+      const { item, floorId, refused } = entries.get(key);
+      return refused?.isFull && item === gone.item && (per === 'project' || floorId === gone.floorId);
+    });
+    for (const key of freed) entries.get(key).refused = undefined;
+    waiting = new Set([...freed, ...waiting]);
   }
 
   /** Takes an outcome in, and returns whether it stopped the queue. */
@@ -237,8 +250,8 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       leftOpen(entry, sending, outcome.again);
       return false;
     }
-    if (!saved && !outcome.settled && entry.asked?.mayBeMade) {
-      // It says nothing of the sending that got no answer. Unless it is too old, the same request goes again once it may.
+    if (!saved && !outcome.settled && entry.asked) {
+      // It says nothing of the sendings before. Unless the request is too old, the same one goes again once it may.
       entry.stuck = 'unanswered';
       if (outcome.expired) { entry.asked.tries = 0; return false; }
       due.add(key);
@@ -258,12 +271,13 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     } else if (outcome.code === 'item_not_found' && change.action === 'change') {
       entry.stuck = 'deleted';
     } else if (outcome.settled || outcome.expired) {
-      entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }) };
+      entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit' };
     } else {
       stopped = stopReason(outcome);
       waiting = new Set([key, ...waiting]);
       return true;
     }
+    if (change.action === 'delete' && entry.held === null) roomMade(entry);
     return false;
   }
 

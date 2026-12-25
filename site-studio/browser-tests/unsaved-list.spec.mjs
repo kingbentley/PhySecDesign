@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, heightShown, lines, markOf, open, openedBy, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, heightShown, holdTimers, lines, markOf, open, openedBy, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
 import { clickMap, inspector, press, pressIn, pressTool, readAgain } from "./workspace-helpers.mjs";
 
 // The list of what is not saved (story 2.2, story 3): what the header's status opens, the reason of each item, going to one,
@@ -255,6 +255,7 @@ test("Someone else changed one wall and deleted another: the reason on each, the
   const { changes, byName, other } = await withWalls(page, playwright, testInfo, "others", [{ name: "North" }, { name: "South" }]);
   await other("North", { action: "change", values: { height: 9 } });
   await other("South", { action: "delete" });
+  await holdTimers(page, 4500);
   let sent = 0;
   for (const [name, line] of [["North", LINE.changed], ["South", LINE.deleted]]) {
     await chooseWall(page, name);
@@ -286,6 +287,7 @@ test("A deletion the store refuses, as someone else changed the wall: it is back
   const { changes, byName, other } = await withWalls(page, playwright, testInfo, "deletions", [{ name: "North" }, { name: "South" }, { name: "East" }]);
   await other("South", { action: "change", values: { height: 9 } });
   await other("East", { action: "delete" });
+  await holdTimers(page, 4500);
   await chooseWall(page, "East");
   await pressIn(inspector(page), "Remove wall");
   await expect.poll(() => sentBy(page, changes)).toBe(1);
@@ -302,6 +304,35 @@ test("A deletion the store refuses, as someone else changed the wall: it is back
   await expect(status(page)).toHaveText("Unsaved 1");
   expect(await sentBy(page, changes)).toBe(2);
   expect(await byName()).toEqual({ North: 3, South: 9 });
+});
+
+test("Two deletions refused one after the other: the message names both while it is up (E01-REQ-27)", async ({ page, playwright }, testInfo) => {
+  const { changes, other } = await withWalls(page, playwright, testInfo, "twoback", [{ name: "North" }, { name: "South" }]);
+  for (const name of ["North", "South"]) await other(name, { action: "change", values: { height: 9 } });
+  await holdTimers(page, 4500);
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => pressIn(inspector(page), "Remove wall"));
+  await chooseWall(page, "South");
+  await pressIn(inspector(page), "Remove wall");
+  await go();
+  await expect(walls(page)).toHaveText(["North", "South"]);
+  await expect(toast(page)).toHaveText("2 items are back: their deletions are not saved.");
+  await drawWall(page, [0.35, 0.6], [0.55, 0.65]);
+  await expect(toast(page)).toHaveText(/applied/);
+});
+
+test("The floor is full: the wall that is refused goes by itself once a deletion has made room (E01-REQ-26, its exception)", async ({ page, playwright }, testInfo) => {
+  const { changes, byName } = await withWalls(page, playwright, testInfo, "full", [{ name: "North" }]);
+  const refuse = await heldBack(changes, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
+  await refuse(refusalFor("item_limit"));
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await chooseWall(page, "North");
+  await pressIn(inspector(page), "Remove wall");
+  await expect(walls(page)).toHaveText(["Wall 2"]);
+  await expect(status(page)).toHaveText("Saved");
+  await expect(rowOf(page, "Wall 2")).toHaveText("Saved");
+  expect(changes.sent.map(({ changes: [{ action }] }) => action)).toEqual(["add", "delete", "add"]);
+  expect(await byName()).toEqual({ "Wall 2": 3 });
 });
 
 test("A wall whose addition the store refuses, and one not sent yet: both go with their deletion, from the page and the list, and nothing is sent for it (E01-REQ-58)", async ({ page, playwright }, testInfo) => {
@@ -340,15 +371,17 @@ for (const [what, role] of [["made a Viewer", "viewer"], ["removed from the proj
     await openList(page);
     await heightShown(page).fill("0");
     await setRole(playwright, origin, project, member, role);
+    await holdTimers(page, 4500);
     await go();
     await expect(page.locator(".view-only-mark")).toBeVisible();
+    await expect(toast(page)).toHaveText("You can no longer edit this project. West is back: its deletion is not saved.");
+    await press(toast(page).getByRole("button", { name: "Dismiss notification" }));
     const place = "Wall · Building A · Ground floor";
     const expected = [["North", "Unsaved", place, LINE.access], ["South", "Unsaved", place, LINE.access], ["West", "Unsaved", place, LINE.access], ["East", "Unsaved", place, "Height above floor: “0”", LINE.access]];
     await expectList(page, "Unsaved 4", expected);
     await expect(walls(page)).toHaveText(["North", "South", "East", "West"]);
     for (const name of ["North", "South", "East", "West"]) await expect(rowOf(page, name)).toHaveText("Unsaved");
     await expect(told(page)).toHaveText(`Unsaved 4. ${LINE.access}`);
-    await expect(toast(page)).toHaveText("You can no longer edit this project. West is back: its deletion is not saved.");
     await expectAccessible(page, ".project-save-state");
     // The value is on the view-only page too.
     await rows(page).nth(1).getByRole("button").click();
@@ -370,6 +403,8 @@ test("A row is chosen while a height is typed: the press opens it, though the ro
     await refuse(refusalFor("invalid_input", { field: "changes.0.values.height" }));
     await expect(rowOf(page, name)).toHaveText("Unsaved");
   }
+  // It is the press that takes the value from the field, not two seconds without typing.
+  await holdTimers(page, 2000);
   await openList(page);
   await chooseWall(page, "North");
   await heightShown(page).fill("5");
@@ -448,11 +483,46 @@ test("Focus: the list comes after the status in the Tab order; when the row with
   await changes.held[5]();
   await expect(rows(page)).toHaveCount(0);
   await expect(heightShown(page)).toBeFocused();
+  // The last row goes while one before it stays, which is refused: the focus is on that one.
+  await chooseWall(page, "North");
+  await setHeight(page, "6");
+  await expect.poll(() => changes.held.length).toBe(7);
+  await changes.held[6](refusalFor("invalid_input", { field: "changes.0.values.height" }));
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await chooseWall(page, "South");
+  await setHeight(page, "6");
+  await expect.poll(() => changes.held.length).toBe(8);
+  await row("South").focus();
+  await changes.held[7]();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(row("North")).toBeFocused();
   // Closing from inside gives the focus back to the status.
   await close(page).focus();
   await page.keyboard.press("Enter");
   await expect(list(page)).toHaveCount(0);
   await expect(statusButton(page)).toBeFocused();
+});
+
+test("Focus in a window that is not in front: a row that has it by the list's own doing is told of no focus, and when it goes too, the next one has it", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "tried in one browser");
+  const names = ["North", "South", "East", "West"];
+  const { changes } = await withWalls(page, playwright, testInfo, "behind", names.map((name) => ({ name })));
+  changes.hold = true;
+  for (const name of names) { await chooseWall(page, name); await setHeight(page, "4"); }
+  await openList(page);
+  const row = (name) => rows(page).getByRole("button", { name });
+  await row("North").focus();
+  // A window that is not in front moves its focus and tells of none.
+  await page.evaluate(() => { for (const name of ["focus", "focusin"]) window.addEventListener(name, (event) => event.stopImmediatePropagation(), true); });
+  for (const [n, next] of [[0, "South"], [1, "East"], [2, "West"]]) {
+    await expect.poll(() => changes.held.length).toBe(n + 1);
+    await changes.held[n]();
+    await expect(rows(page)).toHaveCount(3 - n);
+    await expect(row(next)).toBeFocused();
+    // The page is drawn again meanwhile, with the focus where it is.
+    await chooseWall(page, n % 2 ? "North" : "West");
+    await expect(row(next)).toBeFocused();
+  }
 });
 
 test("Nothing is left to save on a page that is view-only by then: the status goes with its list, and the focus that was in it is on \"View only\"", async ({ page, playwright }, testInfo) => {

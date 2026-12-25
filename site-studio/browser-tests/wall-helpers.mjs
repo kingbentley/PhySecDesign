@@ -28,11 +28,21 @@ export async function drawObstruction(page, ...places) {
   await pressIn(inspector(page), "Save obstruction");
 }
 /**
+ * Keeps the page's timers of these lengths, in milliseconds, from ever running out, however slow the computer is: 2000 for a
+ * typed value, 4500 for a short message, 15000 for a request without an answer.
+ */
+export const holdTimers = (page, ...lengths) => page.evaluate((held) => {
+  const later = window.setTimeout;
+  window.setTimeout = (run, delay, ...rest) => (held.includes(delay) ? 0 : later(run, delay, ...rest));
+}, lengths);
+/**
  * Every change the page sends: `sent`, each one's body, and `held`, while `hold` is true, a function for each that lets it
- * go on to the server, or answers it with a reply, or hands its route to a function.
+ * go on to the server, or answers it with a reply, or hands its route to a function. The page as it is open now waits for
+ * the answer as long as the test takes.
  */
 export async function changesOf(page) {
   const changes = { sent: [], held: [], hold: false };
+  await holdTimers(page, 15000);
   await page.route((url) => new URL(url).pathname === CHANGE_PATH, async (route) => {
     changes.sent.push(route.request().postDataJSON());
     if (!changes.hold) return route.continue();

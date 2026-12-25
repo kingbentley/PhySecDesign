@@ -3,7 +3,7 @@ import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, freePlace, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
@@ -380,10 +380,7 @@ test("Another button, and a window left: a right press on the map does not hold 
   await mapStill(page);
   const [x, y] = await freePlace(page, 0.2, 0.5);
   // The two seconds never run out: only leaving the field commits a height here, however slow the computer is.
-  await page.evaluate(() => {
-    const later = window.setTimeout;
-    window.setTimeout = (run, delay, ...rest) => (delay === 2000 ? 0 : later(run, delay, ...rest));
-  });
+  await holdTimers(page, 2000);
   /** Whether the wall's line was drawn anew since `mark`. */
   const mark = () => lines(page).first().evaluate((line) => { line.marked = true; });
   const drawnAnew = () => lines(page).first().evaluate((line) => !line.marked);

@@ -189,8 +189,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   // All import paths share ownership so a late read cannot replace a newer floor or file.
   const importRequest=useRef({controller:null,reader:null,token:0});
   const mapApi=useRef(null), fileInput=useRef(null), projectInput=useRef(null), toastTimer=useRef(null);
-  // What the message shown says of items that are back on the page, for a message that replaces it at once.
-  const putBackLine=useRef('');
+  // The names of the items that the message shown says are back on the page, for one that replaces it: it names them too.
+  const putBackNames=useRef([]);
   const currentDevice=selected.kind==='device'?devices.find(d=>d.id===selected.id):null;
   const currentRoute=routeDraft||(selected.kind==='route'?routes.find(r=>r.id===selected.id):null);
   const currentBarrier=barrierDraft||(selected.kind==='barrier'?barriers.find(b=>b.id===selected.id):null);
@@ -238,7 +238,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const allDevices=project.floors.flatMap(f=>f.devices);
   const allRoutes=project.floors.flatMap(f=>f.routes);
   const counts=Object.fromEntries(Object.keys(TYPE_META).map(t=>[t,devices.filter(d=>d.type===t).length]));
-  const toast=message=>{setNotice(message);setNoticeCount(count=>count+1);putBackLine.current='';clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>{putBackLine.current='';setNotice('')},4500)};
+  const toast=message=>{setNotice(message);setNoticeCount(count=>count+1);putBackNames.current=[];clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>{putBackNames.current=[];setNotice('')},4500)};
+  const dismissToast=()=>{putBackNames.current=[];setNotice('')};
   const changePlan=(partial,field)=>{if(alignment)return;if(['lat','lng','width','height','rotation','url'].some(key=>key in partial))setAlignmentUndo(null);setPlan(p=>({...p,...partial}),field ? 'plan:' + field : null);setChanged(true)};
   const changeDevice=(id,partial,field)=>{setDevices(ds=>ds.map(d=>d.id===id?{...d,...partial}:d),field ? id + ':' + field : null);setChanged(true)};
   function changeCapacityDevice(floorId, deviceId, partial) {
@@ -299,10 +300,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     onStates:setQueueRows,
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
-      const line=SHARED_PROJECT_MESSAGES.putBack(items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;}));
+      const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
+      const line=SHARED_PROJECT_MESSAGES.putBack(names);
       // The page may just have said that it is view-only, or be about to.
       toast(working.current.mayEdit?line:SHARED_PROJECT_MESSAGES.becameViewOnly+' '+line);
-      putBackLine.current=line;
+      putBackNames.current=names;
     },
   }));
   const [typedValues]=useState(()=>shared?createTypedValues({mayEdit:()=>working.current.mayEdit,onRows:setTypedRows}):null);
@@ -759,7 +761,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     setNewSurvey(null);clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');
     setAlignment(null);setAlignmentError('');setAlignmentUndo(null);setPlacementItem(null);
     if(tool!=='ruler')setTool('select');
-    toast([SHARED_PROJECT_MESSAGES.becameViewOnly,putBackLine.current].filter(Boolean).join(' '));
+    const back=putBackNames.current;
+    toast(SHARED_PROJECT_MESSAGES.becameViewOnly+(back.length?' '+SHARED_PROJECT_MESSAGES.putBack(back):''));
+    putBackNames.current=back;
     setEditingEnded(count=>count+1);
   },[mayEdit]);
   // The focus, when it was on something that is gone: to the open window, or to the mark that says why.
@@ -866,7 +870,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const toolText=tool==='survey'?'Pin a survey note · click the location on this floor':tool==='zone'?'Draw security zone · click each corner, then save':tool==='coverage-area'?'Draw analysis boundary · click each corner, then finish the area':tool==='wall'?'Draw wall · click each corner, then save':tool==='obstacle'?'Outline obstruction · click its corners, then save':tool==='route'?'Cable route · click the map to add path points':tool==='select'?(mayEdit&&selected.kind==='plan'&&!plan.locked&&plan.visible?'Align plan · drag the center or resize with the corners':null):tool==='ruler'?'Measure · click two points on the map':('Place '+(TYPE_META[tool]?.singular||'device').toLowerCase()+' · click a location on the map');
   if(!ready)return <div className="project-loading"><BrandMark size={72}/><h1>Opening your workspace</h1><p>Restoring your local project…</p></div>;
   // Keyed by message, so the same message again is a new card, which a screen reader announces again.
-  const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></IconButton></div>;
+  const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
   const unsavedLine=unsavedNews&&<span key={unsavedNews.number}>{unsavedNews.text}</span>;
   return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><div className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
     <header className="app-header" inert={alignment?true:undefined}>

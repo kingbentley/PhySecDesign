@@ -7,7 +7,8 @@
 // - What the list of unsaved items (SaveStatus.jsx, unsavedList.js) shows and does: `about` answers the object's kind and name, `select`
 //   what the workspace selects to show where it is edited, and `at` its place on the map.
 // - Why the store refused a value (unsavedReasons.js): `fields` has each value's name and, in `wrong(value, values)`, the
-//   rule it breaks, or undefined when that cannot be told; `perFloor` how many a floor holds and what they are called.
+//   rule it breaks, or undefined when that cannot be told; `limit` how many there may be, on each floor or in the project
+//   (`per`), and what they are called.
 import { OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR, OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX } from '../../shared/itemLimits.ts';
 import { outlineProblem } from '../../shared/outline.ts';
 
@@ -39,7 +40,7 @@ export const ITEM_KINDS = {
       blocksViews: { called: 'whether it blocks views' },
       type: { called: 'its type' },
     },
-    perFloor: { max: OBSTRUCTIONS_PER_FLOOR, called: OBSTRUCTIONS_CALLED },
+    limit: { per: 'floor', max: OBSTRUCTIONS_PER_FLOOR, called: OBSTRUCTIONS_CALLED },
   },
 };
 

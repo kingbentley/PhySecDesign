@@ -78,8 +78,8 @@ export const SHARED_NAME_RULES = {
  *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
  *   which says nothing of an earlier one.
  * - `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer, a 5xx, or a reply that is
- *   not the declared one. It has `again` when this sending was not saved and the same request may be sent again: 'updating'
- *   while the server updates, 'data' while it cannot open the project's data (standing rule 11).
+ *   not the declared one. It has `again` when the server asks for the same request again: 'updating' while it updates, 'data'
+ *   while it cannot open the project's data (standing rule 11). That does not say that nothing was saved.
  */
 export function changeOutcome(reply, item) {
   const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
@@ -91,8 +91,8 @@ export function changeOutcome(reply, item) {
   const code = reply.body?.error?.code;
   const known = typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code].message : null;
   if (known === null || code === 'internal_error') return unanswered;
-  // The form counts an update's refusal as no answer. The server says it only when it made nothing (server/objects/call.ts),
-  // so the same request may go again.
+  // Also an update's refusal, and one for the data's format: the server sends a change with an identifier twice by itself,
+  // and one whose first sending was cut off may have been saved though the second is refused so (server/objects/call.ts).
   if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);

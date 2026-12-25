@@ -39,8 +39,11 @@ export default function SaveStatus({ status, list, shown, onGo, onGone }) {
     }
     if (!shown) { inside.current = false; onGone?.(); return; }
     const { key, place } = onRow.current ?? {};
-    const buttons = [...root.current.querySelectorAll('[data-row]')];
-    (buttons.find(row => row.dataset.row === key) ?? buttons[Math.min(place, buttons.length - 1)] ?? button.current).focus();
+    const at = rows.findIndex(row => row.key === key);
+    const next = at < 0 ? Math.min(place, rows.length - 1) : at;
+    // Said here too: a window that is not in front tells of no focus (`onFocus`).
+    onRow.current = rows[next] ? { key: rows[next].key, place: next } : null;
+    (root.current.querySelectorAll('[data-row]')[next] ?? button.current).focus();
   });
 
   function close() {

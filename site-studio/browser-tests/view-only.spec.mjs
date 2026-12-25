@@ -6,7 +6,7 @@ import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
-import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
 // real accounts, projects and memberships on each browser project's second sign-in server. Of a design the server holds
@@ -482,10 +482,15 @@ async function placesOnMap(page) {
     return Object.fromEntries(Object.entries(places).map(([name, at]) => [name, at.map(Math.round)]));
   });
 }
+/** Shows the whole drawing. The map passes over a request to zoom while it is still zooming, so it has to stand still first. */
+async function fitPlan(page) {
+  await mapStill(page);
+  await pressIn(page.locator(".map-controls"), "Fit plan");
+  await mapStill(page);
+}
 async function expectPlaces(page, before, what) {
   // The same view again: a shape partly out of view is drawn only in part.
-  await pressIn(page.locator(".map-controls"), "Fit plan");
-  await page.waitForTimeout(600);
+  await fitPlan(page);
   const now = await placesOnMap(page);
   expect(Object.keys(now), what).toEqual(Object.keys(before));
   for (const [name, at] of Object.entries(before)) for (const axis of [0, 1]) expect(Math.abs(now[name][axis] - at[axis]), `${what}: ${name}`).toBeLessThanOrEqual(2);
@@ -560,8 +565,7 @@ test("Nothing changes: a Viewer's undo, redo and delete keys, drags of a device,
   expect(await valuesShown(page)).toMatchObject({ Building: "Building A", Level: "Ground floor", Dimensions: "50.0 × 37.5 m", Rotation: "0°", Alignment: "Not locked" });
 
   await clearMap(page);
-  await pressIn(page.locator(".map-controls"), "Fit plan");
-  await page.waitForTimeout(700);
+  await fitPlan(page);
   const places = await placesOnMap(page);
 
   await page.evaluate(() => document.activeElement?.blur());

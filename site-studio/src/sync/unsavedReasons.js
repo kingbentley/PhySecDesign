@@ -34,8 +34,8 @@ export const stopReason = ({ code }) => STOPPED[code] ?? 'refused';
 
 /** Why the project's store refused `change`, one of an item's changes, whose outcome is `{ code, field }`. */
 export function refusalReason({ code, field = '' }, { item, values }) {
-  const { fields, perFloor } = ITEM_KINDS[item];
-  if (code === 'item_limit') return `not saved: this floor already has ${perFloor.max} ${perFloor.called}, the most it can hold.`;
+  const { fields, limit } = ITEM_KINDS[item];
+  if (code === 'item_limit') return `not saved: this ${limit.per} already has ${limit.max} ${limit.called}, the most it can hold.`;
   const key = field.match(/^changes\.0\.values\.(\w+)/)?.[1];
   if (key === undefined || !Object.hasOwn(fields, key)) return REASONS.refused;
   const { called, wrong } = fields[key];
