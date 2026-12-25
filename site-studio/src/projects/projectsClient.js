@@ -9,6 +9,7 @@
 // itself imports the name rule from there.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
+import { waitWording } from '../admin/waitWording.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 import { dateTimeText } from '../dateTimeText.js';
 
@@ -51,6 +52,8 @@ export const PROJECTS_MESSAGES = {
   cancel: 'Cancel',
   created: 'Project created.',
   noAnswer: 'The project may have been created. Check the list before trying again.',
+  // The limit on creating projects, its wait worded.
+  createWait: (wait) => `You have created many projects in a short time. Wait ${wait} before creating another. Nothing was created.`,
   // Story 1.8 (D-11): the role after each project's name, preceded by visually hidden text "Your role: ".
   // The page puts the space outside the hidden span, where layout cannot drop it (review of spec 7).
   rolePrefix: 'Your role:',
@@ -136,6 +139,7 @@ export function createOutcome(status, body, schema) {
   if (error.code === 'invalid_input' && (error.field === 'name' || error.field === 'scopeName')) {
     return { kind: 'field', field: error.field, message: refusalMessage(error) };
   }
+  if (error.code === 'project_create_wait') return { kind: 'refused', message: PROJECTS_MESSAGES.createWait(waitWording(error.retryAfterSeconds)) };
   return { kind: 'refused', message: refusalMessage(error) };
 }
 

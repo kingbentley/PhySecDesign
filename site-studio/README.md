@@ -150,6 +150,8 @@ An access token lets an AI agent or another program use the API for the person w
 
 Make a new one for each change, and send the same one again when no answer came. Its time may be at most 5 minutes ahead of the server's clock and at most 24 hours old. It must not contain `ssat_`, with which every token starts.
 
+**Creating projects.** One account, an administrator's too, can create at most 200 projects in a sliding hour. One more is refused with `project_create_wait` (429), and the `Retry-After` header says how many seconds to wait.
+
 **Buildings and floors.** `POST /api/v1/project/change` adds and renames them, for an agent and for the app's own page alike. One request is one operation: all of its changes are saved, or none.
 
     {

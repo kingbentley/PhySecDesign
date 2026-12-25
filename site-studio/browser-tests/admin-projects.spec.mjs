@@ -606,6 +606,23 @@ test("Create refused: an administrator demoted meanwhile is refused administrato
   expect(creates.filter((entry) => entry.startsWith("POST")), "one refused create, not resent").toHaveLength(1);
 });
 
+test("Create, too many: a create refused project_create_wait says how long to wait in the form and keeps what was typed (mocked; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "toomany", testInfo, "Tom Toomany");
+  const refused = { error: { code: "project_create_wait", message: "You have created many projects in a short time. Wait before creating another. Nothing was created.", retryAfterSeconds: 90 } };
+  await page.route(pathIs(CREATE_PATH), (route) => (route.request().method() === "POST" ? route.fulfill(jsonReply(refused, 429)) : route.fallback()));
+  await openAt(page, origin, admin);
+  await createButton(page).click();
+  const [name] = namesFor(["Too many"], testInfo);
+  await nameField(page).fill(name);
+  await sendButton(page).click();
+  await expect(formAlert(page)).toHaveText("You have created many projects in a short time. Wait 1 minute 30 seconds before creating another. Nothing was created.");
+  await expect(nameField(page)).toHaveValue(name);
+  await expect(scopeField(page)).toHaveValue("Initial design");
+  await expect(sendButton(page)).toBeEnabled();
+  await expectAccessible(page, ".projects-form");
+});
+
 test("Create fallback: a create refused access_changed whose session read cannot be checked shows access_changed's own message in the form, not the session-ended dialog (deferred row I6; story 1.9's D-10)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "fallback", testInfo, "Fal Fallback");
