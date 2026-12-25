@@ -750,12 +750,13 @@ export const HANDLERS: RouteHandlers = {
 
   // The invitation read (story 1.4, CAP-3, CAP-5). A secret not shaped as the server issues them is
   // unusable without asking the object (D-3); otherwise only its SHA-256 is passed on. Read-only, so
-  // retried once after a bare reset.
-  async invitationRead(input, env) {
+  // retried once after a bare reset. The object counts it by the request's network address, and refuses
+  // too many as `signin_wait` (SCRUM-291).
+  async invitationRead(input, env, context) {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await invitationSecretHash(input.secret);
-    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash });
+    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash, address: clientAddressKey(context.request, env) });
     if (!info.ok) return info;
     const { inviterName, installationName, email, name, role } = info.value;
     return { ok: true, value: { inviterName, installationName, email, name, role } };
@@ -764,7 +765,7 @@ export const HANDLERS: RouteHandlers = {
   // Accepting an invitation (story 1.4, CAP-3, CAP-4, D-4). The router has already checked the
   // origin and the app's header, then the input (the password is NFKC-normalised by its schema).
   // Order: a full hash queue is refused as busy before anything else; the invitation is read
-  // (retried once after a bare reset); the password must not equal its email; the password is hashed
+  // (counted and retried as `invitationRead`'s); the password must not equal its email; the password is hashed
   // through the one queue; the object creates the account, consumes the invitation and starts the
   // session in one step, never retried after a bare reset. The reply sets the session cookie and the
   // marker, as a sign-in does.
@@ -773,7 +774,8 @@ export const HANDLERS: RouteHandlers = {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await invitationSecretHash(input.secret);
-    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash });
+    const address = clientAddressKey(context.request, env);
+    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash, address });
     if (!info.ok) return info;
     if (passwordEqualsEmail(input.password, info.value.email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
@@ -795,7 +797,7 @@ export const HANDLERS: RouteHandlers = {
       // The new session's details (story 1.6, D-4).
       client: sessionClient(context.request, env),
       // The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5).
-      address: clientAddressKey(context.request, env),
+      address,
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;

@@ -405,6 +405,16 @@ test("a malformed fragment says the link no longer works without asking the serv
   await expect(page).toHaveURL(`${server.origin}/invite`);
 });
 
+test("a secret longer than the server accepts says the link no longer works without asking the server (SCRUM-291)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  let reads = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/api/v1/invitations/read")) reads += 1; });
+  await page.goto(`${server.origin}/invite#${"A".repeat(300)}`);
+  await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeVisible();
+  await expect(page.getByTestId("invitation-unusable-detail")).toHaveText(UNUSABLE_DETAIL);
+  expect(reads).toBe(0);
+});
+
 test("typing a password turns each rule met only once it is met, and a password breaking one is not sent", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   // 12 or more characters, so the password can meet the length rule and equal the email (review finding 28).
@@ -603,6 +613,31 @@ test("when the invitation read answers updating the page says so, and Try again 
   await expect(joinHeading(page)).toBeVisible();
 });
 
+test("too many attempts gives the wait: a read with Try again, an accept keeping the form and what was typed (SCRUM-291)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("wait", testInfo), name: "Wes Wait" });
+  const wait = "Too many attempts. Wait 45 seconds before trying again.";
+  const limited = refusalFor("signin_wait", { retryAfterSeconds: 45 });
+  const reads = await answerInTurn(page, "/api/v1/invitations/read", [limited]);
+  const accepts = await answerInTurn(page, "/api/v1/invitations/accept", [limited]);
+  await page.goto(link);
+  await expect(page.getByText(wait)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Invitation", exact: true })).toBeFocused();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(joinHeading(page)).toBeVisible();
+  const password = page.getByLabel("Password", { exact: true });
+  await password.fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText(wait);
+  await expect(page.getByRole("alert")).toBeFocused();
+  // Compared in the page, so a failure prints no password.
+  expect(await password.evaluate((element, typed) => element.value === typed, PASSWORD), "the typed password is kept").toBe(true);
+  await expectNoneSentByItself(page, accepts, 1);
+  expect(reads.count()).toBe(2);
+});
+
 test("when accepting fails the page says the password may not have been set, and Try again completes it", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   // An email of its own per repeat: the accept below makes the account.
@@ -699,17 +734,17 @@ test("an accept answered updating says so and keeps the form and what was typed,
   expect(sent.count()).toBe(2);
 });
 
-test("after an accept that was not settled, updating and busy leave it so, a used link says that the account may exist, and a cancelled one is still told as cancelled (story 12.1, E01-REQ-11)", async ({ page, playwright }, testInfo) => {
+test("after an accept that was not settled, updating, busy and a wait leave it so, a used link says that the account may exist, and a cancelled one is still told as cancelled (story 12.1, E01-REQ-11)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const link = await createInvitation(playwright, server.origin, { email: emailFor("maybecancelled", testInfo), name: "Cal Maybecancelled" });
   await answerInTurn(page, "/api/v1/invitations/accept", [
-    NO_ANSWER, refusalFor("updating"), refusalFor("signin_busy"), refusalFor("invitation_unusable"), refusalFor("invitation_cancelled"),
+    NO_ANSWER, refusalFor("updating"), refusalFor("signin_busy"), refusalFor("signin_wait", { retryAfterSeconds: 45 }), refusalFor("invitation_unusable"), refusalFor("invitation_cancelled"),
   ]);
   await page.goto(link);
   await expect(joinHeading(page)).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Password again").fill(PASSWORD);
-  for (const line of [ACCEPT_FAILED, "Site Survey Design is updating. Try again in a moment.", "Site Survey Design is busy. Try again in a moment.", MAY_EXIST]) {
+  for (const line of [ACCEPT_FAILED, "Site Survey Design is updating. Try again in a moment.", "Site Survey Design is busy. Try again in a moment.", "Too many attempts. Wait 45 seconds before trying again.", MAY_EXIST]) {
     await page.getByRole("button", { name: "Set password and sign in" }).click();
     await expect(page.getByRole("alert")).toContainText(line);
   }
@@ -717,20 +752,20 @@ test("after an accept that was not settled, updating and busy leave it so, a use
   await expect(page.getByRole("heading", { name: "This invitation was cancelled and is no longer valid." })).toBeFocused();
 });
 
-test("after accepts that were settled (updating, busy, a refused password), a link that no longer works says so: nothing may have been made (story 12.1, E01-REQ-11)", async ({ page, playwright }, testInfo) => {
+test("after accepts that were settled (updating, busy, a wait, a refused password), a link that no longer works says so: nothing may have been made (story 12.1, E01-REQ-11)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const link = await createInvitation(playwright, server.origin, { email: emailFor("settledaccept", testInfo), name: "Sol Settled" });
   const sent = await answerInTurn(page, "/api/v1/invitations/accept", [
-    refusalFor("updating"), refusalFor("signin_busy"), refusalFor("invalid_input", { field: "password" }), refusalFor("invitation_unusable"),
+    refusalFor("updating"), refusalFor("signin_busy"), refusalFor("signin_wait", { retryAfterSeconds: 45 }), refusalFor("invalid_input", { field: "password" }), refusalFor("invitation_unusable"),
   ]);
   await page.goto(link);
   await expect(joinHeading(page)).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Password again").fill(PASSWORD);
-  for (let asked = 1; asked <= 4; asked += 1) {
+  for (let asked = 1; asked <= 5; asked += 1) {
     await page.getByRole("button", { name: "Set password and sign in" }).click();
     await expect.poll(sent.count).toBe(asked);
-    if (asked < 4) await expect(page.getByRole("button", { name: "Set password and sign in" })).not.toHaveAttribute("aria-disabled", /.*/);
+    if (asked < 5) await expect(page.getByRole("button", { name: "Set password and sign in" })).not.toHaveAttribute("aria-disabled", /.*/);
   }
   await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeFocused();
   await expect(page.getByText(MAY_EXIST)).toHaveCount(0);

@@ -106,7 +106,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   // to sign in (story 12.1).
   const [general, setGeneral] = useState({ message: '', retry: false });
   // An accept may have made the account without this page being told: a later "no longer works" then
-  // says that the account may exist (story 12.1). Busy, updating and a refused field settle nothing,
+  // says that the account may exist (story 12.1). Busy, a wait, updating and a refused field settle nothing,
   // so it holds across them, as on the recovery page.
   const afterNoAnswer = useRef(false);
   const [sending, setSending] = useState(false);
@@ -159,6 +159,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       refs.current[result.field]?.focus();
       return;
     }
+    if (result.kind === 'wait') return setGeneral({ message: result.message, retry: false });
     if (result.kind === 'busy') return setGeneral({ message: INVITATION_MESSAGES.busy, retry: false });
     if (result.kind === 'updating') return setGeneral({ message: INVITATION_MESSAGES.updating, retry: false });
     afterNoAnswer.current = true;
@@ -242,7 +243,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
 export default function InvitationPage({ secret, session, runSetupConfirm }) {
   usePageTitle('Invitation · Site Survey Design', 'invitation-open');
   const wellFormed = typeof secret === 'string' && isWellFormedInvitationSecret(secret);
-  // 'reopen', 'reading', 'unknown', 'updating', 'unusable' or 'form'.
+  // 'reopen', 'reading', 'unknown', 'updating', 'wait', 'unusable' or 'form'.
   const [view, setView] = useState(() => (secret === null || secret === undefined ? { kind: 'reopen' } : wellFormed ? { kind: 'reading' } : { kind: 'unusable' }));
   const live = useRef(true);
   useEffect(() => {
@@ -255,7 +256,7 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
     if (!live.current) return;
     if (result.kind === 'invitation') setView({ kind: 'form', invitation: result.invitation });
     else if (result.kind === 'unusable') setView({ kind: 'unusable', message: result.message });
-    else setView((current) => ({ kind: result.kind === 'updating' ? 'updating' : 'unknown', attempt: (current.attempt ?? 0) + 1 }));
+    else setView((current) => ({ ...result, attempt: (current.attempt ?? 0) + 1 }));
   }
 
   useEffect(() => {
@@ -285,6 +286,8 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
   if (view.kind === 'unknown') return <CannotCheck key={view.attempt} onRetry={read}/>;
   // An update in progress: the sign-in page's updating wording, with Try again (Kevin, 2026-11-21).
   if (view.kind === 'updating') return <CannotCheck key={view.attempt} onRetry={read} heading="Invitation" message={INVITATION_MESSAGES.updating}/>;
+  // Too many looks at invitations from this address (SCRUM-291): the wait, with Try again.
+  if (view.kind === 'wait') return <CannotCheck key={view.attempt} onRetry={read} heading="Invitation" message={view.message}/>;
   if (view.kind === 'reading') {
     return (
       <Frame>

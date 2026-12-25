@@ -22,7 +22,7 @@ import { sessionCookieName, sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
-import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
+import { INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
   gateAccountOn,
@@ -362,6 +362,39 @@ describe("POST /api/v1/invitations/read", { timeout: 60_000 }, () => {
     const response = await readInvitation(admin.installed.env, secret, { origin: "https://evil.example.test" });
     expect(response.status).toBe(403);
     expect((await refusalOf(response, [secret])).code).toBe("origin_refused");
+  });
+});
+
+describe("too many looks at invitations from one address (SCRUM-291)", { timeout: 300_000 }, () => {
+  it("answers the read and the accept 429 signin_wait with the seconds, hashing and writing nothing; another address goes on", async () => {
+    const [HERE, THERE] = ["192.0.2.10", "198.51.100.20"];
+    const admin = await signedInAdmin("looks");
+    const secret = await invited(admin);
+    admin.installed.calls.clear();
+    // Each read and each accept counts one look, one whose password is refused included.
+    await runInDurableObject(admin.installed.stub, (instance: Installation) => {
+      for (let time = 0; time < INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE - 2; time += 1) {
+        try {
+          instance.invitations.invitationInfo("0".repeat(64), Date.now(), HERE);
+        } catch {
+          // Unusable, as expected.
+        }
+      }
+    });
+    expect((await readInvitation(admin.installed.env, secret, { address: HERE })).status).toBe(200);
+    expect((await accept(admin.installed.env, { secret, password: INVITEE }, { address: HERE })).status).toBe(400);
+    admin.installed.calls.clear();
+    for (const response of [await readInvitation(admin.installed.env, secret, { address: HERE }), await accept(admin.installed.env, { secret }, { address: HERE })]) {
+      const { error } = (await response.clone().json()) as { error: { retryAfterSeconds: number } };
+      expect(error.retryAfterSeconds > 0 && error.retryAfterSeconds <= 60, "a wait of a minute at most").toBe(true);
+      expect(response.headers.get("retry-after")).toBe(String(error.retryAfterSeconds));
+      expect(response.status).toBe(429);
+      expect((await refusalOf(response, [secret, NEW_PASSWORD])).code).toBe("signin_wait");
+    }
+    expect([...admin.installed.calls.keys()], "the accept stops at its look").toEqual(["invitationInfo"]);
+    expect(await userRow(admin.installed, INVITEE)).toBeUndefined();
+    expect((await readInvitation(admin.installed.env, secret, { address: THERE })).status).toBe(200);
+    expect((await accept(admin.installed.env, { secret }, { address: THERE })).status).toBe(200);
   });
 });
 

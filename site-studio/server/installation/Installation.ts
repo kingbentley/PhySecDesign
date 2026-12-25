@@ -1543,7 +1543,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("invitationInfo", {
       run: (raw): InvitationInfo => {
         const input = parseOperationInput(invitationInfoInput, raw);
-        return this.invitations.invitationInfo(input.secretHash, Date.now());
+        return this.invitations.invitationInfo(input.secretHash, Date.now(), input.address);
       },
     });
 

@@ -54,6 +54,7 @@ The link works once, and lasts 7 days unless you changed this in [Settings](05-p
 | "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "Not saved: one of the chosen projects is no longer on this installation. The list was read again." | Check your choices and select **Create invitation** again. |
 | "Select the link and copy it." | Your browser did not allow **Copy link**. The link is already selected: press Ctrl+C (Cmd+C on a Mac). |
+| "2,000 invitations are waiting to be accepted, the most there can be. …" | Cancel some under **Unused links**, or wait until people accept them or they expire. Expired and cancelled invitations do not count. |
 | "Not sent: …" after **Email it** | The invitation exists, but the email did not go. Copy the link instead. |
 | "Not known whether it was sent: …" | Copy the link to be sure. |
 
