@@ -301,6 +301,8 @@ describe("the account check (D-5)", () => {
     expect(tickets).toEqual([
       expect.objectContaining({ ticket: await hashTicket(checked.ticket), account_id: id, purpose: "turn_on", address_failure_id: expect.any(Number), expires_at: T0 + ACCOUNT_CHECK_TTL_MS }),
     ]);
+    // A digest: the row holds neither the stored salt nor the stored hash.
+    expect(tickets[0]!.hash_identity).toBe(await sha256Hex(`${salt}.${hash}`));
   });
 
   it("ignores a valid marker made for another account", async () => {

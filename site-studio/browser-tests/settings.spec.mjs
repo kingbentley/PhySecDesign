@@ -512,6 +512,40 @@ test("Stored http: note: an installation whose stored address is http: on a test
   await expect(page.getByText(ADDRESS_BOUNDS)).toHaveCount(0);
 });
 
+test("Hidden characters (SCRUM-287): a new installation name with one is not sent; a stored one (mocked read) is sent back with a new address", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "hidden", testInfo);
+  const stored = await settingsOf(playwright, origin);
+  const hidden = "Harbour\u200Bside";
+  const address = "https://survey.example.test";
+  await openSettings(page, origin, admin);
+  const sent = watchRequests(page, SAVES.installation);
+  await nameField(page).fill(hidden);
+  await saveIn(page, "Installation").click();
+  await expect(nameField(page)).toBeFocused();
+  await expect(nameField(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(nameField(page)).toHaveAccessibleDescription(/Remove the hidden characters from this name\./);
+  await expectAccessible(page, ".settings");
+  expect(sent).toHaveLength(0);
+
+  const shown = { ...stored, installation: { ...stored.installation, installationName: hidden } };
+  await page.route(isPath(SETTINGS_READ), (route) => route.fulfill(jsonReply(shown)));
+  let sentBody = null;
+  await page.route(isPath(SAVES.installation), (route) => {
+    sentBody = route.request().postDataJSON();
+    return route.fulfill(jsonReply({
+      installation: { version: shown.installation.version + 1, installationName: hidden, publicAddress: address },
+      changes: [{ setting: "public_address", from: shown.installation.publicAddress, to: address }],
+    }));
+  });
+  await page.reload();
+  await expect(nameField(page)).toHaveValue(hidden);
+  await addressField(page).fill(address);
+  await saveIn(page, "Installation").click();
+  await expect(statusOf(page, "Installation")).toContainText("Saved.");
+  expect(sentBody).toMatchObject({ installationName: hidden, publicAddress: address });
+});
+
 test("Bounds (criterion 12): an http: address on a test host, a period of 10 minutes, an invitation of 31 days and a 5-character key each show their bounds sentence, focus moves to the first such field, and nothing is sent; axe with the errors shown", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "bounds", testInfo);

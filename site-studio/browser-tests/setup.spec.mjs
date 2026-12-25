@@ -116,6 +116,21 @@ test("a field that breaks a rule is not sent, is explained and is focused", asyn
   await expectAccessible(page);
 });
 
+test("a name with a hidden character is not sent; its field says to remove it (SCRUM-287)", async ({ page }) => {
+  let sent = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/api/v1/setup")) sent += 1; });
+  await openSetup(page);
+  await fill(page, { installationName: "Westbrook\u200BSecurity", name: "Avery\u202EExample" });
+  await send(page);
+  for (const label of ["Name of this installation", "Your name"]) {
+    await expect(page.getByLabel(label)).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByLabel(label)).toHaveAccessibleDescription(/Remove the hidden characters from this name\./);
+  }
+  await expect(page.getByLabel("Name of this installation")).toBeFocused();
+  expect(sent).toBe(0);
+  await expectAccessible(page);
+});
+
 test("a field refused by the server is explained and focused", async ({ page }) => {
   await page.route("**/api/v1/setup", (route) => route.fulfill(refusalReply("invalid_input", { field: "email" })));
   await openSetup(page);

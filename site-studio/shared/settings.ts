@@ -34,7 +34,7 @@ import {
   type StoredEmailService,
 } from "./email";
 import { INVITATION_TTL_MS } from "./invitation";
-import { characterCount, INSTALLATION_NAME_MAX, installationNameField } from "./setup";
+import { characterCount, INSTALLATION_NAME_MAX, trimmedText } from "./setup";
 import { IDLE_LIMIT_MS } from "./signin";
 
 // The installation's settings (story 1.15), written once for the Settings page and the server
@@ -434,13 +434,21 @@ export const settingChangeReply = z.discriminatedUnion("setting", [
 export type SettingChange = z.infer<typeof settingChangeReply>;
 
 /**
+ * The installation's name as a save sends it: trimmed, NFC, 1 to 80 characters. The page always sends
+ * the name with the address, so one stored before names refused hidden characters must pass; the save
+ * asks `installationNameField` of a changed name only, as it does the address's strict rule.
+ */
+export const sentInstallationNameField = trimmedText(INSTALLATION_NAME_MAX);
+
+/**
  * The Installation save's input (spec 2; D-2, D-3, D-4): the page's account, the version the page
- * read, the name (set-up's rule: trimmed, NFC, 1 to 80 characters) and the public address (normalised,
+ * read, the name (trimmed, NFC, 1 to 80 characters;
+ * set-up's rule is the save's, for a changed name only) and the public address (normalised,
  * then the loose rule, so the stored address can always be sent back; the strict rule is the save's,
  * for a changed address only).
  */
 export const settingsInstallationInput = z
-  .object({ accountId: accountIdField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressInputField })
+  .object({ accountId: accountIdField, version: settingsVersionField, installationName: sentInstallationNameField, publicAddress: publicAddressInputField })
   .strict();
 
 /** The Installation save's reply (D-2): the group as stored, with its version, and what changed, in field order. */

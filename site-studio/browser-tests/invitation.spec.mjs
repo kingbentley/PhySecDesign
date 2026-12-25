@@ -476,6 +476,33 @@ test("accepting with an edited name opens the app as that standard user, with no
   }
 });
 
+test("an invitation sent with a name that hides a character (mocked read) fills it in; accepting is refused at the field, and another name can be entered (SCRUM-287)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("hidden", testInfo), name: "Hal Hidden" });
+  await page.route("**/api/v1/invitations/read", async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, json: { ...(await reply.json()), name: "Hal\u200BHidden" } });
+  });
+  let sent = 0;
+  page.on("request", (request) => { if (request.url().endsWith("/api/v1/invitations/accept")) sent += 1; });
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  const name = page.getByLabel("Name", { exact: true });
+  await expect(name).toHaveValue("Hal\u200BHidden");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toHaveAccessibleDescription("Remove the hidden characters from this name.");
+  expect(sent).toBe(0);
+  await expectAccessible(page);
+  await name.fill("Hal Shown");
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await skipTwoStepOffer(page);
+  await expect(page.getByTestId("account-name")).toHaveText("Hal Shown");
+});
+
 test("accepting an administrator invitation gives the new account Administration", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const link = await createInvitation(playwright, server.origin, { email: emailFor("admin", testInfo), name: "Ada Admin", role: "administrator" });

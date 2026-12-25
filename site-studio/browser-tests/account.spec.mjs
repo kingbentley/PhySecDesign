@@ -280,6 +280,14 @@ test("Name, bad: an empty name and one of 81 characters are not sent; the field 
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toBeFocused();
   }
+  // A hidden character has its own sentence (SCRUM-287), also in a name of nothing else.
+  for (const value of ["Bea\u200BBad", "\u202E"]) {
+    await field.fill(value);
+    await panel.getByRole("button", { name: "Save name" }).click();
+    await expect(field).toHaveAccessibleDescription(/^Remove the hidden characters from this name\./);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toBeFocused();
+  }
   await settlePage(page);
   expect(posts(), "no name change sent").toBe(0);
   await expectAccessible(page, '[data-testid="account-profile"]');
@@ -820,7 +828,7 @@ test("Pending labels: while their replies are held, Save name, Sign out everywhe
     await others.arrived;
     await expect(panel.getByRole("button", { name: "Signing out…" })).toHaveAttribute("aria-disabled", "true");
     others.release();
-    await expect(panel.getByRole("status").filter({ hasText: "Signed out of 0 other sessions." })).toBeVisible();
+    await expect(panel.getByRole("status").filter({ hasText: "No other session was signed in." })).toBeVisible();
 
     // The two-step buttons, with the state read and each reply mocked.
     await page.route(pathIs(STATE_PATH), (route) => route.fulfill(jsonReply({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: account.email })));

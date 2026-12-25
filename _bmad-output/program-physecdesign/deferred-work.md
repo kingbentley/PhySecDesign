@@ -1958,3 +1958,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: `server-tests/email-smtp-send.test.ts`, "tls: Nothing sent", case "silent at the sign-in", failed once in a run of the whole server suite: the message was to be tried again where it should have been dropped. It then passed four times alone and in a second whole run. The probable cause, not proven, is a slow machine: the case shortens the 30-second limit to 1.5 seconds for every reply, so a slow step before the sign-in ends first. Older than story 12.1.
   owner: the next story that changes the email job.
   Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
+
+## Deferred from: SCRUM-301, a limit on creating projects (2026-12-25)
+
+- source_spec: `_bmad-output/program-physecdesign/accepted-limits.md` (story 1.7 row 7)
+  summary: The limit of 200 projects created by one account in an hour counts the stored project rows (`checkCreateLimit` in `site-studio/server/installation/projectStore.ts`). Nothing deletes such a row today. Once projects can be deleted for good, a deleted project would leave the count, and creating and deleting in turn would pass the limit.
+  owner: the story that deletes projects for good.
+  Status: open, deferred (2026-12-25; Claude, accepted on the product owner's instruction).

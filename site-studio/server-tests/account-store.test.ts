@@ -3,7 +3,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
-import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
+import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { hashTicket } from "../server/auth/ticket";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { accountProfileInput, changeNameInput, changePasswordInput } from "../server/installation/accountStore";
@@ -1178,6 +1178,20 @@ describe("story 1.11: the ticket's hash identity and the account's reset links (
     expect(await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.counts())).toEqual(countsBefore);
     expect(await countOf(name, SESSIONS_TABLE, "user_id = ?", a)).toBe(sessionsBefore);
     expect(await countOf(name, MARKER_FLOORS_TABLE, "account_id = ?", a)).toBe(0);
+  });
+
+  it("The stored hash replaced between the check and the change: the ticket keeps only a digest, and is account_password_wrong", async () => {
+    const name = "ticket-replaced-hash";
+    const a = await seedUser(name);
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a })).ticket;
+    const [user] = await sql<{ password_salt: string; password_hash: string }>(name, `SELECT password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`, a);
+    const [row] = await sql<{ hash_identity: string }>(name, `SELECT hash_identity FROM ${ACCOUNT_PASSWORD_TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(ticket));
+    expect(row!.hash_identity).toBe(await sha256Hex(`${user!.password_salt}.${user!.password_hash}`));
+    await sql(name, `UPDATE ${USERS_TABLE} SET password_hash = ? WHERE id = ?`, randomBase64(32), a);
+    const userBefore = await userRow(name, a);
+    expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket }, T0 + 2 * SECOND)).toEqual({ ok: false, code: "account_password_wrong" });
+    expect(await userRow(name, a)).toEqual(userBefore);
   });
 
   it("Own password change: the account's live reset link is cancelled in the change's step; another account's link is not", async () => {

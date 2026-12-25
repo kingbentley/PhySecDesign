@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkSetupFields, FIELD_MESSAGES, submitSetup, waitWording } from "../src/admin/setupClient.js";
 import { isSetupPath, readSetupState, STATE_TIMEOUT_MS } from "../src/admin/setupState.js";
 import { requestSignOut, submitSignIn } from "../src/admin/signInClient.js";
+import { HIDDEN_NAME_MESSAGE } from "../shared/showableName";
 
 // The set-up page's own logic (story 1.2, spec 5): wording, refusal handling and the state check,
 // with a stub fetcher in place of the server. The page's flows run in browser-tests/.
@@ -108,6 +109,11 @@ describe("submitSetup", () => {
 });
 
 describe("checkSetupFields", () => {
+  it("says of a name with a hidden character to remove it (SCRUM-287)", () => {
+    const { errors } = checkSetupFields({ code: "x", installationName: "Acme\u200BSecurity", name: "\u202E", email: "a@b.test", password: "x".repeat(12), passwordAgain: "x".repeat(12) });
+    expect(errors).toEqual({ installationName: HIDDEN_NAME_MESSAGE, name: HIDDEN_NAME_MESSAGE });
+  });
+
   const VALUES = { ...INPUT, passwordAgain: INPUT.password };
 
   it("sends the code upper-cased without spaces or dashes, as the server compares it", () => {

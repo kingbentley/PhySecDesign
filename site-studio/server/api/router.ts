@@ -152,15 +152,49 @@ export async function readInput(
   const type = request.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json")) return { ok: false };
   const length = request.headers.get("content-length");
+  let limit = maxBodyBytes;
   if (length !== null) {
     const declared = Number(length);
     if (length.trim() === "" || !Number.isFinite(declared) || declared < 0 || declared > maxBodyBytes) return { ok: false };
+    limit = declared;
   }
-  const text = await request.text();
+  const text = await textWithin(request, limit);
+  if (text === null) return { ok: false };
+  // Decoding turns each byte that is not UTF-8 into three, so the text is measured too.
   if (new TextEncoder().encode(text).byteLength > maxBodyBytes) return { ok: false };
   try {
     return { ok: true, value: JSON.parse(text) };
   } catch {
     return { ok: false };
   }
+}
+
+/**
+ * A request's body as text, decoded as `request.text()` decodes it, or null when more than `limit`
+ * bytes arrive: reading stops at the chunk that passes the limit, and the rest is never pulled. A body
+ * that fails while it is read, as when the client goes away, throws.
+ */
+async function textWithin(request: Request, limit: number): Promise<string | null> {
+  if (request.body === null) return "";
+  const reader = (request.body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      // Not waited for: a source whose cancel never settles must not hold the reply.
+      void reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }

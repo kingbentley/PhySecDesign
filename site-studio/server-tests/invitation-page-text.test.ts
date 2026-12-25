@@ -10,6 +10,7 @@ import {
   ruleItems,
   signedInNotice,
 } from "../src/admin/invitationRules.js";
+import { HIDDEN_NAME_MESSAGE } from "../shared/showableName";
 
 // The invite panel's and the invitation page's text and checks (story 1.4, CAP-1, CAP-4, D-4,
 // D-11; review findings 8, 20, 24 and 28), and the requests the client sends, with a stub fetcher
@@ -76,6 +77,11 @@ describe("the invitation page's checks", () => {
 });
 
 describe("the invite panel's checks", () => {
+  it("says of a name with a hidden character to remove it, as the invitation page does (SCRUM-287)", () => {
+    expect(checkInviteFields({ email: "sam@harbourside.example", name: "Sam\u200BRivera", role: "standard" }).errors).toEqual({ name: HIDDEN_NAME_MESSAGE });
+    expect(checkAcceptFields({ name: "\u202E", password: "x".repeat(12), passwordAgain: "x".repeat(12) }, "sam@harbourside.example")).toEqual({ name: HIDDEN_NAME_MESSAGE });
+  });
+
   it("uses inviteInput: a bad email, an empty name and an unknown role are named", () => {
     expect(checkInviteFields({ email: "sam@harbourside.example", name: "Sam", role: "standard" }).errors).toEqual({});
     expect(Object.keys(checkInviteFields({ email: "not an email", name: "", role: "owner" }).errors).sort()).toEqual(["email", "name", "role"]);

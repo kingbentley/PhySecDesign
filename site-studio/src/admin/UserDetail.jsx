@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { USERS_PATH, projectAdminPath } from './administrationAddress.js';
 import { REFUSALS } from '../../shared/refusal.ts';
+import { nameMessage } from '../../shared/showableName.ts';
 import {
   DETAIL_MESSAGES as TEXT, SECURITY_MESSAGES as SEC, USERS_MESSAGES, emailUnchanged, linkExpiryText, mergeEntry, notSaved, readDetail,
   sendAccountChange, sendSecurityChange, twoStepState,
@@ -117,15 +118,25 @@ function landedCheck(change, person, extra) {
 /**
  * A section's line (`{ message, readAgain, field, notice, noAnswer }`), beside its control; Read again after
  * `user_changed`, after a Revoke without an answer, and kept when that reading fails; `notice` for a
- * line that refuses nothing (the unchanged email); `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
+ * line that refuses nothing (the unchanged email), which is a status, not an alert; `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
+ * `notices` keeps the status in the page, empty and out of the layout, so that a notice put in it is announced.
  */
-function Line({ line, lineRef, id, onReadAgain }) {
-  if (!line) return null;
+function Line({ line, lineRef, id, onReadAgain, notices = false }) {
+  const notice = line?.notice ? line : null;
   return (
-    <div className={line.notice ? 'user-detail-line notice' : 'user-detail-line'}>
-      <p role="alert" ref={lineRef} id={id} tabIndex={-1} className="ui-focus-target">{line.message}</p>
-      {line.readAgain && <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
-    </div>
+    <>
+      {notices && (
+        <div className={notice ? 'user-detail-line notice' : 'sr-only'}>
+          <p role="status" ref={notice ? lineRef : undefined} tabIndex={-1} className="ui-focus-target">{notice?.message}</p>
+        </div>
+      )}
+      {line && !notice && (
+        <div className="user-detail-line">
+          <p role="alert" ref={lineRef} id={id} tabIndex={-1} className="ui-focus-target">{line.message}</p>
+          {line.readAgain && <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -468,6 +479,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   }
 
   const isSelf = person !== null && person.id === account.accountId;
+  const emailUnchangedText = isSelf ? TEXT.ownEmailUnchanged : TEXT.emailUnchanged;
   // Deferred row R14: while the Users read's entry disagrees with the person on role or state, its
   // count is not applied (it is being read again; the server's last_administrator stays the guard).
   const usersAgree = person === null || usersEntry === null || usersEntry.id !== person.id
@@ -583,7 +595,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         if (change === 'deactivate') {
           setTokens((tokens) => tokens.map((token) => (token.state === 'active' ? { ...token, state: 'revoked', reason: 'deactivated' } : token)));
         }
-        if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
+        if (change === 'email' && selfChanged) setStatus(TEXT.status.ownEmail);
+        else if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
         else setStatus(TEXT.status[change]);
         requestFocus('status');
         // The person is read again after an email change, a sign out everywhere (D-18) or a deactivation,
@@ -789,6 +802,14 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
 
   function rename(event) {
     event.preventDefault();
+    if (inFlight.current) return;
+    // A hidden character is said before anything is sent (SCRUM-287); the server judges the rest.
+    const hidden = nameMessage(nameValue, null);
+    if (hidden) {
+      setStatus('');
+      showLine('name', { message: hidden, field: 'name', refused: nameValue });
+      return;
+    }
     send('rename', 'name', { name: nameValue });
   }
 
@@ -806,7 +827,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     if (emailUnchanged(emailValue, person.email)) {
       setStatus('');
       setStep(null);
-      showLine('email', { message: TEXT.emailUnchanged, notice: true });
+      showLine('email', { message: emailUnchangedText, notice: true });
       return;
     }
     showLine('email', null);
@@ -846,7 +867,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     else if (kind === 'deactivate') await send('deactivate', 'account', {}, { focusLine: true });
     else if (kind === 'email') {
       // The field may have been edited back while the step was open: nothing is sent then either.
-      if (emailUnchanged(emailValue, person.email)) showLine('email', { message: TEXT.emailUnchanged, notice: true }, { focus: true });
+      if (emailUnchanged(emailValue, person.email)) showLine('email', { message: emailUnchangedText, notice: true }, { focus: true });
       else await send('email', 'email', { email: emailValue }, { focusLine: true });
     } else if (kind === 'signOut') await send('signOut', 'sessions', {}, { focusLine: true });
     else if (kind === 'tokenRevoke') await sendSecurity('tokenRevoke', 'tokens', { tokenId: askedToken.id }, { focusLine: true });
@@ -889,7 +910,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       {person.accessTokens.length > 0 && !person.agentAccessEnabled && <p className="user-detail-note">{SEC.tokens.off}</p>}
       {person.accessTokens.length > 0 && (
         <AccessTokenList
-          tokens={person.accessTokens} label={isSelf ? SEC.tokens.ownList : SEC.tokens.list} allProjects={SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
+          tokens={person.accessTokens} label={isSelf ? SEC.tokens.ownList : SEC.tokens.list} allProjects={isSelf ? SEC.tokens.ownAllProjects : SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
           buttonRef={(id, button) => { if (button) revokeButtons.current.set(id, button); else revokeButtons.current.delete(id); }}
         />
       )}
@@ -950,11 +971,11 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         </form>
         {confirm === 'email' && (
           <Step
-            text={TEXT.confirmEmail(person.name, person.active)} self={isSelf ? TEXT.selfSignedOut : null}
+            text={TEXT.confirmEmail(person.name, person.active, isSelf)} self={isSelf ? TEXT.selfSignedOut : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(emailButton)}
           />
         )}
-        <Line line={lines.email} lineRef={lineRefs.email} id={emailLineId} onReadAgain={() => readAgain('email')}/>
+        <Line line={lines.email} lineRef={lineRefs.email} id={emailLineId} onReadAgain={() => readAgain('email')} notices/>
       </section>
 
       <section className="user-detail-section" aria-labelledby={roleHeadingId}>
@@ -966,7 +987,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {reason(roleReasonId)}
         {confirm === 'role' && (
           <Step
-            text={TEXT.confirmRole(person.name, roleTarget, person.projects)} self={isSelf && roleTarget === 'standard' ? TEXT.selfDemotion : null}
+            text={TEXT.confirmRole(person.name, roleTarget, person.projects, isSelf)} self={isSelf && roleTarget === 'standard' ? TEXT.selfDemotion : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(roleButton)}
           />
         )}
@@ -979,7 +1000,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           <button ref={signOutButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('signOut')}>{TEXT.signOutEverywhere}</button>
           {confirm === 'signOut' && (
             <Step
-              text={TEXT.confirmSignOut(person.name)} self={isSelf ? TEXT.selfSignedOut : null}
+              text={TEXT.confirmSignOut(person.name, isSelf)} self={isSelf ? TEXT.selfSignedOut : null}
               headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(signOutButton)}
             />
           )}
@@ -1035,7 +1056,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           />
         )}
         {confirm === 'require' && (
-          <Step text={SEC.confirmRequire(person.name)} headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(requireButton)}/>
+          <Step text={SEC.confirmRequire(person.name, isSelf)} headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(requireButton)}/>
         )}
         <Line line={lines.twoStep} lineRef={lineRefs.twoStep} onReadAgain={() => readAgain('twoStep')}/>
       </section>
@@ -1055,7 +1076,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {person.active && reason(accountReasonId)}
         {confirm === 'deactivate' && (
           <Step
-            text={TEXT.confirmDeactivate(person.name)} self={isSelf ? TEXT.selfDeactivate : null}
+            text={TEXT.confirmDeactivate(person.name, isSelf)} self={isSelf ? TEXT.selfDeactivate : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(accountButton)}
           />
         )}

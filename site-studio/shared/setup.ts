@@ -1,4 +1,6 @@
 import { z } from "zod";
+// With its extension: the recovery command's tests load this file under Node, which needs it.
+import { hasHiddenCharacter, isShowableName } from "./showableName.ts";
 
 // The set-up input rules (story 1.2), written once for the browser and the server (standing
 // rule 6). CA-03: a password has 12 to 128 characters and does not equal the account's email,
@@ -65,11 +67,20 @@ export function trimmedText(max: number) {
     });
 }
 
-/** An installation's name: 1 to 80 characters after trimming (CA-04). */
-export const installationNameField = trimmedText(INSTALLATION_NAME_MAX);
+/**
+ * A new name of a person or of the installation: `trimmedText`, with something visible and no hidden
+ * character (SCRUM-287; shared/showableName.ts). Asked of what is entered only: a name already stored
+ * is read as it is.
+ */
+function newName(max: number) {
+  return trimmedText(max).refine((value) => isShowableName(value) && !hasHiddenCharacter(value));
+}
 
-/** A person's name: 1 to 80 characters after trimming (D-4). */
-export const personNameField = trimmedText(PERSON_NAME_MAX);
+/** An installation's new name: 1 to 80 characters after trimming (CA-04), none of them hidden. */
+export const installationNameField = newName(INSTALLATION_NAME_MAX);
+
+/** A person's new name: 1 to 80 characters after trimming (D-4), none of them hidden. */
+export const personNameField = newName(PERSON_NAME_MAX);
 
 // Light check: one "@" with something on each side, no spaces or control characters, and a domain
 // that neither starts nor ends with a dot. A dot in the domain is not required, so an intranet

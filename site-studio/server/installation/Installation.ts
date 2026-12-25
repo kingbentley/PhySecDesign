@@ -131,8 +131,8 @@ import {
   type SettingsInstallationReply,
   type SettingsMapsReply,
   type SettingsSignInReply,
+  sentInstallationNameField,
 } from "../../shared/settings";
-import { installationNameField } from "../../shared/setup";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -417,11 +417,11 @@ export const settingsReadInput = z.object({ gate: gateField }).strict();
 
 /**
  * The Installation save's operation input (spec 2; D-2, D-3, D-4): the gate input (which carries the
- * page's account), the version the page read, the name (set-up's field) and the public address as the
- * route normalised it (an origin by the loose rule; the strict rule is the save's).
+ * page's account), the version the page read, the name as sent and the public address as the route
+ * normalised it (an origin by the loose rule). The strict rules are the save's, for a changed value.
  */
 export const settingsInstallationOperationInput = z
-  .object({ gate: gateField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressValue })
+  .object({ gate: gateField, version: settingsVersionField, installationName: sentInstallationNameField, publicAddress: publicAddressValue })
   .strict();
 
 /**

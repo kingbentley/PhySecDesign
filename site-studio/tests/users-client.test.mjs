@@ -232,6 +232,7 @@ describe("the detail's wording", () => {
       deactivate: "Deactivated.",
       reactivate: "Reactivated. They can sign in with their password.",
       email: "Email changed. Their sessions have ended.",
+      ownEmail: "Email changed. Your sessions have ended.",
       emailDeactivated: "Email changed.",
       signOut: "Signed out everywhere.",
     });
@@ -270,6 +271,21 @@ describe("the detail's wording", () => {
     assert.equal(`${signOut.question} ${signOut.detail}`, "Sign Bo out everywhere? Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.");
     assert.equal(signOut.confirm, "Sign out everywhere");
     assert.equal(DETAIL_MESSAGES.selfSignedOut, "This is your account: this browser is signed out too.");
+  });
+
+  test("on one's own account the same lines speak of you, and another person's do not (SCRUM-296, SCRUM-308)", () => {
+    assert.equal(DETAIL_MESSAGES.ownEmailUnchanged, "That is already your email. Nothing was sent.");
+    assert.equal(DETAIL_MESSAGES.confirmEmail("Bo", true, true).detail, "Every session you have ends now, and from now on you sign in with the new email. Your access tokens keep working; revoke them under Access tokens.");
+    assert.equal(DETAIL_MESSAGES.confirmSignOut("Bo", true).detail, "Every session you have ends now. Your password and two-step verification are unchanged. Your access tokens keep working; revoke them under Access tokens.");
+    const demotion = DETAIL_MESSAGES.confirmRole("Bo", "standard", [], true);
+    assert.equal(demotion.detail, "You keep only the projects you are a member of, and invitations you sent stop working.");
+    assert.equal(demotion.kept, "You are not a member of any project, so you will see none until added.");
+    const projects = Array.from({ length: 12 }, (_, index) => ({ id: `p${index}`, name: `P${index}`, role: "editor" }));
+    assert.match(DETAIL_MESSAGES.confirmRole("Bo", "standard", projects, true).kept, /^You will keep: P0 \(Editor\), .* and 2 more\.$/);
+    assert.match(DETAIL_MESSAGES.confirmRole("Bo", "standard", projects).kept, /^They will keep: P0 \(Editor\), .* and 2 more\.$/);
+    assert.equal(DETAIL_MESSAGES.confirmDeactivate("Bo", true).detail, "You can no longer sign in, every session you have ends now, your access tokens are revoked for good, and invitations you sent stop working. Your name stays on everything you did.");
+    assert.equal(SECURITY_MESSAGES.confirmRequire("Bo", true).detail, "If you have not set it up, you must do so before anything else, from your next request.");
+    assert.equal(SECURITY_MESSAGES.tokens.ownAllProjects, "All of your projects");
   });
 
   test("an email equal to the stored one after trimming and lower case is unchanged (D-18)", () => {

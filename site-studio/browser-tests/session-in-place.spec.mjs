@@ -1258,7 +1258,7 @@ test("Close and Escape held: while a name, sign-out-others or password request i
   await password.getByLabel("New password again").fill(NEW_PASSWORD);
   const cases = [
     { path: NAME_PATH, send: () => myAccount(page).getByRole("button", { name: "Save name" }).click(), done: () => myAccount(page).getByTestId("account-name-status"), line: /^Name saved\.$/ },
-    { path: SIGN_OUT_OTHERS_PATH, send: () => myAccount(page).getByRole("button", { name: "Sign out everywhere else" }).click(), done: () => myAccount(page).getByTestId("account-sessions-status"), line: /^Signed out of \d+ other sessions?\.$/ },
+    { path: SIGN_OUT_OTHERS_PATH, send: () => myAccount(page).getByRole("button", { name: "Sign out everywhere else" }).click(), done: () => myAccount(page).getByTestId("account-sessions-status"), line: /^(Signed out of \d+ other sessions?\.|No other session was signed in\.)$/ },
     { path: PASSWORD_PATH, send: () => password.getByRole("button", { name: "Change password" }).click(), done: () => myAccount(page).getByTestId("account-password-status"), line: /^Password changed\./ },
   ];
   for (const { path, send, done, line } of cases) {
