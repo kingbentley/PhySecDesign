@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { normaliseEmail } from "../../shared/setup";
 import {
   ADDRESS_FREE_FAILURES,
@@ -70,7 +71,7 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // The ticket (A-1, E-22, D-5 amended) lasts 5 minutes; only its SHA-256 is stored, never the ticket
 // (SCRUM-279, server/auth/ticket.ts). It records inside the object the account
 // (or none, for the stand-in), the email key, the address failure row (or none), the marker
-// identifier if a valid one was presented, the stored hash's identity (its salt and value together)
+// identifier if a valid one was presented, the stored hash's identity (a digest of its salt and value)
 // and the hash of the session the browser presented. Completion takes
 // only the ticket and the outcome. Every fault (missing, reused, expired, stand-in, account changed
 // or made inactive) is `signin_failed`, and only a correct completion writes a session.
@@ -630,9 +631,14 @@ interface CountState {
 /** A second step's refusal, decided in its synchronous step and raised after that step commits. */
 type SecondStepRefusal = { code: "second_step_expired" | "second_step_code_wrong" | "second_step_recovery_code_wrong" } | { code: "signin_wait"; seconds: number };
 
-/** The identity of a stored hash, kept in a ticket: its salt and its value together (E-22). */
+/**
+ * The identity of a stored hash, kept in a short-lived record: the SHA-256, in hex, of its salt and its
+ * value together (E-22), so that the record holds neither. Synchronous: every writer and every comparer
+ * calls it on the account row read in its own step, with no await between, so the digest is of the
+ * hash that step read.
+ */
 export function hashIdentity(user: { password_salt: string; password_hash: string }): string {
-  return `${user.password_salt}.${user.password_hash}`;
+  return createHash("sha256").update(`${user.password_salt}.${user.password_hash}`).digest("hex");
 }
 
 interface Keys {

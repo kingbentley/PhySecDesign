@@ -228,6 +228,7 @@ describe("the password step (CAP-3, CA-46)", () => {
     expect(value).toEqual({ kind: "pending", identifier: await identifierOf(name), pendingToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
     const { pendingToken } = value as SignInPending;
     const rows = await rowsOf(name, PENDING_TABLE);
+    const [user] = await rowsOf(name, USERS_TABLE);
     expect(rows).toEqual([
       {
         token_hash: await sessionTokenHash(pendingToken),
@@ -235,7 +236,8 @@ describe("the password step (CAP-3, CA-46)", () => {
         email_key: expect.stringMatching(/^[0-9a-f]{64}$/),
         address_failure_id: expect.any(Number),
         marker_id: null,
-        hash_identity: expect.any(String),
+        // A digest: the row holds neither the stored salt nor the stored hash.
+        hash_identity: await sha256Hex(`${user!.password_salt}.${user!.password_hash}`),
         presented_session_hash: await sessionTokenHash(Object.values(presented)[0]!),
         expires_at: now + PENDING_SIGNIN_TTL_MS,
       },

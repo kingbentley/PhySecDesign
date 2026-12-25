@@ -17,7 +17,7 @@ import { REFUSALS, tokenExpiryMessage, type RefusalCode } from "../shared/refusa
 import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { accessTokenHash, accessTokenHashesEqual, isAccessTokenShaped, newAccessToken } from "../server/auth/accessToken";
 import { hashPassword } from "../server/auth/password";
-import { fromBase64Url, randomHex, toBase64Url } from "../server/auth/session";
+import { fromBase64Url, randomHex, sha256Hex, toBase64Url } from "../server/auth/session";
 import { handleRequest } from "../server/index";
 import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { ACCOUNT_ROUTES, TOKEN_ROUTES, type Installation } from "../server/installation/Installation";
@@ -712,6 +712,21 @@ describe("making a token", { timeout: 120_000 }, () => {
     hook.work = () => seedTokens(sam, 10);
     expect(outcome(await create(sam))).toEqual(refusedAs("token_limit"));
     expect(await countOf(installed, ACCESS_TOKENS_TABLE)).toBe(10);
+  });
+
+  it("The ticket keeps a digest of the stored hash, neither its salt nor its value", async () => {
+    const { hook, wrap } = beforeTheWrite();
+    const { sam, installed } = await people("ticket-digest", wrap);
+    let kept: unknown;
+    let expected = "";
+    hook.work = async () => {
+      const [user] = await query(installed, `SELECT password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`, sam.accountId);
+      expected = await sha256Hex(`${user!.password_salt}.${user!.password_hash}`);
+      const [ticket] = await query(installed, `SELECT hash_identity FROM ${ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE}`);
+      kept = ticket!.hash_identity;
+    };
+    await createOk(sam);
+    expect(kept).toBe(expected);
   });
 
   it("The password changed in another browser, or the account signed out, between the check and the write: refused, no token", async () => {
