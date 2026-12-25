@@ -21,6 +21,7 @@ This chapter is for everybody. It works the same on a computer and on a phone.
 
 | Message | What it means and what to do |
 | --- | --- |
+| "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "This invitation link no longer works." | It was used, replaced by a newer one, or has expired. If you used it yourself, sign in as usual. Otherwise ask an administrator for a new one. |
 | "This invitation was cancelled and is no longer valid. Ask an administrator for a new one." | Ask an administrator. |
 | "Use 12 to 128 characters." | The password is too short or too long. Choose one of 12 to 128 characters. |
@@ -126,7 +127,7 @@ To move to a new phone, turn two-step verification off, then on again with the n
 
    ![My account on a phone](images/my-account-phone.png)
 
-2. To change your name, edit **Name** and select **Save name**. You see "Name saved."
+2. To change your name, edit **Name** and select **Save name**. You see "Name saved." If you see "Remove the hidden characters from this name.", delete the name and type it by hand.
 3. To change your password, fill in **Current password**, **New password** and **New password again**. Select **Change password**.
 
 **It worked when** you see "Password changed." You stay signed in here, and are signed out on every other device.
@@ -137,7 +138,7 @@ Only an administrator can change your email address.
 
 **Where you're signed in**, at the end of **My account**, lists each device with the time it was last used and its network address. The place shown is worked out from that address and can be wrong.
 
-If you do not recognise a device, select **Sign out everywhere else**, then change your password.
+If you do not recognise a device, select **Sign out everywhere else**, then change your password. The page says how many sessions it ended, or "No other session was signed in."
 
 ## Sign out
 

@@ -128,6 +128,10 @@ If the page says that the mail server could not be reached, look in the same log
 
 **On Cloudflare** an installation cannot use a mail server on a private network, one at Cloudflare's own addresses, or port 25, and the setting above does not exist. The reason for a failed secure connection is not shown there, not even in the log. A server whose certificate names another host shows as a connection that closed while the secure connection was being set up.
 
+## Creating projects
+
+One account, an administrator's too, can create at most 200 projects in a sliding hour. One more is refused with `project_create_wait` (429), and the `Retry-After` header says how many seconds to wait. An access token cannot create a project.
+
 ## Access tokens
 
 An access token lets an AI agent or another program use the API for the person who made it (story 1.19).
@@ -149,8 +153,6 @@ An access token lets an AI agent or another program use the API for the person w
     2026-12-19T14:05:00Z.4fQ9c1xT
 
 Make a new one for each change, and send the same one again when no answer came. Its time may be at most 5 minutes ahead of the server's clock and at most 24 hours old. It must not contain `ssat_`, with which every token starts.
-
-**Creating projects.** One account, an administrator's too, can create at most 200 projects in a sliding hour. One more is refused with `project_create_wait` (429), and the `Retry-After` header says how many seconds to wait.
 
 **Buildings and floors.** `POST /api/v1/project/change` adds and renames them, for an agent and for the app's own page alike. One request is one operation: all of its changes are saved, or none.
 
