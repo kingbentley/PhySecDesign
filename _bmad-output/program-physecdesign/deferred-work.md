@@ -700,7 +700,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A password-change ticket is stored and matched as the raw ticket value (`WHERE ticket = ?`), not as a hash, so anyone who could read the Durable Object's storage could use a live ticket before it expires.
   evidence: Noted by the Codacy triage on SCRUM-245 and confirmed by reading the code: the table keeps the ticket itself. Judged low risk: tickets are short-lived and single-use, and reading the storage already gives far more. Out of scope for the Codacy fix, which was limited to the dependency, dev-server and asset-lookup changes.
   owner: none named.
-  Status: open, deferred.
+  update (2026-12-25, SCRUM-279): every ticket table was read, and none was hashed: `setup_tickets` (set-up and administrator recovery), `signin_tickets`, `account_check_tickets`, `account_password_tickets` and `account_access_token_tickets`. Each now stores only the ticket's SHA-256 (`site-studio/server/auth/ticket.ts`, on the `sha256Hex` that sessions, links and access tokens use), made before the synchronous step that stores or consumes it. The caller's value, the binding, the single use and the 5 minutes are unchanged. The column keeps its name `ticket` and the data format stays 1, so a ticket issued by the build before is refused and expires; nothing else changes on an existing installation. Tests: `site-studio/server-tests/ticket-hashes.test.ts`.
+  Status: closed (2026-12-25, SCRUM-279; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/codacy-fix-2026-11-29.md`
   summary: 14 Codacy findings in product code stay open for Kevin to mark in Codacy (false alarm or accepted). Each is listed with its file and line in the source spec's table. `server/assets.ts:84` may still be reported after its hardening, because the ESLint rule flags any `object[variable]`.

@@ -5,6 +5,7 @@ import { ROUTES } from "../shared/routes";
 import { IDLE_LIMIT_MS } from "../shared/signin";
 import { TEST_ROUTES } from "../shared/testRoutes";
 import { newSessionToken, sessionCookieName } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import { INSTALLATION_NAME } from "../server/env";
 import { callObject } from "../server/objects/call";
 import type { Installation } from "../server/installation/Installation";
@@ -265,7 +266,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
     const { admin, eve, turnOnTickets } = await scene("early-admitted");
     const { installed } = admin;
     // The ticket's row as made before the deactivation, written back after it, as if it had survived.
-    const [ticketRow] = await rows(installed, `SELECT * FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, turnOnTickets[0]);
+    const [ticketRow] = await rows(installed, `SELECT * FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(turnOnTickets[0]!));
     expect((await deactivate(admin, eve.accountId, 1)).status).toBe(200);
     await runInDurableObject(installed.stub, (_instance, state) => {
       const columns = Object.keys(ticketRow!);
@@ -278,7 +279,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
       deploymentKey: installed.env.DEPLOYMENT_KEY,
     });
     expect(completed).toMatchObject({ ok: false, status: 403, body: { error: { code: "access_changed" } } });
-    expect(await rows(installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, turnOnTickets[0])).toEqual([]);
+    expect(await rows(installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(turnOnTickets[0]!))).toEqual([]);
     expect(await rows(installed, `SELECT account_id FROM ${TWO_STEP_SETUPS_TABLE}`)).toEqual([]);
   });
 

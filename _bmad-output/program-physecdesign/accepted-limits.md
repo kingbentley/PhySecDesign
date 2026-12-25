@@ -70,7 +70,7 @@ About 296 open rows remain after merging (three fewer after story 1.12's closure
 1. **No deployed proof that a write's caller receives the version-stop reason.** This is stories 1.1 and 1.2, D-2 and D-11 (DW 4). Every write in every story since then rests on the "never retry after a bare reset" fallback.
 2. **Tables are created before the data-format check.** This is story 1.2 (DW 38). Every story has added tables the same way, and it must be fixed before the first update in Epic 9.
 3. **Self-hosting trusts the client address and the proxy.** Story 1.3 D-11 means there is no address limit when the address is unknown (DW 180). A self-hosted client can spoof `CF-Connecting-IP` (DW 69), and email-failure rows then have no bound (DW 152). Behind a proxy that ends TLS, the origin and public address are wrong (DW 65, 296). Stories 2.21 and 2.22 own all of these.
-4. **The password-change ticket is stored raw, not hashed** (DW 695). Story 1.2's set-up tickets are compared by SQL equality, with the same pattern. Neither has an owner.
+4. **The password-change ticket is stored raw, not hashed** (DW 695). Story 1.2's set-up tickets are compared by SQL equality, with the same pattern. Neither has an owner. (Closed 2026-12-25 by SCRUM-279: the five ticket tables, `setup_tickets`, `signin_tickets`, `account_check_tickets`, `account_password_tickets` and `account_access_token_tickets`, all held the ticket itself; each now holds only its SHA-256.)
 5. **The 60-second tombstone and late-completion window.** In story 1.6, someone holding an old cookie can sign out the new session within 60 seconds. A sign-in whose ticket was written after a sign-out completes anyway. An invitation accepted with a signed-out cookie still starts a session (DW 669, Kevin 2026-11-29).
 6. **The self-hosted deployment key is a readable environment variable** (story 1.5 D-16, DW 310). Two deploys at the same time can silently replace the key (DW 301). Installations from before story 1.5 have no key, and an update cannot put one (DW 319).
 7. **The Users read is capped at 2,000, and the projects list has no paging.** The accented-name cut-off quirk goes with the cap (story 1.10 D-4, `S10\decisions.md` L167 and L181). The projects list is unpaged (story 1.7 D-13); story 1.12 handed its paging to story 2.1 with a dated DW line (its D-3). An invitation carries at most 200 projects (story 1.10 D-6). The other two are not tracked in DW.
@@ -133,7 +133,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 | 9 | Tables are created before the data-format check | Harmless before the first release (standing rule 8). Every later story adds tables the same way. | Spec 1 | S12 st 1 L84 | Unstated | Epic 9 | DW 38 (also DW 811) | high |
 | 10 | **Closed 2026-12-04.** A password with spaces around it passed the "not equal to the email" check | Fixed by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`), as ruled on 2026-12-04 (section "Rulings of 2026-12-04 on five rows that had none", ruling 1): `passwordEqualsEmail` in `shared/setup.ts` also ignores spaces around the password, so set-up, accepting an invitation and changing a password, on the page and on the server, all refuse it; the password itself is still stored and checked as typed. Checked in `setup-rules.test.ts`, `setup-routes.test.ts`, `invitation-routes.test.ts` and `account-change-routes.test.ts`. | Spec 1 | DW 52–53 | Claude/K (2026-12-04) | SCRUM-312, after story 1.10 | DW 52 | medium |
 | 11 | Names accept control and bidirectional characters; Turkish dotless i and combining marks are counted imperfectly | A character rule is a product choice. | B7, B11 | S12 st 1 L129, 133 | Triager | None | Not tracked | medium |
-| 12 | Set-up tickets are stored as they are and matched by SQL equality, not in constant time | Only the Worker can reach them, and each is 256 bits. | B13 | S12 st 1 L144 | Triager | None | Not tracked (similar to DW 695) | medium |
+| 12 | **Closed 2026-12-25.** Set-up tickets are stored as they are and matched by SQL equality, not in constant time | Fixed by SCRUM-279: only a ticket's SHA-256 is stored, and the hash of the presented ticket is what SQL compares, so neither the rows nor the time taken gives a ticket away. Administrator recovery's tickets share the table. | B13 | S12 st 1 L144 | Triager | None | Not tracked (similar to DW 695) | medium |
 | 13 | The `setup_code_replaced` table is never pruned | It gains one row per redeploy before set-up. | Spec 5 #1 | S12 st 5 L94 | Triager | None | Not tracked | high (low impact) |
 | 14 | A code made only of spaces or dashes counts as a wrong attempt | The page refuses it first. | Spec 5 #7 | S12 st 5 L100 | Triager | None | Not tracked | high (low impact) |
 | 15 | While set-up is open, the address becomes `/setup` and a review-link hash is dropped | | Spec 3 #6 | S12 st 3 L106 | Triager | None | Not tracked | medium |
@@ -314,7 +314,7 @@ D-1 to D-22 are all Claude/K (`S5\decisions.md` L3).
 | 33 | The email is read apart from the password check, so it could race an email change | | Spec 3 row 6 | S6 st 3 L153 | Claude/K | Story 1.10 (noted) | Not tracked | medium |
 | 34 | An open, possibly stolen, session can rename the account, sign out other devices and read their addresses without the password | | Spec | S6 `SPEC.md` L163; `review-spec.md` L585–591 | Claude/K | None | Not tracked | medium |
 | 35 | Story 1.5's two-step routes did not get the `accountId` page binding | | D-8 | S6 `decisions.md` L79 | Claude/K | Possibly the story 1.8 gate | DW 655 (unclear) | medium |
-| — | The password-change ticket is stored raw | | Codacy fix | DW 695–698 | Unstated | None | DW 695 | high |
+| — | **Closed 2026-12-25.** The password-change ticket is stored raw | Fixed by SCRUM-279: only the SHA-256 of a one-time ticket is stored, in all five ticket tables, through `site-studio\server\auth\ticket.ts`; tested by `server-tests\ticket-hashes.test.ts`. | Codacy fix | DW 695–698 | Unstated | None | DW 695 | high |
 
 ### Unsaved name (pending input)
 
@@ -628,7 +628,7 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 | 9 | `deploy\probe\` is still analysed by Codacy | DW 763–766 | — | None | DW 763 | medium |
 | 10 | `makeId` throws with no crypto, and plain HTTP is not browser-tested | codacy-fix-2026-11-30 L29, 68 | Unstated | None | Not tracked | low |
 | 11 | THIRD_PARTY_NOTICES is inaccurate | DW 707–710 | — | None | DW 707 | medium |
-| 12 | The password-change ticket is stored raw (see story 1.6) | DW 695–698 | — | None | DW 695 | high |
+| 12 | **Closed 2026-12-25.** The password-change ticket is stored raw (see story 1.6): fixed by SCRUM-279 for every one-time ticket | DW 695–698 | — | None | DW 695 | high |
 
 ## Prototype documents (`site-studio\`)
 

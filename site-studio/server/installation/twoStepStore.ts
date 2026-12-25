@@ -18,6 +18,7 @@ import { SIGNIN_TICKET_TTL_MS } from "../../shared/signin";
 import { newMarkerId } from "../auth/marker";
 import { PASSWORD_HASH_ALGORITHM, type PasswordHash } from "../auth/password";
 import { randomHex, sha256Hex } from "../auth/session";
+import { hashTicket, newTicket } from "../auth/ticket";
 import { matchingStep } from "../auth/totp";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { deploymentKeyField, keyAttempt, type KeyGuard, type KeyStatus, type PendingEncryption } from "./keyGuard";
@@ -48,6 +49,8 @@ import type { ActivityLog } from "./activityLog";
 // - `account_access_token_tickets` (story 1.19, build 3, D-2): the same check for a new access token, in a
 //   table of its own for the same reason, with the password ticket's columns and the account's email the
 //   check was counted for. The token store (tokenStore.ts) completes it through `consumeAccessTokenTicket`.
+// The `ticket` column of these three tables holds the ticket's SHA-256, never the ticket (SCRUM-279,
+// server/auth/ticket.ts).
 //
 // From story 1.8 (D-2; spec 5 for the check, spec 6 for the rest) every operation takes the gate
 // input the router built and is decided by the access gate for the routes it accepts, fixed where it
@@ -120,7 +123,6 @@ const CHECK_TICKET_TABLES = [ACCOUNT_CHECK_TICKETS_TABLE, ACCOUNT_PASSWORD_TICKE
 export const TWO_STEP_PRUNE_BATCH = 20;
 /** How long an account check's ticket lasts: as a sign-in ticket, 5 minutes. */
 export const ACCOUNT_CHECK_TTL_MS = SIGNIN_TICKET_TTL_MS;
-const TICKET_BYTES = 32;
 const SETUP_ID_BYTES = 16;
 
 const SCHEMA = [
@@ -549,14 +551,14 @@ export class TwoStepStore implements TwoStepAccess {
   }
 
   /**
-   * Consumes a ticket from `table` in its own synchronous step, so it is gone whatever follows, and
+   * Consumes the ticket with this hash (`hashTicket`) from `table` in its own synchronous step, so it is gone whatever follows, and
    * prunes in the same committed step, so a refused completion still prunes. Answers the columns every
    * table has and `column`, the one of the ticket's own table.
    */
-  private consumeTicket(table: typeof ACCOUNT_CHECK_TICKETS_TABLE, ticket: string, now: number, column: "purpose"): TicketRow | null;
-  private consumeTicket(table: typeof ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE, ticket: string, now: number, column: "email"): AccessTokenTicketRow | null;
-  private consumeTicket(table: typeof ACCOUNT_PASSWORD_TICKETS_TABLE, ticket: string, now: number, column: null): PasswordTicketRow | null;
-  private consumeTicket(table: (typeof CHECK_TICKET_TABLES)[number], ticket: string, now: number, column: "purpose" | "email" | null): PasswordTicketRow | null {
+  private consumeTicket(table: typeof ACCOUNT_CHECK_TICKETS_TABLE, ticketHash: string, now: number, column: "purpose"): TicketRow | null;
+  private consumeTicket(table: typeof ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE, ticketHash: string, now: number, column: "email"): AccessTokenTicketRow | null;
+  private consumeTicket(table: typeof ACCOUNT_PASSWORD_TICKETS_TABLE, ticketHash: string, now: number, column: null): PasswordTicketRow | null;
+  private consumeTicket(table: (typeof CHECK_TICKET_TABLES)[number], ticketHash: string, now: number, column: "purpose" | "email" | null): PasswordTicketRow | null {
     return this.storage.transactionSync(() => {
       this.prune(now);
       return (
@@ -564,7 +566,7 @@ export class TwoStepStore implements TwoStepAccess {
           .exec<PasswordTicketRow & Record<string, SqlStorageValue>>(
             `DELETE FROM ${table} WHERE ticket = ? AND expires_at > ?
              RETURNING account_id, session_hash, email_key, address_failure_id, marker_id, hash_identity${column === null ? "" : `, ${column}`}`,
-            ticket,
+            ticketHash,
             now,
           )
           .toArray()[0] ?? null
@@ -575,16 +577,17 @@ export class TwoStepStore implements TwoStepAccess {
   /**
    * Consumes a password-change ticket (story 1.6, D-5) in its own committed synchronous step, with
    * the two-step tables' pruning, whatever the completion then decides. Answers its bindings, or
-   * null when it is missing, used or expired at `now`. Call it, as the completions here do, after
+   * null when it is missing, used or expired at `now`. Takes the ticket's hash (`hashTicket`), so
+   * that nothing here awaits. Call it, as the completions here do, after
    * the last await and just before the deciding step.
    */
-  consumePasswordTicket(ticket: string, now: number): PasswordTicketRow | null {
-    return this.consumeTicket(ACCOUNT_PASSWORD_TICKETS_TABLE, ticket, now, null);
+  consumePasswordTicket(ticketHash: string, now: number): PasswordTicketRow | null {
+    return this.consumeTicket(ACCOUNT_PASSWORD_TICKETS_TABLE, ticketHash, now, null);
   }
 
   /** Consumes a new access token's ticket (story 1.19, D-2), as `consumePasswordTicket` does a password change's. */
-  consumeAccessTokenTicket(ticket: string, now: number): AccessTokenTicketRow | null {
-    return this.consumeTicket(ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE, ticket, now, "email");
+  consumeAccessTokenTicket(ticketHash: string, now: number): AccessTokenTicketRow | null {
+    return this.consumeTicket(ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE, ticketHash, now, "email");
   }
 
   /**
@@ -706,7 +709,7 @@ export class TwoStepStore implements TwoStepAccess {
     const status = needsKey(input.purpose) ? await this.keyGuard.keyStatus(input.deploymentKey) : null;
     // The gate input's cookies are the request's (the marker cookie among them).
     const { emailKey, marker } = await this.signIn.countingInputs(before.email, gate.cookies, now);
-    const ticket = randomHex(TICKET_BYTES);
+    const { ticket, ticketHash } = await newTicket();
 
     // From here to the return there is no await: the checks, the counting and the ticket are one
     // step, decided with one reading of the clock (D-15).
@@ -742,7 +745,7 @@ export class TwoStepStore implements TwoStepAccess {
         this.sql.exec(
           `INSERT INTO ${ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
              hash_identity, email, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ticket,
+          ticketHash,
           account.id,
           tokenHash,
           emailKey,
@@ -756,7 +759,7 @@ export class TwoStepStore implements TwoStepAccess {
         this.sql.exec(
           `INSERT INTO ${ACCOUNT_PASSWORD_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
              hash_identity, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          ticket,
+          ticketHash,
           account.id,
           tokenHash,
           emailKey,
@@ -769,7 +772,7 @@ export class TwoStepStore implements TwoStepAccess {
         this.sql.exec(
           `INSERT INTO ${ACCOUNT_CHECK_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
              hash_identity, purpose, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ticket,
+          ticketHash,
           account.id,
           tokenHash,
           emailKey,
@@ -819,10 +822,11 @@ export class TwoStepStore implements TwoStepAccess {
       before && input.outcome === "success"
         ? await keyAttempt(() => this.keyGuard.encrypt(input.deploymentKey, secret, `two-step-setup:${before.id}`))
         : null;
+    const ticketHash = await hashTicket(input.ticket);
 
     // One reading of the clock, after the cryptography, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt, "purpose");
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, ticketHash, decideAt, "purpose");
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, then the ticket's integrity checks.
       const account = this.checkedAccount(row, "turn_on", input.outcome, this.gate.decide(caller, decideAt, accepts));
@@ -966,13 +970,14 @@ export class TwoStepStore implements TwoStepAccess {
     decidingClock: () => number = () => now,
   ): Promise<TwoStepTurnedOff> {
     const caller = await this.gate.identify(input.gate);
+    const ticketHash = await hashTicket(input.ticket);
     // One reading of the clock, after the last await, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
     // As in start and fresh codes, a wiring fault is raised before the ticket is consumed (review of spec 6).
     const early = this.earlyAdmitted(caller, decideAt, accepts);
     // Story 1.11 (D-18): a required account's turn-off is refused before its ticket is consumed.
     if (early && this.isRequired(early.actor.accountId)) throw new OperationRefusal("two_step_required");
-    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt, "purpose");
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, ticketHash, decideAt, "purpose");
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, the requirement as read now, then the ticket's integrity checks.
       const admitted = this.gate.decide(caller, decideAt, accepts);
@@ -1016,11 +1021,12 @@ export class TwoStepStore implements TwoStepAccess {
       else if (decrypted.value) matched = await matchingStep(decrypted.value, input.code, now);
     }
     const { codes, hashes } = await newRecoveryCodeSet();
+    const ticketHash = await hashTicket(input.ticket);
 
     // One reading of the clock, after the cryptography, for the ticket's consumption and the
     // deciding step (D-15). The code was matched at `now`.
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt, "purpose");
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, ticketHash, decideAt, "purpose");
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, then the ticket's integrity checks.
       const admitted = this.gate.decide(caller, decideAt, accepts);

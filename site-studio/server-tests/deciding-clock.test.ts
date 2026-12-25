@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
@@ -262,7 +263,7 @@ describe("SignInStore.attempt decides with the deciding clock", () => {
     const decideAt = now + SIGNIN_TICKET_TTL_MS + 1;
     const attempt = () => inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: UNKNOWN, cookies: {} }, now, () => decideAt));
     const first = valueOf(await attempt());
-    const [ticketRow] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, first.ticket);
+    const [ticketRow] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(first.ticket));
     expect(ticketRow!.expires_at).toBe(decideAt + SIGNIN_TICKET_TTL_MS);
     expect((await countsOf(name)).byEmail[0]!.lastFailureAt).toBe(decideAt);
     const expiry = decideAt + SIGNIN_TICKET_TTL_MS;
@@ -628,7 +629,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { outcome, later } = await throughWrapped(name, "signInAttempt", { email: EMAIL, address: UNKNOWN, cookies: {} }, (i) => i.signIn, "presentedPendingHash", 2 * MINUTE);
     expect(later).toBeGreaterThan(0);
     const { ticket } = valueOf(outcome as Outcome<SignInAttemptCounted>);
-    const [row] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, ticket);
+    const [row] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(ticket));
     expect(row!.expires_at).toBe(later + SIGNIN_TICKET_TTL_MS);
     expect((await countsOf(name)).byEmail[0]!.lastFailureAt).toBe(later);
   });
