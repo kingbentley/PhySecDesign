@@ -136,8 +136,7 @@ describe("refusals", () => {
   it("reads a JSON body only with the right type, a valid length, within the cap and well formed", async () => {
     const url = new URL(ORIGIN + "/api/v1/example");
     const post = { method: "POST" as const };
-    const fakeRequest = (headers: Record<string, string>, body: string) =>
-      ({ headers: new Headers(headers), text: async () => body }) as unknown as Request;
+    const fakeRequest = (headers: Record<string, string>, body: string) => new Request(url, { method: "POST", headers, body });
     const json = { "content-type": "application/json" };
 
     expect(await readInput(fakeRequest(json, '{"a":1}'), url, post)).toEqual({ ok: true, value: { a: 1 } });
@@ -148,6 +147,107 @@ describe("refusals", () => {
     // The cap counts bytes, not characters: 8 characters of 3 bytes each exceed 16 bytes.
     expect(await readInput(fakeRequest(json, '"' + "€".repeat(8) + '"'), url, post, 16)).toEqual({ ok: false });
     expect(await readInput(fakeRequest(json, "{not json"), url, post)).toEqual({ ok: false });
+  });
+
+  describe("reading a body with a bound", () => {
+    const url = new URL(ORIGIN + "/api/v1/example");
+    const post = { method: "POST" as const };
+    const json = { "content-type": "application/json" };
+    const bytes = (text: string) => new TextEncoder().encode(text);
+
+    /** A request whose body is the given stream. A plain object, so that nothing reads ahead of the code under test. */
+    const streaming = (body: ReadableStream<Uint8Array>, headers: Record<string, string> = json) =>
+      ({ headers: new Headers(headers), body }) as unknown as Request;
+    const inChunks = (...chunks: Uint8Array[]) =>
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(chunk);
+          controller.close();
+        },
+      });
+    /** A body of 8-byte chunks that never ends, counting what is pulled from it. */
+    const endless = (cancel: () => void | Promise<void> = () => undefined) => {
+      const seen = { pulled: 0, cancelled: false };
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            seen.pulled += 8;
+            // Stops a reader that would not stop by itself, so that the test fails and does not hang.
+            if (seen.pulled > 4096) controller.close();
+            else controller.enqueue(new Uint8Array(8).fill(32));
+          },
+          cancel() {
+            seen.cancelled = true;
+            return cancel();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return { seen, body };
+    };
+
+    it("stops at the first chunk over the limit and cancels the body", async () => {
+      const { seen, body } = endless();
+      expect(await readInput(streaming(body), url, post, 16)).toEqual({ ok: false });
+      expect(seen).toEqual({ pulled: 24, cancelled: true });
+    });
+
+    it("stops when more arrives than the declared length", async () => {
+      const { seen, body } = endless();
+      expect(await readInput(streaming(body, { ...json, "content-length": "8" }), url, post, 1024)).toEqual({ ok: false });
+      expect(seen).toEqual({ pulled: 16, cancelled: true });
+      // Text that is JSON as far as the declared length is refused all the same.
+      expect(await readInput(streaming(inChunks(bytes('{"a":1}'), bytes(" ")), { ...json, "content-length": "7" }), url, post)).toEqual({ ok: false });
+    });
+
+    it("reads nothing when the declared length is over the limit", async () => {
+      const { seen, body } = endless();
+      expect(await readInput(streaming(body, { ...json, "content-length": "17" }), url, post, 16)).toEqual({ ok: false });
+      expect(seen).toEqual({ pulled: 0, cancelled: false });
+    });
+
+    it("answers although the cancel never settles, or fails", async () => {
+      const never = endless(() => new Promise<void>(() => undefined));
+      expect(await readInput(streaming(never.body), url, post, 16)).toEqual({ ok: false });
+      const failing = endless(() => Promise.reject(new Error("no")));
+      expect(await readInput(streaming(failing.body), url, post, 16)).toEqual({ ok: false });
+    });
+
+    it("accepts a body of exactly the limit and refuses one byte more", async () => {
+      const exact = () => inChunks(bytes('{"a":'), bytes("1}"));
+      expect(await readInput(streaming(exact()), url, post, 7)).toEqual({ ok: true, value: { a: 1 } });
+      expect(await readInput(streaming(exact()), url, post, 6)).toEqual({ ok: false });
+    });
+
+    it("joins a character split between two chunks, and drops a byte order mark", async () => {
+      const whole = bytes('\ufeff{"a":"€"}');
+      // Inside the mark, and inside the euro sign.
+      const split = inChunks(whole.slice(0, 1), whole.slice(1, 10), whole.slice(10));
+      expect(await readInput(streaming(split), url, post)).toEqual({ ok: true, value: { a: "€" } });
+    });
+
+    it("takes no body, or an empty one, as empty text", async () => {
+      expect(await readInput(new Request(url, { method: "POST", headers: json }), url, post)).toEqual({ ok: false });
+      expect(await readInput(new Request(url, { method: "POST", headers: json, body: "" }), url, post)).toEqual({ ok: false });
+    });
+
+    it("decodes bytes that are not UTF-8 as request.text() does, and measures the decoded text", async () => {
+      const body = new Uint8Array([0x22, 0xff, 0xff, 0x22]);
+      const text = await new Request(url, { method: "POST", headers: json, body }).text();
+      expect(await readInput(streaming(inChunks(body)), url, post)).toEqual({ ok: true, value: JSON.parse(text) });
+      // Four bytes arrive; the text they become has eight.
+      expect(await readInput(streaming(inChunks(body)), url, post, 8)).toEqual({ ok: true, value: "\ufffd\ufffd" });
+      expect(await readInput(streaming(inChunks(body)), url, post, 7)).toEqual({ ok: false });
+    });
+
+    it("throws when the body fails, as when the client goes away", async () => {
+      const gone = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.error(new Error("client gone"));
+        },
+      });
+      await expect(readInput(streaming(gone), url, post)).rejects.toThrow("client gone");
+    });
   });
 
   it("refuses a declared address with the wrong method", async () => {
