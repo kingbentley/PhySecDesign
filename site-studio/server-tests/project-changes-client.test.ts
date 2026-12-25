@@ -5,7 +5,12 @@ import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import { ROUTES } from "../shared/routes";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { CHANGE_MESSAGES, CHANGE_URL, changeOutcome, createItemSaver, operationIdFor, serverClock, SHARED_NAME_RULES } from "../src/projects/projectChanges.js";
+import { readProjectFor } from "../src/projects/projectsClient.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
+import { notSaved, projectState, standingReasons } from "../src/sync/saveState.js";
+import { listed, placeOf } from "../src/sync/unsavedList.js";
+import { REASONS } from "../src/sync/unsavedReasons.js";
+import { settled, type Row } from "./save-queue-helpers";
 
 // The workspace's saves of buildings and floors (story 2.1; src/projects/projectChanges.js): what each reply means, the
 // server's clock kept beside a wrong one, and a save whose reply was lost.
@@ -121,8 +126,10 @@ describe("what a reply means", () => {
   });
 
   it("no answer, a 5xx, an unknown code or another reply than the declared one: it may have been saved", () => {
-    const unknown = [NO_ANSWER, refused("internal_error"), { status: 502, body: null }, { status: 200, body: {} }, { status: 200, body: null }, { status: 400, body: { error: { code: "made_up" } } }];
-    for (const reply of unknown) expect(changeOutcome(reply as never, "floor")).toEqual({ kind: "unanswered", reason: CHANGE_MESSAGES.noAnswer });
+    const unanswered = { kind: "unanswered", reason: CHANGE_MESSAGES.noAnswer };
+    for (const reply of [NO_ANSWER, refused("internal_error"), { status: 502, body: null }, { status: 200, body: null, bodyUnreadable: true }]) expect(changeOutcome(reply as never, "floor")).toEqual(unanswered);
+    // An answer, but none that this build can read.
+    for (const reply of [{ status: 200, body: {} }, { status: 200, body: null }, { status: 400, body: { error: { code: "made_up" } } }]) expect(changeOutcome(reply as never, "floor")).toEqual({ ...unanswered, isUnreadable: true });
     expect(changeOutcome(refused("updating") as never, "floor")).toEqual({ kind: "unanswered", reason: REFUSALS.updating.message, again: "updating" });
   });
 });
@@ -211,6 +218,9 @@ function standIn() {
   const results = new Map<string, unknown>();
   const taken: { buildings: { id: string }[]; floors: { id: string }[] }[] = [];
   const signedOut: string[] = [];
+  let rows: Row[] = [];
+  /** What the page has put off, until the test lets that time pass. */
+  let putOff: { run: () => void; ms: number }[] = [];
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
   const apply = (change: Change) => {
     if (change.action === "add") {
@@ -240,6 +250,8 @@ function standIn() {
     onSignedOut: (reason: string) => void signedOut.push(reason),
     onRole: (role: string | null) => void roles.push(role),
     mayEdit: () => server.mayEdit,
+    onStates: (states: Row[]) => void (rows = states),
+    later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
     look: async () => {
       server.reads += 1;
       return server.readAs ?? { kind: "found", project: { id: PROJECT, role: server.role, serverTime: SERVER_TIME, ...copy(items) } };
@@ -261,7 +273,19 @@ function standIn() {
     const now = (item === "building" ? items.buildings : items.floors).find((found) => found.id === id)!;
     apply({ action: "rename", item, id, version: now.version, name });
   };
-  return { server, saver, taken, signedOut, roles, names, colleague };
+  return {
+    server, saver, taken, signedOut, roles, names, colleague,
+    /** What the header's list shows of each: its name, place, state and reason. */
+    listed: () => listed(notSaved(rows), { buildings: [], floors: [] } as never).map(({ kind, name, place, state, reasons }) => [kind, name, place, state, ...reasons]),
+    rows: () => rows,
+    async pass() {
+      const now = putOff;
+      putOff = [];
+      for (const { run } of now) run();
+      await settled();
+      return now.map(({ ms }) => ms);
+    },
+  };
 }
 
 describe("a person who has become a Viewer (E01-REQ-27)", () => {
@@ -279,8 +303,8 @@ describe("a person who has become a Viewer (E01-REQ-27)", () => {
     const { server, saver, taken, roles, names } = standIn();
     server.lose = "the reply";
     await reasonOf(saver.addFloor(BUILDING, "Level 2"));
-    saver.formClosed();
     server.role = "viewer";
+    saver.formClosed();
     expect(await reasonOf(saver.addFloor(BUILDING, "Level 3"))).toBe("not saved: access changed");
     expect([roles, server.received.length, taken.length]).toEqual([["viewer"], 1, 1]);
     expect(names().floors).toEqual(["Ground floor", "Level 2"]);
@@ -290,8 +314,8 @@ describe("a person who has become a Viewer (E01-REQ-27)", () => {
     const { server, saver, taken, roles } = standIn();
     server.lose = "the reply";
     await reasonOf(saver.addFloor(BUILDING, "Level 2"));
-    saver.formClosed();
     server.role = "viewer";
+    saver.formClosed();
     expect(await saver.addFloor(BUILDING, "Level 2")).toBe(server.received[0]!.changes[0].id);
     expect([roles, server.received.length, taken.length]).toEqual([["viewer"], 1, 1]);
   });
@@ -335,8 +359,8 @@ describe("a person who has become a Viewer (E01-REQ-27)", () => {
     const { server, saver, roles } = standIn();
     server.lose = "the change";
     await reasonOf(saver.addFloor(BUILDING, "Level 2"));
-    saver.formClosed();
     server.readAs = { kind: "notFound", message: "" };
+    saver.formClosed();
     expect(await reasonOf(saver.addFloor(BUILDING, "Level 3"))).toBe("not saved: access changed");
     expect(roles).toEqual([null]);
   });
@@ -437,14 +461,142 @@ describe("a save without an answer, then Cancel: the closed form writes nothing 
       const { server, saver, signedOut, names } = standIn();
       server.lose = "the reply";
       await reasonOf(saver.addFloor(BUILDING, "Level 2"));
-      saver.formClosed();
       server.readAs = outcome;
+      saver.formClosed();
       expect(await reasonOf(saver.addFloor(BUILDING, "Level 3"))).toBe(`not saved: ${reason}`);
       expect([server.received.length, signedOut.length]).toEqual([1, told]);
       server.readAs = null;
       await saver.addFloor(BUILDING, "Level 3");
       expect([names().floors, server.reads]).toEqual([["Ground floor", "Level 2", "Level 3"], 2]);
     }
+  });
+});
+
+describe("in the list of what is not saved (story 2.2, E01-REQ-29, 55)", () => {
+  /** A saver whose first save was lost, with the row it left. */
+  async function lostSave(lose: "the reply" | "the change", first: (saver: ReturnType<typeof standIn>["saver"]) => Promise<unknown>) {
+    const world = standIn();
+    world.server.lose = lose;
+    const saving = reasonOf(first(world.saver));
+    const during = world.listed();
+    await saving;
+    return { ...world, during };
+  }
+
+  it("each kind of save: Saving on its way, then as possibly saved with the line that points to its form, which nothing but the form says; nothing goes by itself; gone once the form settles it", async () => {
+    const cases: [(saver: ReturnType<typeof standIn>["saver"]) => Promise<unknown>, string[], unknown][] = [
+      [(saver) => saver.addFloor(BUILDING, "Level 2"), ["Floor", "Level 2", "Building A"], FLOOR],
+      [(saver) => saver.addBuilding("Annexe"), ["Building", "Annexe", ""], undefined],
+      [(saver) => saver.renameFloor(FLOOR, "Lobby"), ["Floor", "Lobby", "Building A · Ground floor"], FLOOR],
+      [(saver) => saver.renameBuilding(BUILDING, "Main"), ["Building", "Main", "Building A"], FLOOR],
+    ];
+    for (const [save, shown, floorId] of cases) {
+      const { server, saver, during, listed: list, rows, pass } = await lostSave("the reply", save);
+      expect(during, shown[1]).toEqual([[...shown, "saving"]]);
+      expect(list(), shown[1]).toEqual([[...shown, "unsaved", REASONS.mayBeInForm]]);
+      expect(standingReasons([...notSaved(rows()).values()][0])).toEqual([]);
+      expect(projectState(notSaved(rows()))).toEqual({ state: "unsaved", count: 1 });
+      expect(placeOf(rows()[0]! as never, {} as never)).toEqual({ floorId, inList: true });
+      expect([await pass(), server.received.length, server.reads]).toEqual([[], 1, 0]);
+      const again = save(saver);
+      expect(list()[0]!.slice(3), "sent again it does not look as if all were well").toEqual(["unsaved", REASONS.mayBeInForm]);
+      await again;
+      expect([list(), server.received.length]).toEqual([[], 2]);
+    }
+  });
+
+  it("a save that is refused is not in it: its form says that", async () => {
+    const { server, saver, listed: list } = standIn();
+    server.refuse = "item_name_taken";
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    expect(list()).toEqual([]);
+  });
+
+  it("the form is closed: looked for at once, and shown when it is there; off the list whether it is or not, with nothing sent", async () => {
+    for (const lose of ["the reply", "the change"] as const) {
+      const { server, saver, taken, listed: list, pass } = await lostSave(lose, (item) => item.addFloor(BUILDING, "Level 2"));
+      saver.formClosed();
+      expect(list()).toEqual([["Floor", "Level 2", "Building A", "unsaved", REASONS.unanswered]]);
+      await settled();
+      expect([list(), taken.length, server.reads, await pass()], lose).toEqual([[], lose === "the reply" ? 1 : 0, 1, []]);
+      expect(server.received).toHaveLength(lose === "the reply" ? 1 : 0);
+    }
+  });
+
+  it("closed, and the project cannot be read: the row says to reload, and it is looked for again after 2, 5, 15 and every 30 seconds until it can", async () => {
+    const { server, saver, taken, listed: list, pass } = await lostSave("the reply", (item) => item.addFloor(BUILDING, "Level 2"));
+    server.readAs = { kind: "failed" };
+    saver.formClosed();
+    await settled();
+    const waits: number[] = [];
+    for (let n = 0; n < 5; n += 1) {
+      expect(list()).toEqual([["Floor", "Level 2", "Building A", "unsaved", REASONS.mayBeReload]]);
+      waits.push(...(await pass()));
+    }
+    expect([waits, server.reads]).toEqual([[2000, 5000, 15000, 30000, 30000], 6]);
+    server.readAs = null;
+    await pass();
+    expect([list(), taken.length, server.received.length, await pass()]).toEqual([[], 1, 1, []]);
+  });
+
+  it("closed, and the session is another one, or the person no member any more: its own line, no reading by itself, and looked for again once the page may go on", async () => {
+    const cases = [
+      [{ kind: "signedOut", message: "Sign in to do this." }, REASONS.mayBeSignedOut],
+      [{ kind: "failed", otherAccount: true }, REASONS.mayBeOtherAccount],
+      [{ kind: "notFound", message: "" }, REASONS.mayBeNoMember],
+    ] as const;
+    for (const [readAs, line] of cases) {
+      const { server, saver, listed: list, pass } = await lostSave("the reply", (item) => item.renameFloor(FLOOR, "Lobby"));
+      server.readAs = readAs;
+      saver.formClosed();
+      await settled();
+      expect([list()[0]!.at(-1), await pass(), server.reads], line).toEqual([line, [], 1]);
+      server.readAs = null;
+      saver.resume();
+      await settled();
+      expect([list(), server.reads], line).toEqual([[], 2]);
+    }
+  });
+
+  it("someone else renamed it since, found while the next form is open: their name is not written over unseen", async () => {
+    const { server, saver, names, colleague } = await lostSave("the change", (item) => item.renameFloor(FLOOR, "Lobby"));
+    colleague("floor", FLOOR, "Atrium");
+    saver.formClosed();
+    await settled();
+    expect(await reasonOf(saver.renameFloor(FLOOR, "Reception"))).toBe(`not saved: ${CHANGE_MESSAGES.changed}`);
+    expect([names().floors, server.received.length]).toEqual([["Atrium"], 0]);
+    await saver.renameFloor(FLOOR, "Reception");
+    expect(names().floors).toEqual(["Reception"]);
+  });
+
+  it("the page is left: nothing is read or told any more", async () => {
+    const { server, saver, listed: list, pass } = await lostSave("the reply", (item) => item.addFloor(BUILDING, "Level 2"));
+    server.readAs = { kind: "failed" };
+    saver.formClosed();
+    await settled();
+    saver.close();
+    server.readAs = null;
+    await pass();
+    expect([server.reads, list().length]).toEqual([1, 1]);
+  });
+});
+
+describe("whose reading it is (E01-REQ-61)", () => {
+  const session = (accountId: string) => async () => ({ kind: "signedIn", name: "A", accountId, role: "standard", installationName: null }) as never;
+  const found = { kind: "found", project: { id: PROJECT } } as never;
+
+  it("the project is read first and the session after it: another account's, an ended one's or one that cannot be read is no reading", async () => {
+    const order: string[] = [];
+    const read = (outcome: unknown) => async () => (order.push("project"), outcome as never);
+    const then = (answer: () => Promise<never>) => async () => (order.push("session"), answer());
+    for (const outcome of [found, { kind: "notFound", message: "" }]) {
+      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(session("account-1")) })).toEqual(outcome);
+      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(session("account-2")) })).toEqual({ kind: "failed", otherAccount: true });
+      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(async () => ({ kind: "unknown" }) as never) })).toEqual({ kind: "failed" });
+      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(async () => ({ kind: "signedOut", installationName: null }) as never) })).toMatchObject({ kind: "signedOut" });
+    }
+    expect(order).toEqual(Array.from({ length: 8 }, () => ["project", "session"]).flat());
+    expect(await readProjectFor(PROJECT, "account-1", { read: read({ kind: "failed" }), session: session("account-1") })).toEqual({ kind: "failed" });
   });
 });
 

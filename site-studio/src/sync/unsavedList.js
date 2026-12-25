@@ -5,19 +5,20 @@ import { itemKey, standingReasons } from './saveState.js';
 
 /**
  * Each of `rows` as the list shows it, in their order: `{ key, row, kind, name, place, state, typed, reasons }`. `kind` and
- * `name` are the item's own, a deleted one's from before; `place` is its building and floor.
+ * `name` are the item's own, a deleted one's from before and a building's or a floor's from its form; `place` is its building
+ * and floor.
  */
 export function listed(rows, project) {
   const items = new Map(itemsIn(project).map(found => [itemKey(found), found]));
   const floors = new Map(project.floors.map(floor => [floor.id, floor]));
   const buildings = new Map(project.buildings.map(building => [building.id, building]));
   return [...rows].map(([key, row]) => {
-    const { kind, name } = row.deleted ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
+    const { kind, name } = row.deleted ?? row.named ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
     const floor = floors.get(row.floorId);
     return {
       key, row, kind, state: row.state, typed: row.typed, reasons: row.reasons,
       name: (name?.trim() || kind) + (row.deleted ? ' (deleted)' : ''),
-      place: floor ? [buildings.get(floor.buildingId)?.name, floor.name].filter(Boolean).join(' · ') : '',
+      place: row.named ? row.named.place : floor ? [buildings.get(floor.buildingId)?.name, floor.name].filter(Boolean).join(' · ') : '',
     };
   });
 }
@@ -30,9 +31,11 @@ export function newsText(news) {
 
 /**
  * Where the workspace shows the item of a row: `{ floorId, select, at }`, what to select on its floor and its place on the
- * map. Both are undefined for one that is not there any more: its floor alone is shown.
+ * map. Both are undefined for one that is not there any more: its floor alone is shown. A building or a floor has `inList`
+ * instead: it is edited in the list of buildings and floors, and `floorId` is undefined for a building not there yet.
  */
 export function placeOf(row, project) {
+  if (row.named) return { floorId: row.floorId, inList: true };
   const found = itemOf(project, row);
   if (!found) return { floorId: row.floorId };
   const { select, at } = ITEM_KINDS[row.item];

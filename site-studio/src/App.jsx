@@ -13,7 +13,7 @@ import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
-import { ITEM_KINDS, withPutBack } from './sync/itemKinds.js';
+import { ITEM_KINDS, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
@@ -94,7 +94,8 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // this page's memory alone, and never reads or writes the browser's stored project. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
 // and opening a project file. `saving` comes with it: how its items are saved and its buildings' and floors' names'
-// rules (projects/projectChanges.js), passed in so that a page with no server does not load them. Without `shared` the project is the browser's own, with every control.
+// rules (projects/projectChanges.js), passed in so that a page with no server does not load them; and `readInVain`, a count
+// of the times the project was read again and could not be, after which what is unsaved goes on too. Without `shared` the project is the browser's own, with every control.
 //
 // `mayEdit` is the one place that says whether the person may edit: always, but for a Viewer of a shared project
 // (E01-REQ-27). Without it the header says "View only", every control that would change the project is left out of
@@ -117,7 +118,7 @@ function SharedWorkspace({ shared, ...props }){
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
     onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -133,10 +134,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const surveyNotes = floor.surveyNotes ?? EMPTY_SURVEY_NOTES;
   const hasPlan=Boolean(plan.url);
   // How the project's items stand in its store (sync/saveState.js): those that the queue has not saved, and those of the
-  // fields that hold a typed value. An item in neither is saved.
+  // fields that hold a typed value; and the buildings and floors that their form saves. An item in none of them is saved.
   const [queueRows,setQueueRows]=useState([]);
   const [typedRows,setTypedRows]=useState([]);
-  const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
+  const [formRows,setFormRows]=useState([]);
+  const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
   const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
   // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
   const saveStateOf=item=>shared?unsavedItems.get(itemKey(item))?.state??(mayEdit?SAVED:null):null;
@@ -288,6 +290,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     onSignedOut:reason=>working.current.onSessionLost?.(reason),
     onRole:role=>working.current.onRole?.(role),
     mayEdit:()=>working.current.mayEdit,
+    onStates:setFormRows,
   }));
   // Everything else the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
   // each time it changes, and says how each item stands (`queueRows`). A project read again, after the person signed in
@@ -298,6 +301,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     onRole:role=>working.current.onRole?.(role),
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
+    onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
+    isInUse:item=>typedValues.holds(item)||working.current.reshapedId===item.id,
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
       const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
@@ -708,13 +713,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const openExport=()=>setModal('export');
   const openProjectFile=()=>{if(shared)setModal('open-file');else projectInput.current?.click()};
   const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
-  useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost,
+  useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, reshapedId: barrierDraft?.id,
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
   // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
   // with it, so that no page reads "Saved" beside an edit that is not.
   useLayoutEffect(()=>{queue?.take(project)},[queue,project]);
-  useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
-  useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume()}else queue.tell()},[queue,typedValues,shared,mayEdit]);
+  useEffect(()=>{if(!queue)return;queue.open();saver.open();return()=>{queue.close();saver.close()}},[queue,saver]);
+  useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,typedValues,mayEdit]);
+  // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
+  useEffect(()=>{queue?.resume();saver?.resume()},[queue,saver,shared,readInVain]);
   // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
   // open window or dialog makes the page behind it silent, so the line goes into the one on top then: a window of this page
   // (`Modal`), or a dialog over it, such as My account (modalLayer.js). It stays there, and is not said again on the page.
@@ -732,18 +739,19 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     const stands=news=>news.count===count&&[...news.reasons].every(([key,reason])=>reasons.get(key)===reason);
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
   },[unsavedItems]);
-  // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for
-  // one that is deleted its floor alone, and the focus stays on the status.
-  const [wentTo,setWentTo]=useState(0);
+  // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for a
+  // building or a floor its form, with its field in focus when it is open; for one that is deleted its floor alone. The focus
+  // else stays on the status.
+  const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
-    const {floorId,select,at}=placeOf(row,project);
+    const {floorId,select,at,inList}=placeOf(row,project);
     if(floorId)selectFloor(floorId);
     choose(select??{kind:'plan'});
-    if(!select){setCompactPanel(null);return;}
-    mapApi.current?.goTo(at.lat,at.lng,19);
-    setWentTo(count=>count+1);
+    if(!select)setCompactPanel(inList?'project':null);
+    else mapApi.current?.goTo(at.lat,at.lng,19);
+    if(select||inList)setWentTo({to:inList?'.floor-inline-form input':'.inspector h1[tabindex]'});
   }
-  useEffect(()=>{if(wentTo)document.querySelector('.inspector h1[tabindex]')?.focus()},[wentTo]);
+  useEffect(()=>{if(wentTo)document.querySelector(wentTo.to)?.focus()},[wentTo]);
 
   // A person who becomes a Viewer while the project is open: what they had half done ends, and the design stays as it is.
   const viewOnlyMark=useRef(null),couldEdit=useRef(mayEdit);
@@ -902,7 +910,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} openSave={formRows.find(({state})=>state===UNSAVED)??null} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
           {(mayEdit||hasPlan)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{hasPlan?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>

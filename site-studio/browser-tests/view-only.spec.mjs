@@ -680,7 +680,7 @@ test("Role changed while something is half done: a drawing, a form or a window f
   await expect(page.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
 });
 
-test("Role read by a save: when a save reads the project again and finds the person a Viewer, the page becomes view-only and sends nothing more (E01-REQ-27)", async ({ page, playwright }, testInfo) => {
+test("Role read for a closed form: when the project is read for a save without an answer and the person is a Viewer, the page becomes view-only and sends nothing more (E01-REQ-27)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member } = await openAs(page, playwright, testInfo, "saving", "editor");
   await showBuildings(page);
   const list = buildings(page);
@@ -692,16 +692,13 @@ test("Role read by a save: when a save reads the project again and finds the per
   await list.getByRole("textbox").fill("Level 2");
   await list.getByRole("textbox").press("Enter");
   await expect(list.getByRole("alert")).toContainText("not saved: the server did not answer");
-  await list.getByRole("button", { name: "Cancel" }).click();
   await setRole(playwright, origin, project, member, "viewer");
-  await list.getByRole("button", { name: "Add floor" }).click();
-  await list.getByRole("textbox").fill("Level 3");
-  await list.getByRole("textbox").press("Enter");
+  await list.getByRole("button", { name: "Cancel" }).click();
   await expect(mark(page)).toBeVisible();
   await expect(page.locator(".toast")).toHaveText(BECAME_VIEWER);
   await expect(list.getByRole("textbox")).toHaveCount(0);
-  await expect(list.getByRole("alert"), "what was typed stays, with the reason").toHaveText("Level 3 not saved: access changed");
-  await expectAccessiblePage(page, "a save refused");
+  await expect(list.getByRole("alert"), "the form was closed by the person").toHaveCount(0);
+  await expectAccessiblePage(page, "a closed form's save looked for");
   await page.waitForTimeout(500);
   expect(editingAmong(await controlsOn(page))).toEqual([]);
   expect(sent, "the save that was lost, and nothing after it").toHaveLength(1);
@@ -728,7 +725,7 @@ test("Refused save: a Viewer's save from a page still open as an Editor's is ref
   await expect(list.getByRole("alert")).toHaveCount(0);
 });
 
-test("Lost reply, then a Viewer: a name that had been saved is shown as saved, and one not known to be saved says so without a form to save from (E01-REQ-23, 27)", async ({ page, playwright }, testInfo) => {
+test("Lost reply, then a Viewer: a name that had been saved is shown as saved, and one not known to be saved says so without a form to save from, until the project can be read (E01-REQ-23, 27; story 2.2, E01-REQ-55)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, becomeViewer, becomeEditor } = await openAs(page, playwright, testInfo, "lost", "editor");
   await showBuildings(page);
   const list = buildings(page);
@@ -741,9 +738,15 @@ test("Lost reply, then a Viewer: a name that had been saved is shown as saved, a
     await expect(list.getByRole("alert")).toContainText("Save again to check");
   };
   await loseReply("Level 2");
+  // The page learns of the role, and then cannot read the project for what was lost.
+  let [reads, isLost] = [0, true];
+  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads > 1 && isLost ? route.abort() : route.fallback(); });
   await becomeViewer();
-  await expect(list.getByRole("alert")).toHaveText("Level 2 not saved: the server did not answer, so this may have been saved. Reload the page to check.");
+  await expect(list.getByRole("alert")).toHaveText("Level 2 This may have been saved. Your access has changed.");
   await expectAccessiblePage(page, "a save without an answer");
+  isLost = false;
+  await expect(list.getByRole("alert"), "it is found, and shown").toHaveCount(0);
+  await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
   await becomeEditor();
   await expect(list.getByRole("alert")).toHaveCount(0);
   await loseReply("Level 3");

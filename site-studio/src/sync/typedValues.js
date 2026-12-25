@@ -30,6 +30,8 @@ export function createTypedValues({ mayEdit, onRows }) {
       fields.set(field, { of });
       tell();
     },
+    /** Whether a field holds a typed value of the item. */
+    holds: ({ item, id }) => [...fields.values()].some(({ of }) => of.item === item && of.id === id),
     drop(field) {
       if (fields.delete(field)) tell();
     },

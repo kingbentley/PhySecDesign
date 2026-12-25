@@ -322,6 +322,22 @@ describe("the log, and whole or nothing (E01-REQ-17, 18; INV-1, INV-3)", { timeo
     expect(await itemsOf(viewer, p.id)).toEqual([now]);
   });
 
+  it("a change whose reply was lost, then someone else's, then the first sent again: its first result is answered, their value stays, and each has one log entry; a next change on that result's version is refused (story 4: E01-REQ-24)", async () => {
+    const { installed, editor, admin, viewer } = world;
+    const p = await opened(world, "Lost reply");
+    const wall = await wallOn(p.id, p.floor.id);
+    const body = bodyOf(p.id, [changeItem(wall, { height: 4 })], { accountId: editor.accountId });
+    const asks = async () => (await post(installed.env, CHANGE.path, body, { cookies: editor.cookies })).text();
+    const first = await asks();
+    const [mine] = (JSON.parse(first) as { items: SavedItem[] }).items;
+    const [theirs] = (await saved(change(admin, p.id, [changeItem(mine!, { height: 9 })]))).items;
+    const before = await store(p.id);
+    expect(await asks()).toBe(first);
+    expect(await store(p.id)).toBe(before);
+    expect(await refusal(change(editor, p.id, [changeItem(mine!, { height: 5 })]))).toMatchObject({ code: "item_changed", current: [theirs] });
+    expect([await itemsOf(viewer, p.id), (await logOf(p.id)).length]).toEqual([[theirs], 3]);
+  });
+
   it("an operation of two items with one stale or wrong changes neither, and leaves no entry and no kept result", async () => {
     const { editor } = world;
     const p = await opened(world, "Pairs");

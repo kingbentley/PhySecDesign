@@ -5,7 +5,7 @@ import { ITEM_KINDS } from './itemKinds.js';
 
 export const REASONS = {
   typing: 'Finish typing to save this.',
-  /** No answer, and not sent again by itself. */
+  /** No answer, and it is not sent again now: the project is read for it. */
   unanswered: 'The server has not confirmed this, so it may have been saved.',
   unansweredAgain: 'The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.',
   updating: 'Site Survey Design is updating. This is sent again by itself.',
@@ -16,6 +16,19 @@ export const REASONS = {
   otherAccount: 'not saved: another account is signed in in this browser',
   signedOut: 'not saved: you were signed out. This is sent when you sign in again with the same account.',
   twoStep: 'not saved: set up two-step verification first. This is sent when you have.',
+  // An edit without an answer, that is not sent again now.
+  mayBeSignedOut: 'This may have been saved. It is checked when you sign in again with the same account.',
+  mayBeTwoStep: 'This may have been saved. It is checked when you have set up two-step verification.',
+  mayBeOtherAccount: 'This may have been saved. Another account is signed in in this browser.',
+  mayBeAccess: 'This may have been saved. Your access has changed.',
+  mayBeNoMember: 'This may have been saved. Ask someone who can open the project to check.',
+  mayBeReload: 'This may have been saved. Reload the page to check.',
+  /** A building or a floor whose form is still open. */
+  mayBeInForm: 'This may have been saved. Save again in its form to check.',
+  // What a reading of the project found.
+  changedSince: 'This may have been saved, and was changed since. Reload the page to see the latest.',
+  deletedSince: 'This may have been saved, and was deleted since.',
+  used: 'This was saved, and has been deleted since.',
   /** The page could not make the request, or the queue failed: nothing was sent. */
   notSent: 'not saved: this could not be sent. It is sent again with your next edit.',
   refused: 'not saved: the server did not accept this change.',
@@ -29,6 +42,8 @@ const STOPPED = {
   project_not_found: 'access',
   account_changed: 'otherAccount',
 };
+/** What is said of an edit without an answer while the queue is stopped, by the name of what stopped it. */
+export const MAY_BE = { signedOut: REASONS.mayBeSignedOut, twoStep: REASONS.mayBeTwoStep, otherAccount: REASONS.mayBeOtherAccount };
 /** Which of `REASONS` a refusal is that stopped the queue. */
 export const stopReason = ({ code }) => STOPPED[code] ?? 'refused';
 

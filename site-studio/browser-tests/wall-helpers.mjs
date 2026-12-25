@@ -133,3 +133,102 @@ export async function expectAccessible(page, selector) {
   const { violations } = await new AxeBuilder({ page }).include(selector).analyze();
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target.join(" ")).join(", ")}`), selector).toEqual([]);
 }
+
+// The list of what is not saved (stories 3 and 4 of version 6 story 2.2).
+
+export const statusButton = (page) => page.locator(".project-save-state > button");
+export const list = (page) => page.getByRole("region", { name: "Not saved yet" });
+export const rows = (page) => list(page).getByRole("listitem");
+export const close = (page) => list(page).getByRole("button", { name: "Close the list" });
+export const heading = (page) => inspector(page).getByRole("heading", { level: 1 });
+/** Opens the list and says what it shows: each row's text, piece by piece. */
+export async function openList(page) {
+  await statusButton(page).click();
+  await expect(list(page)).toBeVisible();
+}
+const shown = (page) => rows(page).evaluateAll((items) => items.map((item) => [...item.querySelectorAll("strong, .save-state, .save-list-item > span:not(.save-list-name)")].map((part) => part.textContent.trim())));
+/** The rows are these, and the header, whose number they must agree with, says `says`. */
+export async function expectList(page, says, expected) {
+  await expect.poll(() => shown(page)).toEqual(expected);
+  await expect(status(page)).toHaveText(says);
+  const unsaved = expected.filter(([, state]) => state === "Unsaved").length;
+  const saving = expected.filter(([, state]) => state === "Saving").length;
+  expect(says).toBe(unsaved ? `Unsaved ${unsaved}` : saving ? `Saving ${saving}` : "Saved");
+}
+export const setHeight = async (page, value) => { await heightShown(page).fill(value); await heightShown(page).press("Enter"); };
+
+/** A project of a new Editor's with walls named `names`, each `{ name, floor, north }`, `north` being how far away in degrees, on "Ground floor" or a second floor "Level 2", open in `page`. */
+export async function withWalls(page, playwright, testInfo, label, names, { spec, clock = false } = {}) {
+  if (clock) await page.clock.install({ time: Date.now() });
+  const opened = await openedBy(page, playwright, testInfo, label, spec);
+  const { origin, project } = opened;
+  const [ground, level] = [{}, { id: crypto.randomUUID() }];
+  await store(playwright, origin, project, ({ buildings: [building], floors: [floor] }) => { ground.id = floor.id; return { action: "add", item: "floor", id: level.id, buildingId: building.id, name: "Level 2" }; });
+  const ids = {};
+  let row = 0;
+  for (const { name, floor = "Ground floor", north = 0 } of names) {
+    ids[name] = crypto.randomUUID();
+    const lat = 41.8898 + 0.0001 * row + north;
+    row += 1;
+    await store(playwright, origin, project, () => ({ action: "add", item: "obstruction", id: ids[name], floorId: floor === "Level 2" ? level.id : ground.id, values: { type: "wall", name, points: [{ lat, lng: -87.6369 }, { lat, lng: -87.6364 }], height: 3, blocksViews: true } }));
+  }
+  await open(page, origin, project);
+  await expect(status(page)).toHaveText("Saved");
+  const changes = await changesOf(page);
+  const byName = async () => Object.fromEntries((await store(playwright, origin, project)).map(({ values }) => [values.name.value, values.height]));
+  /** Someone else changes or deletes a wall. */
+  const other = (name, change) => store(playwright, origin, project, ({ items }) => { const { id, version } = items.find((item) => item.id === ids[name]); return { item: "obstruction", id, version, ...change }; });
+  return { ...opened, ids, changes, byName, other };
+}
+/** The next change is held back; answers a function that lets it be answered. */
+export async function heldBack(changes, edit) {
+  const before = changes.held.length;
+  changes.hold = true;
+  await edit();
+  await expect.poll(() => changes.held.length).toBe(before + 1);
+  changes.hold = false;
+  return changes.held[before];
+}
+/** An administrator changes the person's role in the project, or with null takes them out of it. */
+export async function setRole(playwright, origin, project, member, role) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await signInThroughApi({ request: admin }, origin, SECOND);
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const { members } = await (await admin.get(`${origin}/api/v1/project/members?projectId=${project.id}`, { headers: APP })).json();
+    const { accountId: memberId, version } = members.find(({ email }) => email === member.email);
+    const reply = await admin.post(`${origin}/api/v1/project/members/${role ? "role" : "remove"}`, { headers: { origin, ...APP }, data: { accountId, projectId: project.id, memberId, version, ...(role ? { role } : {}) } });
+    expect(reply.status(), "the role is changed").toBe(200);
+  } finally {
+    await admin.dispose();
+  }
+}
+/**
+ * Keeps what the page puts off for an edit without an answer (a request sent again, or the project read again) from coming by
+ * itself: `waits()` says how long each was put off, in milliseconds, and `run()` has them come. They are known by what they
+ * do, so every other timer runs.
+ */
+export async function heldRepeats(page) {
+  await page.evaluate(() => {
+    window.repeats = [];
+    const later = window.setTimeout;
+    window.setTimeout = (run, delay, ...rest) => {
+      if (!/\.asked\b|\.turn\b/.test(String(run))) return later(run, delay, ...rest);
+      window.repeats.push({ run, delay });
+      return 0;
+    };
+  });
+  return {
+    waits: () => page.evaluate(() => window.repeats.map(({ delay }) => delay)),
+    run: () => page.evaluate(() => { for (const { run } of window.repeats.splice(0)) run(); }),
+  };
+}
+/** Signs in again in the dialog that lies over the page. */
+export async function signInAgain(page, member) {
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(member.email);
+  await dialog.getByLabel("Password").fill(member.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+}

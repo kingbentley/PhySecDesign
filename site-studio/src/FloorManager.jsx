@@ -16,7 +16,8 @@ const OWN_NAME_RULES = {
 const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's'}`;
 
 // Renaming the project and removing a floor are offered only where their handler is given: a shared
-// project gives neither (story 2.1). Without `mayEdit` nothing is: the list only shows and chooses floors.
+// project gives neither (story 2.1). Without `mayEdit` nothing is: the list only shows and chooses floors. `openSave` is
+// `{ reason }` while a save may have been made and its form is closed, or null once that is known (story 2.2).
 export default function FloorManager({
   project,
   onSelectFloor,
@@ -28,6 +29,7 @@ export default function FloorManager({
   onRenameProject,
   nameRules = OWN_NAME_RULES,
   onEditorClosed,
+  openSave = null,
   disabled = false,
   mayEdit = true,
 }) {
@@ -37,7 +39,8 @@ export default function FloorManager({
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(null);
-  // What a person typed whose save was refused as they lost the right to edit: { name, reason }, shown as text.
+  // What a person typed whose save was refused as they lost the right to edit: { name, reason }, shown as text, with
+  // `isOpen` when it may have been saved: it then says what `openSave` does.
   const [refused, setRefused] = useState(null);
   // The words for a failed save that stay when its form goes, where they are others: { error, text }.
   const [standing, setStanding] = useState(null);
@@ -65,11 +68,18 @@ export default function FloorManager({
   useEffect(() => {
     if (mayEdit) setRefused(null);
     if (mayEdit || pending) return;
-    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: standing?.error === error ? standing.text : error });
+    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: standing?.error === error ? standing.text : error, isOpen: standing?.error === error && standing.isOpen });
     if (openEditor) closeEditor();
     setManaging(false);
     setRemoving(null);
   }, [mayEdit, pending]);
+
+  // It is known by now: saved, and so shown under its name, or not.
+  useEffect(() => {
+    if (!refused?.isOpen || openSave) return;
+    const isThere = [...buildings, ...floors].some((item) => nameRules.same(item.name, refused.name));
+    setRefused(isThere ? null : { name: refused.name, reason: nameRules.refused('access changed') });
+  }, [refused, openSave]);
 
   function startEditor(kind, id, name = '', buildingId) {
     onEditorClosed?.();
@@ -110,7 +120,7 @@ export default function FloorManager({
       closeEditor();
     } catch (reason) {
       setError(reason?.message || 'The name could not be saved. Try again.');
-      setStanding(reason?.standing ? { error: reason.message, text: reason.standing } : null);
+      setStanding(reason?.standing ? { error: reason.message, text: reason.standing, isOpen: reason.isOpen } : null);
     } finally { setPending(false); }
   }
 
@@ -144,7 +154,7 @@ export default function FloorManager({
     }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button>}</div>
 
     <div className="floor-project-title"><Buildings size={18} /><strong title={project?.name}>{project?.name || 'Untitled project'}</strong>{managing && onRenameProject && <button className="floor-icon-button" aria-label="Rename project" title="Rename project" disabled={locked} onClick={() => startEditor('project', undefined, project?.name)}><PencilSimple size={14} /></button>}</div>
-    {refused && <Message className="floor-refused"><strong>{refused.name}</strong> {refused.reason}</Message>}
+    {refused && <Message className="floor-refused"><strong>{refused.name}</strong> {(refused.isOpen && openSave?.reason) || refused.reason}</Message>}
     {editor?.kind === 'project' && editorForm('Project name', 'Name this project')}
 
     <div className="floor-building-list">

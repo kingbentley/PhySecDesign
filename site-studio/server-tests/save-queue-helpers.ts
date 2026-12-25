@@ -1,0 +1,159 @@
+import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
+import type { SavedItem } from "../shared/savedItems";
+import { createItemQueue } from "../src/projects/projectChanges.js";
+import { sharedProjectModel } from "../src/projects/sharedProject.js";
+import { withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { notSaved, projectState } from "../src/sync/saveState.js";
+import { listed } from "../src/sync/unsavedList.js";
+
+// A page on a shared project with walls, for the unit tests of its queue (story 2.2; src/sync/saveQueue.js): the queue as
+// the page has it, with every request, reading of the project and clock in the test's hands. Kept out of any *.test.ts file.
+
+export const SERVER_TIME = "2026-12-24T12:00:00.000Z";
+export const uuid = () => crypto.randomUUID();
+export const [PROJECT, BUILDING, FLOOR, WALL, OTHER] = [uuid(), uuid(), uuid(), uuid(), uuid()];
+export const nameOf = (value: string, source: "member" | "agent" = "member") => ({ value, source, ref: "account-1" });
+export const POINTS = [{ lat: 41.8898, lng: -87.6366 }, { lat: 41.8899, lng: -87.6366 }];
+export const wallOf = (id: string, version: number, name = "Wall 1"): SavedItem => ({ item: "obstruction", id, version, floorId: FLOOR, values: { type: "wall", name: nameOf(name), points: POINTS, height: 3, blocksViews: true } });
+
+export interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
+export interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
+export interface Body { projectId: string; accountId: string; operationId: string; changes: [Change] }
+export interface Row { item: string; id: string; floorId: string; state: string; reason?: string; deleted?: { kind: string; name: string } }
+export type Project = { buildings: { id: string; name: string }[]; floors: { id: string; buildingId: string; name: string; barriers: Barrier[] }[] };
+
+export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
+
+/** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
+export function pageWith(...items: SavedItem[]) {
+  const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items };
+  const sent: { body: Body; answer: (reply: unknown) => Promise<void> }[] = [];
+  const told: unknown[] = [];
+  const held = new Map(items.map((item) => [item.id, structuredClone(item)]));
+  const editing = { may: true };
+  /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
+  const session: { line: string | null } = { line: null };
+  const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME) };
+  /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for. */
+  const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null };
+  /** The walls the page was told to show as the store has them. */
+  const takenIn: string[] = [];
+  let rows: Row[] = [];
+  /** What the queue has put off, until the test lets that time pass. */
+  let putOff: { run: () => void; ms: number }[] = [];
+  const restored: string[] = [];
+  const queue = createItemQueue({
+    contents,
+    accountId: "account-1",
+    mayEdit: () => editing.may,
+    onSignedOut: async (reason: string) => {
+      told.push(reason);
+      return session.line;
+    },
+    onRole: (role: unknown) => void told.push(role),
+    onStates: (states: Row[]) => void (rows = states),
+    // As the page does: it shows them again, and gives the queue the project it has then.
+    onPutBack: (back: { id: string }[]) => {
+      restored.push(...back.map(({ id }) => id));
+      project = withPutBack(project as never, back as never) as unknown as Project;
+      void queue.take(project);
+    },
+    onTakeIn: (items: { id: string }[]) => {
+      takenIn.push(...items.map(({ id }) => id));
+      project = withTakenIn(project as never, items as never) as unknown as Project;
+      void queue.take(project);
+    },
+    isInUse: ({ id }: { id: string }) => id === reading.inUse,
+    later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
+    look: () => {
+      reading.count += 1;
+      return reading.answer();
+    },
+    lookAtClock: () => clock.read(),
+    clock: { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: () => undefined },
+    ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
+  } as never);
+  let project = sharedProjectModel(contents) as unknown as Project;
+  const show = async (update: (barriers: Barrier[]) => Barrier[]) => {
+    project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) };
+    void queue.take(project);
+    await settled();
+  };
+  /** Has the store make the `n`th request's change, and answers its reply. */
+  const make = (n: number) => {
+    const change = sent[n]!.body.changes[0];
+    const body = { buildings: [], floors: [], items: [] as SavedItem[], deleted: [] as unknown[] };
+    if (change.action === "delete") {
+      held.delete(change.id);
+      body.deleted.push({ item: change.item, id: change.id });
+    } else {
+      const { name, ...values } = change.values!;
+      const before = held.get(change.id) ?? { item: "obstruction", id: change.id, version: 0, floorId: change.floorId!, values: {} };
+      const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as SavedItem;
+      held.set(change.id, now);
+      body.items.push(now);
+    }
+    return { status: 200, body };
+  };
+  queue.open();
+  void queue.take(project);
+  return {
+    queue,
+    sent,
+    held,
+    make,
+    /** How each wall not saved stands, in the order they were edited, and what the header says. */
+    states: () => rows.map(({ id, state }) => [id, state]),
+    header: () => { const { state, count } = projectState(notSaved(rows)); return [state, count]; },
+    /** Why each is, and the names of those that were deleted on the page. */
+    reasons: () => rows.map(({ id, reason, deleted }) => (deleted ? [id, reason, deleted.name] : [id, reason])),
+    /** What the list of the save status shows. */
+    list: () => listed(notSaved(rows), project as never) as unknown as { key: string; name: string; kind: string; place: string; reasons: string[]; row: Row }[],
+    /** The walls the page was told to show again. */
+    restored,
+    /** Lets the time pass that the queue waits for, and answers how long that was, in milliseconds. */
+    async pass() {
+      const now = putOff;
+      putOff = [];
+      for (const { run } of now) run();
+      await settled();
+      return now.map(({ ms }) => ms);
+    },
+    told,
+    editing,
+    session,
+    clock,
+    reading,
+    takenIn,
+    /** The project as the store holds it now, read as someone with `role` in it. */
+    found: (role = "editor") => ({ kind: "found", project: { ...contents, role, items: structuredClone([...held.values()]) } }),
+    /** Someone else changes a wall in the store. */
+    theirs: (id: string, values: Record<string, unknown>) => {
+      const before = held.get(id)!;
+      held.set(id, { ...before, version: before.version + 1, values: { ...before.values, ...values } } as SavedItem);
+    },
+    change: (n: number) => sent[n]!.body.changes[0],
+    /** An edit of a wall on the page, a new wall, and a wall removed. */
+    edit: (id: string, part: Partial<Barrier>) => show((barriers) => barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier))),
+    draw: async (id: string, { floorId = FLOOR, list = "barriers" } = {}) => {
+      const wall = { id, name: "Wall 9", kind: "wall", points: POINTS, height: 3, enabled: true };
+      project = { ...project, floors: project.floors.map((floor) => (floor.id === floorId ? { ...floor, [list]: [...((floor as never)[list] ?? []), wall] } : floor)) };
+      void queue.take(project);
+      await settled();
+    },
+    /** One more floor, with nothing on it. */
+    addFloor: async (id: string) => {
+      project = { ...project, floors: [...project.floors, { id, buildingId: BUILDING, name: "Level 2", barriers: [] }] };
+      void queue.take(project);
+      await settled();
+    },
+    putBack: (barrier: Barrier) => show((barriers) => [...barriers, barrier]),
+    remove: (id: string) => show((barriers) => barriers.filter((barrier) => barrier.id !== id)),
+    project: () => project,
+    barrier: (id: string) => project.floors[0]!.barriers.find((barrier) => barrier.id === id),
+    /** Answers the `n`th request as the server does when it saves it. */
+    save: (n: number) => sent[n]!.answer(make(n)),
+    refuse: (n: number, code: RefusalCode, more = {}) => sent[n]!.answer(refused(code, more)),
+  };
+}
+export const settled = () => new Promise((resolve) => setTimeout(resolve, 0));

@@ -3,7 +3,7 @@ import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, heldRepeats, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, freePlace, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
@@ -249,8 +249,9 @@ for (const [what, answer] of [
   ["may have made it", refusalFor("may_have_been_saved")],
 ]) {
   test(`The server ${what}: Unsaved on the wall and in the header, the typed value still there, never Saved, and told to a screen reader (E01-REQ-19, 20; INV-2, INV-4)`, async ({ page, playwright }, testInfo) => {
-    const line = `Unsaved 1. Wall 1: ${what === "refuses" ? "not saved: the server did not accept this change." : "The server has not confirmed this, so it may have been saved."}`;
+    const line = `Unsaved 1. Wall 1: ${what === "refuses" ? "not saved: the server did not accept this change." : "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice."}`;
     const { changes } = await withWall(page, playwright, testInfo, `lost${what.replace(/\W/g, "").slice(0, 12)}`);
+    await heldRepeats(page);
     const statuses = await historyOf(page);
     changes.hold = true;
     await heightShown(page).fill("4");

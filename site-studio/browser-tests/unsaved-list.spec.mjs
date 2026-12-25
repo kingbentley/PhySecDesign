@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
+import { refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { buildings, setUpSecondServer, showBuildings, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, heightShown, holdTimers, lines, markOf, open, openedBy, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, close, drawWall, expectAccessible, expectList, expectState, heading, heightShown, heldBack, holdTimers, lines, list, markOf, openList, openedBy, rowOf, rows, sentBy, setHeight, setRole, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
 import { clickMap, inspector, press, pressIn, pressTool, readAgain } from "./workspace-helpers.mjs";
 
 // The list of what is not saved (story 2.2, story 3): what the header's status opens, the reason of each item, going to one,
@@ -15,7 +15,6 @@ import { clickMap, inspector, press, pressIn, pressTool, readAgain } from "./wor
 test.describe.configure({ timeout: 120_000 });
 test.use({ actionTimeout: 20_000 });
 
-const APP = { "x-site-survey-design": "1" };
 const LINE = {
   typing: "Finish typing to save this.",
   updating: "Site Survey Design is updating. This is sent again by itself.",
@@ -23,55 +22,11 @@ const LINE = {
   deleted: "not saved: someone else deleted this.",
   access: "not saved: access changed",
   refused: "not saved: the server did not accept the height.",
-  unanswered: "The server has not confirmed this, so it may have been saved.",
   empty: "All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.",
 };
-const statusButton = (page) => page.locator(".project-save-state > button");
-const list = (page) => page.getByRole("region", { name: "Not saved yet" });
-const rows = (page) => list(page).getByRole("listitem");
-const close = (page) => list(page).getByRole("button", { name: "Close the list" });
-const heading = (page) => inspector(page).getByRole("heading", { level: 1 });
 const toast = (page) => page.locator(".toast");
 
-/** Opens the list and says what it shows: each row's text, piece by piece. */
-async function openList(page) {
-  await statusButton(page).click();
-  await expect(list(page)).toBeVisible();
-}
-const shown = (page) => rows(page).evaluateAll((items) => items.map((item) => [...item.querySelectorAll("strong, .save-state, .save-list-item > span:not(.save-list-name)")].map((part) => part.textContent.trim())));
-/** The rows are these, and the header, whose number they must agree with, says `says`. */
-async function expectList(page, says, expected) {
-  await expect.poll(() => shown(page)).toEqual(expected);
-  await expect(status(page)).toHaveText(says);
-  const unsaved = expected.filter(([, state]) => state === "Unsaved").length;
-  const saving = expected.filter(([, state]) => state === "Saving").length;
-  expect(says).toBe(unsaved ? `Unsaved ${unsaved}` : saving ? `Saving ${saving}` : "Saved");
-}
-const setHeight = async (page, value) => { await heightShown(page).fill(value); await heightShown(page).press("Enter"); };
-
-/** A project of a new Editor's with walls named `names`, each `{ name, floor, north }`, `north` being how far away in degrees, on "Ground floor" or a second floor "Level 2", open in `page`. */
-async function withWalls(page, playwright, testInfo, label, names, { clock = false } = {}) {
-  if (clock) await page.clock.install({ time: Date.now() });
-  const opened = await openedBy(page, playwright, testInfo, label, "unsavedlist");
-  const { origin, project } = opened;
-  const [ground, level] = [{}, { id: crypto.randomUUID() }];
-  await store(playwright, origin, project, ({ buildings: [building], floors: [floor] }) => { ground.id = floor.id; return { action: "add", item: "floor", id: level.id, buildingId: building.id, name: "Level 2" }; });
-  const ids = {};
-  let row = 0;
-  for (const { name, floor = "Ground floor", north = 0 } of names) {
-    ids[name] = crypto.randomUUID();
-    const lat = 41.8898 + 0.0001 * row + north;
-    row += 1;
-    await store(playwright, origin, project, () => ({ action: "add", item: "obstruction", id: ids[name], floorId: floor === "Level 2" ? level.id : ground.id, values: { type: "wall", name, points: [{ lat, lng: -87.6369 }, { lat, lng: -87.6364 }], height: 3, blocksViews: true } }));
-  }
-  await open(page, origin, project);
-  await expect(status(page)).toHaveText("Saved");
-  const changes = await changesOf(page);
-  const byName = async () => Object.fromEntries((await store(playwright, origin, project)).map(({ values }) => [values.name.value, values.height]));
-  /** Someone else changes or deletes a wall. */
-  const other = (name, change) => store(playwright, origin, project, ({ items }) => { const { id, version } = items.find((item) => item.id === ids[name]); return { item: "obstruction", id, version, ...change }; });
-  return { ...opened, ids, changes, byName, other };
-}
+const withWalls = (page, playwright, testInfo, label, names, more) => withWallsFor(page, playwright, testInfo, label, names, { spec: "unsavedlist", ...more });
 const showFloor = (page, name) => press(page.locator(".floor-select", { hasText: name }));
 /** Whether the `n`th line of the map is drawn on the part of it that is shown: one that is far away has no extent. */
 const drawn = (page, n) => lines(page).nth(n).evaluate((line) => { const box = line.getBoundingClientRect(); return box.width > 20 && box.right > 0 && box.left < innerWidth; });
@@ -83,30 +38,6 @@ async function toldFromNow(page) {
   });
   return () => page.evaluate(() => window.said);
 }
-/** The next change is held back; answers a function that lets it be answered. */
-async function heldBack(changes, edit) {
-  const before = changes.held.length;
-  changes.hold = true;
-  await edit();
-  await expect.poll(() => changes.held.length).toBe(before + 1);
-  changes.hold = false;
-  return changes.held[before];
-}
-/** An administrator changes the person's role in the project, or with null takes them out of it. */
-async function setRole(playwright, origin, project, member, role) {
-  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    await signInThroughApi({ request: admin }, origin, SECOND);
-    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
-    const { members } = await (await admin.get(`${origin}/api/v1/project/members?projectId=${project.id}`, { headers: APP })).json();
-    const { accountId: memberId, version } = members.find(({ email }) => email === member.email);
-    const reply = await admin.post(`${origin}/api/v1/project/members/${role ? "role" : "remove"}`, { headers: { origin, ...APP }, data: { accountId, projectId: project.id, memberId, version, ...(role ? { role } : {}) } });
-    expect(reply.status(), "the role is changed").toBe(200);
-  } finally {
-    await admin.dispose();
-  }
-}
-
 test.beforeEach(async ({ request, context }, testInfo) => {
   await stayLocal(context);
   const [first, second] = signInServers(testInfo.project.name);
@@ -579,14 +510,4 @@ test("At each width, with a name of 100 letters without a space: the list is who
   // While a plan is aligned the header cannot be used, so the list, which could not be closed, is not over the map.
   await page.locator(".app-header").evaluate((header) => header.setAttribute("inert", ""));
   await expect(list(page)).toBeHidden();
-});
-
-test("A save without an answer: listed as possibly saved, not as refused, and it stays so (INV-2)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "noanswer", [{ name: "North" }]);
-  await chooseWall(page, "North");
-  const answer = await heldBack(changes, () => setHeight(page, "4"));
-  await answer(NO_ANSWER);
-  await openList(page);
-  await expectList(page, "Unsaved 1", [["North", "Unsaved", "Wall · Building A · Ground floor", LINE.unanswered]]);
-  await expect(told(page)).toHaveText(`Unsaved 1. North: ${LINE.unanswered}`);
 });

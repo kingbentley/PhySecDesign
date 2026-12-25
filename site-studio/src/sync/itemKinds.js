@@ -82,5 +82,16 @@ export function withPutBack(project, items) {
   }, project);
 }
 
+/**
+ * `project` with `items`, `{ item, id, floorId, object, before }`, each as the store holds it, `object`, in place of the
+ * page's own, `before`. One that the page has changed or removed since stays as it is.
+ */
+export function withTakenIn(project, items) {
+  return items.reduce((all, { item, floorId, object, before }) => {
+    const { list } = ITEM_KINDS[item];
+    return { ...all, floors: all.floors.map(floor => (floor.id === floorId ? { ...floor, [list]: (floor[list] ?? []).map(now => (now === before ? object : now)) } : floor)) };
+  }, project);
+}
+
 /** What the project has of the item that a row of the save state names, as `itemsIn` answers it, or undefined. */
 export const itemOf = (project, { item, id }) => itemsIn(project).find(found => found.item === item && found.id === id);

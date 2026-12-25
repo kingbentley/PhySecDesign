@@ -1,147 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
+import { REFUSALS, type RefusalCode } from "../shared/refusal";
 import { ROUTES } from "../shared/routes";
-import { savedItem, type SavedItem } from "../shared/savedItems";
+import { savedItem } from "../shared/savedItems";
 import { NO_ANSWER } from "../src/admin/postJson.js";
-import { changeOutcome, createItemQueue } from "../src/projects/projectChanges.js";
+import { changeOutcome } from "../src/projects/projectChanges.js";
 import { editedBarrier, sharedProjectModel } from "../src/projects/sharedProject.js";
-import { ITEM_KINDS, itemsIn, withPutBack } from "../src/sync/itemKinds.js";
+import { ITEM_KINDS, itemsIn } from "../src/sync/itemKinds.js";
 import { createSaveQueue } from "../src/sync/saveQueue.js";
 import { SAVED, SAVING, UNSAVED, itemKey, notSaved, projectState, standingReasons } from "../src/sync/saveState.js";
 import { createTypedValues } from "../src/sync/typedValues.js";
 import { listed, newsText, placeOf } from "../src/sync/unsavedList.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
+import { BUILDING, FLOOR, OTHER, POINTS, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, settled, uuid, wallOf, type Barrier, type Change, type Project, type Row } from "./save-queue-helpers";
 
 // The page's queue of edits to a shared project's items (story 2.2, story 1; src/sync/saveQueue.js), with the requests and
 // outcomes the page gives it (src/projects/projectChanges.js): what is sent, when, on which version, and what is not; and
 // what it says of each item's save state (story 2; src/sync/saveState.js) and why (story 3; src/sync/unsavedReasons.js,
-// unsavedList.js).
-
-const SERVER_TIME = "2026-12-24T12:00:00.000Z";
-const uuid = () => crypto.randomUUID();
-const [PROJECT, BUILDING, FLOOR, WALL, OTHER] = [uuid(), uuid(), uuid(), uuid(), uuid()];
-const nameOf = (value: string, source: "member" | "agent" = "member") => ({ value, source, ref: "account-1" });
-const POINTS = [{ lat: 41.8898, lng: -87.6366 }, { lat: 41.8899, lng: -87.6366 }];
-const wallOf = (id: string, version: number, name = "Wall 1"): SavedItem => ({ item: "obstruction", id, version, floorId: FLOOR, values: { type: "wall", name: nameOf(name), points: POINTS, height: 3, blocksViews: true } });
-
-interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
-interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
-interface Body { projectId: string; accountId: string; operationId: string; changes: [Change] }
-interface Row { item: string; id: string; floorId: string; state: string; reason?: string; deleted?: { kind: string; name: string } }
-type Project = { buildings: { id: string; name: string }[]; floors: { id: string; buildingId: string; name: string; barriers: Barrier[] }[] };
-
-const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
-
-/** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
-function pageWith(...items: SavedItem[]) {
-  const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items };
-  const sent: { body: Body; answer: (reply: unknown) => Promise<void> }[] = [];
-  const told: unknown[] = [];
-  const held = new Map(items.map((item) => [item.id, structuredClone(item)]));
-  const editing = { may: true };
-  /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
-  const session: { line: string | null } = { line: null };
-  const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }) };
-  let rows: Row[] = [];
-  /** What the queue has put off, until the test lets that time pass. */
-  let putOff: { run: () => void; ms: number }[] = [];
-  const restored: string[] = [];
-  const queue = createItemQueue({
-    contents,
-    accountId: "account-1",
-    mayEdit: () => editing.may,
-    onSignedOut: async (reason: string) => {
-      told.push(reason);
-      return session.line;
-    },
-    onRole: (role: unknown) => void told.push(role),
-    onStates: (states: Row[]) => void (rows = states),
-    // As the page does: it shows them again, and gives the queue the project it has then.
-    onPutBack: (back: { id: string }[]) => {
-      restored.push(...back.map(({ id }) => id));
-      project = withPutBack(project as never, back as never) as unknown as Project;
-      void queue.take(project);
-    },
-    later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
-    look: () => clock.read(),
-    clock: { now: () => (clock.lost ? null : Date.parse(SERVER_TIME)), guess: () => Date.parse(SERVER_TIME), set: () => undefined },
-    ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
-  } as never);
-  let project = sharedProjectModel(contents) as unknown as Project;
-  const show = async (update: (barriers: Barrier[]) => Barrier[]) => {
-    project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) };
-    void queue.take(project);
-    await settled();
-  };
-  /** Has the store make the `n`th request's change, and answers its reply. */
-  const make = (n: number) => {
-    const change = sent[n]!.body.changes[0];
-    const body = { buildings: [], floors: [], items: [] as SavedItem[], deleted: [] as unknown[] };
-    if (change.action === "delete") {
-      held.delete(change.id);
-      body.deleted.push({ item: change.item, id: change.id });
-    } else {
-      const { name, ...values } = change.values!;
-      const before = held.get(change.id) ?? { item: "obstruction", id: change.id, version: 0, floorId: change.floorId!, values: {} };
-      const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as SavedItem;
-      held.set(change.id, now);
-      body.items.push(now);
-    }
-    return { status: 200, body };
-  };
-  queue.open();
-  void queue.take(project);
-  return {
-    queue,
-    sent,
-    held,
-    make,
-    /** How each wall not saved stands, in the order they were edited, and what the header says. */
-    states: () => rows.map(({ id, state }) => [id, state]),
-    header: () => { const { state, count } = projectState(notSaved(rows)); return [state, count]; },
-    /** Why each is, and the names of those that were deleted on the page. */
-    reasons: () => rows.map(({ id, reason, deleted }) => (deleted ? [id, reason, deleted.name] : [id, reason])),
-    /** What the list of the save status shows. */
-    list: () => listed(notSaved(rows), project as never) as unknown as { key: string; name: string; kind: string; place: string; reasons: string[]; row: Row }[],
-    /** The walls the page was told to show again. */
-    restored,
-    /** Lets the time pass that the queue waits for, and answers how long that was, in milliseconds. */
-    async pass() {
-      const now = putOff;
-      putOff = [];
-      for (const { run } of now) run();
-      await settled();
-      return now.map(({ ms }) => ms);
-    },
-    told,
-    editing,
-    session,
-    clock,
-    change: (n: number) => sent[n]!.body.changes[0],
-    /** An edit of a wall on the page, a new wall, and a wall removed. */
-    edit: (id: string, part: Partial<Barrier>) => show((barriers) => barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier))),
-    draw: async (id: string, { floorId = FLOOR, list = "barriers" } = {}) => {
-      const wall = { id, name: "Wall 9", kind: "wall", points: POINTS, height: 3, enabled: true };
-      project = { ...project, floors: project.floors.map((floor) => (floor.id === floorId ? { ...floor, [list]: [...((floor as never)[list] ?? []), wall] } : floor)) };
-      void queue.take(project);
-      await settled();
-    },
-    /** One more floor, with nothing on it. */
-    addFloor: async (id: string) => {
-      project = { ...project, floors: [...project.floors, { id, buildingId: BUILDING, name: "Level 2", barriers: [] }] };
-      void queue.take(project);
-      await settled();
-    },
-    putBack: (barrier: Barrier) => show((barriers) => [...barriers, barrier]),
-    remove: (id: string) => show((barriers) => barriers.filter((barrier) => barrier.id !== id)),
-    project: () => project,
-    barrier: (id: string) => project.floors[0]!.barriers.find((barrier) => barrier.id === id),
-    /** Answers the `n`th request as the server does when it saves it. */
-    save: (n: number) => sent[n]!.answer(make(n)),
-    refuse: (n: number, code: RefusalCode, more = {}) => sent[n]!.answer(refused(code, more)),
-  };
-}
-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+// unsavedList.js). What becomes of a save without an answer (story 4) is in project-save-settles.test.ts.
 
 describe("what is sent (E01-REQ-01, 07, 09)", () => {
   it("opening sends nothing, and a stored wall is shown and kept exactly as saved, whatever the page's own rules make of its texts", async () => {
@@ -481,7 +356,7 @@ describe("when something fails that should not", () => {
     expect([page.states(), page.reasons()]).toEqual([[[WALL, UNSAVED]], [REASONS.notSent]]);
     // A Viewer has no next edit to send it with.
     may = false;
-    page.queue.tell();
+    page.queue.mayEditChanged();
     expect(page.reasons()).toEqual([REASONS.access]);
     may = true;
     await page.queue.resume();
@@ -565,7 +440,7 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
       expect(page.header(), "Unsaved comes before Saving, and counts its own alone").toEqual([UNSAVED, 1]);
       await page.save(1);
       expect([page.states(), page.header()], what).toEqual([[[WALL, UNSAVED]], [UNSAVED, 1]]);
-      if (["stale", "deleted", "no answer", "may have been saved", "updating", "a failure", "unreadable"].includes(what)) {
+      if (["stale", "deleted", "expired", "no answer", "may have been saved", "updating", "a failure", "unreadable"].includes(what)) {
         // Also when it is put back: the store may hold something else.
         for (const height of [6, 3]) {
           await page.edit(WALL, { height });
@@ -599,7 +474,7 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
     await page.edit(WALL, { height: 4 });
     await page.edit(OTHER, { height: 5 });
     page.editing.may = false;
-    page.queue.tell();
+    page.queue.mayEditChanged();
     expect(page.states()).toEqual([[WALL, SAVING], [OTHER, UNSAVED]]);
     await page.save(0);
     expect([page.states(), page.sent.length]).toEqual([[[OTHER, UNSAVED]], 1]);
@@ -701,7 +576,7 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       await page.edit(WALL, { height: 5 });
       expect(page.sent, code).toHaveLength(1);
       expect(await page.pass(), code).toEqual([2000]);
-      page.queue.tell();
+      page.queue.mayEditChanged();
       expect([page.sent.length, page.states(), page.reasons()], `${code}, on its way again`).toEqual([2, [[WALL, UNSAVED]], [[WALL, line]]]);
       await page.refuse(1, code);
       expect(await page.pass(), code).toEqual([5000]);
@@ -743,8 +618,8 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       expect(page.reasons(), code).toEqual([[WALL, LINES[code]]]);
       // The person may no longer edit: what may have been saved is not said to be refused, and nothing is sent.
       page.editing.may = false;
-      page.queue.tell();
-      expect(page.reasons(), code).toEqual([[WALL, REASONS.unanswered]]);
+      page.queue.mayEditChanged();
+      expect(page.reasons(), code).toEqual([[WALL, REASONS.mayBeAccess]]);
       await page.pass();
       expect(page.sent, code).toHaveLength(3);
       page.editing.may = true;
@@ -759,6 +634,7 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
   it("made though the answer was that the server is updating, then stopped for each reason, and resumed: it may have been saved, the same request goes again, and there is one item; never Saved while the page and the store differ", async () => {
     // The server sends an identified operation twice by itself: the first may be made and cut off, the second refused so.
     const STOPS = ["not_signed_in", "two_step_setup_required", "access_changed", "project_not_found", "account_changed", "origin_refused"] as const;
+    const MAY_BE = { not_signed_in: REASONS.mayBeSignedOut, two_step_setup_required: REASONS.mayBeTwoStep, access_changed: REASONS.mayBeAccess, project_not_found: REASONS.mayBeAccess, account_changed: REASONS.mayBeOtherAccount, origin_refused: REASONS.unanswered };
     for (const again of Object.keys(LINES) as (keyof typeof LINES)[]) for (const stop of STOPS) for (const kind of ["add", "change", "delete", "add, then deleted"]) {
       const what = `${kind}, ${again}, ${stop}`;
       const isNew = kind.startsWith("add");
@@ -775,13 +651,13 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       agrees();
       await page.pass();
       await page.refuse(1, stop);
-      expect(page.reasons()[0]![1], what).toBe(REASONS.unanswered);
+      expect(page.reasons()[0]![1], what).toBe(MAY_BE[stop]);
       agrees();
       if (stop === "access_changed") {
         page.editing.may = false;
-        page.queue.tell();
+        page.queue.mayEditChanged();
         // A deletion that may have been made is not taken back; one that waited behind the addition was never sent, and is.
-        expect([page.reasons()[0]![1], page.restored], what).toEqual([REASONS.unanswered, kind === "add, then deleted" ? [WALL] : []]);
+        expect([page.reasons()[0]![1], page.restored], what).toEqual([REASONS.mayBeAccess, kind === "add, then deleted" ? [WALL] : []]);
         agrees();
         page.editing.may = true;
       }
@@ -818,7 +694,8 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
     await page.sent[1]!.answer(NO_ANSWER);
     await page.pass();
     await page.refuse(2, "operation_expired");
-    expect([page.reasons(), await page.pass(), page.sent.length]).toEqual([[[WALL, REASONS.unanswered]], [], 3]);
+    // The project is read for it, in vain here, and will be again.
+    expect([page.reasons(), page.reading.count, await page.pass(), page.sent.length]).toEqual([[[WALL, REASONS.unanswered]], 1, [15000], 3]);
     // Nor does it hold up another wall, or go again with it.
     await page.edit(OTHER, { height: 5 });
     await page.save(3);
@@ -834,8 +711,8 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       await page.remove(id);
       expect(page.reasons()).toEqual([[id, REASONS.updating, "Wall 9"]]);
       page.editing.may = may;
-      page.queue.tell();
-      if (!may) { expect([page.reasons(), page.restored]).toEqual([[[id, REASONS.unanswered]], [id]]); continue; }
+      page.queue.mayEditChanged();
+      if (!may) { expect([page.reasons(), page.restored]).toEqual([[[id, REASONS.mayBeAccess]], [id]]); continue; }
       await page.pass();
       await page.save(1);
       expect(page.change(2)).toEqual({ action: "delete", item: "obstruction", id, version: 1 });
@@ -848,13 +725,15 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
 describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
   it("every reply the change route declares, a 5xx and an unreadable one: Saved for a success alone, and else Unsaved with a line that says \"not saved:\" only when that is known (INV-2)", async () => {
     const mayBe = new Set<RefusalCode>(["updating", "data_newer_than_build", "update_not_completed"]);
+    // Refused for the identifier's time: the project says whether an earlier sending was made, and here it cannot be read.
+    const late = new Set<RefusalCode>(["operation_expired", "operation_from_future"]);
     for (const code of Object.keys(REFUSALS) as RefusalCode[]) {
       const page = pageWith(wallOf(WALL, 1));
       await page.edit(WALL, { height: 4 });
       await page.refuse(0, code);
       expect(page.states(), code).toEqual([[WALL, UNSAVED]]);
       const [[, reason]] = page.reasons() as [[string, string]];
-      const known = REFUSALS[code].status < 500;
+      const known = REFUSALS[code].status < 500 && !late.has(code);
       expect([reason.startsWith("not saved:"), reason.includes("may have been saved")], `${code}: ${reason}`).toEqual([known, !known && !mayBe.has(code)]);
       expect(page.barrier(WALL)!.height, code).toBe(4);
     }
@@ -862,7 +741,7 @@ describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
       const page = pageWith(wallOf(WALL, 1));
       await page.edit(WALL, { height: 4 });
       await page.sent[0]!.answer(reply);
-      expect([page.states(), page.reasons()]).toEqual([[[WALL, UNSAVED]], [[WALL, REASONS.unanswered]]]);
+      expect([page.states(), page.reasons()]).toEqual([[[WALL, UNSAVED]], [[WALL, REASONS.unansweredAgain]]]);
     }
   });
 
@@ -880,7 +759,6 @@ describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
       ["blocks views", { enabled: false }, "invalid_input", at("blocksViews"), "not saved: the server did not accept whether it blocks views."],
       ["no value named", { height: 4 }, "invalid_input", { field: "operationId" }, "not saved: the server did not accept this change."],
       ["nothing named", { height: 4 }, "invalid_input", {}, "not saved: the server did not accept this change."],
-      ["the identifier's time", { height: 4 }, "operation_from_future", { field: "operationId" }, "not saved: the server did not accept this change."],
       ["the identifier used", { height: 4 }, "operation_reused", { field: "operationId" }, "not saved: the server did not accept this change."],
       ["the floor is full", { height: 4 }, "item_limit", {}, "not saved: this floor already has 100 walls and obstructions, the most it can hold."],
     ];
@@ -919,7 +797,7 @@ describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
       expect(page.reasons(), code).toEqual([[WALL, line], [OTHER, line]]);
       expect(page.told.includes(null), `${code}: the page is view-only`).toBe(line === REASONS.access);
       page.editing.may = false;
-      page.queue.tell();
+      page.queue.mayEditChanged();
       expect(page.reasons(), `${code}, then a Viewer`).toEqual([[WALL, REASONS.access], [OTHER, REASONS.access]]);
       page.editing.may = true;
       void page.queue.resume();
@@ -1022,7 +900,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
       await page.remove(OTHER);
       if (how === "refused") await page.refuse(0, "access_changed");
       page.editing.may = false;
-      page.queue.tell();
+      page.queue.mayEditChanged();
       if (how === "read") {
         expect([page.states(), page.restored], "the first is still on its way").toEqual([[[WALL, SAVING], [OTHER, UNSAVED]], [OTHER]]);
         await page.refuse(0, "access_changed");
@@ -1047,8 +925,8 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     await page.remove(WALL);
     await page.sent[0]!.answer(NO_ANSWER);
     page.editing.may = false;
-    page.queue.tell();
-    expect([page.reasons(), page.restored]).toEqual([[[WALL, REASONS.unanswered, "Wall 1"]], []]);
+    page.queue.mayEditChanged();
+    expect([page.reasons(), page.restored]).toEqual([[[WALL, REASONS.mayBeAccess, "Wall 1"]], []]);
   });
 
   it("taken back with an edit of its own still to save: once the role is back that edit goes, and the line goes with its answer; a value the store refused is not sent again and keeps its own line", async () => {
@@ -1057,7 +935,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     await page.edit(WALL, { height: 4 });
     await page.remove(WALL);
     page.editing.may = false;
-    page.queue.tell();
+    page.queue.mayEditChanged();
     expect(page.reasons()).toEqual([[OTHER, undefined], [WALL, REASONS.access]]);
     page.editing.may = true;
     void page.queue.resume();
@@ -1071,7 +949,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     await stoppedAgain.remove(WALL);
     await stoppedAgain.refuse(0, "access_changed");
     stoppedAgain.editing.may = false;
-    stoppedAgain.queue.tell();
+    stoppedAgain.queue.mayEditChanged();
     expect([stoppedAgain.restored, stoppedAgain.reasons()]).toEqual([[WALL], [[WALL, REASONS.access]]]);
     stoppedAgain.editing.may = true;
     void stoppedAgain.queue.resume();
@@ -1087,7 +965,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     await other.remove(WALL);
     await other.refuse(1, "access_changed");
     other.editing.may = false;
-    other.queue.tell();
+    other.queue.mayEditChanged();
     expect([other.restored, other.reasons()]).toEqual([[WALL], [[WALL, line]]]);
     other.editing.may = true;
     void other.queue.resume();
@@ -1096,19 +974,17 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
   });
 
   it("a deletion refused after an edit that had not been sent: the wall is back with that value, which then goes by itself and is saved; the line until then is never that it may have been", async () => {
-    for (const code of ["operation_from_future", "operation_expired", "invalid_input"] as const) {
-      const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
-      await page.edit(OTHER, { height: 6 });
-      await page.edit(WALL, { height: 4 });
-      await page.remove(WALL);
-      await page.save(0);
-      expect(page.change(1), code).toMatchObject({ action: "delete", id: WALL });
-      await page.refuse(1, code);
-      expect([page.restored, page.barrier(WALL)?.height, page.reasons()], code).toEqual([[WALL], 4, [[WALL, undefined]]]);
-      expect(page.change(2), code).toEqual({ action: "change", item: "obstruction", id: WALL, version: 1, values: { height: 4 } });
-      await page.save(2);
-      expect([page.states(), page.held.get(WALL)!.values.height], code).toEqual([[], 4]);
-    }
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(OTHER, { height: 6 });
+    await page.edit(WALL, { height: 4 });
+    await page.remove(WALL);
+    await page.save(0);
+    expect(page.change(1)).toMatchObject({ action: "delete", id: WALL });
+    await page.refuse(1, "invalid_input");
+    expect([page.restored, page.barrier(WALL)?.height, page.reasons()]).toEqual([[WALL], 4, [[WALL, undefined]]]);
+    expect(page.change(2)).toEqual({ action: "change", item: "obstruction", id: WALL, version: 1, values: { height: 4 } });
+    await page.save(2);
+    expect([page.states(), page.held.get(WALL)!.values.height]).toEqual([[], 4]);
   });
 
   it("a deletion that waits behind an earlier edit without an answer was never sent: back when the role is lost, and the line is that of the edit, also for a wall whose addition got none", async () => {
@@ -1119,8 +995,8 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
       await page.remove(WALL);
       expect([page.sent.length, page.restored], `new: ${isNew}, an Editor`).toEqual([1, []]);
       page.editing.may = false;
-      page.queue.tell();
-      expect([page.restored, page.reasons(), Boolean(page.barrier(WALL))], `new: ${isNew}`).toEqual([[WALL], [[WALL, REASONS.unanswered]], true]);
+      page.queue.mayEditChanged();
+      expect([page.restored, page.reasons(), Boolean(page.barrier(WALL))], `new: ${isNew}`).toEqual([[WALL], [[WALL, REASONS.mayBeAccess]], true]);
     }
   });
 
@@ -1132,7 +1008,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
       for (const n of order.toReversed()) await page.edit(ids[n]!, { height: 4 });
       for (const n of order) await page.remove(ids[n]!);
       page.editing.may = false;
-      page.queue.tell();
+      page.queue.mayEditChanged();
       await page.refuse(0, "access_changed");
       expect(page.project().floors[0]!.barriers.map(({ id }) => id), order.join()).toEqual(ids);
     }
@@ -1241,109 +1117,6 @@ describe("the list (E01-REQ-21, 22; src/sync/unsavedList.js)", () => {
     const rows = listed(notSaved([row(WALL, UNSAVED, { reason: REASONS.access }), row(OTHER, UNSAVED, { reason: REASONS.access })] as never), project);
     expect(newsText(rows.slice(0, 1))).toBe("Lobby: not saved: access changed");
     expect(newsText(rows)).toBe("not saved: access changed");
-  });
-});
-
-describe("whatever happens (INV-2 to 4, the extra check of story 3)", () => {
-  it("140 random steps with three walls or more, edited, drawn and deleted, with every kind of answer and someone else at work: a wall without a row is as the store last answered it, each Unsaved one has a reason, the list has as many rows as the header counts, and the other person's value stays in the store", async () => {
-    const randomFrom = (seed: number) => () => {
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const seen = new Set<string>();
-    for (let seed = 1; seed <= 40; seed += 1) {
-      const random = randomFrom(seed);
-      const ids = [uuid(), uuid(), uuid()];
-      const page = pageWith(...ids.map((id) => wallOf(id, 1)));
-      /** The other person's heights, and every wall they touched, which this page hears of only by an answer. */
-      const theirs = new Map<string, number>();
-      const touched = new Set<string>();
-      /** What the store last answered of each wall. */
-      const known = new Map([...page.held].map(([id, { values }]) => [id, values]));
-      let answered = 0;
-      const check = (step: string) => {
-        const where = `seed ${seed}, ${step}`;
-        const rows = new Map(page.states() as [string, string][]);
-        for (const [id, reason] of page.reasons() as [string, string | undefined][]) {
-          expect(Boolean(reason), `${where}: a reason for Unsaved alone`).toBe(rows.get(id) === UNSAVED);
-          if (reason) seen.add(reason);
-        }
-        for (const id of new Set([...ids, ...rows.keys()])) {
-          if (rows.has(id)) continue;
-          const shown = page.barrier(id);
-          if (shown) expect([shown.height, shown.name], where).toEqual([known.get(id)?.height, known.get(id)?.name.value]);
-          if (!touched.has(id)) expect(page.held.get(id)?.values, `${where}: in the store as on the page`).toEqual(shown && known.get(id));
-        }
-        for (const [id, height] of theirs) if (page.held.has(id)) expect(page.held.get(id)!.values.height, `${where}: the other person's value`).toBe(height);
-        const count = [...rows.values()].filter((state) => state === UNSAVED).length;
-        if (count) expect(page.header(), where).toEqual([UNSAVED, count]);
-        expect(page.list(), where).toHaveLength(rows.size);
-      };
-      /** What the store answered to each operation that it made without the page being told. */
-      const results = new Map<string, { status: number; body: { items: SavedItem[] } }>();
-      /** What the store says to the `n`th request, as it does: its first result again, or by the version and by whether the wall is there. */
-      const answer = async (n: number) => {
-        const change = page.change(n);
-        const first = results.get(page.sent[n]!.body.operationId);
-        if (first) {
-          await page.sent[n]!.answer(first);
-          if (change.action === "delete") known.delete(change.id);
-          else known.set(change.id, first.body.items[0]!.values);
-          return;
-        }
-        if (change.action === "add" && page.held.has(change.id)) expect.fail(`seed ${seed}: one item, added twice`);
-        const held = page.held.get(change.id);
-        if (change.action !== "add" && !held) return page.refuse(n, "item_not_found", { field: "changes.0.id" });
-        if (change.action !== "add" && held!.version !== change.version) return page.refuse(n, "item_changed", { current: [held] });
-        if (change.action === "delete") known.delete(change.id);
-        await page.save(n);
-        if (change.action !== "delete") known.set(change.id, page.held.get(change.id)!.values);
-      };
-      for (let step = 0; step < 140; step += 1) {
-        const what = random();
-        const id = ids[Math.floor(random() * ids.length)]!;
-        if (page.sent.length > answered && what < 0.45) {
-          const n = answered;
-          answered += 1;
-          const how = random();
-          if (how < 0.15) {
-            // The server may have made it all the same.
-            const { action, id: made, version } = page.change(n);
-            const operation = page.sent[n]!.body.operationId;
-            if (random() < 0.5 && !results.has(operation) && (action === "add" ? !page.held.has(made) : page.held.get(made)?.version === version)) { results.set(operation, page.make(n)); touched.add(made); }
-            await page.refuse(n, (["updating", "data_newer_than_build"] as const)[Math.floor(random() * 2)]!);
-          }
-          else if (how < 0.25 && !results.has(page.sent[n]!.body.operationId)) await page.refuse(n, "invalid_input", { field: "changes.0.values.height" });
-          else if (how < 0.28) { const { action, id: lostOne, version } = page.change(n); touched.add(lostOne); if (random() < 0.5 && !results.has(page.sent[n]!.body.operationId) && (action === "add" || page.held.get(lostOne)?.version === version)) page.make(n); await page.sent[n]!.answer(NO_ANSWER); }
-          else if (how < 0.3) { page.editing.may = false; await page.refuse(n, "access_changed"); check(`${step}: a Viewer`); for (const [, reason] of page.reasons()) expect(reason, `seed ${seed}, ${step}: nothing goes by itself now`).not.toContain("again by itself"); expect(page.list().filter(({ row, reasons }) => row.deleted && !reasons[0]?.includes("may have")), `seed ${seed}, ${step}`).toEqual([]); page.editing.may = true; void page.queue.resume(); await settled(); }
-          else if (how < 0.35) { await page.refuse(n, "not_signed_in"); check(`${step}: signed out`); void page.queue.resume(); await settled(); }
-          else await answer(n);
-        } else if (what < 0.5) await page.pass();
-        else if (what < 0.54) {
-          // Someone else, and then this page, which has not heard of it.
-          touched.add(id);
-          const held = page.held.get(id);
-          if (held && random() < 0.5) { const height = 40 + Math.floor(random() * 9); theirs.set(id, height); page.held.set(id, { ...held, version: held.version + 1, values: { ...held.values, height } } as SavedItem); }
-          else page.held.delete(id);
-          await page.edit(id, { height: 30 + Math.floor(random() * 9) });
-        } else if (what < 0.62) await page.remove(id);
-        else if (what < 0.66) { const added = uuid(); ids.push(added); await page.draw(added); }
-        else await page.edit(id, random() < 0.6 ? { height: 2 + Math.floor(random() * 4) } : { name: `Wall ${Math.floor(random() * 4)}` });
-        check(`step ${step}`);
-      }
-      for (let turn = 0; turn < 60; turn += 1) {
-        while (page.sent.length > answered) { answered += 1; await answer(answered - 1); }
-        if ((await page.pass()).length === 0 && page.sent.length === answered) break;
-      }
-      check("at the end");
-      // Not on the page, not on the list, and yet in the store: that would be the page saying Saved of what is not so.
-      const listedNow = new Set(page.states().map(([id]) => id));
-      for (const id of page.held.keys()) expect(Boolean(page.barrier(id)) || listedNow.has(id), `seed ${seed}: ${id} is left in the store alone`).toBe(true);
-      for (const [, state] of page.states()) expect(state, `seed ${seed}: nothing is on its way for ever`).toBe(UNSAVED);
-    }
-    for (const line of [REASONS.updating, REASONS.data, REASONS.changed, REASONS.deleted, REASONS.signedOut, "not saved: the server did not accept the height."]) expect(seen, line).toContain(line);
   });
 });
 

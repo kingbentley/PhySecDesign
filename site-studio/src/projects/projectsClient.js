@@ -9,6 +9,7 @@
 // itself imports the name rule from there.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
+import { readSession } from '../admin/setupState.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 import { dateTimeText } from '../dateTimeText.js';
 
@@ -297,4 +298,18 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
     // review round 2).
     controller.abort();
   }
+}
+
+/**
+ * Reads project `id` as `readProject` does, for the account `accountId` that the page shows. The reply names no account: it
+ * is for whoever is signed in in the browser by then. So the session is read after it, and unless that is the same account's
+ * the reading counts as none (E01-REQ-61): `failed`, with `otherAccount: true` when it is someone else's, or `signedOut`.
+ */
+export async function readProjectFor(id, accountId, { read = readProject, session = readSession } = {}) {
+  const outcome = await read(id);
+  if (outcome.kind !== 'found' && outcome.kind !== 'notFound') return outcome;
+  const now = await session();
+  if (now.kind === 'signedOut') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+  if (now.kind !== 'signedIn') return { kind: 'failed' };
+  return now.accountId === accountId ? outcome : { kind: 'failed', otherAccount: true };
 }
