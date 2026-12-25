@@ -270,7 +270,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const unreadable = isUnreadable ? (entry.asked?.unreadable ?? 0) + 1 : 0;
     const asked = { request, change, sent, unreadable, isUsed, byLooking: byLooking || unreadable >= UNREADABLE_MAX, tries: entry.asked?.tries ?? entry.triesBefore };
     Object.assign(entry, { stuck: again ?? 'unanswered', asked });
-    if (change.action === 'add' && !entry.openAdditions.some(values => sameValue(values, change.values))) entry.openAdditions.push(change.values);
+    // One refused because its identifier is used was itself not made.
+    if (change.action === 'add' && !isUsed && !entry.openAdditions.some(values => sameValue(values, change.values))) entry.openAdditions.push(change.values);
     if (asked.byLooking && !entry.triesBefore) lookFor.add(key);
     else tryLater(key, asked);
   }
@@ -383,7 +384,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     Object.assign(entry, { held: now, refused: undefined });
     if (isLater) {
       if (isOwn) waiting.add(key);
-      else entry.stuck = 'changed';
+      // What is on the page may be what one of the additions left open saved.
+      else entry.stuck = !isInUse(entry) && entry.openAdditions.some(values => sameValue(values, entry.wanted)) ? 'changedSince' : 'changed';
     } else if (became === 'madeThenChanged') {
       const object = ITEM_KINDS[entry.item].shown(found);
       takenIn.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object, before: entry.object });

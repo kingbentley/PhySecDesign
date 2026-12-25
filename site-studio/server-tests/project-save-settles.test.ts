@@ -663,6 +663,22 @@ describe("what a sending, and a reading, leave behind", () => {
     expect([page.reasons(), page.barrier(WALL)!.height, page.takenIn, heightIn(page)]).toEqual([[[WALL, REASONS.changed]], 5, [], 9]);
   });
 
+  it("an addition sent anew with the value typed last is made, and someone else changes another value of it: possibly saved, never said to be not saved", async () => {
+    const page = pageWith();
+    page.reading.answer = async () => page.found();
+    await page.draw(WALL);
+    await page.edit(WALL, { height: 5 });
+    await page.refuse(0, "operation_expired");
+    await page.sent[1]!.answer(NO_ANSWER);
+    page.make(1);
+    page.theirs(WALL, { blocksViews: false });
+    await page.pass();
+    await page.refuse(2, "operation_expired");
+    await page.pass();
+    expect(heightIn(page)).toBe(5);
+    expect([page.reasons(), page.barrier(WALL)!.height, page.takenIn]).toEqual([[[WALL, REASONS.changedSince]], 5, []]);
+  });
+
   it("an addition found with the values sent, on a later version: someone else has been at it, and a later edit is not sent over that", async () => {
     const page = pageWith();
     page.reading.answer = async () => page.found();
@@ -862,6 +878,8 @@ function world(seed: number, ids: string[]) {
   /** Whether the page's own change made these values: it then knows them without having read them. */
   const isOwnValues = (id: string, now: Held) => asked.some((change) => change.id === id && (change.version ?? 0) + 1 === now.version && Object.entries(change.values ?? {}).every(([key, value]) => JSON.stringify(now.values[key]) === JSON.stringify(value)));
   const problems: string[] = [];
+  /** The walls whose addition stored the values that were typed last, with no edit since: of one, "not saved" is false. */
+  const storedLast = new Set<string>();
 
   /** The store's answer to a request that reaches it now. */
   function handle(body: Body) {
@@ -881,6 +899,8 @@ function world(seed: number, ids: string[]) {
       if (store.items.size >= FLOOR_HOLDS) return refused("item_limit");
       store.used.add(change.id);
       added.set(change.id, structuredClone(change.values!));
+      const shown = barriers().find((wall) => wall.id === change.id);
+      if (shown && shown.height === change.values!.height && shown.name === change.values!.name && shown.enabled === change.values!.blocksViews) storedLast.add(change.id);
       store.items.set(change.id, { version: 1, floorId: change.floorId!, values: change.values!, by: "page" });
     } else {
       if (!now) return refused("item_not_found", { field: "changes.0.id" });
@@ -906,6 +926,8 @@ function world(seed: number, ids: string[]) {
   const late: Body[] = [];
   /** The walls that such a request has changed: a reading before that said rightly that it was not made. */
   const cameLate = new Set<string>();
+  /** Those that such a request changed or deleted, rather than added. */
+  const cameLateAltered = new Set<string>();
   /** Those of them that the page has sent nothing for since: it cannot know of the change. */
   const unnoticed = new Set<string>();
   const page = { may: true, clockLost: false, rows: [] as Row[], restored: new Set<string>() };
@@ -938,7 +960,10 @@ function world(seed: number, ids: string[]) {
       }
       // Now and then the person edits one of them as the page is about to show the store's own.
       const [first] = taken;
-      if (page.may && barriers().includes(first!.before) && random() < 0.5) show((list) => list.map((wall) => (wall === first!.before ? { ...wall, height: wall.height + 1 } : wall)));
+      if (page.may && barriers().includes(first!.before) && random() < 0.5) {
+        storedLast.delete(first!.id);
+        show((list) => list.map((wall) => (wall === first!.before ? { ...wall, height: wall.height + 1 } : wall)));
+      }
       take(withTakenIn(project as never, taken as never) as unknown as Project);
     },
     later: (run: () => void) => void putOff.push(run),
@@ -967,13 +992,14 @@ function world(seed: number, ids: string[]) {
     return store.session === null ? { kind: "signedOut", message: "" } : store.session !== "account-1" ? { kind: "failed", otherAccount: true } : store.owesSetup ? { kind: "failed" } : found();
   };
   return {
-    random, pick, store, problems, requests, readings, times, late, page, queue, handle, cameLate, unnoticed,
+    random, pick, store, problems, requests, readings, times, late, page, queue, handle, cameLate, cameLateAltered, unnoticed, storedLast,
     arriveLate() {
       const body = late.shift()!;
       const { id } = body.changes[0];
       const isNew = !store.results.has(body.operationId);
       if ((handle(body) as { status: number }).status !== 200 || !isNew) return;
       cameLate.add(id);
+      if (body.changes[0].action !== "add") cameLateAltered.add(id);
       unnoticed.add(id);
     },
     read, found, barriers, show,
@@ -1000,6 +1026,7 @@ function checkPage(run: ReturnType<typeof world>, where: string, others: boolean
   for (const { id, state, reason } of page.rows) {
     expect(Boolean(reason), `${where}: a reason for Unsaved alone`).toBe(state === UNSAVED);
     if (!others && reason?.startsWith("not saved:") && !page.restored.has(id) && !run.cameLate.has(id)) expect(run.sameAsStore(id), `${where}: "${reason}" of what is saved`).toBe(false);
+    if (run.storedLast.has(id)) expect(reason, `${where}: of an addition that stored what was typed last`).not.toBe(REASONS.changed);
     if (reason?.includes("again by itself")) expect(run.waits() + requests.length + readings.length + times.length, `${where}: a repeat is promised`).toBeGreaterThan(0);
   }
   const unsaved = page.rows.filter((row) => row.state === UNSAVED).length;
@@ -1069,6 +1096,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
       else if (what < 0.87) run.show((list) => list.filter((other) => other !== wall));
       else run.show((list) => list.map((other) => (other === wall ? { ...wall, ...pick([{ height: 2 + Math.floor(random() * 4) }, { name: `Wall ${Math.floor(random() * 4)}` }, { enabled: !wall.enabled }]) } : other)));
       page.restored.delete(wall?.id ?? "");
+      run.storedLast.delete(wall?.id ?? "");
       await settled();
     }
     for (const { reason } of page.rows) if (reason) seen.add(reason);
@@ -1090,6 +1118,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
       const saved = run.barriers().find(({ id }) => !page.rows.some((row) => row.id === id));
       const gone = back?.id ?? (full.length > 2 || !saved ? full[0]?.id : full.length > 0 ? saved.id : undefined);
       if (!gone) break;
+      run.storedLast.delete(gone);
       run.show((list) => list.filter(({ id }) => id !== gone));
     }
     await settled();
@@ -1108,8 +1137,11 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
     for (let seed = 1; seed <= RUNS; seed += 1) {
       const run = await randomRun(seed, false, seen);
       // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
-      const settledIds = (ids: Iterable<string>) => [...ids].filter((id) => !run.cameLate.has(id)).sort();
-      for (const { id, reason } of run.page.rows) expect([run.cameLate.has(id), conflicts.has(reason!)], `seed ${seed}: ${reason}`).toEqual([true, true]);
+      // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
+      // it arrived, which the page cannot see (the accepted limit in the epic).
+      const isExempt = (id: string) => run.cameLateAltered.has(id) || (run.cameLate.has(id) && !run.barriers().some((wall) => wall.id === id));
+      const settledIds = (ids: Iterable<string>) => [...ids].filter((id) => !isExempt(id)).sort();
+      for (const { id, reason } of run.page.rows) expect([isExempt(id), conflicts.has(reason!)], `seed ${seed}: ${reason}`).toEqual([true, true]);
       expect(settledIds(run.barriers().map(({ id }) => id)), `seed ${seed}`).toEqual(settledIds(run.store.items.keys()));
       for (const id of settledIds(run.store.items.keys())) expect(run.sameAsStore(id), `seed ${seed}`).toBe(true);
       // One that came late is as the store has it too, where the page has no line for it and has sent for it since.

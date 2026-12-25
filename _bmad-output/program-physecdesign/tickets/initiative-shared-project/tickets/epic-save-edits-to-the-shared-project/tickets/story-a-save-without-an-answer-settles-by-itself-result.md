@@ -1,7 +1,7 @@
 ---
 title: "A save without an answer settles by itself"
 ticket: 4
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -130,6 +130,17 @@ A second fresh agent's review of the fixes. All its findings are fixed; each new
 | T2, low: two of the runs' counts were met too seldom | Removed, with their counters; directed tests cover both | `settles` "the request not made when it was read", "edited in the moment before the page shows it" |
 
 After these fixes: type check and build pass; `npm test` 1,722 pass; the five server files above 208 pass; 2,500 runs of each random kind pass. In Chromium `save-settles`, `unsaved-list`, `project-changes` and `view-only`: 56 pass. In the phone project `save-settles`: 17 pass.
+
+### Third
+
+A third review, of the second review's fixes. Its finding is fixed; the new test was seen to fail on the code before, and each half of the fix has a test that fails without it. `settles` as above.
+
+| Finding | What was done | Proof |
+| --- | --- | --- |
+| A new wall's edit that was saved was called "not saved: someone else changed this": the addition with the last value was made with its reply lost, someone else changed another value, and the reading came after the repeat was too old | An addition refused because its identifier is used is no longer kept among those left open. Where what is on the page is what one of them holds, the line is "may have been saved, and was changed since" | `settles` "an addition sent anew with the value typed last is made" |
+| Test: the random runs did not check "not saved" of what is saved where someone else was at work | They record an addition that stored what was typed last, and refuse "someone else changed this" of it. With nobody else at work, a wall added late is compared at the end like any other, unless the page had deleted it by then (the accepted limit) | `settles`, the random runs; 2,500 seeds of each kind pass, and seed 1180 fails on the code before |
+
+After these fixes: type check passes; `npm test` 1,722 pass; `project-save-settles`, `project-save-queue` and `project-changes-client` 169 pass; 2,500 runs of each random kind pass.
 
 ## Not verified, and leftover notes
 
