@@ -113,7 +113,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 | 7 | A wrong content type, an oversized body and bad JSON all answer one `invalid_input` with no field | | B6d | spec L138 | Triager | None | Not tracked | medium |
 | 8 | A repeated query parameter keeps only its last value | | B6e | spec L139 | Triager | None | Not tracked | medium |
 | 9 | A chunked body is buffered before the size check | Only the byte count was patched. | E6 | spec L135 | Triager | None | Not tracked | medium |
-| 10 | Self-hosted pages and assets carry no security headers | Left to the first story that serves account pages. Whether a later story added them was not checked. | B10b | spec L144 | Triager | "First story serving account pages" | Not tracked | low |
+| 10 | **Closed 2026-12-25.** Self-hosted pages and assets carry no security headers | Fixed by SCRUM-286, on both hosts: `serveAsset` (`site-studio/server/assets.ts`, `PAGE_PROTECTION`) puts `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` on every page and asset. Tested by `server-tests/page-headers.test.ts`, `browser-tests/page-headers.spec.mjs` and the self-hosted smoke test, which also checks one built file of each kind for its content type. Nothing legitimate frames the app: the one frame in it, Google Maps' (`src/MapCanvas.jsx`), has no address. Not part of it: a full content security policy, which needs a study of map tiles, Google Maps, PDF.js and inline styles first, and `Referrer-Policy` on pages other than the link pages. | B10b | spec L144 | Triager | "First story serving account pages" | Not tracked | low |
 | 11 | Smoke-test leftovers | There is a rare port race (E16, L148). The clean-up after a failed check was read, never run (L115). | E16 | spec L148, L115 | Triager | None | Not tracked | low |
 | 12 | Object-call retries have no wait; CI runs on both push and pull request | B13a is partly overtaken by the CI speed-up. | B12c, B13a | spec L158–159 | Triager | None | Not tracked (see DW 721) | low |
 | 13 | `config.capnp` mixes default path bases, `data/do` is not ignored, and preview URLs are on by default | | B11a | spec L156, L119 | Triager | None | Not tracked | low |
@@ -778,7 +778,7 @@ These name no story, no ruler and no owner. Confidence that each is still a curr
 **Not checked against later stories:**
 - Story 1.4 row 10.
 - Story 1.5 rows 36 and 37.
-- Story 1.1 row 10 (security headers).
+- Story 1.1 row 10 (security headers): checked and closed on 2026-12-25.
 - Story 1.10 row 26 against its whole-story review. That review exists (`S10\decisions.md`, "Whole-story review, round 1 (2026-12-04)"), and rows 22 and 25 were updated from it; row 26 was not re-checked (noted 2026-12-04, pull request 21, review round 1).
 
 **Who ruled.** "Triager" rows are build-review rejections that the record leaves unattributed. Treat their ruler as unknown, not as Kevin.
