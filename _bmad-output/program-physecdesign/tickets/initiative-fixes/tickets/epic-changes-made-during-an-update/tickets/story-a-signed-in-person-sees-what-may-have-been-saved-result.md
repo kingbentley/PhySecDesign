@@ -1,7 +1,7 @@
 ---
 title: "A signed-in person sees what may have been saved"
 ticket: 3
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
