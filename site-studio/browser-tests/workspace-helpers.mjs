@@ -30,8 +30,18 @@ export async function clearMap(page) {
   const message = page.getByRole("button", { name: "Dismiss map message" });
   if (await message.count()) await press(message);
 }
-/** The place nearest `fx`, `fy` (parts of the map's width and height) where nothing lies over the map. */
+/**
+ * Waits until the map has stopped moving. After a search, "Locate" or "Fit plan" it slides or zooms for a quarter of a
+ * second, longer on a busy computer: a place free of devices then has one under it a moment later. Leaflet marks its
+ * pane for as long as it moves, a zoom from the next frame on.
+ */
+export async function mapStill(page) {
+  await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(resolve); }));
+  await expect(page.locator(".leaflet-map-pane:is(.leaflet-pan-anim, .leaflet-zoom-anim)"), "the map stands still").toHaveCount(0);
+}
+/** The place nearest `fx`, `fy` (parts of the map's width and height) where nothing lies over the map, once it stands still. */
 export async function freePlace(page, fx, fy) {
+  await mapStill(page);
   const place = await map(page).evaluate((element, [x, y]) => {
     const box = element.getBoundingClientRect();
     const free = [];
