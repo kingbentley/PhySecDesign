@@ -521,6 +521,8 @@ export const SECURITY_MESSAGES = {
       : 'Their authenticator app and recovery codes stop working. They sign in with their password alone and are offered set-up again. Their sessions stay signed in.',
     confirm: 'Reset two-step verification',
   }),
+  // Added to the key's refusal of a reset (SCRUM-321): the way on, which needs no key.
+  removeRequirementFirst: 'To reset it now, first remove the requirement: here, or in Settings if it is required for everyone.',
   confirmRequire: (name) => ({
     question: `Require two-step verification for ${name}?`,
     detail: 'If they have not set it up, they must do so before anything else, from their next request.',
@@ -551,6 +553,9 @@ export function securityOutcome(change, status, body, schema) {
     return { kind: 'gone', message: `${NOT_SAVED}${REFUSALS[code].message}` };
   }
   const outcome = changeOutcome(status, body, schema);
+  if (outcome.message && change === 'twoStepReset' && (code === 'deployment_key_missing' || code === 'deployment_key_mismatch')) {
+    return { ...outcome, message: `${outcome.message} ${SECURITY_MESSAGES.removeRequirementFirst}` };
+  }
   if (outcome.kind === 'noAnswer' && change === 'resetLink') return { kind: 'noAnswer', message: SECURITY_MESSAGES.mayBeIssued, notShown: true };
   if (outcome.kind === 'changed') {
     if (change === 'resetLink') {

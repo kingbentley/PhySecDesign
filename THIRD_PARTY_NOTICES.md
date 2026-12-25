@@ -8,7 +8,6 @@ Versions are recorded in `site-studio/package-lock.json`. The licenses below are
 
 ### In the built application
 
-
 | Package | Declared license | Upstream |
 | --- | --- | --- |
 | `react`, `react-dom` | MIT | https://github.com/facebook/react |

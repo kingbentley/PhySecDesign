@@ -23,6 +23,9 @@ import './twoStepRequired.css';
 
 const HEADING = 'Set up two-step verification';
 const LEAD = 'An administrator requires two-step verification for your account. Set it up to continue. Anything you were doing stays on this page.';
+// While set-up is not available (SCRUM-321), and while the server has not said whether it is.
+const LEAD_UNAVAILABLE = 'An administrator requires two-step verification for your account, but it cannot be set up now. Anything you were doing stays on this page.';
+const LEAD_UNKNOWN = 'An administrator requires two-step verification for your account. Anything you were doing stays on this page.';
 
 /** What the dialog says instead of the steps, by the state read's `availability` (SCRUM-321): My account's lines. */
 const UNAVAILABLE = { no_key: TWO_STEP_MESSAGES.noKey, key_mismatch: TWO_STEP_MESSAGES.mismatch };
@@ -136,6 +139,9 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
   // object each time it is said, so that it takes focus again), or null: the steps are shown.
   const [unavailable, setUnavailable] = useState(null);
   const [looking, setLooking] = useState(false);
+  // Raised by each request of the set-up and each look again: the first state read, if it answers after one, is too
+  // old to take the steps away (the request's own answer says whether set-up is available).
+  const asked = useRef(0);
   // Whether the set-up holds its recovery codes, or may: they are never replaced by a late answer.
   const holding = useRef(false);
   const onCheckNow = useRef(onCheck);
@@ -150,7 +156,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
       else {
         noteTwoStepSettled(since);
         const line = UNAVAILABLE[result.state.availability];
-        if (line && !holding.current) setUnavailable({ message: line, at: since });
+        if (line && asked.current === 0 && !holding.current) setUnavailable({ message: line, at: since });
       }
     }, () => {});
   }, []);
@@ -159,19 +165,26 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
   async function lookAgain() {
     if (looking) return;
     setLooking(true);
+    asked.current += 1;
     const since = performance.now();
     // The session read closes the dialog when set-up is no longer required.
     const [result] = await Promise.all([readTwoStepState(), Promise.resolve(onCheck()).catch(() => null)]);
     if (!live.current) return;
     setLooking(false);
-    if (result.kind === 'state' && !result.state.enabled) {
+    if (result.kind === 'state' && result.state.enabled) {
+      // On already: the session is read once more, as the read above may have been overtaken by a newer one.
+      setUnavailable({ message: REFUSALS.two_step_already_on.message, at: since });
+      onCheck();
+      return;
+    }
+    if (result.kind === 'state') {
       noteTwoStepSettled(since);
       const line = UNAVAILABLE[result.state.availability];
       setUnavailable(line ? { message: line, at: since } : null);
       if (!line) setAttempt((count) => count + 1);
       return;
     }
-    // Not known, or on while the session read could not say so: neither line above holds.
+    // Not known: neither line of the key is said.
     setUnavailable({ message: SIGN_IN_MESSAGES.network, at: since });
   }
 
@@ -231,22 +244,25 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
     if (live.current) setSignOutError(SIGN_OUT_NOT_CONFIRMED);
   }
 
+  const known = unavailable !== null && Object.values(UNAVAILABLE).includes(unavailable.message);
+  const lead = unavailable === null ? LEAD : known ? LEAD_UNAVAILABLE : LEAD_UNKNOWN;
+
   return (
     <AccountModal testId="two-step-required" labelledBy={headingId} headingRef={heading} closingDone={closingDone} closesOthers>
       <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{HEADING}</h2>
-      <p className="two-step-modal-lead">{LEAD}</p>
+      <p className="two-step-modal-lead">{lead}</p>
       <div className="two-step-modal-steps">
         {unavailable ? (
           <>
             <Alert alert={unavailable}/>
             <div className="two-step-row">
-              <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={lookAgain} aria-disabled={looking ? true : undefined}>Try again</button>
+              <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={lookAgain} aria-disabled={looking ? true : undefined}>{looking ? 'Checking…' : 'Try again'}</button>
             </div>
           </>
         ) : <TwoStepSetup
           key={attempt} email={email} headingLevel={3} doneLabel="I have saved my codes"
           onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={hold} onMayBeOn={onMayBeOn}
-          runConfirm={runSetupConfirm}
+          runConfirm={runSetupConfirm} onBusy={() => { asked.current += 1; }}
         />}
       </div>
       <div className="two-step-modal-signout">

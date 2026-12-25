@@ -70,7 +70,7 @@
   summary: Self-hosted, a client can send its own `CF-Connecting-IP` header, and rotating it gives a fresh per-address wrong-code count for each value.
   evidence: Real if the bundled web server passes the header through. On Cloudflare the header is set by Cloudflare. The installation-wide cap of 100 per hour still holds, and self-hosted set-up is refused until story 2.21 issues a code. Stories 2.21/2.22 must make the web server set or strip the header (or add the configured-proxy rule).
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 34): deferred again to stories 2.21 and 2.22, owner unchanged. Story 1.6 adds a second place the address is shown: My account's session list (in canonical form). Until 2.21 and 2.22 make the web server set or strip the header, a self-hosted client can choose the address its session lists; the limit is recorded in story 1.6's D-4.
-  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): overtaken by story 1.19 (D-11): self-hosted the header is never read, and the address is the connection's own, or a listed proxy's word (`clientAddress` in `site-studio/server/api/clientAddress.ts`; `server-tests/client-address.test.ts`; `npm run smoke:selfhost-address`). Status: closed (2026-12-25).
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): overtaken by story 1.19 (D-11): self-hosted, the address is the connection's own, or a listed proxy's word, and the header is not read; only a configuration whose `TRUSTED_PROXIES` line was deleted still believes it, and logs `trusted_proxies_missing` (`clientAddress` in `site-studio/server/api/clientAddress.ts`; `server-tests/client-address.test.ts`; `npm run smoke:selfhost-address`). Status: closed (2026-12-25).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: The deploy command's own wiring (Wrangler's output file, `wrangler secret put SETUP_CODE --name <worker>` with the code on standard input, the `--url` option) runs in no automated test.
@@ -571,6 +571,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.11 (administration: reset links); its spec writer decides whether `changePassword` compares the ticket's `hash_identity` (refused `account_password_wrong`, as `checkedAccount` does) once a second writer of hashes exists.
   Status: open, deferred.
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R3; D-23): taken by story 1.11 spec 2: `changePassword` compares the ticket's `hash_identity` and refuses `account_password_wrong` on a difference; a reset link's use also ends every session and ticket in its step. Owner: story 1.11.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): built by story 1.11 spec 2: `changePassword` in `server/installation/accountStore.ts` compares them (`server-tests/account-store.test.ts` "Ticket identity"). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.6 spec 5 review (2026-11-27)
 
@@ -817,6 +818,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.15.
   Status: open, deferred.
   update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I1): taken by spec 4, D-7 ruled (a) by Kevin, 2026-12-10: `projectCreate` becomes person only; the gate refuses a standard account `administrator_only` while Settings does not allow standard users to create projects, and the projects list's `canCreate` follows the same rule; D-8 ruled (a) by Kevin: a standard creator becomes the project's Editor through `addCreator`, and member routes stay administrator only.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): built by story 1.15 spec 4: `projectCreate` is person only and `mayCreateProject` in `server/installation/gate.ts` follows the setting (`server-tests/project-creation-setting.test.ts`). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.8 spec 2 (2026-12-01)
 

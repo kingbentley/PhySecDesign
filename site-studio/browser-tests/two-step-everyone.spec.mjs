@@ -627,6 +627,8 @@ for (const [availability, code] of [["no_key", "deployment_key_missing"], ["key_
     const again = dialog.getByRole("button", { name: "Try again" });
     await expect(line).toHaveText(REFUSALS[code].message);
     await expect(line).toBeFocused();
+    await expect(dialog.getByText("but it cannot be set up now.")).toBeVisible();
+    await expect(dialog.getByText("Set it up to continue."), "not asked for what cannot be done").toHaveCount(0);
     await expect(page.getByRole("heading", { name: OFFER })).toHaveCount(0);
     await expect(dialog.getByLabel("Password", { exact: true }), "no steps the server would refuse").toHaveCount(0);
     await expect(dialog.getByRole("button")).toHaveText(["Try again", "Sign out"]);
@@ -641,15 +643,23 @@ for (const [availability, code] of [["no_key", "deployment_key_missing"], ["key_
     await page.setViewportSize(size);
     await page.screenshot({ path: testInfo.outputPath("unavailable.png") });
 
-    // Still so: said again, and taking focus again.
-    await again.click();
+    // Still so: said again, and taking focus again. Pressed from the keyboard, so the button has focus in either browser.
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    answer = async (route) => { await held; await route.fulfill(state(availability)); };
+    await again.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("button", { name: "Checking…" })).toBeFocused();
+    release();
     await expect(line).toBeFocused();
     await expect(line).toHaveText(REFUSALS[code].message);
+    await expect(again).toBeVisible();
     // No answer: the page does not know whether it is still so, and does not say it.
     answer = (route) => route.abort("connectionreset");
     await again.click();
     await expect(line).toHaveText("The server could not be reached. Check the connection and try again.");
     await expect(line).toBeFocused();
+    await expect(dialog.getByText("cannot be set up"), "nor in the words above it").toHaveCount(0);
     // The key is back: the steps, from the first, with its field ready.
     answer = (route) => route.fulfill(state("available"));
     await again.click();
@@ -660,6 +670,37 @@ for (const [availability, code] of [["no_key", "deployment_key_missing"], ["key_
     await expect(signInHeading(page)).toBeVisible();
   });
 }
+
+test("A late first state read (SCRUM-321): one answered before the steps were used, and coming after, does not take them away", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await setRequired(origin, true);
+  const email = emailFor("latestate", testInfo);
+  const link = await invite(origin, { email, name: nameFor("latestate", testInfo), role: "standard" });
+  // The invitation page's own read, lost; then the dialog's, held until a step has been refused.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let reads = 0;
+  await page.route((url) => url.pathname === STATE_PATH, async (route) => {
+    reads += 1;
+    if (reads === 1) return route.abort();
+    await held;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: false, recoveryCodesRemaining: 0, availability: "no_key", email, required: true }) });
+  });
+  await acceptOnPage(page, origin, link);
+  const dialog = setupDialog(page);
+  const password = dialog.getByLabel("Password", { exact: true });
+  await password.fill("not this person's password");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(REFUSALS.two_step_password_wrong.message);
+  expect(reads).toBe(2);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === STATE_PATH);
+  release();
+  await (await answered).finished();
+  // The answer has reached the page once a later request of the page's has been answered too.
+  await page.evaluate(() => fetch("/api/v1/status").then((reply) => reply.text()));
+  await expect(password).toBeVisible();
+  await expect(dialog.getByText("cannot be set up")).toHaveCount(0);
+});
 
 test("Key found missing by a step (SCRUM-321): when the state read was lost, the start's refusal takes the steps' place; Try again closes the dialog once the requirement is gone", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
