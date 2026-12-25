@@ -58,6 +58,9 @@ async function clearMap(page) {
 }
 /** The place nearest `fx`, `fy` (parts of the map's width and height) where nothing lies over the map. */
 async function freePlace(page, fx, fy) {
+  // The app slides or zooms the map to what was found or chosen. A place picked before that ends can have a device's
+  // marker over it by the time it is pressed, and the press then chooses the device. Leaflet marks the map meanwhile.
+  await expect(page.locator(".leaflet-pan-anim, .leaflet-zoom-anim"), "the map has come to rest").toHaveCount(0);
   const place = await map(page).evaluate((element, [x, y]) => {
     const box = element.getBoundingClientRect();
     const free = [];
