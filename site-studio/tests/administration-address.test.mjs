@@ -125,8 +125,7 @@ describe("the Projects addresses (story 1.12, D-1)", () => {
   });
 
   test("the identifier pattern is shared/fields.ts's PROJECT_ID_PATTERN, copied (this module has no imports)", () => {
-    // shared/fields.ts cannot be loaded under `node --test` (its imports have no extensions), so its
-    // declaration is read as text.
+    // The declaration is read as text, so that this test needs no build.
     const source = readFileSync(new URL("../shared/fields.ts", import.meta.url), "utf8");
     const declared = /^export const PROJECT_ID_PATTERN = \/(.+)\/([a-z]*);$/m.exec(source);
     assert.ok(declared, "shared/fields.ts declares PROJECT_ID_PATTERN as a regular expression literal");

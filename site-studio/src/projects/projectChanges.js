@@ -95,7 +95,9 @@ export function changeOutcome(reply, item) {
   if (code === 'project_not_found') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access };
   if (code === 'account_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.otherAccount };
   if (code === 'item_name_taken') return { kind: 'refused', code, settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
-  return { kind: 'refused', code, settled, expired, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  // The server's own words name which limit was met.
+  const reason = code === 'item_limit' && typeof reply.body.error.message === 'string' ? reply.body.error.message : known;
+  return { kind: 'refused', code, settled, expired, reason, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -284,6 +286,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 /**
  * The queue that saves the project's other items (../sync/saveQueue.js), for the project `contents` and the account the
  * page shows. `onSignedOut` and `onRole` are told what `createItemSaver`'s are when a refusal stops the queue.
+ * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
+ * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, once, until something is saved again.
  */
 export function createItemQueue({ contents, accountId, onSignedOut, onRole, mayEdit, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
   async function serverTime() {
@@ -293,16 +297,26 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, mayE
     }
     return clock.now() ?? clock.guess();
   }
-  return createSaveQueue({
+  let wentOn = false;
+  const queue = createSaveQueue({
     items: contents.items,
     mayEdit,
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
-    send: async (request, { item }) => changeOutcome(await ask(request), item),
-    onStopped({ signedOut, notEditor, reason }) {
-      if (signedOut) onSignedOut?.(reason);
+    send: async (request, { item }) => {
+      const outcome = changeOutcome(await ask(request), item);
+      if (outcome.kind === 'saved') wentOn = false;
+      return outcome;
+    },
+    async onStopped({ signedOut, notEditor, reason }) {
       if (notEditor) onRole?.(null);
+      if (!signedOut) return;
+      const line = await onSignedOut?.(reason);
+      if (typeof line !== 'string' || line === reason || wentOn) return;
+      wentOn = true;
+      queue.resume();
     },
   });
+  return queue;
 }
 
 /** What the workspace is given to save a shared project (App.jsx's `saving`). */

@@ -9,9 +9,9 @@ import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-he
 import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
-// real accounts, projects and memberships on each browser project's second sign-in server. The server holds only
-// buildings and floors so far, so a Viewer's project has a design on it only when the person drew it as an Editor and
-// became a Viewer with the page open: that is how these tests come to one. Every password here is made up for the test.
+// real accounts, projects and memberships on each browser project's second sign-in server. Of a design the server holds
+// only walls and obstructions so far (story 2.2), so a Viewer's project has one of everything on it only when the person
+// drew it as an Editor and became a Viewer with the page open: that is how these tests come to one. Every password here is made up for the test.
 
 test.describe.configure({ timeout: 240_000 });
 test.use({ actionTimeout: 20_000 });

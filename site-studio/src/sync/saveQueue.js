@@ -26,6 +26,9 @@ function sameValue(a, b) {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
 
+/** What an item is known by: its kind too, as two kinds may be named by one floor's identifier. */
+const keyOf = ({ item, id }) => `${item} ${id}`;
+
 /** What the store holds of an item it answered, its values read as the page's own are, so that the two compare. */
 const heldOf = saved => ({ version: saved.version, values: ITEM_KINDS[saved.item].values(ITEM_KINDS[saved.item].shown(saved)) });
 
@@ -44,13 +47,13 @@ function changeOf({ item, id, floorId, wanted, held }) {
  */
 export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped }) {
   /**
-   * Each item by its identifier: `object` as the page last had it (null once it is gone, undefined before it was seen),
+   * Each item by its key: `object` as the page last had it (null once it is gone, undefined before it was seen),
    * `wanted`, its values there (null for a deletion), `held`, what the store holds as this page knows it (null for
    * nothing), `refused`, `{ values }` the store refused, and `stuck`, why nothing more of it is sent: 'changed' or
    * 'deleted' by someone else, or 'unanswered', with the `request` that got no answer.
    */
-  const entries = new Map(items.map(saved => [saved.id, { item: saved.item, id: saved.id, floorId: saved.floorId, object: undefined, wanted: null, held: heldOf(saved), stuck: null }]));
-  /** The items edited since they were last sent, the first edited first. */
+  const entries = new Map(items.map(saved => [keyOf(saved), { item: saved.item, id: saved.id, floorId: saved.floorId, object: undefined, wanted: null, held: heldOf(saved), stuck: null }]));
+  /** The keys of the items edited since they were last sent, the first edited first. */
   let waiting = new Set();
   let [isOpen, stopped, running] = [false, false, false];
 
@@ -58,18 +61,18 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
 
   /** The next item to send and its change. Items with nothing to send leave the queue; those that are stuck stay. */
   function next() {
-    for (const id of waiting) {
-      const entry = entries.get(id);
+    for (const key of waiting) {
+      const entry = entries.get(key);
       if (entry.stuck) continue;
       const change = entry.refused && sameValue(entry.refused.values, entry.wanted) ? null : changeOf(entry);
       if (change) return { entry, change };
-      waiting.delete(id);
+      waiting.delete(key);
     }
     return null;
   }
 
   function settle(entry, change, sent, request, outcome) {
-    const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(({ id }) => id === change.id));
+    const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(item => keyOf(item) === keyOf(change)));
     if (saved) {
       entry.held = change.action === 'delete' ? null : heldOf(saved);
       entry.refused = undefined;
@@ -85,7 +88,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       entry.refused = { values: sent };
     } else {
       stopped = true;
-      waiting = new Set([entry.id, ...waiting]);
+      waiting = new Set([keyOf(entry), ...waiting]);
       if (isOpen) onStopped?.(outcome);
     }
   }
@@ -98,9 +101,10 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         const { entry, change } = found;
         const request = await requestFor(change);
         if (!maySend()) break;
-        // Edits made while the request was being prepared are not in it, so the item goes on waiting for those.
-        const sent = change.action === 'delete' ? null : change.action === 'add' ? change.values : { ...entry.held.values, ...change.values };
-        if (sameValue(sent, entry.wanted)) waiting.delete(entry.id);
+        // Edited while the request was being prepared: another change, or none, is to be sent.
+        if (!sameValue(changeOf(entry), change)) continue;
+        const { wanted: sent } = entry;
+        waiting.delete(keyOf(entry));
         settle(entry, change, sent, request, await send(request, change));
       }
     } finally {
@@ -117,17 +121,18 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         const opened = entry.object === undefined && entry.held !== null;
         Object.assign(entry, { object, wanted: values });
         if (opened) return;
-        waiting.add(entry.id);
+        waiting.add(keyOf(entry));
         stopped = false;
       };
       for (const { item, id, floorId, object } of itemsIn(project)) {
-        here.add(id);
-        if (!entries.has(id)) entries.set(id, { item, id, floorId, object: undefined, wanted: null, held: null, stuck: null });
-        const entry = entries.get(id);
+        const key = keyOf({ item, id });
+        here.add(key);
+        if (!entries.has(key)) entries.set(key, { item, id, floorId, object: undefined, wanted: null, held: null, stuck: null });
+        const entry = entries.get(key);
         if (entry.object !== object) want(entry, object, ITEM_KINDS[item].values(object));
       }
       // Only what the page has shown can have been deleted on it.
-      for (const entry of entries.values()) if (entry.object && !here.has(entry.id)) want(entry, null, null);
+      for (const [key, entry] of entries) if (entry.object && !here.has(key)) want(entry, null, null);
       return run();
     },
     /** Goes on after a refusal that stopped it. */

@@ -153,9 +153,9 @@ test("A drag: a corner moved through ten places sends nothing while it is held, 
     await page.waitForTimeout(40);
   }
   await page.waitForTimeout(400);
+  expect(changes.sent, "nothing while it is held").toHaveLength(1);
   const [atX, atY] = await centreOf(handle(page, 2));
   expect(atX, "the corner follows the pointer").toBeLessThan(x - 20);
-  expect(changes.sent, "nothing while it is held").toHaveLength(1);
   await page.mouse.up();
   await expect.poll(() => changes.sent.length).toBe(2);
   const [{ values, ...named }] = changes.sent[1].changes;

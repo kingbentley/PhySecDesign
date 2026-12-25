@@ -1,6 +1,7 @@
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from "../shared/itemLimits";
+import { itemChange } from "../shared/projectItems";
 import { REFUSALS } from "../shared/refusal";
 import type { SavedItem } from "../shared/savedItems";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
@@ -207,6 +208,11 @@ describe("values (E01-REQ-11)", { timeout: 120_000 }, () => {
     ];
     for (const [what, asked, field] of others) expect(await refusal(change(editor, p.id, [asked])), what).toMatchObject({ code: "invalid_input", field });
     expect(await store(p.id)).toBe(before);
+  });
+
+  it("too many points end the check: an outline of 101 is not looked through for crossings, whose cost grows with their square", () => {
+    const inOneLine = itemChange.safeParse(addWall(uuid(), { type: "obstacle", points: line(POINTS_MAX + 1) }));
+    expect(inOneLine.error!.issues.map(({ code, path }) => [code, path.join(".")])).toEqual([["too_big", "values.points"]]);
   });
 
   it("what is allowed is kept exactly as sent: the limits, a wall that crosses itself, and a name with spaces around it, unseen characters or none", async () => {

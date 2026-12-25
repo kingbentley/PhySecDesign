@@ -210,11 +210,11 @@ A minute is always the last 60 seconds. A request over one of the limits by the 
 | `project_not_found` | 404 | The project does not exist, the token does not reach it, or its owner is not a member of it. |
 | `access_changed` | 403 | The token's owner is only a Viewer in this project. |
 | `operation_reused` | 409 | This `operationId` was already used for a different request. |
-| `item_changed` | 409 | The building or floor was changed after the version the request named. `error.current` lists each such item as it is now. |
+| `item_changed` | 409 | The item was changed after the version the request named. `error.current` lists each such item as it is now. |
 | `item_name_taken` | 409 | Another building of the project, or another floor of the building, already uses this name. |
-| `item_not_found` | 404 | The project has no such building or floor. |
-| `item_exists` | 409 | The project already uses the identifier given to a new item. |
-| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors. |
+| `item_not_found` | 404 | The project has no such item. |
+| `item_exists` | 409 | The project already uses the identifier given to a new item, or a deleted item had it. |
+| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors, or a floor more than 100 walls and obstructions. `error.message` names the limit. |
 | `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
 
 ## The deployment key on Cloudflare
