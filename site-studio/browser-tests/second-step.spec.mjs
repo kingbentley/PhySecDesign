@@ -12,6 +12,7 @@ import {
   wrongCode,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The sign-in page's second step (story 1.5, spec 8; CAP-2's recovery-code sign-in, CAP-3, CAP-4,
 // CAP-13, CAP-14; D-3, D-13) against the real built Worker, which has a per-run test deployment key
@@ -154,6 +155,33 @@ test("Password, two-step on, Code, Phone attributes, axe (code mode): the right 
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toHaveLength(1);
   expect(await cookiesNamed(context, PENDING_COOKIE)).toEqual([]);
+});
+
+test("Second step that may have been completed: back to the email and password with the line asking to sign in again, nothing about the code, and no session (story 12.1, E01-REQ-10)", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await accountThroughApi(playwright, server.origin, { email: emailFor("maybe", testInfo), name: "Mae Maybe", password: PASSWORD });
+  const sent = await answerInTurn(page, SECOND_STEP_PATH, [refusalFor("may_have_been_saved")]);
+  await openSecondStep(page, server.origin, account);
+  const line = "The server was updating. Sign in again.";
+  await watchFocusOnAppear(page, "alert", line);
+  await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(line);
+  expect(await focusedOnAppear(page, line), "the alert has focus as its message appears").toBe(true);
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(secondHeading(page)).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveValue(account.email);
+  await expect(passwordField(page)).toHaveValue("");
+  for (const wrong of [CODE_WRONG, RECOVERY_WRONG, EXPIRED]) await expect(page.getByText(wrong)).toHaveCount(0);
+  await expectNoneSentByItself(page, sent, 1);
+  expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
+  await expectAccessible(page);
+  // Signing in again, as asked: the password, then a code, opens the app.
+  await passwordStep(page, account);
+  await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+  expect(await submitAndWait(page, "Verify and sign in")).toBe(200);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  expect(sent.count()).toBe(2);
 });
 
 test("Wrong code, Wrong codes to the wait, axe (a refusal shown): a wrong code stays with the field kept, a mode switch clears the alert, and the fourth wrong code returns to the password form with the wait", async ({ page, playwright }, testInfo) => {

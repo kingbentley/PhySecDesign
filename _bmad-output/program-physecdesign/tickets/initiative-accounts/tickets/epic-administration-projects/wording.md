@@ -79,8 +79,8 @@ No new code. Reused, text unchanged:
 | Status after removing | ‹name› was removed from this project. Their earlier entries stay. | D-12; criterion 4 |
 | Stale refusal (`member_exists`, `membership_changed`, `account_deactivated`, `account_not_found`) | Not saved: ‹the refusal's message› — button: Read again | D-12 |
 | Role removed | Not saved: access changed. (story 1.10's, reused) | D-12 |
-| No answer | Not saved: there was no answer from the server. The members were read again: check them before trying once more. | D-12 |
-| No answer, and the read after it did not answer | Not saved: there was no answer from the server. Read the members again before trying once more. — button: Read again | D-12 |
+| No answer | Not known whether this was saved: there was no answer from the server. The members were read again: check them before trying once more. | D-12; "Not saved:" until 2026-12-24 (story 12.1, story 3) |
+| No answer, and the read after it did not answer | Not known whether this was saved: there was no answer from the server. Read the members again before trying once more. — button: Read again | D-12; "Not saved:" until 2026-12-24 (story 12.1, story 3) |
 | Other refusals | Not saved: ‹the refusal's message› | D-12 |
 
 ## A user's detail (spec 4)

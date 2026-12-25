@@ -64,8 +64,8 @@ Exact text for everything new the person sees, and every refusal this story adds
 | Last administrator's disabled controls | This is the only active administrator. Make another person an administrator first. | D-19 |
 | Refused, role removed | Not saved: access changed. | D-17; criterion 12 |
 | Refused, other reasons | Not saved: ‹the refusal's message›; after `user_changed` also a button: Read again | D-18 |
-| No answer | Not saved: there was no answer from the server. Read this person again before trying once more. | D-18 |
-| A change pressed while the person is still unread after no answer: the person is read first, nothing is sent, and the step (if any) stays open; shown in the section of the change pressed, or under Account when a Sign out everywhere step closes because the person read is deactivated | Not saved: this person was read again first. Check what is shown, then try once more. | D-18 (Claude's ruling, accepted on Kevin's instruction, 2026-12-04; whole-story review, finding 1) |
+| No answer | Not known whether this was saved: there was no answer from the server. Read this person again before trying once more. | D-18; "Not saved:" until 2026-12-24 (story 12.1, story 3) |
+| A change pressed while the person is still unread after no answer: the person is read first, nothing is sent, and the step (if any) stays open; shown in the section of the change pressed, or under Account when a Sign out everywhere step closes because the person read is deactivated | Not sent: this person was read again first. Check what is shown, then try once more. | D-18 (Claude's ruling, accepted on Kevin's instruction, 2026-12-04; whole-story review, finding 1); "Not saved:" until 2026-12-24 (story 12.1, story 3) |
 | Browser tab title (Administration, every address under it) | Administration · Site Survey Design | D-1 (Claude's ruling, accepted on Kevin's instruction, 2026-12-04; whole-story review, finding 4; the pattern of the other pages' titles) |
 | Failed or updating | Not saved: ‹the refusal's message› (`internal_error`'s or `updating`'s) | D-18 |
 

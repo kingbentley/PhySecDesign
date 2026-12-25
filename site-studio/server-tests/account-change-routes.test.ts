@@ -757,20 +757,29 @@ describe("a bare reset on the account-changing routes (review round 1; SPEC.md, 
 
   for (const [operation, send] of [
     ["changeName", (account: Account) => changeName(account, { accountId: account.accountId, name: "Dana Renamed" })],
-    ["accountCheck", (account: Account) => changePassword(account)],
     ["changePassword", (account: Account) => changePassword(account)],
     ["endOtherSessions", (account: Account) => signOutOthers(account)],
   ] as const) {
-    it(`on ${operation} is not retried: one call, and the error reaches the client`, async () => {
+    it(`on ${operation} is not retried: one call, and the reply says it may have been saved`, async () => {
       const account = await signedInAccount(`reset-${operation}`, resetOnce(operation));
       account.installed.calls.clear();
       const response = await logged([], () => send(account));
       expect(response.status).toBe(500);
-      expect((await refusalOf(response, [PASSWORD, NEW_PASSWORD])).code).toBe("internal_error");
+      expect((await refusalOf(response, [PASSWORD, NEW_PASSWORD])).code).toBe("may_have_been_saved");
       expect(response.headers.getSetCookie()).toEqual([]);
       expect(account.installed.calls.get(operation)).toBe(1);
     });
   }
+
+  it("on accountCheck is not retried: one call, answered updating, and the password is not changed", async () => {
+    const account = await signedInAccount("reset-accountCheck", resetOnce("accountCheck"));
+    account.installed.calls.clear();
+    const response = await logged([], () => changePassword(account));
+    expect(response.status).toBe(503);
+    expect((await refusalOf(response, [PASSWORD, NEW_PASSWORD])).code).toBe("updating");
+    expect([account.installed.calls.get("accountCheck"), account.installed.calls.get("changePassword")]).toEqual([1, undefined]);
+    expect(await signInStatus(account.installed, PASSWORD)).toBe(200);
+  });
 });
 
 describe('"Sign out everywhere else" with no other session (review round 1)', { timeout: 60_000 }, () => {

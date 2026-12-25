@@ -5,6 +5,7 @@ import { accountThroughApi, emailFor, focusedOnAppear, watchFocusOnAppear, watch
 import { useOwnAddress } from "./test-addresses.mjs";
 import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The sign-in page (S-26), the account menu and sign-out (story 1.3, CAP-1, CAP-4, CAP-5, CAP-14)
 // against the real built Worker. Each project has its own pair of servers: the first holds the
@@ -277,19 +278,57 @@ test("signing out shows the sign-in page, removes the session cookie and keeps t
   expect(await cookiesNamed(context, MARKER_COOKIE)).toHaveLength(1);
 });
 
-test("when the server does not confirm sign-out the page stays signed in and says so", async ({ page }, testInfo) => {
+test("when the server does not confirm sign-out the page says that the person may still be signed in, and Sign out stays (E-6; story 12.1, E01-REQ-21)", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await signIn(page, server.origin);
-  await page.route("**/api/v1/session/sign-out", (route) => route.fulfill({ status: 500, body: "" }));
+  const answers = [refusalFor("may_have_been_saved"), refusalFor("updating"), NO_ANSWER, { status: 500, body: "" }];
+  const sent = await answerInTurn(page, "/api/v1/session/sign-out", answers);
   await openAccountMenu(page);
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("group", { name: "Account" }).getByRole("alert")).toHaveText("You are still signed in. Try again.");
-  await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
-  await expect(signInHeading(page)).toHaveCount(0);
+  const menu = page.getByRole("group", { name: "Account" });
+  for (let asked = 1; asked <= answers.length; asked += 1) {
+    await menu.getByRole("button", { name: "Sign out" }).click();
+    await expect.poll(sent.count).toBe(asked);
+    await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+    await expect(menu.getByRole("button", { name: "Sign out", exact: true })).not.toHaveAttribute("aria-disabled", /.*/);
+    await expectNoneSentByItself(page, sent, asked);
+    await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
+    await expect(signInHeading(page)).toHaveCount(0);
+  }
+  await expectAccessible(page, ".account-panel");
   // The message described that attempt only: reopening the menu does not show it again.
   await page.keyboard.press("Escape");
   await openAccountMenu(page);
-  await expect(page.getByRole("group", { name: "Account" }).getByRole("alert")).toHaveCount(0);
+  await expect(menu.getByRole("alert")).toHaveCount(0);
+  // Asked again and confirmed: signed out.
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await expect(signInHeading(page)).toBeVisible();
+});
+
+test("a sign-in that may have been completed asks to sign in again, with nothing about the email or password, and holds no session (story 12.1, E01-REQ-10)", async ({ page, context }, testInfo) => {
+  const [server] = servers(testInfo);
+  const sent = await answerInTurn(page, "/api/v1/session/sign-in", [refusalFor("may_have_been_saved")]);
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  const line = "The server was updating. Sign in again.";
+  await watchFocusOnAppear(page, "alert", line);
+  await fillSignIn(page, ADMIN.email, ADMIN.password);
+  await expect(page.getByRole("alert")).toHaveText(line);
+  await expect(page.getByRole("alert")).toBeFocused();
+  expect(await focusedOnAppear(page, line), "the alert has focus as its message appears").toBe(true);
+  await expect(page.getByText(ONE_MESSAGE)).toHaveCount(0);
+  await expect(page.locator('.signin-form [aria-invalid="true"]')).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveValue(ADMIN.email);
+  await expect(page.getByLabel("Password")).toHaveValue("");
+  await expectNoneSentByItself(page, sent, 1);
+  await expect(signInHeading(page)).toBeVisible();
+  expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  // Signing in again, as asked, opens the app.
+  await page.getByLabel("Password").fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
+  expect(sent.count()).toBe(2);
 });
 
 test("a session ended elsewhere shows the sign-in page, not the prototype, and its cookie is cleared", async ({ page, context, playwright }, testInfo) => {
@@ -729,7 +768,36 @@ test("The one reply: after the request the same line shows for any email, withou
   await expectAccessible(page);
 });
 
-test("Failures: no answer, a 500, updating and a limit all read the one failure line with the form usable; email turned off meanwhile reads the without-email line", async ({ page }, testInfo) => {
+test("May have been received: the server's own reply for an address with an account and for one without, no answer and a 500 all read the one line, focused, with the form usable; one request each (story 12.1, E01-REQ-22)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await sessionSaysEmail(page, true);
+  const cases = [
+    [ADMIN.email, refusalFor("may_have_been_saved")],
+    [emailFor("noaccounthere", testInfo, "signin"), refusalFor("may_have_been_saved")],
+    [ADMIN.email, NO_ANSWER],
+    [ADMIN.email, refusalFor("internal_error")],
+  ];
+  const sent = await answerInTurn(page, FORGOT_PATH, cases.map(([, answer]) => answer));
+  await page.goto(`${server.origin}/`);
+  await forgotButton(page).click();
+  for (const [index, [email]] of cases.entries()) {
+    await page.getByLabel("Email").fill(email);
+    await sendButton(page).click();
+    await expect.poll(sent.count).toBe(index + 1);
+    await expect(page.getByRole("alert")).toHaveText("Your request may have been received. If no message arrives in a few minutes, try again.");
+    await expect(page.getByRole("alert")).toBeFocused();
+    await expect(page.getByText(FORGOT_FAILED)).toHaveCount(0);
+    await expect(lineOf(page)).toHaveCount(0);
+    await expect(sendButton(page)).toHaveText("Send reset link");
+    await expect(page.getByLabel("Email")).toHaveValue(email);
+    await expectNoneSentByItself(page, sent, index + 1);
+  }
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test("Failures: updating and a limit read the one failure line with the form usable; email turned off meanwhile reads the without-email line", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await useOwnAddress(page, testInfo);
   await sessionSaysEmail(page, true);
@@ -738,8 +806,6 @@ test("Failures: no answer, a 500, updating and a limit all read the one failure 
   const email = emailFor("failures", testInfo, "signin");
   await page.getByLabel("Email").fill(email);
   const answers = [
-    (route) => route.abort("connectionreset"),
-    (route) => route.fulfill(jsonReply(500, { error: { code: "internal_error", message: "x" } })),
     (route) => route.fulfill(jsonReply(503, { error: { code: "updating", message: "x" } })),
     (route) => route.fulfill(jsonReply(429, { error: { code: "signin_wait", message: "x" } })),
   ];

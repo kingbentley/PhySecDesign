@@ -747,8 +747,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         // The change may have landed: as `send`, the person is read again before anything else is
         // sent, and Users is read again.
         mustRead.current = true;
-        noAnswerLine.current = { section, version: person.version, landed: landedCheck(change, person, extra) };
-        showLine(section, { message: result.message, noAnswer: true, readAgain: change === 'tokenRevoke' }, { focus: focusLine });
+        // A reset link that cannot be shown keeps its line though a read finds it waiting (story 12.1, E01-REQ-13).
+        noAnswerLine.current = result.notShown ? null : { section, version: person.version, landed: landedCheck(change, person, extra) };
+        showLine(section, { message: result.message, noAnswer: !result.notShown, readAgain: change === 'tokenRevoke' }, { focus: focusLine });
         onCountMayChange?.();
         inFlight.current = true;
         setSending(true);

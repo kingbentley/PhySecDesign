@@ -141,7 +141,7 @@ async function withAppendThrowing<T>(stub: Installed["stub"], work: () => Promis
 
 async function internalError(response: Response): Promise<void> {
   expect(response.status).toBe(500);
-  expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
+  expect(((await response.json()) as { error: { code: string } }).error.code).toBe("may_have_been_saved");
 }
 
 describe("The stored-value search (pull request 26, review round 1)", { timeout: 60_000 }, () => {
@@ -204,7 +204,7 @@ describe("My account's name (D-2, D-6; supports criterion 1)", { timeout: 60_000
     expect(entry!.actor).toEqual(actorOf(robin));
   });
 
-  it("Rollback (D-1): a name change whose append throws answers internal_error and leaves the name as it was", async () => {
+  it("Rollback (D-1): a name change whose append throws answers may_have_been_saved and leaves the name as it was", async () => {
     const dana = await gateAdministrator("activity-own:name-rollback");
     const before = await entriesOf(dana.installed.stub);
     await internalError(await withAppendThrowing(dana.installed.stub, () => changeName(dana, "Dana Smith")));
@@ -285,7 +285,7 @@ describe("My account's password (D-2, D-6; I12; supports criterion 3)", { timeou
     expect(await entriesOf(dana.installed.stub)).toEqual(before);
   });
 
-  it("Rollback (D-1): a password change whose append throws answers internal_error; the password, the other session and the link stay", async () => {
+  it("Rollback (D-1): a password change whose append throws answers may_have_been_saved; the password, the other session and the link stay", async () => {
     const dana = await gateAdministrator("activity-own:password-rollback");
     const robin = await gateAccountOn(dana.installed, ROBIN);
     const other = await signedIn(dana.installed.env, ROBIN.email, GATE_PASSWORD);
@@ -355,10 +355,10 @@ describe("two-step verification and recovery codes (D-2, D-6; I11; supports crit
     expect(await storedValuesFound(dana.installed.stub, [...recoveryCodes, ...on.recoveryCodes])).toEqual([]);
   });
 
-  it("Rollback (D-1): confirming, renewing and turning off with a throwing append each answer internal_error and change nothing", async () => {
+  it("Rollback (D-1): confirming, renewing and turning off with a throwing append each answer may_have_been_saved and change nothing", async () => {
     const dana = await gateAdministrator("activity-own:two-step-rollback");
     const stub = dana.installed.stub;
-    // Turning on: the confirm step answers internal_error and no two-step row is left.
+    // Turning on: the confirm step answers may_have_been_saved and no two-step row is left.
     const started = await startedByRoutes(dana.installed.env, dana.cookies, GATE_PASSWORD);
     const confirmCode = await totpAt(started.secret, stepAt(Date.now()));
     await internalError(
@@ -462,7 +462,7 @@ describe("a reset link's use (D-2, D-5, D-6; I2; supports criterion 3)", { timeo
     expect(await entriesOf(stub)).toEqual(before);
   });
 
-  it("Rollback (D-1): a use whose append throws answers internal_error; the password is unchanged and the link still works", async () => {
+  it("Rollback (D-1): a use whose append throws answers may_have_been_saved; the password is unchanged and the link still works", async () => {
     const dana = await gateAdministrator("activity-own:reset-rollback");
     const robin = await gateAccountOn(dana.installed, ROBIN);
     const link = await issued(dana, robin.accountId);

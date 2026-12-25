@@ -188,8 +188,25 @@ describe("accept", () => {
     assert.deepEqual(acceptOutcome(410, refusal("invitation_cancelled")), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
   });
 
+  test("an accept that may have been completed says the account may exist (story 12.1, E01-REQ-11)", () => {
+    assert.deepEqual(acceptOutcome(500, refusal("may_have_been_saved")), { kind: "mayExist" });
+    assert.equal(INVITATION_MESSAGES.mayExist, "Your account may already exist. Try signing in with the password you chose.");
+  });
+
+  test("after an accept that was not settled, a link that no longer works may be used up by it; a cancelled one is still cancelled (story 12.1, E01-REQ-11)", () => {
+    const after = { afterNoAnswer: true };
+    assert.deepEqual(acceptOutcome(410, refusal("invitation_unusable"), after), { kind: "mayExist" });
+    assert.deepEqual(acceptOutcome(410, refusal("invitation_cancelled"), after), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
+    assert.deepEqual(acceptOutcome(503, refusal("signin_busy"), after), { kind: "busy" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam" }, after), { kind: "accepted", name: "Sam" });
+  });
+
+  test("updating says so, as nothing was saved (story 12.1, E01-REQ-23)", () => {
+    assert.deepEqual(acceptOutcome(503, refusal("updating")), { kind: "updating" });
+  });
+
   test("any other failure says the password may have been set (review finding 7)", () => {
-    for (const [status, body] of [[500, refusal("internal_error")], [503, refusal("updating")], [403, refusal("origin_refused")], [400, refusal("invalid_input", { field: "secret" })], [502, null]]) {
+    for (const [status, body] of [[500, refusal("internal_error")], [403, refusal("origin_refused")], [400, refusal("invalid_input", { field: "secret" })], [502, null]]) {
       assert.deepEqual(acceptOutcome(status, body), { kind: "failed" }, `${status} ${body?.error?.code}`);
     }
     assert.equal(INVITATION_MESSAGES.acceptFailed,

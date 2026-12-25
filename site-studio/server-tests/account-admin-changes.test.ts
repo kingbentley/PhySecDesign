@@ -683,12 +683,12 @@ describe("a bare reset (callObject)", { timeout: 600_000 }, () => {
     ],
   ];
   for (const [operation, change, changed] of cases) {
-    it(`on ${operation} is not retried: one call, the error reaches the client, and the change was made once`, async () => {
+    it(`on ${operation} is not retried: one call, the reply says it may have been saved, and the change was made once`, async () => {
       const admin = await gateAdministrator(`account-admin-changes-reset-${operation}`, resetOnce(operation), { name: "Ann Admin", email: "ann@acme.test" });
       const tess = await gateAccountOn(admin.installed, { email: "tess@acme.test", name: "Tess Standard" });
       const response = await quietly(() => change(admin, tess.accountId));
       expect(response.status).toBe(500);
-      expect((await refusalOf(response, [])).code).toBe("internal_error");
+      expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
       expect(admin.installed.calls.get(operation)).toBe(1);
       await changed(admin.installed, tess.accountId);
     });

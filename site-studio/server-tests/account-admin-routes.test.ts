@@ -442,12 +442,12 @@ async function quietly<T>(work: () => Promise<T>): Promise<T> {
 }
 
 describe("a bare reset (deferred-intake rows B1 and B2)", { timeout: 300_000 }, () => {
-  it("on changeAccountRole is not retried: one call, the error reaches the client, and the role changed once", async () => {
+  it("on changeAccountRole is not retried: one call, the reply says it may have been saved, and the role changed once", async () => {
     const admin = await gateAdministrator("account-admin-reset-role", resetOnce("changeAccountRole"));
     const person = await gateAccountOn(admin.installed, { email: "reset@acme.test", name: "Reset Person" });
     const response = await quietly(() => setRole(admin, person.accountId, "administrator", 1));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(admin.installed.calls.get("changeAccountRole")).toBe(1);
     expect(await stateOf(admin.installed, person.accountId)).toEqual({ role: "administrator", active: 1, version: 2 });
   });
@@ -631,13 +631,13 @@ describe("a bare reset on deactivation and reactivation (deferred-intake rows B1
     ["deactivateAccount", DEACTIVATE_PATH, 1, 0],
     ["reactivateAccount", REACTIVATE_PATH, 0, 1],
   ] as const) {
-    it(`on ${operation} is not retried: one call, the error reaches the client, and the state changed once`, async () => {
+    it(`on ${operation} is not retried: one call, the reply says it may have been saved, and the state changed once`, async () => {
       const admin = await gateAdministrator(`account-admin-reset-${operation}`, resetOnce(operation));
       const person = await gateAccountOn(admin.installed, { email: "reset@acme.test", name: "Reset Person" });
       if (from === 0) await setInactive(admin.installed, person.accountId);
       const response = await quietly(() => setActive(admin, path, person.accountId, 1));
       expect(response.status).toBe(500);
-      expect((await refusalOf(response, [])).code).toBe("internal_error");
+      expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
       expect(admin.installed.calls.get(operation)).toBe(1);
       expect(await stateOf(admin.installed, person.accountId)).toEqual({ role: "standard", active: to, version: 2 });
     });

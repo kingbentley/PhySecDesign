@@ -16,6 +16,18 @@ export const TWO_STEP_SETUP_REQUIRED_EVENT = 'site-survey-design:two-step-setup-
  */
 export const TWO_STEP_DIALOG_OPENED_EVENT = 'site-survey-design:two-step-dialog-opened';
 
+/**
+ * The window event raised once two-step verification is found off, or fresh recovery codes were shown (story 12.1): the
+ * page's line that it may be on and its codes cannot be shown no longer holds. `detail.since` is the page's time when
+ * what found it began, so that a read already on its way does not take away a line that came after it.
+ */
+export const TWO_STEP_SETTLED_EVENT = 'site-survey-design:two-step-settled';
+
+/** Raises `TWO_STEP_SETTLED_EVENT` for what began at `since` (`performance.now()`). */
+export function noteTwoStepSettled(since) {
+  window.dispatchEvent(new CustomEvent(TWO_STEP_SETTLED_EVENT, { detail: { since } }));
+}
+
 /** Raises `TWO_STEP_SETUP_REQUIRED_EVENT` when `body` is a `two_step_setup_required` refusal; otherwise does nothing. */
 export function noteTwoStepSetupRequired(body) {
   if (body?.error?.code !== 'two_step_setup_required') return;

@@ -227,6 +227,7 @@ export function emailUnchanged(typed, stored) {
 export const CHANGE_TIMEOUT_MS = 15000;
 
 const NOT_SAVED = 'Not saved: ';
+const NOT_KNOWN = 'Not known whether this was saved: ';
 
 /** A refused change's line: "Not saved: " and the reason (standing rule 11, D-18). */
 export const notSaved = (reason) => `${NOT_SAVED}${reason}`;
@@ -314,10 +315,10 @@ export const DETAIL_MESSAGES = {
   selfDeactivate: 'This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.',
   lastAdministrator: 'This is the only active administrator. Make another person an administrator first.',
   accessChanged: `${NOT_SAVED}access changed.`,
-  noAnswer: `${NOT_SAVED}there was no answer from the server. Read this person again before trying once more.`,
+  noAnswer: `${NOT_KNOWN}there was no answer from the server. Read this person again before trying once more.`,
   // A press after no answer read the person instead of sending (Claude's ruling, 2026-12-04;
   // whole-story review, ruling 1).
-  readFirst: `${NOT_SAVED}this person was read again first. Check what is shown, then try once more.`,
+  readFirst: 'Not sent: this person was read again first. Check what is shown, then try once more.',
   readAgain: 'Read again',
 };
 
@@ -354,7 +355,8 @@ export function readDetail(userId, { fetcher = fetch, timeoutMs = USERS_TIMEOUT_
  * changed.", then the session read); `{ kind: 'stale', message }` (`user_changed`: "Not saved: " and
  * its message, with Read again); `{ kind: 'accountChanged', message }` (shown, then the session read);
  * `{ kind: 'signedOut', message }` (`not_signed_in`, `access_changed`: story 1.9's D-10, the
- * refusal's own message shown when the session read cannot be checked); `{ kind: 'refused', message }`
+ * refusal's own message shown when the session read cannot be checked); `{ kind: 'noAnswer', message }`
+ * (`may_have_been_saved`, story 12.1: as when no answer came); `{ kind: 'refused', message }`
  * ("Not saved: " and the refusal's message: `last_administrator`, `account_not_found`, `updating`,
  * `internal_error` and any other known code; `internal_error`'s for a reply that is not the declared
  * one or carries no known code). A refusal of the email (`account_email_taken`,
@@ -387,6 +389,8 @@ export function changeOutcome(status, body, schema) {
     case 'not_signed_in':
     case 'access_changed':
       return { kind: 'signedOut', message: REFUSALS[code].message };
+    case 'may_have_been_saved':
+      return { kind: 'noAnswer', message: DETAIL_MESSAGES.noAnswer };
     default:
       return { kind: 'refused', message: `${NOT_SAVED}${REFUSALS[code].message}` };
   }
@@ -499,6 +503,8 @@ export const SECURITY_MESSAGES = {
   copied: 'Copied',
   // Reused from the invite panel (wording.md, "Copy failed").
   copyFailed: 'Select the link and copy it.',
+  // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
+  mayBeIssued: 'The reset link may have been made, but it cannot be shown. Issue a new one.',
   expires: (date) => `Expires ${date}. Copy it now: it is not shown again.`,
   ownAccount: 'This is your account: change your password or two-step verification in My account.',
   required: 'Required by an administrator.',
@@ -536,7 +542,8 @@ export const SECURITY_MESSAGES = {
  * replaced }` (resetLink); `{ kind: 'cancelled', cancelledAt }` (resetLinkCancel and invitationCancel); `{ kind:
  * 'changed', entry }` (the detail entry, for the two-step changes); `{ kind: 'tokenRevoked', entry }` (the token's
  * entry as it is now); `{ kind: 'gone', message }` (`link_gone` and `access_token_not_found`:
- * "Not saved: " and its message); otherwise `changeOutcome`'s refusals.
+ * "Not saved: " and its message); otherwise `changeOutcome`'s refusals, its `noAnswer` for resetLink with
+ * `notShown: true` and a message that the link cannot be shown (story 12.1).
  */
 export function securityOutcome(change, status, body, schema) {
   const { code } = errorOf(body);
@@ -544,6 +551,7 @@ export function securityOutcome(change, status, body, schema) {
     return { kind: 'gone', message: `${NOT_SAVED}${REFUSALS[code].message}` };
   }
   const outcome = changeOutcome(status, body, schema);
+  if (outcome.kind === 'noAnswer' && change === 'resetLink') return { kind: 'noAnswer', message: SECURITY_MESSAGES.mayBeIssued, notShown: true };
   if (outcome.kind === 'changed') {
     if (change === 'resetLink') {
       const { link, expiresAt, linkId, replaced } = outcome.entry;
@@ -610,7 +618,7 @@ export const UNUSED_LINKS_MESSAGES = {
   cancelled: SECURITY_MESSAGES.status.cancelled,
   // Not in wording.md: the orchestrator's ruling of 2026-12-05 ("Claude, accepted on Kevin's
   // instruction"), story 1.10's no-answer line without "this person".
-  noAnswer: `${NOT_SAVED}there was no answer from the server. Check the list before trying once more.`,
+  noAnswer: `${NOT_KNOWN}there was no answer from the server. Check the list before trying once more.`,
   // Story 1.17, spec 9 (wording.md, "Users"): Issued by for an emailed reset link, which has no issuer.
   forgotPassword: 'Forgot password',
 };

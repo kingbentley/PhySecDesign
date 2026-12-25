@@ -124,7 +124,7 @@ function signedInInfo(result) {
  * Story 1.6, spec 7a1 (D-10, D-13): with `variant="dialog"` the same forms, second step and
  * sign-out paths are shown inside the session-ended dialog, without the page's title, side panel or
  * heading, and with a "Sign out" button: a deliberate sign-out, which calls `onSignedOut()` once
- * the server confirms it and otherwise says "You are still signed in. Try again.". Nothing here
+ * the server confirms it and otherwise says `SIGN_OUT_NOT_CONFIRMED`. Nothing here
  * reloads the page, in either variant; the dialog is given an `onSessionEnded` that only retires
  * the session reads in flight. `onInFlight(busy)` is told when a sign-in, a second step or a
  * sign-out this page sends starts and stops being in flight, so the reads the page would start
@@ -530,6 +530,9 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       case 'field':
         setErrors({ email: FIELD_MESSAGES.email });
         refs.current.email?.focus();
+        return;
+      case 'mayBeReceived':
+        setGeneral({ message: FORGOT_MESSAGES.mayBeReceived });
         return;
       default:
         setGeneral({ message: FORGOT_MESSAGES.failed });

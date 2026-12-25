@@ -161,7 +161,7 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
     await open(viewer, id);
     await open(editor, id);
     expect((await everything(admin.installed)) === before, "the installation's tables are unchanged").toBe(true);
-    expect((await roomRows(id)).tables).toEqual(["_alarm_schedule", "_meta", ...ROOM_TABLES, ...CHANGE_TABLES].sort());
+    expect((await roomRows(id)).tables).toEqual(["_alarm_failures", "_alarm_schedule", "_meta", ...ROOM_TABLES, ...CHANGE_TABLES].sort());
     for (const table of CHANGE_TABLES) expect(await runInDurableObject(roomOf(id), (_room: ProjectRoom, state) => state.storage.sql.exec(`SELECT * FROM ${table}`).toArray()), table).toEqual([]);
   });
 

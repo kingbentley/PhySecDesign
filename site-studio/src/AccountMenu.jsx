@@ -14,8 +14,8 @@ import './account-menu.css';
 // Administration; it follows the role on a session read. Inviting moved from this menu to Users'
 // "Invite a person" (story 1.10, D-8).
 
-/** What the menu says when the server did not confirm a sign-out (E-6). */
-export const SIGN_OUT_NOT_CONFIRMED = 'You are still signed in. Try again.';
+/** What each Sign out says when the server did not confirm it (E-6): it may have been made (story 12.1, E01-REQ-21). */
+export const SIGN_OUT_NOT_CONFIRMED = 'You may still be signed in. Sign out again.';
 /** What the menu says when My account's code could not be loaded (the dialog's own load-failure text; story 1.6, D-18). */
 export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the connection and try again.';
 // The warning before a deliberate sign-out with pending input (story 1.6, spec 8; CA-48, D-14).

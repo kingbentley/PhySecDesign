@@ -509,11 +509,11 @@ describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 300_000 }, (
     return { admin, project, person };
   }
 
-  it("on addProjectMember is not retried: one call, the error reaches the client, and the row is added once", async () => {
+  it("on addProjectMember is not retried: one call, the reply says it may have been saved, and the row is added once", async () => {
     const { admin, project, person } = await prepared("addProjectMember");
     const response = await quietly(() => add(admin, project, person.accountId, "viewer"));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(admin.installed.calls.get("addProjectMember")).toBe(1);
     expect(await rowOf(admin.installed, project, person.accountId)).toMatchObject({ role: "viewer", version: 1 });
   });
@@ -522,7 +522,7 @@ describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 300_000 }, (
     const { admin, project, person } = await prepared("changeProjectMemberRole");
     expect((await add(admin, project, person.accountId, "viewer")).status).toBe(200);
     const response = await quietly(() => setRole(admin, project, person.accountId, "editor", 1));
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(admin.installed.calls.get("changeProjectMemberRole")).toBe(1);
     expect(await rowOf(admin.installed, project, person.accountId)).toMatchObject({ role: "editor", version: 2 });
   });
@@ -531,7 +531,7 @@ describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 300_000 }, (
     const { admin, project, person } = await prepared("removeProjectMember");
     expect((await add(admin, project, person.accountId, "viewer")).status).toBe(200);
     const response = await quietly(() => remove(admin, project, person.accountId, 1));
-    expect((await refusalOf(response, [])).code).toBe("internal_error");
+    expect((await refusalOf(response, [])).code).toBe("may_have_been_saved");
     expect(admin.installed.calls.get("removeProjectMember")).toBe(1);
     expect(await rowOf(admin.installed, project, person.accountId)).toMatchObject({ role: null, version: 2 });
   });

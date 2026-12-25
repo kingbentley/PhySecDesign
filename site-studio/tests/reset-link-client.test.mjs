@@ -112,10 +112,25 @@ describe("using a reset link", () => {
   });
 
   test("any other reply may have changed the password: the no-answer line", () => {
+    assert.deepEqual(resetUseOutcome(500, refusal("may_have_been_saved")), { kind: "noAnswer" });
     assert.deepEqual(resetUseOutcome(500, refusal("internal_error")), { kind: "noAnswer" });
     assert.deepEqual(resetUseOutcome(200, { unexpected: true }), { kind: "noAnswer" });
     assert.deepEqual(resetUseOutcome(200, null), { kind: "noAnswer" });
     assert.deepEqual(resetUseOutcome(400, refusal("invalid_input", { field: "other" })), { kind: "noAnswer" });
+  });
+
+  test("after a use that was not settled, a link that no longer works may be used up by it; a cancelled one is still cancelled (story 12.1, E01-REQ-12)", async () => {
+    const after = { afterNoAnswer: true };
+    assert.deepEqual(resetUseOutcome(410, refusal("reset_link_unusable"), after), { kind: "mayHaveChanged" });
+    assert.deepEqual(resetUseOutcome(410, refusal("reset_link_cancelled"), after), { kind: "refused", message: RESET_MESSAGES.cancelled });
+    assert.deepEqual(resetUseOutcome(503, refusal("updating"), after), { kind: "updating" });
+    assert.deepEqual(resetUseOutcome(200, {}, after), { kind: "done" });
+    // The page's flag reaches the mapping and is not sent.
+    const sent = [];
+    const used = async (_url, init) => { sent.push(JSON.parse(init.body)); return json(410, refusal("reset_link_unusable")); };
+    const input = { secret: SECRET, password: "a generated test passphrase" };
+    assert.deepEqual(await submitResetUse({ ...input, ...after }, used, { loadHeaders: headers }), { kind: "mayHaveChanged" });
+    assert.deepEqual(sent, [input]);
   });
 
   test("sends the secret and the password as typed in one JSON body to the use route", async () => {

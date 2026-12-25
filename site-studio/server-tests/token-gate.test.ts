@@ -741,7 +741,7 @@ describe("The wiring", { timeout: 120_000 }, () => {
     });
     const made = await tokenOf(sam);
     const lines: string[] = [];
-    expect(await logged(lines, () => lists(sam, made))).toBe("internal_error");
+    expect(await logged(lines, () => lists(sam, made))).toBe("updating");
     expect(["admitToken", "listProjects"].map((name) => installed.calls.get(name) ?? 0)).toEqual([1, 0]);
     expect(lines.some((line) => line.includes(made.token) || line.includes(made.hash))).toBe(false);
   });

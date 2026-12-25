@@ -201,6 +201,9 @@ const QUIET = { message: '', at: 0 };
  * `onHold(false)` when the reply carries none (the set-up-only dialog stays open while the codes are
  * on screen, pull request 23, review round 1); the host releases held codes itself, from `onDone`.
  * A reply that comes after this set-up unmounted releases nothing (review round 2).
+ * `onMayBeOn(message)`, if given, takes a confirm answered `may_have_been_saved` (story 12.1): it reads the state
+ * again and resolves to the line this step shows, or null when the host shows its own. It is the one given when the code
+ * was sent: the reply may come after this set-up unmounted, with another account at the page.
  *
  * Story 1.16, spec 4 (rulings 1 to 3 of 2026-12-16): a confirm that completes owed set-up gives the
  * session a new cookie (D-19), so the host's `runConfirm(request)` runs the confirm, and the confirm
@@ -209,7 +212,7 @@ const QUIET = { message: '', at: 0 };
  * arrive. It answers the request's result; the default just runs it. One mechanism for the three
  * places that set up (the set-up-only dialog, My account and the offer).
  */
-export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold, runConfirm = (request) => request() }) {
+export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold, onMayBeOn, runConfirm = (request) => request() }) {
   // 'password', 'scan' or 'codes'.
   const [step, setStep] = useState('password');
   const [password, setPassword] = useState('');
@@ -327,11 +330,14 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
     onHold?.(true);
     let result = null;
     try {
-      result = await send(() => runConfirm(() => confirmTwoStep({ setupId: setup.setupId, code: normalised })));
+      result = await send(async () => {
+        const reply = await runConfirm(() => confirmTwoStep({ setupId: setup.setupId, code: normalised }));
+        return reply.kind === 'noAnswer' && onMayBeOn ? { ...reply, message: await onMayBeOn(reply.message) } : reply;
+      });
     } finally {
       if (result?.kind !== 'codes' && mounted.current) onHold?.(false);
     }
-    if (!result) return;
+    if (!result || (result.kind === 'noAnswer' && !result.message)) return;
     if (result.kind === 'codes') {
       // The secret is no longer needed: only the installation's name and the account's email stay,
       // for the file.

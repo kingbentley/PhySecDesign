@@ -246,7 +246,7 @@ describe("an administrator ends a person's token", { timeout: 120_000 }, () => {
     expect((await rows(world))[tokenId]).toMatchObject({ has_hash: 0, ended_reason: "administrator" });
   });
 
-  it("An entry that cannot be written: internal_error, and the token stays as it was", async () => {
+  it("An entry that cannot be written: may_have_been_saved, and the token stays as it was", async () => {
     const world = await worldOf("rollback");
     const tokenId = await seed(world.sam, "Sam's");
     const before = await rows(world);
@@ -255,7 +255,7 @@ describe("an administrator ends a person's token", { timeout: 120_000 }, () => {
         throw new Error("append refused for the test");
       };
     });
-    expect(await revokeBy(world.admin, world.sam.accountId, tokenId)).toBe("internal_error");
+    expect(await revokeBy(world.admin, world.sam.accountId, tokenId)).toBe("may_have_been_saved");
     await inObject(world, (instance) => void delete (instance.activityLog as { append?: unknown }).append);
     expect(await rows(world)).toEqual(before);
     expect(await revokeBy(world.admin, world.sam.accountId, tokenId)).toMatchObject({ state: "revoked" });
@@ -271,7 +271,7 @@ describe("an administrator ends a person's token", { timeout: 120_000 }, () => {
     expect(await due()).toBe((await rows(world))[tokenId]!.ended_at! + 30 * DAY);
   });
 
-  it("Is not sent again after a reset of the object: one call, internal_error", async () => {
+  it("Is not sent again after a reset of the object: one call, may_have_been_saved", async () => {
     const world = await worldOf("reset", {
       wrap: async (name, _init, send) => {
         const response = await send();
@@ -281,7 +281,7 @@ describe("an administrator ends a person's token", { timeout: 120_000 }, () => {
       },
     });
     const tokenId = await seed(world.sam, "Sam's");
-    expect(await revokeBy(world.admin, world.sam.accountId, tokenId)).toBe("internal_error");
+    expect(await revokeBy(world.admin, world.sam.accountId, tokenId)).toBe("may_have_been_saved");
     expect(world.admin.installed.calls.get("revokeAccountToken")).toBe(1);
   });
 });
