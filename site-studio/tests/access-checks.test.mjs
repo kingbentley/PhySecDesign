@@ -23,7 +23,7 @@
 // expressions and nested templates are followed, and shared/ is read too.
 //
 // Limits: a value the source does not fix is not known (one part of a joined text that is a parameter, or read
-// from storage; a text a function returns; a list filled or an object changed after it is made; other string
+// from storage; a text a function returns; a text added to in a loop, a list filled or an object changed after it is made; other string
 // methods than `concat`, `join` and `toLowerCase`), nor is a role used as a key to look something up, nor one
 // met only as the item of a loop or of a callback (`TOPS.some((top) => top === role)`). Inside an SQL statement only
 // `!=`, `==` and `<>` beside a written role are uses: a single `=` is not, since the stores' own rules on the last
@@ -704,6 +704,9 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["of a zod enumeration", `import { installationRole } from "../../shared/accounts";\nexport const f = (role) => role === installationRole.enum.administrator;`, ["role test"]],
       ["of a class", `class N {\n  static readonly TOP = "administrator";\n}\nexport const f = (role) => role === N.TOP;`, ["role test"]],
       ["given its value later", `let top = "";\ntop = "administrator";\nexport const f = (role) => role === top;`, ["role test"]],
+      ["given its value in pieces", `let top = "adm";\ntop += "in";\ntop += "istrator";\nexport const f = (role) => role === top;`, ["role test"]],
+      ["given its value in pieces, one of them on a condition", `export function f(role, x) {\n  let top = "not_";\n  if (x) top += "un";\n  top += "signed_in";\n  return refused(top);\n}`, ["gate code"]],
+      ["passed on in a shorthand", `import { REFUSALS } from "../../shared/refusal";\nconst { administrator_only: status } = REFUSALS;\nconst gone = "access_changed";\nexport const reply = { gone, status };`, ["gate code", "gate code", "gate code"]],
       ["in a list or a set", `const TOP = new Set(["administrator"]);\nexport const f = (role) => TOP.has(role) || ["standard"].includes(role);`, ["role test", "role test"]],
       ["holding a code: its value and its use", `const GONE = "access_changed";\nexport const f = () => refused(GONE);`, ["gate code", "gate code"]],
       ["of the refusals' table", `import { REFUSALS as T } from "../../shared/refusal";\nexport const f = () => T["not_signed_in"];`, ["gate code"]],
@@ -716,6 +719,7 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["made from a joined string", `export const f = (role) => new RegExp("^stand" + "ard$").test(role);`, ["role test"]],
       ["testing a code in quotes", `export const f = (body) => /"code":\\s*"not_signed_in"/.test(body);`, ["gate code"]],
       ["or a beginning or an end, testing a part", `export const f = (role, code) => role.startsWith("stand") || code.endsWith("_signed_in");`, ["role test", "gate code"]],
+      ["made from one of two strings", `export const f = (role, x) => new RegExp(x ? "^guest$" : "^standard$").test(role);`, ["role test"]],
       ["kept in a constant", `const TOP = /^admin(?!istrator_)/;\nexport const f = (role) => role.match(TOP);`, ["role test"]],
       ["with a comment's start in it, before a refusal", `export function f(a) {\n  a.replace(/[/*]/g, "");\n  return refused("not_signed_in");\n}`, ["gate code"]],
     ],
@@ -756,6 +760,13 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
         ["server/project-room/planted.ts", 3, "f", "gate code"],
       ],
     );
+  });
+
+  it("follows a constant with many values, and stops at one with too many, naming the line, instead of leaving some out", () => {
+    const text = (count) => `export const f = (role, x) =>\n  role === (${Array.from({ length: count }, (_, index) => `x === ${index} ? "x${index}" : `).join("")}"administrator");\n`;
+    const { unlisted } = sweep([...sources, { file: "server/api/many.ts", text: text(100) }]);
+    assert.deepEqual(unlisted.map((hit) => [hit.file, hit.line, hit.rule]), [["server/api/many.ts", 2, "role test"]]);
+    assert.throws(() => sweep([{ file: "server/api/many.ts", text: text(300) }]), /server\/api\/many\.ts:2 can have more than 256 values/);
   });
 
   it("does not take a type, a role stored or passed on, or a general expression for a check, and refuses a file that does not parse", () => {

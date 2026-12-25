@@ -76,7 +76,16 @@ function programOf(sources) {
   return ts.createProgram({ rootNames: [...files.keys()], options: OPTIONS, host });
 }
 
-const MOST_VALUES = 64;
+const MOST_VALUES = 256;
+/** `texts` without repeats. Too many to work out stops the sweep: leaving some out could hide a check. */
+function bounded(texts, node) {
+  const all = [...new Set(texts)];
+  if (all.length <= MOST_VALUES) return all;
+  const source = node.getSourceFile();
+  const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+  throw new Error(`${source.fileName.slice(1)}:${line + 1} can have more than ${MOST_VALUES} values: write it so that the sweep can follow it.`);
+}
+
 const EQUALITY = new Set([
   ts.SyntaxKind.EqualsEqualsToken,
   ts.SyntaxKind.EqualsEqualsEqualsToken,
@@ -110,7 +119,7 @@ class Values {
     if (!node || this.open.has(node)) return [];
     this.open.add(node);
     try {
-      return [...new Set(this.read(node))].slice(0, MOST_VALUES);
+      return bounded(this.read(node), node);
     } finally {
       this.open.delete(node);
     }
@@ -123,10 +132,10 @@ class Values {
     }
     if (ts.isConditionalExpression(node)) return [...this.of(node.whenTrue), ...this.of(node.whenFalse)];
     if (ts.isTemplateExpression(node)) {
-      return this.joined([[node.head.text], ...node.templateSpans.flatMap((span) => [this.of(span.expression), [span.literal.text]])]);
+      return this.joined([[node.head.text], ...node.templateSpans.flatMap((span) => [this.of(span.expression), [span.literal.text]])], node);
     }
     if (ts.isBinaryExpression(node)) {
-      if (node.operatorToken.kind === ts.SyntaxKind.PlusToken) return this.joined([this.of(node.left), this.of(node.right)]);
+      if (node.operatorToken.kind === ts.SyntaxKind.PlusToken) return this.joined([this.of(node.left), this.of(node.right)], node);
       if (EITHER.has(node.operatorToken.kind)) return [...this.of(node.left), ...this.of(node.right)];
       return [];
     }
@@ -143,20 +152,20 @@ class Values {
   }
 
   /** Every way to join one text of each part; none when a part is not known, unless read `roughly`. */
-  joined(parts) {
-    return parts.reduce((texts, part) => texts.flatMap((text) => (part.length === 0 && this.unknown ? this.unknown : part).map((next) => text + next)).slice(0, MOST_VALUES), [""]);
+  joined(parts, node) {
+    return parts.reduce((texts, part) => bounded(texts.flatMap((text) => (part.length === 0 && this.unknown ? this.unknown : part).map((next) => text + next)), node), [""]);
   }
 
   call(node) {
     if (!ts.isPropertyAccessExpression(node.expression)) return [];
     const { expression: target, name } = node.expression;
-    if (name.text === "concat") return this.joined([this.of(target), ...node.arguments.map((argument) => this.of(argument))]);
+    if (name.text === "concat") return this.joined([this.of(target), ...node.arguments.map((argument) => this.of(argument))], node);
     if (name.text === "toLowerCase") return this.of(target).map((text) => text.toLowerCase());
     if (name.text === "join") {
       const items = this.items(target);
       const between = node.arguments.length === 0 ? [","] : this.of(node.arguments[0]);
       if (!items) return [];
-      return between.flatMap((text) => this.joined(items.flatMap((item, index) => (index === 0 ? [this.of(item)] : [[text], this.of(item)]))));
+      return between.flatMap((text) => this.joined(items.flatMap((item, index) => (index === 0 ? [this.of(item)] : [[text], this.of(item)])), node));
     }
     return [];
   }
@@ -181,7 +190,7 @@ class Values {
     if (ts.isShorthandPropertyAssignment(declaration)) return this.declared(this.checker.getShorthandAssignmentValueSymbol(declaration));
     const first = this.of(this.initializerOf(declaration));
     if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return first;
-    return [...first, ...this.assigned(symbol, declaration.getSourceFile())];
+    return this.assigned(symbol, declaration, first);
   }
 
   initializerOf(declaration) {
@@ -191,19 +200,28 @@ class Values {
     return holds ? declaration.initializer : undefined;
   }
 
-  assigned(symbol, source) {
-    const texts = [];
+  /**
+   * Every text a `let` holds at some point, from its first ones on, in the order its file assigns them. An assignment
+   * in the declaration's own block follows the one before it; one elsewhere may not be made, so both are kept.
+   */
+  assigned(symbol, declaration, first) {
+    const block = declaration.parent.parent.parent;
+    const held = [...first];
+    let now = first;
     const visit = (node) => {
-      if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      const { FirstAssignment, LastAssignment, PlusEqualsToken } = ts.SyntaxKind;
+      if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.operatorToken.kind >= FirstAssignment && node.operatorToken.kind <= LastAssignment) {
         if (this.symbolOf(node.left) === symbol) {
-          const added = node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken;
-          texts.push(...(added ? this.joined([this.of(this.initializerOf(symbol.valueDeclaration)), this.of(node.right)]) : this.of(node.right)));
+          const next = node.operatorToken.kind === PlusEqualsToken ? this.joined([now, this.of(node.right)], node) : this.of(node.right);
+          const isSure = ts.isExpressionStatement(node.parent) && node.parent.parent === block;
+          now = isSure ? next : bounded([...now, ...next], node);
+          held.push(...next);
         }
       }
       ts.forEachChild(node, visit);
     };
-    visit(source);
-    return texts;
+    visit(declaration.getSourceFile());
+    return held;
   }
 
   /** The literal, array or object an expression is, followed through names and wrappers. */
@@ -257,25 +275,29 @@ class Values {
     return ts.isIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name) ? [name.text] : [];
   }
 
-  /** The regular expression an expression is, from a literal or `RegExp(…)`; undefined for anything else. */
-  pattern(node) {
+  /** Every regular expression an expression can be, from a literal or `RegExp(…)`; none for anything else. */
+  patterns(node) {
     const found = this.literal(node);
-    if (!found) return undefined;
-    try {
-      if (ts.isRegularExpressionLiteral(found)) {
-        const end = found.text.lastIndexOf("/");
-        return new RegExp(found.text.slice(1, end), found.text.slice(end + 1).replace(/[gy]/g, ""));
+    if (!found) return [];
+    // An expression that is not valid tests for nothing.
+    const made = (text, flags) => {
+      try {
+        return [new RegExp(text, flags.replace(/[gy]/g, ""))];
+      } catch {
+        return [];
       }
-      if ((ts.isNewExpression(found) || ts.isCallExpression(found)) && found.expression.getText() === "RegExp") {
-        const inner = this.pattern(found.arguments?.[0]);
-        if (inner) return inner;
-        const [text] = this.of(found.arguments?.[0]);
-        return text === undefined ? undefined : new RegExp(text, (this.of(found.arguments?.[1])[0] ?? "").replace(/[gy]/g, ""));
-      }
-    } catch {
-      // Not a valid expression: it tests for nothing.
+    };
+    if (ts.isRegularExpressionLiteral(found)) {
+      const end = found.text.lastIndexOf("/");
+      return made(found.text.slice(1, end), found.text.slice(end + 1));
     }
-    return undefined;
+    if ((ts.isNewExpression(found) || ts.isCallExpression(found)) && found.expression.getText() === "RegExp") {
+      const [first, second] = found.arguments ?? [];
+      const given = this.of(second);
+      const flags = given.length > 0 ? given : [""];
+      return [...this.patterns(first), ...this.of(first).flatMap((text) => flags.flatMap((each) => made(text, each)))];
+    }
+    return [];
   }
 }
 
@@ -326,13 +348,13 @@ function usesIn(source, values) {
 
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) text(node, [node.text]);
     else if (ts.isRegularExpressionLiteral(node)) {
-      const pattern = values.pattern(node);
-      if ((pattern && picksOut(pattern, GATE_CODES)) || CODE_IN_TEXT.test(node.text)) add(node, "gate code");
-      if ((pattern && picksOut(pattern, ROLES)) || ROLE_IN_TEXT.test(node.text)) add(node, "role test");
+      const patterns = values.patterns(node);
+      if (patterns.some((pattern) => picksOut(pattern, GATE_CODES)) || CODE_IN_TEXT.test(node.text)) add(node, "gate code");
+      if (patterns.some((pattern) => picksOut(pattern, ROLES)) || ROLE_IN_TEXT.test(node.text)) add(node, "role test");
     } else if (ts.isPropertyAccessExpression(node)) {
       visit(node.expression);
       return named(node.name, [node.name.text], values.of(node));
-    } else if (ts.isIdentifier(node)) named(node, [node.text], ts.isDeclarationStatement(node.parent) || node.parent.name === node ? [] : values.of(node));
+    } else if (ts.isIdentifier(node)) named(node, [node.text], isBeingNamed(node) ? [] : values.of(node));
     else if (ts.isElementAccessExpression(node)) {
       const before = hits.length;
       ts.forEachChild(node, visit);
@@ -362,9 +384,9 @@ function usesIn(source, values) {
     const whole = hits.length;
     if (joins && !isPartOfJoin(node)) text(node, values.roughly(node));
     if (builds) {
-      const pattern = values.pattern(node);
-      if (pattern && picksOut(pattern, GATE_CODES)) add(node, "gate code");
-      if (pattern && picksOut(pattern, ROLES)) add(node, "role test");
+      const patterns = values.patterns(node);
+      if (patterns.some((pattern) => picksOut(pattern, GATE_CODES))) add(node, "gate code");
+      if (patterns.some((pattern) => picksOut(pattern, ROLES))) add(node, "role test");
     }
     // A joined text counts once for a rule: as itself, or as the part of its text that already is a use. A use
     // elsewhere inside it, such as in a call in a template's `${…}`, is another one and hides nothing.
@@ -383,6 +405,14 @@ function usesIn(source, values) {
 
 /** Whether a `+` is the inner part of a longer one, which is read whole. */
 const isPartOfJoin = (node) => ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/** Whether a name stands where it is declared or given a value, and is not read. */
+function isBeingNamed(node) {
+  const { parent } = node;
+  if (ts.isShorthandPropertyAssignment(parent)) return false;
+  if (ts.isDeclarationStatement(parent) || parent.name === node) return true;
+  return ts.isBinaryExpression(parent) && parent.left === node && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+}
 
 /** Whether `part` is a piece of the text `whole` makes, not something worked out inside it. */
 function isTextOf(part, whole) {
