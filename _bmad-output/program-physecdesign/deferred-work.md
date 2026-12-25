@@ -1893,6 +1893,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-personal-access-tokens/pr-39-round-1.md` (question 2)
   summary: If setting the email job's alarm fails after a change is stored (`Installation.ts`, `wakingAfter`, and the password reset request), the caller gets an error though the change was made; for a reset link an administrator issues, its value is lost. Found by reading, not tested; older than story 1.19. Answering the result and logging the miss, as `settingTokenJob` now does, would spare the caller the error and keep the link's value, but would not send anything: `wake()` stores the due time before it sets the alarm, so after a failed set the waiting messages stay unsent until the next email request or token change sets the alarm again. The story that takes this also chooses how such a message is sent without that wait, and within what time.
+  update (2026-12-24, story 12.1, story 4, built): a store that starts with jobs recorded and no alarm set now sets it, so after a failed set the waiting messages are also sent once the object starts again. The rest stands: the caller still gets the error, and a store that keeps running still waits for the next email request or token change.
   owner: the next story that changes the email job.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
 

@@ -41,7 +41,7 @@ import {
   TWO_STEP_SETUPS_TABLE,
   TWO_STEP_TABLE,
 } from "../server/installation/twoStepStore";
-import { ALARM_SCHEDULE_TABLE } from "../server/objects/alarmSchedule";
+import { ALARM_FAILURES_TABLE, ALARM_SCHEDULE_TABLE } from "../server/objects/alarmSchedule";
 import { META_TABLE } from "../server/objects/ObjectBase";
 import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import { messagesTo, testMessageAccepted } from "./email-helpers";
@@ -207,6 +207,7 @@ const NO_SECRET_TABLES: Record<string, string> = {
   setup_failures_by_address: "network address keys and counts",
   setup_failures: "times only",
   [META_TABLE]: "the data format and times",
+  [ALARM_FAILURES_TABLE]: "alarm kinds and how often each failed in a row",
   [ALARM_SCHEDULE_TABLE]: "alarm kinds and due times",
 };
 
@@ -221,6 +222,7 @@ const OTHER_COLUMNS: Record<string, string> = {
     "project_id project_name network_address count failure_key detail",
   activity_failure_accounts: "entry_id account_id name email count",
   [META_TABLE]: "id format_version created_at last_stop_at",
+  [ALARM_FAILURES_TABLE]: "kind failures",
   [ALARM_SCHEDULE_TABLE]: "kind due_at",
   [DEPLOYMENT_KEY_TABLE]: "id stored_at",
   [USERS_TABLE]:

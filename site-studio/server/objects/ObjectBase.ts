@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { RELEASE, RELEASE_HEADER, DATA_FORMAT_VERSION } from "../../shared/release";
 import { isRefusalCode, refusalBody, type CurrentItem } from "../../shared/refusal";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
-import { AlarmSchedule } from "./alarmSchedule";
+import { AlarmSchedule, failureWait } from "./alarmSchedule";
 import { applyConversions, CONVERSIONS, type Conversion, type ConversionResult } from "./conversions";
 import { decideRelease, formatRefusal, versionStopReason } from "./versionGuard";
 
@@ -74,6 +74,21 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       new Date().toISOString(),
     );
     this.schedule = new AlarmSchedule(ctx.storage);
+    // Work scheduled with no alarm set would wait for ever. An object with nothing scheduled needs no look.
+    if (this.schedule.earliest() !== null) void ctx.blockConcurrencyWhile(() => this.armOnStart());
+  }
+
+  /**
+   * Sets a missing alarm before the first call or alarm is handled. An object started by its own alarm may
+   * find none set and set it again: the run under way then sets or clears it as its last step, so no work
+   * runs twice. A fault here must not stop the object from starting.
+   */
+  private async armOnStart(): Promise<void> {
+    try {
+      await this.schedule.armIfMissing();
+    } catch {
+      this.log("alarm_not_set", {});
+    }
   }
 
   readMeta(): ObjectMeta {
@@ -128,8 +143,8 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
   }
 
   /**
-   * Runs the work that is due. A kind leaves the schedule only after its handler succeeded; if a
-   * handler throws, the error reaches the runtime, which retries the alarm with the rest kept.
+   * Runs the work that is due. A kind leaves the schedule only after its handler succeeded. One whose handler
+   * throws is logged and tried again after a wait that grows with each failure in a row; the others still run.
    * Nothing runs while the data format does not match this build (rows are kept for later).
    */
   override async alarm(): Promise<void> {
@@ -144,6 +159,8 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       await this.ctx.storage.setAlarm(now + ALARM_RETRY_MS);
       return;
     }
+    // Kinds whose due time could not be moved: the alarm must not be set for a time that has passed.
+    const held = new Map<string, number>();
     for (const { kind, dueAt } of this.schedule.due(now)) {
       // An earlier handler may have moved or removed this kind; run only what is still due.
       if (!this.schedule.isStillDue(kind, dueAt, now)) continue;
@@ -151,13 +168,51 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       if (!handler) {
         // Keep the work for a build that has the handler, and look again later.
         this.log("alarm_without_handler", { kind });
-        this.schedule.postpone(kind, now + ALARM_RETRY_MS);
+        this.moveOrHold(held, kind, now + ALARM_RETRY_MS, (at) => { this.schedule.postpone(kind, at); });
         continue;
       }
-      await handler();
-      this.schedule.complete(kind, dueAt);
+      try {
+        await handler();
+        this.schedule.complete(kind, dueAt);
+      } catch {
+        this.recordFailure(held, kind, now);
+        continue;
+      }
+      try {
+        this.schedule.clearFailures(kind);
+      } catch {
+        // The work is done; only its next failure waits longer than it should.
+        this.log("alarm_failures_kept", { kind });
+      }
     }
-    await this.schedule.rearm();
+    await this.schedule.rearm(held);
+  }
+
+  /**
+   * Records one failure of a kind: counts it, writes its log line and sets when the kind is tried again. The
+   * line never holds the error, whose text may hold a name, an address or a link. Each write stands alone and
+   * none lets a fault out, so that a record that cannot be kept stops neither the other work nor the alarm.
+   */
+  private recordFailure(held: Map<string, number>, kind: string, startedAt: number): void {
+    let failures: number | null = null;
+    try {
+      failures = this.schedule.countFailure(kind);
+    } catch {
+      // The line below says so with a null.
+    }
+    this.log("alarm_work_failed", { kind, failures });
+    // The wait is counted from the failure, since a handler may have run for long.
+    const failedAt = Math.max(startedAt, Date.now());
+    this.moveOrHold(held, kind, failedAt + failureWait(failures ?? 1), (at) => { this.schedule.tryAgainAt(kind, failedAt, at); });
+  }
+
+  /** Moves a kind's due time with `move`, or, if that cannot be stored, holds the alarm back for it as long. */
+  private moveOrHold(held: Map<string, number>, kind: string, at: number, move: (at: number) => void): void {
+    try {
+      move(at);
+    } catch {
+      held.set(kind, at);
+    }
   }
 
   /**
