@@ -144,7 +144,7 @@ async function scene(name: string): Promise<Scene> {
   const started = await startedByRoutes(installed.env, eve.cookies, GATE_PASSWORD);
   const check = async (purpose: "turn_on" | "change_password") => {
     // The password change's route carries the page binding (story 1.6).
-    const gate = purpose === "turn_on" ? gateInputFor("twoStepStart", eve.cookies) : gateInputFor("accountPassword", eve.cookies, { account: eve.accountId });
+    const gate = purpose === "turn_on" ? gateInputFor("twoStepStart", eve.cookies, { account: eve.accountId }) : gateInputFor("accountPassword", eve.cookies, { account: eve.accountId });
     const made = await call(installed, "accountCheck", { gate, address: "unknown", purpose, deploymentKey: installed.env.DEPLOYMENT_KEY });
     expect(made.ok, JSON.stringify(made)).toBe(true);
     return (made as { value: { ticket: string } }).value.ticket;
@@ -253,7 +253,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
 
     // The open account check, completed with an old cookie: its ticket is gone, and the answer is the gate's.
     const completed = await call(installed, "startTwoStep", {
-      gate: gateInputFor("twoStepStart", eve.cookies),
+      gate: gateInputFor("twoStepStart", eve.cookies, { account: eve.accountId }),
       ticket: turnOnTickets[0],
       outcome: "success",
       deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -273,7 +273,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
       state.storage.sql.exec(`INSERT INTO ${ACCOUNT_CHECK_TICKETS_TABLE} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, ...Object.values(ticketRow!));
     });
     const completed = await call(installed, "startTwoStep", {
-      gate: gateInputFor("twoStepStart", eve.cookies),
+      gate: gateInputFor("twoStepStart", eve.cookies, { account: eve.accountId }),
       ticket: turnOnTickets[0],
       outcome: "success",
       deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -349,10 +349,10 @@ describe("reactivation (story 1.9, criterion 4; D-1, D-8)", { timeout: 600_000 }
 
     // Begun before: the set-up opened before the deactivation cannot be confirmed, and the account check
     // opened before it is answered as a missing ticket is.
-    const confirmed = await post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId, code: "000000" }, { cookies: fresh });
+    const confirmed = await post(installed.env, TWO_STEP_CONFIRM_PATH, { accountId: eve.accountId, setupId, code: "000000" }, { cookies: fresh });
     expect(await answer(confirmed)).toEqual({ status: 409, code: "two_step_setup_expired" });
     const complete = (ticket: string) =>
-      call(installed, "startTwoStep", { gate: gateInputFor("twoStepStart", fresh), ticket, outcome: "success", deploymentKey: installed.env.DEPLOYMENT_KEY });
+      call(installed, "startTwoStep", { gate: gateInputFor("twoStepStart", fresh, { account: eve.accountId }), ticket, outcome: "success", deploymentKey: installed.env.DEPLOYMENT_KEY });
     const missing = await complete("a".repeat(64));
     expect(missing.ok).toBe(false);
     expect(await complete(turnOnTickets[1])).toEqual(missing);

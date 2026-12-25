@@ -185,7 +185,7 @@ async function scene(name: string): Promise<Scene> {
 
   await startedByRoutes(installed.env, eve.cookies, GATE_PASSWORD);
   const turnOn = await call(installed, "accountCheck", {
-    gate: gateInputFor("twoStepStart", eve.cookies),
+    gate: gateInputFor("twoStepStart", eve.cookies, { account: eve.accountId }),
     address: "unknown",
     purpose: "turn_on",
     deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -349,7 +349,7 @@ describe("the administrator's email change (D-11, D-12, D-14; criteria 6 and 10;
     expect(check.ok, JSON.stringify(check)).toBe(true);
     const { ticket } = (check as { value: { ticket: string } }).value;
     const turnOn = await call(installed, "accountCheck", {
-      gate: gateInputFor("twoStepStart", tess.cookies),
+      gate: gateInputFor("twoStepStart", tess.cookies, { account: tess.accountId }),
       address: "unknown",
       purpose: "turn_on",
       deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -377,7 +377,7 @@ describe("the administrator's email change (D-11, D-12, D-14; criteria 6 and 10;
     });
     expect(completed).toMatchObject({ ok: false, status: 401, body: { error: { code: "not_signed_in" } } });
     const started = await call(installed, "startTwoStep", {
-      gate: gateInputFor("twoStepStart", tess.cookies),
+      gate: gateInputFor("twoStepStart", tess.cookies, { account: tess.accountId }),
       ticket: (turnOn as { value: { ticket: string } }).value.ticket,
       outcome: "success",
       deploymentKey: installed.env.DEPLOYMENT_KEY,

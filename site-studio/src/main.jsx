@@ -1812,7 +1812,7 @@ function Start() {
     {setupShown && (
       <QuietBoundary>
         <TwoStepRequiredDialog
-          key={session.accountId} onCheck={setupCheck} onHold={holdSetup} onMayBeOn={(line) => setupMayBeOn(session.accountId, line)} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
+          key={session.accountId} accountId={session.accountId} onWrongAccount={accountChanged} onCheck={setupCheck} onHold={holdSetup} onMayBeOn={(line) => setupMayBeOn(session.accountId, line)} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
           runSetupConfirm={runSetupConfirm}
           onSignedOut={signedOut} pendingSignOut={signOutPending.current} closingDone={closingToPage}
         />
@@ -1822,7 +1822,7 @@ function Start() {
     {offerShown && (
       <QuietBoundary onFailed={continueFromOffer}>
         <TwoStepOfferDialog
-          state={twoStepOffer} onContinue={continueFromOffer} onDone={doneFromOffer} onHold={holdOfferSetup} onMayBeOn={(line) => setupMayBeOn(session.accountId, line)}
+          accountId={session.accountId} onWrongAccount={accountChanged} state={twoStepOffer} onContinue={continueFromOffer} onDone={doneFromOffer} onHold={holdOfferSetup} onMayBeOn={(line) => setupMayBeOn(session.accountId, line)}
           onSessionLost={sessionLost} runSetupConfirm={runSetupConfirm} closingDone={closingToPage}
         />
       </QuietBoundary>

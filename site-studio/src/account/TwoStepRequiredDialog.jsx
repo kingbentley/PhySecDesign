@@ -85,12 +85,12 @@ export function AccountModal({ testId, labelledBy, label, headingRef, closingDon
  * page read the session and release the hold (default `onContinue`); `runSetupConfirm` runs the
  * set-up's confirm through the page's hold; `onMayBeOn` (story 12.1) is the page's, as the set-up-only dialog's.
  */
-export function TwoStepOfferDialog({ state, onContinue, onDone, onHold, onMayBeOn, onSessionLost, runSetupConfirm, closingDone }) {
+export function TwoStepOfferDialog({ accountId, onWrongAccount, state, onContinue, onDone, onHold, onMayBeOn, onSessionLost, runSetupConfirm, closingDone }) {
   const heading = useRef(null);
   return (
     <AccountModal testId="two-step-offer" label="Protect your account" headingRef={heading} closingDone={closingDone}>
       <TwoStepOffer
-        state={state} onContinue={onContinue} onDone={onDone} onHold={onHold} onMayBeOn={onMayBeOn} onSessionLost={onSessionLost}
+        accountId={accountId} onWrongAccount={onWrongAccount} state={state} onContinue={onContinue} onDone={onDone} onHold={onHold} onMayBeOn={onMayBeOn} onSessionLost={onSessionLost}
         runSetupConfirm={runSetupConfirm} headingLevel={2} headingRef={heading}
       />
     </AccountModal>
@@ -110,6 +110,8 @@ export function TwoStepOfferDialog({ state, onContinue, onDone, onHold, onMayBeO
  * recovery codes) and `onHold(false)` when that reply carries none, or once the codes are saved: the
  * page keeps the dialog open while held, whatever the session read says of the requirement;
  * `onMayBeOn` is the page's too (story 12.1): what it says outlives this dialog, which its session read may close;
+ * `accountId` is the account the dialog was opened for, and `onWrongAccount` the page's read of the session
+ * when a step is refused `account_changed` (SCRUM-298);
  * `onSessionLost`, `onSessionChanging`, `onSignedOut` and `pendingSignOut` are the page's (story
  * 1.6: E1, the sign-out flow and its pending-input warning); `closingDone()` answers whether the
  * dialog is closing because set-up is done (focus then goes to the page's heading).
@@ -120,7 +122,7 @@ export function TwoStepOfferDialog({ state, onContinue, onDone, onHold, onMayBeO
  * (it would answer signed out on the old cookie and take the codes off the screen), and tells the
  * other tabs when the codes arrive. `onSessionChanging` is Sign out's.
  */
-export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSessionLost, onSessionChanging, runSetupConfirm, onSignedOut, pendingSignOut, closingDone }) {
+export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onCheck, onHold, onMayBeOn, onSessionLost, onSessionChanging, runSetupConfirm, onSignedOut, pendingSignOut, closingDone }) {
   const headingId = useId();
   const [email, setEmail] = useState('');
   const heading = useRef(null);
@@ -260,7 +262,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
             </div>
           </>
         ) : <TwoStepSetup
-          key={attempt} email={email} headingLevel={3} doneLabel="I have saved my codes"
+          key={attempt} accountId={accountId} onWrongAccount={onWrongAccount} email={email} headingLevel={3} doneLabel="I have saved my codes"
           onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={onHold} onMayBeOn={onMayBeOn}
           runConfirm={runSetupConfirm} onBusy={() => { asked.current += 1; }}
         />}

@@ -305,7 +305,7 @@ export const listAllProjectsInput = z.object({ gate: gateField }).strict();
  * spec 5). The profile serves My account's read and the password change's first read; the account
  * check serves the password change, the three two-step routes that check a password and, from story
  * 1.19, making an access token, each purpose only on its own route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`). The page binding of the name change,
- * the password change and sign-out-others is the gate input's `accountId` (D-9).
+ * the password change, sign-out-others and the two-step changes (SCRUM-298) is the gate input's `accountId` (D-9).
  */
 export const ACCOUNT_ROUTES = {
   accountProfile: ["account", "accountPassword"],

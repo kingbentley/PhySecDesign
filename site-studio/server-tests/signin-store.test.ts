@@ -1026,7 +1026,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       },
       // Two-step verification (story 1.5, specs 2 and 3): of these only secondStep changes the
       // sessions table (D-10, CA-47).
-      ...twoStepFixtures(call, () => live.cookies, sweepKey),
+      ...twoStepFixtures(call, () => live.cookies, sweepKey, () => live.done.account.id),
       // The project catalogue (story 1.7, spec 1), for the live administrator: none changes the
       // sessions table; only createProject changes the projects table. The record read gets a
       // project of its own, made before the snapshot.

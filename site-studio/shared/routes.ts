@@ -473,8 +473,11 @@ export const invitationReadReply = z
   })
   .strict();
 
-/** What an accepted invitation confirms: the new account's name. The token and marker travel only as cookies. */
-export const acceptInviteReply = z.object({ name: z.string() }).strict();
+/**
+ * What an accepted invitation confirms: the new account's name and identifier, which the page's offer of two-step
+ * verification binds its requests to (SCRUM-298). The token and marker travel only as cookies.
+ */
+export const acceptInviteReply = z.object({ name: z.string(), accountId: z.string() }).strict();
 
 /** What a recorded use confirms (story 1.6, D-1, D-8): the session was live and its use is recorded. */
 export const sessionUseReply = z.object({ signedIn: z.literal(true) }).strict();
@@ -881,6 +884,7 @@ export const ROUTES = {
       "set-up identifier and authenticator address. Replaces any earlier set-up.",
     class: "personOnly",
     countsAsUse: true,
+    bindsAccount: true,
   }),
   twoStepConfirm: declareRoute({
     id: "twoStepConfirm",
@@ -893,6 +897,7 @@ export const ROUTES = {
       "When two-step verification was required of the account, also ends its other sessions and gives this one a new cookie.",
     class: "personOnly",
     countsAsUse: true,
+    bindsAccount: true,
   }),
   twoStepTurnOff: declareRoute({
     id: "twoStepTurnOff",
@@ -903,6 +908,7 @@ export const ROUTES = {
     summary: "Turns two-step verification off after the password, deleting the secret and every recovery code.",
     class: "personOnly",
     countsAsUse: true,
+    bindsAccount: true,
   }),
   twoStepRecoveryCodes: declareRoute({
     id: "twoStepRecoveryCodes",
@@ -913,6 +919,7 @@ export const ROUTES = {
     summary: "Replaces the recovery codes after the password and a current code; answers the 10 new codes once, with the account's email.",
     class: "personOnly",
     countsAsUse: true,
+    bindsAccount: true,
   }),
   // Projects (story 1.7, D-2). Decided by the access gate (story 1.8, D-3); the list is scoped by
   // membership (D-11). The list: a GET, so it records no use.

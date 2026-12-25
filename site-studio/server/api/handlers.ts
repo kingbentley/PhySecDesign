@@ -434,8 +434,8 @@ function accessTokenEntryReply(entry: AccessTokenEntry): AccessTokenEntry {
  * checked here through the queue. The key is passed only for turning on and fresh codes, an
  * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). The
  * router's gate input is passed unchanged for every caller (story 1.8, D-2, spec 5): the object's
- * gate decides the check for the calling route, and the password change's page binding (D-9) is in
- * that gate input. A new access token's check also takes its days, whose rules the object asks before
+ * gate decides the check for the calling route, and the route's page binding (D-9) is in that gate
+ * input. A new access token's check also takes its days, whose rules the object asks before
  * counting (story 1.19, D-2). Never retried after a bare reset.
  */
 async function checkAccountPassword(
@@ -801,7 +801,7 @@ export const HANDLERS: RouteHandlers = {
     const done = accepted.value;
     return {
       ok: true,
-      value: { name: done.account.name },
+      value: { name: done.account.name, accountId: done.account.id },
       cookies: [sessionCookieLine(done.identifier, done.sessionToken), markerCookieLine(done.identifier, done.marker)],
     };
   },

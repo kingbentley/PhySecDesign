@@ -41,7 +41,7 @@ import {
   SIGNIN_TICKET_TTL_MS,
 } from "../shared/signin";
 import { base32Decode, PENDING_SIGNIN_TTL_MS, TWO_STEP_SETUP_TTL_MS } from "../shared/twoStep";
-import { gateInputFor } from "./signin-helpers";
+import { gateInputFor, boundGateInput, noteSessionAccount } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // Story 1.6, spec 1 (D-15, deferred-intake row 30): the deciding clock in the stores. Each of
@@ -130,11 +130,12 @@ async function signedInAccount(name: string, signedInAt: number, lastUsedAt = si
     );
     return { [sessionCookieName(instance.signIn.identifier())]: token };
   });
+  noteSessionAccount(token, id);
   return { id, cookies };
 }
 
 function check(instance: Installation, cookies: Record<string, string>, purpose: "turn_on" | "turn_off" | "fresh_codes", key: string, now: number, clock?: () => number) {
-  const gate = gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies);
+  const gate = boundGateInput(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies);
   return instance.twoStep.accountCheck(accountCheckInput.parse({ gate, address: UNKNOWN, purpose, deploymentKey: key }), ACCOUNT_ROUTES.accountCheck, now, clock);
 }
 
@@ -143,19 +144,19 @@ function stateRead(instance: Installation, cookies: Record<string, string>, key:
 }
 
 function start(instance: Installation, cookies: Record<string, string>, ticket: string, key: string, now: number, clock?: () => number) {
-  return instance.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, now, clock);
+  return instance.twoStep.startTwoStep(startTwoStepInput.parse({ gate: boundGateInput("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, now, clock);
 }
 
 function confirm(instance: Installation, cookies: Record<string, string>, setupId: string, code: string, key: string, now: number, clock?: () => number) {
-  return instance.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, now, clock);
+  return instance.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: boundGateInput("twoStepConfirm", cookies), setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, now, clock);
 }
 
 function turnOff(instance: Installation, cookies: Record<string, string>, ticket: string, now: number, clock?: () => number) {
-  return instance.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: gateInputFor("twoStepTurnOff", cookies), ticket, outcome: "success" }), TWO_STEP_ROUTES.turnOffTwoStep, now, clock);
+  return instance.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: boundGateInput("twoStepTurnOff", cookies), ticket, outcome: "success" }), TWO_STEP_ROUTES.turnOffTwoStep, now, clock);
 }
 
 function renew(instance: Installation, cookies: Record<string, string>, ticket: string, code: string, key: string, now: number, clock?: () => number) {
-  return instance.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket, outcome: "success", code, deploymentKey: key }), TWO_STEP_ROUTES.renewRecoveryCodes, now, clock);
+  return instance.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ gate: boundGateInput("twoStepRecoveryCodes", cookies), ticket, outcome: "success", code, deploymentKey: key }), TWO_STEP_ROUTES.renewRecoveryCodes, now, clock);
 }
 
 /** Starts a set-up at `at` (check and start, both at `at`); answers its identifier and secret. */
@@ -653,7 +654,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { outcome, later } = await throughWrapped(
       name,
       "accountCheck",
-      { gate: gateInputFor("twoStepStart", cookies), address: UNKNOWN, purpose: "turn_on", deploymentKey: newDeploymentKey() },
+      { gate: boundGateInput("twoStepStart", cookies), address: UNKNOWN, purpose: "turn_on", deploymentKey: newDeploymentKey() },
       (i) => i.signIn,
       "countingInputs",
       2 * MINUTE,
@@ -672,7 +673,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { outcome, later } = await throughWrapped(
       name,
       "startTwoStep",
-      { gate: gateInputFor("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: key },
+      { gate: boundGateInput("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: key },
       (i) => i.keyGuard,
       "encrypt",
       ACCOUNT_CHECK_TTL_MS + MINUTE,
@@ -690,7 +691,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const key = newDeploymentKey();
     const { setupId, secret } = await startedAt(name, cookies, key, base);
     const code = await totpAt(secret, stepAt(Date.now()));
-    const { outcome, later } = await throughWrapped(name, "confirmTwoStep", { gate: gateInputFor("twoStepConfirm", cookies), setupId, code, deploymentKey: key }, (i) => i.keyGuard, "encrypt", 2 * MINUTE);
+    const { outcome, later } = await throughWrapped(name, "confirmTwoStep", { gate: boundGateInput("twoStepConfirm", cookies), setupId, code, deploymentKey: key }, (i) => i.keyGuard, "encrypt", 2 * MINUTE);
     // The re-encryption is reached only after the entry checks and the code's match.
     expect(later).toBeGreaterThan(0);
     expect(outcome).toEqual({ ok: false, code: "two_step_setup_expired" });
@@ -702,7 +703,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { cookies, key } = await twoStepAccount(name, Date.now() - 10 * MINUTE);
     const { ticket } = valueOf(await inObject(name, (i) => check(i, cookies, "turn_off", key, Date.now())));
     // Its only await.
-    const { outcome, later } = await throughWrapped(name, "turnOffTwoStep", { gate: gateInputFor("twoStepTurnOff", cookies), ticket, outcome: "success" }, (i) => i.signIn, "presentedSession", ACCOUNT_CHECK_TTL_MS + MINUTE);
+    const { outcome, later } = await throughWrapped(name, "turnOffTwoStep", { gate: boundGateInput("twoStepTurnOff", cookies), ticket, outcome: "success" }, (i) => i.signIn, "presentedSession", ACCOUNT_CHECK_TTL_MS + MINUTE);
     expect(later).toBeGreaterThan(0);
     expect(outcome).toEqual({ ok: false, code: "two_step_password_wrong" });
     expect(await twoStepRows(name)).toHaveLength(1);
@@ -717,7 +718,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { outcome, later } = await throughWrapped(
       name,
       "renewRecoveryCodes",
-      { gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket, outcome: "success", code, deploymentKey: key },
+      { gate: boundGateInput("twoStepRecoveryCodes", cookies), ticket, outcome: "success", code, deploymentKey: key },
       (i) => i.keyGuard,
       "decrypt",
       ACCOUNT_CHECK_TTL_MS + MINUTE,

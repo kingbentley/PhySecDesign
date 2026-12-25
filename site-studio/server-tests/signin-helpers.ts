@@ -292,6 +292,12 @@ export function codeSource(secret: Uint8Array, lastStep: number) {
   };
 }
 
+/** The account the cookies are signed in as, from the session read: the two-step changes name it (SCRUM-298). */
+export async function accountIdOf(target: Env, cookies: Record<string, string>): Promise<string> {
+  const reply = (await (await readSession(target, { cookies })).json()) as { accountId: string };
+  return reply.accountId;
+}
+
 export interface StartedByRoutes {
   setupId: string;
   /** The start reply's secret as text (base32), as the page shows it. */
@@ -302,7 +308,7 @@ export interface StartedByRoutes {
 
 /** Starts a set-up through the start route with the password, failing the test unless it answers 200. */
 export async function startedByRoutes(target: Env, cookies: Record<string, string>, password: string): Promise<StartedByRoutes> {
-  const response = await post(target, TWO_STEP_START_PATH, { password }, { cookies });
+  const response = await post(target, TWO_STEP_START_PATH, { accountId: await accountIdOf(target, cookies), password }, { cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   const reply = (await response.json()) as { setupId: string; secret: string };
   return { setupId: reply.setupId, secretText: reply.secret, secret: base32Decode(reply.secret)!, reply };
@@ -338,7 +344,7 @@ export async function turnedOnByRoutes(target: Env, cookies: Record<string, stri
     step = stepAt(Date.now());
   }
   const confirmCode = await totpAt(started.secret, step);
-  const response = await post(target, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: confirmCode }, { cookies });
+  const response = await post(target, TWO_STEP_CONFIRM_PATH, { accountId: await accountIdOf(target, cookies), setupId: started.setupId, code: confirmCode }, { cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   const { recoveryCodes } = (await response.json()) as { recoveryCodes: string[] };
   return { ...started, recoveryCodes, confirmCode, cookies: jarFrom(response, cookies), codes: codeSource(started.secret, step) };
@@ -444,6 +450,22 @@ export function gateInputFor(
 ): GateInput {
   if (!servedRoute(routeId)) throw new Error(`No route ${routeId}.`);
   return { route: routeId, cookies, project: values.project ?? null, account: values.account ?? null };
+}
+
+/** The account of each session a store test made, by its token. */
+const sessionAccounts = new Map<string, string>();
+
+export function noteSessionAccount(token: string, accountId: string): void {
+  sessionAccounts.set(token, accountId);
+}
+
+/**
+ * `gateInputFor` for a route bound to the page's account (SCRUM-298), naming the account of the noted session these
+ * cookies hold. With no such session any account serves: the gate refuses the session first.
+ */
+export function boundGateInput(route: string, cookies: Record<string, string>): GateInput {
+  const account = Object.values(cookies).map((token) => sessionAccounts.get(token)).find((id) => id !== undefined);
+  return gateInputFor(route, cookies, { account: account ?? "page-account" });
 }
 
 /** A signed-in account on a test installation, with its browser's cookies. */

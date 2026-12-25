@@ -403,10 +403,12 @@ async function expectTwoStepState(base, cookies, expected) {
  */
 async function turnOnTwoStep(base, cookies) {
   await expectTwoStepState(base, cookies, { enabled: false, availability: "available" });
+  // The two-step changes are bound to the account the page shows (SCRUM-298).
+  const { accountId } = await expectAccount(base, cookies, ADMIN_NAME);
   const start = await fetch(base + "/api/v1/account/two-step/start", {
     method: "POST",
     headers: fromApp(base, cookies),
-    body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    body: JSON.stringify({ accountId, password: ADMIN_PASSWORD }),
     signal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
   });
   if (start.status !== 200) fail(`POST /api/v1/account/two-step/start answered ${await refusalOf(start)}.`);
@@ -416,7 +418,7 @@ async function turnOnTwoStep(base, cookies) {
   const confirm = await fetch(base + "/api/v1/account/two-step/confirm", {
     method: "POST",
     headers: fromApp(base, cookies),
-    body: JSON.stringify({ setupId: started.setupId, code: await nextCode(started.secret, true) }),
+    body: JSON.stringify({ accountId, setupId: started.setupId, code: await nextCode(started.secret, true) }),
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (confirm.status !== 200) fail(`POST /api/v1/account/two-step/confirm answered ${await refusalOf(confirm)}.`);
@@ -428,10 +430,11 @@ async function turnOnTwoStep(base, cookies) {
 
 /** Turning on refused before anything is set up, with its status and code. */
 async function refusedStart(base, cookies, status, code) {
+  const { accountId } = await expectAccount(base, cookies, ADMIN_NAME);
   const response = await fetch(base + "/api/v1/account/two-step/start", {
     method: "POST",
     headers: fromApp(base, cookies),
-    body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    body: JSON.stringify({ accountId, password: ADMIN_PASSWORD }),
     signal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
   });
   const body = await response.json().catch(() => null);

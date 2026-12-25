@@ -204,7 +204,7 @@ export function readOutcome(status, body) {
 }
 
 /**
- * Maps an accept reply to what the page shows. Returns one of `{ kind: 'accepted', name }`,
+ * Maps an accept reply to what the page shows. Returns one of `{ kind: 'accepted', name, accountId }`,
  * `{ kind: 'unusable' }` (with `message` for a cancelled invitation, story 1.11's D-8),
  * `{ kind: 'busy' }`, `{ kind: 'updating' }` (nothing was saved: the form stays; story 12.1,
  * E01-REQ-23), `{ kind: 'field', field }` (`name` or `password`), `{ kind: 'mayExist' }`
@@ -215,7 +215,8 @@ export function readOutcome(status, body) {
  */
 export function acceptOutcome(status, body, { afterNoAnswer = false } = {}) {
   if (status >= 200 && status < 300) {
-    if (isObject(body) && typeof body.name === 'string') return { kind: 'accepted', name: body.name };
+    // The offer's requests are bound to the account just made (SCRUM-298), so a reply without it is not the declared one.
+    if (isObject(body) && typeof body.name === 'string' && typeof body.accountId === 'string') return { kind: 'accepted', name: body.name, accountId: body.accountId };
     return { kind: 'failed' };
   }
   const error = refusalOf(body);

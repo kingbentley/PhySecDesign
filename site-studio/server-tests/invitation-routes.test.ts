@@ -43,6 +43,7 @@ import {
   startedByRoutes,
   turnedOnByRoutes,
   type Installed,
+  accountIdOf,
 } from "./signin-helpers";
 import { testMessageAccepted } from "./email-helpers";
 import { stepAt, totpAt } from "../server/auth/totp";
@@ -379,8 +380,10 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
     const text = await response.text();
     expect(text).not.toContain(secret);
     const body = JSON.parse(text);
-    expect(body).toEqual({ name: "Robin Edited" });
+    expect(body).toEqual({ name: "Robin Edited", accountId: expect.any(String) });
     expect(acceptInviteReply.parse(body)).toEqual(body);
+    // The account just made, as the session read then names it (SCRUM-298).
+    expect(body.accountId).toBe(await accountIdOf(admin.installed.env, jarFrom(response)));
 
     const cookies = setCookiesOf(response);
     expect(cookies.map((cookie) => cookie.name).sort()).toEqual([markerCookieName(identifier), sessionCookieName(identifier)].sort());
@@ -623,18 +626,19 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       return ((await made.json()) as { entry: { id: string } }).entry.id;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
+      twoStepStart: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       twoStepConfirm: async (admin) => {
         const started = await startedByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
         await awayFromStepEnd();
-        return { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) };
+        return { accountId: admin.adminId, setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) };
       },
       twoStepTurnOff: async (admin) => {
         await turnedOnByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
-        return { setupId: "", code: "" };
+        return { accountId: admin.adminId, setupId: "", code: "" };
       },
       twoStepRecoveryCodes: async (admin) => {
         const on = await turnedOnByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
-        return { setupId: "", code: await on.codes.next() };
+        return { accountId: admin.adminId, setupId: "", code: await on.codes.next() };
       },
       secondStep: async (admin) => {
         const on = await turnedOnByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
@@ -804,10 +808,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       acceptInvite: (secret) => ({ secret, name: INVITEE_NAME, password: NEW_PASSWORD }),
       secondStep: (_secret, _installed, two) => ({ method: "code", code: two.code }),
       twoStepState: () => ({}),
-      twoStepStart: () => ({ password: ADMIN_PASSWORD }),
-      twoStepConfirm: (_secret, _installed, two) => ({ setupId: two.setupId, code: two.code }),
-      twoStepTurnOff: () => ({ password: ADMIN_PASSWORD }),
-      twoStepRecoveryCodes: (_secret, _installed, two) => ({ password: ADMIN_PASSWORD, code: two.code }),
+      twoStepStart: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD }),
+      twoStepConfirm: (_secret, _installed, two) => ({ accountId: two.accountId, setupId: two.setupId, code: two.code }),
+      twoStepTurnOff: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD }),
+      twoStepRecoveryCodes: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD, code: two.code }),
       deploymentKeyState: () => ({}),
       // Story 1.6, spec 4a.
       sessionUse: () => ({}),

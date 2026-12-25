@@ -125,8 +125,8 @@ describe("the client's requests", () => {
   it("sends the secret only in a JSON body, with the app's header, never in the address (D-1)", async () => {
     const { fetcher, sent } = stub(200, { inviterName: "R", installationName: "H", email: EMAIL, name: "Sam", role: "standard" });
     expect((await readInvitation(SECRET, fetcher)).kind).toBe("invitation");
-    const accept = stub(200, { name: "Sam" });
-    expect(await submitAccept({ secret: SECRET, name: "Sam", password: "a long and good passphrase" }, accept.fetcher)).toEqual({ kind: "accepted", name: "Sam" });
+    const accept = stub(200, { name: "Sam", accountId: "acc-1" });
+    expect(await submitAccept({ secret: SECRET, name: "Sam", password: "a long and good passphrase" }, accept.fetcher)).toEqual({ kind: "accepted", name: "Sam", accountId: "acc-1" });
     for (const [request, url] of [[sent[0]!, "/api/v1/invitations/read"], [accept.sent[0]!, "/api/v1/invitations/accept"]] as const) {
       expect(request.url).toBe(url);
       expect(request.init.method).toBe("POST");

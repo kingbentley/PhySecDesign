@@ -91,9 +91,12 @@ function Field(props) {
  * here, asking for the password again (CA-13), or skip. Skipping or finishing loads the app in a
  * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting. The
  * offer itself is `TwoStepOffer`, shared with the sign-in's offer (story 1.11, spec 7; D-14).
+ * `accountId` is the accept reply's. A set-up refused for another account's cookie opens the app too,
+ * as the account now signed in, so no key of the invited account stays on screen (SCRUM-298).
  */
-function Offer({ state, runSetupConfirm }) {
-  return <TwoStepOffer state={state} Frame={Frame} headingLevel={1} onContinue={() => location.replace('/')} runSetupConfirm={runSetupConfirm}/>;
+function Offer({ accountId, state, runSetupConfirm }) {
+  const openApp = () => location.replace('/');
+  return <TwoStepOffer accountId={accountId} onWrongAccount={openApp} state={state} Frame={Frame} headingLevel={1} onContinue={openApp} runSetupConfirm={runSetupConfirm}/>;
 }
 
 function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
@@ -147,7 +150,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       // The button stays busy while the state is read: the link is used now.
       inFlight.current = true;
       setSending(true);
-      await onAccepted();
+      await onAccepted(result.accountId);
       return;
     }
     if (result.kind === 'unusable') return onUnusable(result.message);
@@ -267,11 +270,11 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
   // setting) goes straight to the app, where the session read answers that set-up is owed and the
   // set-up-only dialog opens; no offer and no "Skip for now". A failed read goes there too, and the
   // app's session read decides.
-  async function accepted() {
+  async function accepted(accountId) {
     const result = await readTwoStepState();
     if (!live.current) return;
     if (result.kind === 'state' && result.state.required !== true && result.state.availability === 'available' && !result.state.enabled) {
-      setView({ kind: 'offer', state: result.state });
+      setView({ kind: 'offer', accountId, state: result.state });
       return;
     }
     location.replace('/');
@@ -290,7 +293,7 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
       </Frame>
     );
   }
-  if (view.kind === 'offer') return <Offer state={view.state} runSetupConfirm={runSetupConfirm}/>;
+  if (view.kind === 'offer') return <Offer accountId={view.accountId} state={view.state} runSetupConfirm={runSetupConfirm}/>;
   return (
     <AcceptForm
       secret={secret} invitation={view.invitation} session={session}

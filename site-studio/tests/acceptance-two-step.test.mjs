@@ -347,6 +347,7 @@ function makeWorld({ accounts = [{ name: ACCOUNT_NAME, id: ACCOUNT_ID }], existi
       const email = sessionFor(inst, headers);
       const account = email ? inst.accounts.get(email) : null;
       if (!account) return refusal(401, "not_signed_in");
+      if (body.accountId !== `account-${email}`) return refusal(409, "account_changed");
       if (account.password !== body.password) return refusal(403, "two_step_password_wrong");
       inst.startCalls += 1;
       const key = keyFor(worker);
@@ -361,6 +362,7 @@ function makeWorld({ accounts = [{ name: ACCOUNT_NAME, id: ACCOUNT_ID }], existi
       const email = sessionFor(inst, headers);
       const account = email ? inst.accounts.get(email) : null;
       if (!account) return refusal(401, "not_signed_in");
+      if (body.accountId !== `account-${email}`) return refusal(409, "account_changed");
       if (!account.setup || account.setup.setupId !== body.setupId) return refusal(409, "two_step_setup_expired");
       world.codes.add(String(body.code));
       const step = verifyCode({ secret: account.setup.secret, lastStep: account.lastStep }, body.code);
@@ -1078,6 +1080,52 @@ describe("dry run against fakes: one test per I/O matrix row", () => {
     assert.equal(two.record.setupRetries, 3);
     assert.ok(two.record.startRetries >= 3);
     assert.equal(run.record.exitCode, 0);
+  });
+
+  it("Check 2: a session read that finds nobody signed in sends no two-step start, and the record says so (SCRUM-298)", async () => {
+    let starts = 0;
+    const run = await dryRun({
+      wrap: (effects) => ({
+        ...effects,
+        fetch: async (url, init) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/api/v1/session") return fakeReply(200, { signedIn: false });
+          if (pathname === "/api/v1/account/two-step/start") starts += 1;
+          return effects.fetch(url, init);
+        },
+      }),
+    });
+    const two = run.record.checks[2];
+    assert.equal(two.pass, false);
+    assert.equal(two.record.signInStatus, 200);
+    assert.equal(two.record.startStatus, 0);
+    assert.equal(two.record.startRefusal, "the session read found nobody signed in");
+    assert.equal(starts, 0);
+    assert.equal(run.record.cleanup.pass, true);
+    assertNoLeak(run);
+  });
+
+  it("Check 2: a session read that answers 503 sends no two-step start, and the record says only that (SCRUM-298)", async () => {
+    let starts = 0;
+    const run = await dryRun({
+      wrap: (effects) => ({
+        ...effects,
+        fetch: async (url, init) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/api/v1/session") return fakeReply(503, undefined);
+          if (pathname === "/api/v1/account/two-step/start") starts += 1;
+          return effects.fetch(url, init);
+        },
+      }),
+    });
+    const two = run.record.checks[2];
+    assert.equal(two.pass, false);
+    assert.equal(two.record.startStatus, 0);
+    assert.equal(two.record.startRefusal, "the session read answered 503");
+    assert.equal(two.record.sessionReadStatus, 503);
+    assert.equal(starts, 0);
+    assert.equal(run.record.cleanup.pass, true);
+    assertNoLeak(run);
   });
 
   it("Check 2 fails: set-up refused once (never retried); 4, 5, 13, 14 and 11 need check 2, 12 recorded, 10 ran, cleanup confirmed, exit 1", async () => {

@@ -740,7 +740,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
 
     // One deployment key for the sweep: the two-step fixtures and the Maps save encrypt under it.
     const sweepKey = newDeploymentKey();
-    const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
+    const twoStep = twoStepFixtures(call, sessionCookies, sweepKey, () => value<SignInCompleted>("completeSignIn").account.id);
     /** The administrator recovery code the attempt's fixture presents, for the info's (story 1.13). */
     let recoveryCode: { fingerprint: string; email: string; expiresAt: number } | null = null;
     const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");

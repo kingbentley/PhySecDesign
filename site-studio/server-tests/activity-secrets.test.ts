@@ -609,7 +609,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
 
     const renewCode = await on.codes.next();
     await search.addWithHash("two-step code", renewCode);
-    const renewed = await sent(search, "Renewing recovery codes", post(env, TWO_STEP_RECOVERY_CODES_PATH, { password: danaPassword, code: renewCode }, { cookies: dana }));
+    const renewed = await sent(search, "Renewing recovery codes", post(env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: danaId, password: danaPassword, code: renewCode }, { cookies: dana }));
     const { recoveryCodes: renewedCodes } = (await renewed.json()) as { recoveryCodes: string[] };
     for (const code of renewedCodes) await search.addWithHash("renewed recovery code", code, normaliseRecoveryCode(code));
 

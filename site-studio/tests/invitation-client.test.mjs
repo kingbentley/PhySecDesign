@@ -173,8 +173,11 @@ describe("invitation read", () => {
 
 describe("accept", () => {
   test("a success gives the name; a success of another shape may not have set the password", () => {
-    assert.deepEqual(acceptOutcome(200, { name: "Sam" }), { kind: "accepted", name: "Sam" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: "acc-1" }), { kind: "accepted", name: "Sam", accountId: "acc-1" });
     assert.deepEqual(acceptOutcome(200, null), { kind: "failed" });
+    // The offer's requests are bound to the new account (SCRUM-298), so its identifier is part of the reply.
+    assert.deepEqual(acceptOutcome(200, { name: "Sam" }), { kind: "failed" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: 7 }), { kind: "failed" });
   });
 
   test("an unusable link, a full queue and named fields have their own outcomes", () => {
@@ -198,7 +201,7 @@ describe("accept", () => {
     assert.deepEqual(acceptOutcome(410, refusal("invitation_unusable"), after), { kind: "mayExist" });
     assert.deepEqual(acceptOutcome(410, refusal("invitation_cancelled"), after), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
     assert.deepEqual(acceptOutcome(503, refusal("signin_busy"), after), { kind: "busy" });
-    assert.deepEqual(acceptOutcome(200, { name: "Sam" }, after), { kind: "accepted", name: "Sam" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: "acc-1" }, after), { kind: "accepted", name: "Sam", accountId: "acc-1" });
   });
 
   test("updating says so, as nothing was saved (story 12.1, E01-REQ-23)", () => {
