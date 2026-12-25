@@ -44,7 +44,7 @@
 .two-step-chip{gap:6px;min-height:28px;padding:2px 12px 2px 8px;font-size:var(--text-base)}
 .two-step-chip-on{border:1px solid var(--color-success-text);background:var(--color-success-soft);color:var(--color-success-text)}
 .two-step-chip-off{border:1px solid var(--color-text-muted);background:var(--color-surface-sunken);color:var(--color-text-secondary)}
-.two-step-notice{padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface-sunken);font-weight:600}
+.two-step-notice{padding:10px 12px}
 
 /* The set-up, fresh codes and turning off. */
 .two-step-step{display:flex;flex-direction:column;gap:14px;min-width:0}

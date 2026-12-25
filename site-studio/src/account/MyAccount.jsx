@@ -539,6 +539,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
     setAlert(QUIET);
     let result;
     let lost = null;
+    const since = performance.now();
     try {
       result = await freshRecoveryCodes({ password: values.password, code });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
@@ -549,7 +550,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
       onBusy(false);
     }
     // The reply names the account whose password and code were checked (story 1.6, D-9).
-    if (result.kind === 'codes') return onCodes(result.codes, result.email);
+    if (result.kind === 'codes') return onCodes(result.codes, result.email, since);
     if (result.kind === 'signedOut') {
       if (lost) setAlert({ message: lost, at: Date.now() });
       return;
@@ -605,6 +606,7 @@ function TurnOffForm({ email, onOff, onUnsettled, onCancel, onSessionLost, onBus
     setAlert(QUIET);
     let result;
     let lost = null;
+    const since = performance.now();
     try {
       result = await turnOffTwoStep({ password });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
@@ -614,7 +616,7 @@ function TurnOffForm({ email, onOff, onUnsettled, onCancel, onSessionLost, onBus
       setSending(false);
       onBusy(false);
     }
-    if (result.kind === 'off') return onOff();
+    if (result.kind === 'off') return onOff(since);
     // It may be off (story 12.1): the overview shows what the server holds.
     if (result.kind === 'noAnswer') return onUnsettled(result.message);
     if (result.kind === 'signedOut') {
@@ -655,7 +657,7 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
     <div className="two-step-overview">
       <p className="two-step-chip-line"><span className="sr-only">{CHIP_PREFIX}</span><StateChip on={enabled} required={required}/></p>
       {required && <p className="two-step-text" data-testid="two-step-required">{REQUIRED_LINE}</p>}
-      {notice && <p className="two-step-notice" role="status">{notice}</p>}
+      {notice && <p className="ui-notice two-step-notice" role="status">{notice}</p>}
       {availability === 'no_key' && <p className="two-step-text" data-testid="two-step-availability">{TWO_STEP_MESSAGES.noKey}</p>}
       {availability === 'key_mismatch' && (
         <>
@@ -931,18 +933,21 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     setResumes((count) => count + 1);
   }, []);
 
-  /** Fresh codes are here to be saved: a line of the page that codes cannot be shown no longer holds (story 12.1). */
-  function showFreshCodes(fresh, email) {
+  /**
+   * Fresh codes are here to be saved: a line of the page that codes cannot be shown no longer holds (story 12.1), unless
+   * it was said after `since`, when they were asked for.
+   */
+  function showFreshCodes(fresh, email, since) {
     if (!live.current) return;
     setCodes({ codes: fresh, email });
     setView('codes');
-    noteTwoStepSettled(performance.now());
+    noteTwoStepSettled(since);
   }
 
-  /** Two-step verification was turned off: said to the page now, whether or not the read below succeeds. */
-  function turnedOff() {
+  /** Two-step verification was turned off, asked for at `since`: said to the page now, whether or not the read below succeeds. */
+  function turnedOff(since) {
     if (!live.current) return;
-    noteTwoStepSettled(performance.now());
+    noteTwoStepSettled(since);
     backToOverview(TWO_STEP_MESSAGES.turnedOff);
   }
 
@@ -991,7 +996,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
 
   let body = null;
   if (view === 'failed') {
-    body = <>{notice && <p className="two-step-notice" role="status">{notice}</p>}{failure}</>;
+    body = <>{notice && <p className="ui-notice two-step-notice" role="status">{notice}</p>}{failure}</>;
   } else if (view === 'overview' && data) {
     body = (
       <Overview

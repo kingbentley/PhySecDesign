@@ -267,14 +267,17 @@ test("My account, name: a space typed at the end while another section's read is
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route((url) => url.pathname === "/api/v1/account", async (route) => { await held; await route.continue(); });
-  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account");
   await dialog.getByRole("button", { name: "Sign out everywhere else" }).click();
   await expect(dialog.getByTestId("account-sessions-section").getByRole("alert")).toHaveText(GENERAL);
   await field.press("End");
   await field.pressSequentially(" ");
+  // A third session, begun while the read is out: its row shows that this read is drawn.
+  const rows = dialog.locator(".account-session");
+  await expect(rows).toHaveCount(2);
+  const third = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try { await signInThroughApi({ request: third }, origin, account); } finally { await third.dispose(); }
   release();
-  await (await read).finished();
-  await page.waitForTimeout(250); // the account just read is shown
+  await expect(rows).toHaveCount(3);
   await expect(field).toHaveValue("Una Typed ");
 });
 
@@ -595,6 +598,59 @@ for (const how of ["turned off there", "found off there"]) {
   });
 }
 
+test("The page's line that two-step verification may be on stays when the reply to an earlier turn-off comes after it (E01-REQ-13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const account = await newAccount(playwright, origin, testInfo, "lateoff", "Lou Late", { twoStep: true });
+  await openAs(page, origin, account);
+  const section = (await openMyAccount(page)).getByTestId("two-step-section");
+  // Turned off on the server at once; the page hears of it at the end.
+  let made;
+  const off = new Promise((resolve) => { made = resolve; });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await answerInTurn(page, "/api/v1/account/two-step/turn-off", [async (route) => {
+    const response = await route.fetch();
+    made(response.status());
+    await held;
+    await route.fulfill({ response });
+  }]);
+  await section.getByRole("button", { name: "Turn off two-step verification" }).click();
+  await section.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/turn-off");
+  await section.getByRole("button", { name: "Turn off", exact: true }).click();
+  expect(await off, "turned off on the server").toBe(200);
+
+  // Meanwhile the session ends, and the offer after the sign-in turns it on, its reply lost.
+  await answerInTurn(page, "/api/v1/account/two-step/confirm", [madeButNotKnown()]);
+  const other = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    // On again elsewhere, then reset by an administrator, so that the next sign-in offers it, and signed out everywhere.
+    await signInThroughApi({ request: other }, origin, account);
+    await turnOnThroughApi(other, origin, PASSWORD);
+  } finally {
+    await other.dispose();
+  }
+  await asSecond(playwright, origin, async ({ post }) => {
+    await post("/api/v1/accounts/two-step/reset", { userId: account.id });
+    await post("/api/v1/accounts/sign-out", { userId: account.id });
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(endedDialog(page)).toBeVisible();
+  await signInFromDialog(page, { email: account.email });
+  const offer = page.getByTestId("two-step-offer");
+  await offer.getByRole("button", { name: "Set up two-step verification" }).click();
+  await offer.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await offer.getByRole("button", { name: "Continue" }).click();
+  await offer.getByLabel("Code from the app").fill(currentCode(await offer.getByTestId("two-step-key").textContent()).code);
+  await offer.getByRole("button", { name: "Turn on", exact: true }).click();
+  await expect(notice(page)).toContainText(MAY_BE_ON);
+
+  release();
+  await answered;
+  await expect(section.getByTestId("two-step-chip"), "the late reply is taken in and the state read again").toHaveAttribute("data-state", "on");
+  await expect(notice(page)).toContainText(MAY_BE_ON);
+});
+
 test("The invitation page's offer, with no session read by the page since the account was made: a set-up that is answered shows its recovery codes (E01-REQ-13)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const { link } = await asSecond(playwright, origin, ({ post }) => post("/api/v1/invitations", { email: emailFor("accepted", testInfo), name: "Ina Accepted", role: "standard", projects: [] }));
@@ -745,12 +801,15 @@ test("An invitation, made: the panel says that its link cannot be shown and to m
   await expect(waiting).toHaveCount(1);
   await expectNoneSentByItself(page, sent, 1);
   await expectAccessible(page, ".invite-panel");
-  const again = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/accounts");
+  // Another person invited meanwhile: their row shows that the list read after the second sending is drawn.
+  const later = emailFor("invitedlater", testInfo);
+  await asSecond(playwright, origin, ({ post }) => post("/api/v1/invitations", { email: later, name: "Lil Later", role: "standard", projects: [] }));
+  const marker = page.locator(".users-links-table tbody tr").filter({ hasText: later });
+  await expect(marker).toHaveCount(0);
   await panel.getByRole("button", { name: "Create invitation" }).click();
   await expect(panel.getByLabel("Invitation link for Ivy Invited")).toBeVisible();
-  await (await again).finished();
   await panel.getByRole("button", { name: "Close" }).click();
-  await page.waitForTimeout(250); // the list just read is drawn
+  await expect(marker).toHaveCount(1);
   await expect(waiting).toHaveCount(1);
 });
 
