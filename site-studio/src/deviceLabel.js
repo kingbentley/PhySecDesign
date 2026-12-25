@@ -12,9 +12,21 @@ export function labelById(devices, id) {
   return RANDOM_ID.test(id) ? 'A removed device' : id;
 }
 
-/** The label of a new device of `type`: one number above the highest among `devices`, the project's. */
+/**
+ * The label of a new device of `type`: one number above the highest among `devices`, the project's, and higher still
+ * while any device of any type has that label. A label gives a number only where it ends in a hyphen and digits that
+ * JavaScript counts exactly: an identifier of a prototype file may be any text, such as "C-1e5" or "C-Infinity".
+ */
 export function nextDeviceLabel(devices, type, prefix) {
-  const highest = devices.filter(device => device.type === type)
-    .reduce((most, device) => Math.max(most, Number(deviceLabel(device).split('-').pop()) || 0), 0);
-  return prefix + '-' + String(highest + 1).padStart(2, '0');
+  const numberOf = label => {
+    const number = Number(/-(\d+)$/.exec(label)?.[1]);
+    return Number.isSafeInteger(number) ? number : 0;
+  };
+  const taken = new Set(devices.map(deviceLabel));
+  const label = number => prefix + '-' + String(number).padStart(2, '0');
+  let number = devices.filter(device => device.type === type)
+    .reduce((most, device) => Math.max(most, numberOf(deviceLabel(device))), 0) + 1;
+  // Above the last number that is counted exactly it goes on from 1, so that the search always ends.
+  while (!Number.isSafeInteger(number) || taken.has(label(number))) number = Number.isSafeInteger(number) ? number + 1 : 1;
+  return label(number);
 }

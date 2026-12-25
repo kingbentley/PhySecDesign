@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, setUpSecondServer, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
-import { changesOf, openedBy, setRole, status } from "./wall-helpers.mjs";
+import { changesOf, holdTimers, openedBy, setRole, status } from "./wall-helpers.mjs";
 import { GOOGLE_STAND_IN, clickMap, field, fillHidden, inspector, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // A device of a shared project has a random identifier and a label, such as "C-01" (story 2.2, E01-REQ-34 and 50). A
@@ -85,6 +85,8 @@ const closeWindow = (page) => page.keyboard.press("Escape");
 
 /** Two cameras, a reader and a switch, a route from the first camera to the switch and a note on that camera. */
 async function design(page) {
+  // The message goes after 4.5 seconds: held, so that a busy computer finds it still there.
+  await holdTimers(page, 4500);
   await place(page, "Camera", "C-01", 0.4, 0.35);
   await expect(page.locator(".toast")).toHaveText("C-01 placed on Ground floor.");
   await place(page, "Camera", "C-02", 0.6, 0.35);
@@ -100,6 +102,16 @@ async function design(page) {
   await pressIn(inspector(page), "Save survey note");
 }
 
+/** The route's two ends, not the choices that stand beside them: an Editor's selected options, a Viewer's lines. */
+async function expectRouteEnds(page, who) {
+  if (who === "Viewer") {
+    await expect(inspector(page)).toContainText(/From device.*C-01 — .*To device.*SW-01 — /);
+    return;
+  }
+  await expect(field(inspector(page), "From device").locator("option:checked")).toHaveText(/^C-01 — /);
+  await expect(field(inspector(page), "To device").locator("option:checked")).toHaveText(/^SW-01 — /);
+}
+
 /** The note, the route, the Equipment and Capacity windows and the coverage views, as the person may see them now. */
 async function everyView(page, who) {
   await press(sidebar(page).locator("button", { hasText: "Bracket check" }));
@@ -108,14 +120,15 @@ async function everyView(page, who) {
   await expectNoIdentifier(page, `${who}: a note on a camera`);
 
   await press(sidebar(page).locator(".route-sidebar-list button"));
-  await expect(inspector(page)).toContainText(/C-01 — .*SW-01 — /);
+  await expectRouteEnds(page, who);
   await expectNoIdentifier(page, `${who}: a route`);
 
   await chooseDevice(page, "C-01");
   await expectNoIdentifier(page, `${who}: a camera's properties`);
   await expect(cameraChoices(page)).toHaveText([/^All cameras/, /^C-01 · /, /^C-02 · /]);
-  await fillHidden(page.locator("#coverage-camera"), await cameraChoices(page).nth(1).getAttribute("value"));
-  await expect(page.locator("main.workspace")).toContainText("C-01 · target");
+  // The second camera: the first is what the view falls back to when no choice is taken.
+  await fillHidden(page.locator("#coverage-camera"), await cameraChoices(page).nth(2).getAttribute("value"));
+  await expect(page.locator("main.workspace")).toContainText("C-02 · target");
   await expectNoIdentifier(page, `${who}: one camera's coverage`);
   await chooseDevice(page, "SW-01");
   await expectNoIdentifier(page, `${who}: a switch's properties`);
@@ -154,7 +167,11 @@ test("Labels: a camera, a switch and a reader of a shared project are shown and 
   const changes = await changesOf(page);
   await design(page);
 
-  // The identifiers are random, and are what the page's lists choose by.
+  // Every device's identifier, read from the values of a route's choice of ends: they are random, and are what the
+  // page's lists choose by.
+  await press(sidebar(page).locator(".route-sidebar-list button"));
+  const everyIdentifier = await field(inspector(page), "From device").locator("option:not([value=''])").evaluateAll((options) => options.map((option) => option.value));
+  expect(everyIdentifier).toEqual(Array(4).fill(expect.stringMatching(UUID)));
   await chooseDevice(page, "C-01");
   const identifiers = await cameraChoices(page).evaluateAll((options) => options.map((option) => option.value).filter((value) => value !== "all"));
   expect(identifiers).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)]);
@@ -200,6 +217,9 @@ test("Labels: a camera, a switch and a reader of a shared project are shown and 
   await expect(page.locator(".app-header").getByText("View only", { exact: true })).toHaveCount(1);
   await expectNoIdentifier(page, "Viewer: the map and the lists");
   await everyView(page, "Viewer");
+  const afterViewing = await browserStorage(page);
+  expect(afterViewing.includes(accountId), "the storage was read again").toBe(true);
+  for (const text of [...everyIdentifier, "Bracket check", project.id]) expect(afterViewing.includes(text), "nothing of the project in the browser's storage, for a Viewer too").toBe(false);
 
   const context = await browser.newContext();
   try {
@@ -207,7 +227,11 @@ test("Labels: a camera, a switch and a reader of a shared project are shown and 
     const other = await context.newPage();
     await openWithoutServer(other, signInServers(testInfo.project.name)[0].origin);
     await expect(other.locator("main.workspace")).toBeVisible();
-    await other.locator('input[type=file][accept=".json"]').setInputFiles({ name: "shared.physec.json", mimeType: "application/json", buffer: Buffer.from(file) });
+    // A label written into a file is not this build's, so it is dropped as the file is opened.
+    const strayed = JSON.parse(file);
+    strayed.floors[0].devices[1].label = "Something else";
+    await holdTimers(other, 4500);
+    await other.locator('input[type=file][accept=".json"]').setInputFiles({ name: "shared.physec.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(strayed)) });
     await expect(other.locator(".toast")).toHaveText(/Project restored/);
     await expect(markers(other)).toHaveText(["C-01", "C-02", "R-01", "SW-01"]);
     await chooseDevice(other, "C-01");
@@ -228,15 +252,27 @@ test("A route or a wall whose name is emptied is named on the map by its kind, n
   await pressIn(inspector(page), "Save route");
   await fillHidden(field(inspector(page), "Route name"), "");
   await pressTool(page, "Wall");
-  await clickMap(page, [0.35, 0.7], [0.55, 0.8]);
+  await clickMap(page, [0.3, 0.5], [0.45, 0.55]);
   await pressIn(inspector(page), "Save wall");
+  // Saved, and not the drawing still under way, which has the same name on the map.
+  await expect(inspector(page).getByRole("button", { name: "Remove wall", includeHidden: true })).toHaveCount(1);
   await fillHidden(field(inspector(page), "Wall name"), "");
+  await pressTool(page, "Obstacle");
+  await clickMap(page, [0.65, 0.25], [0.75, 0.25], [0.75, 0.4]);
+  await pressIn(inspector(page), "Save obstruction");
+  await expect(inspector(page).getByRole("button", { name: "Remove obstruction", includeHidden: true })).toHaveCount(1);
+  await fillHidden(field(inspector(page), "Obstruction name"), "");
+  await expect(page.locator('path[aria-label="Obstacle"]')).toHaveCount(1);
   await expect(page.locator('path[aria-label="Cable route"]')).toHaveCount(1);
   await expect(page.locator('path[aria-label="Wall"]')).toHaveCount(1);
   await expectNoIdentifier(page, "a route and a wall without names");
-  await page.locator('path[aria-label="Wall"]').dispatchEvent("mouseover");
-  await expect(page.locator(".leaflet-tooltip")).toHaveText(/^Wall · /);
-  await expectNoIdentifier(page, "the wall's tooltip");
+  for (const [name, words] of [["Wall", /^Wall · /], ["Obstacle", /^Obstacle · /], ["Cable route", /^Cable route/]]) {
+    await page.locator(`path[aria-label="${name}"]`).dispatchEvent("mouseover");
+    await expect(page.locator(".leaflet-tooltip"), name).toHaveText(words);
+    await expectNoIdentifier(page, `the tooltip of ${name}`);
+    await page.locator(`path[aria-label="${name}"]`).dispatchEvent("mouseout");
+    await expect(page.locator(".leaflet-tooltip"), name).toHaveCount(0);
+  }
 });
 
 test("On Google Maps the marker of a device carries its label, in its text and in its title (a stand-in for the map script; E01-REQ-34)", async ({ page, playwright }, testInfo) => {

@@ -2,6 +2,11 @@
 // server the identifier is the label. In a shared project the identifier is random.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import react from "@vitejs/plugin-react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+import { buildCapacityPlan } from "../src/capacity.js";
 import { computeCombinedCoverage } from "../src/coverage.js";
 import { buildDesignReport } from "../src/designReport.js";
 import { deviceLabel, labelById, nextDeviceLabel } from "../src/deviceLabel.js";
@@ -48,6 +53,24 @@ test("the next number is one above the highest label of the type, whatever the i
   assert.equal(nextDeviceLabel(devices, "camera", "C"), "C-08");
   assert.equal(nextDeviceLabel([{ id: "C-04", type: "camera" }], "camera", "C"), "C-05");
   assert.equal(nextDeviceLabel([], "switch", "SW"), "SW-01");
+});
+
+test("a label that only looks like a number gives none, and the next label is never one that is taken", () => {
+  const camera = (id) => ({ id, type: "camera" });
+  for (const id of ["C-Infinity", "C-1e5", "C-1e300", "C-0x10", "C-9007199254740993"]) assert.equal(nextDeviceLabel([camera(id)], "camera", "C"), "C-01", id);
+  assert.equal(nextDeviceLabel([camera("C-1.5")], "camera", "C"), "C-01", "C-1.5");
+  assert.equal(nextDeviceLabel([camera("C-1.5"), camera("C-04")], "camera", "C"), "C-05");
+  assert.equal(nextDeviceLabel([{ id: "C-01", type: "reader" }], "camera", "C"), "C-02", "a reader has the label");
+  assert.equal(nextDeviceLabel([{ id: "C-03", type: "reader" }, camera("C-02"), { id: "C-04", type: "light" }], "camera", "C"), "C-05", "each in turn");
+  const last = "C-" + Number.MAX_SAFE_INTEGER;
+  assert.equal(nextDeviceLabel([camera(last), camera("C-01")], "camera", "C"), "C-02", "past the last number counted exactly");
+});
+
+test("a project with a camera named C-Infinity can still be opened after a camera is placed", () => {
+  const project = { ...shared(), floors: [{ ...shared().floors[0], devices: [{ id: "C-Infinity", type: "camera", name: "Door", ...at }], routes: [], surveyNotes: [] }] };
+  const placed = nextDeviceLabel(project.floors[0].devices, "camera", "C");
+  project.floors[0].devices.push({ id: placed, type: "camera", name: "New", ...near(1) });
+  assert.deepEqual(normalizeProject(project).floors[0].devices.map(({ id }) => id), ["C-Infinity", "C-01"]);
 });
 
 test("the label survives the rebuilding of a project, and a prototype project gets none", () => {
@@ -119,6 +142,40 @@ test("what a reviewer is sent names devices by their labels too", async () => {
   assert.deepEqual([sent.design.floors[0].routes[0].fromDeviceId, sent.design.floors[0].routes[0].toDeviceId], ["C-01", "SW-01"]);
 });
 
+test("two floors and a revision keep their labels through an export, and open with no server with the same content (E01-REQ-50)", async () => {
+  const design = shared();
+  const floor = (number, start) => {
+    const [camera, hub] = [randomUuid(), randomUuid()];
+    return {
+      id: "floor-" + number, buildingId: "building-1", name: "Floor " + number,
+      plan: design.floors[0].plan,
+      devices: [
+        { id: camera, label: "C-0" + start, type: "camera", name: "Door " + number, ...near(start) },
+        { id: hub, label: "SW-0" + start, type: "switch", name: "Rack " + number, ...near(start + 3), capacity: { copperPorts: 4, poePorts: 2, poeBudgetWatts: 40, poePerPortWatts: 10 } },
+      ],
+      routes: [{ id: "route-" + number, name: "Uplink " + number, fromDeviceId: camera, toDeviceId: hub, via: [], cableType: "cat6", slackPercent: 10 }],
+      surveyNotes: [{ id: "note-" + number, title: "Bracket " + number, anchor: { kind: "device", deviceId: camera }, notes: "Check it", measurements: [], photos: [] }],
+    };
+  };
+  const two = { ...design, floors: [floor(1, 1), floor(2, 2)] };
+  const project = { ...two, revisions: [{ id: "revision-1", name: "First", savedAt: 1, design: two }] };
+  const identifiers = two.floors.flatMap((each) => each.devices.map((device) => device.id));
+  const file = JSON.stringify(await exportPortableProject(project));
+  for (const id of identifiers) assert.equal(file.includes(id), false, "no random identifier in the file");
+  const opened = normalizeProject(JSON.parse(file), { labels: false });
+  assert.deepEqual(opened, JSON.parse(file), "it opens as it is");
+  for (const [at, each] of [[0, "design"], [1, "revision"]]) {
+    const floors = at ? opened.revisions[0].design.floors : opened.floors;
+    assert.deepEqual(floors.map((item) => item.devices.map((device) => [device.id, device.name])), [[["C-01", "Door 1"], ["SW-01", "Rack 1"]], [["C-02", "Door 2"], ["SW-02", "Rack 2"]]], each);
+    assert.deepEqual(floors.map((item) => [item.routes[0].fromDeviceId, item.routes[0].toDeviceId, item.surveyNotes[0].anchor.deviceId]), [["C-01", "SW-01", "C-01"], ["C-02", "SW-02", "C-02"]], each);
+  }
+  const before = buildCapacityPlan(normalizeProject(project));
+  const after = buildCapacityPlan(opened);
+  const figures = (plan) => ({ ...plan, cameras: plan.cameras.map((row) => [row.device.name, row.floorLabel, row.watts, row.storageTB]), switches: plan.switches.map((row) => [row.device.name, row.usedPorts, row.poeWatts, row.limits, row.endpoints.map((end) => end.device.name)]), unassigned: plan.unassigned.map((row) => row.device.name) });
+  assert.deepEqual(figures(after), figures(before));
+  assert.deepEqual(figures(after).switches.map((row) => row[0]), ["Rack 1", "Rack 2"]);
+});
+
 /** Every text the report draws. A canvas that draws nothing stands in for the browser's. */
 async function reportTexts(project) {
   const texts = [];
@@ -154,6 +211,27 @@ test("a coverage warning names a camera without a name by its label", () => {
   const { warnings } = computeCombinedCoverage([camera], [inside], { area, targetHeight: 0 });
   assert.ok(warnings.some((warning) => warning.startsWith("C-04: The camera lens is inside")), warnings.join("; "));
   assert.deepEqual(warnings.filter((warning) => UUID.test(warning)), []);
+});
+
+test("the comparison of layouts draws and lists a changed device by its label, and marks its change on the drawing", async () => {
+  const vite = await createServer({ configFile: false, plugins: [react()], logLevel: "silent", server: { middlewareMode: true, hmr: false }, appType: "custom", optimizeDeps: { noDiscovery: true, include: [] } });
+  try {
+    const { LayoutComparison } = await vite.ssrLoadModule("/src/RevisionPanel.jsx");
+    const before = normalizeProject(shared());
+    const after = structuredClone(before);
+    after.floors[0].devices[0].bearing = 90;
+    const markup = renderToStaticMarkup(createElement(LayoutComparison, {
+      entries: [{ id: "", name: "Working draft", design: after }, { id: "revision-1", name: "First", design: before }],
+      pair: { left: "revision-1", right: "" }, setPair: () => {}, activeFloorId: "floor-1",
+    }));
+    assert.ok(markup.includes("<strong>C-01</strong><span>North door</span>"), "the list of changes names the label");
+    assert.ok(markup.includes('class="revision-device changed"'), "the drawing marks the change");
+    assert.ok(markup.includes("<title>C-01 — North door · Changed</title>"), "the device's title");
+    assert.ok(/<text[^>]*>C-01<\/text>/.test(markup), "the label on the drawing");
+    assert.deepEqual(markup.match(new RegExp(UUID, "gi")), null);
+  } finally {
+    await vite.close();
+  }
 });
 
 test("a comparison of layouts shows labels, in the order of the labels and not of the identifiers", () => {

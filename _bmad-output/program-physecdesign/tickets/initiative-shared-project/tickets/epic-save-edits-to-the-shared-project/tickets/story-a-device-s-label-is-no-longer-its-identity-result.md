@@ -1,7 +1,7 @@
 ---
 title: "A device's label is no longer its identity"
 ticket: 5
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -23,9 +23,9 @@ One function answers for both cases, `deviceLabel` in `src/deviceLabel.js`: the 
 | E01-REQ-34, map, lists, properties, Equipment and its search, Capacity, route form, note, coverage choices, messages; Editor and Viewer | `MapCanvas.jsx`, `App.jsx`, `EquipmentPanel.jsx`, `CapacityPanel.jsx`, `RouteInspector.jsx`, `SurveyInspector.jsx` | `browser` "Labels": every view is searched for an identifier in its text, names, titles, alternative texts and field values | Pass |
 | E01-REQ-34, the Google map | `MapCanvas.jsx` | `browser` "On Google Maps", with the stand-in for the map script | Pass |
 | E01-REQ-34, the design report with a note on a camera | `designReport.js`, `reportPlan.js` | `unit` "the design report names each device" | Pass |
-| E01-REQ-34, coverage warnings and the comparison of layouts | `coverage.js`, `revisionComparison.js`, `RevisionPanel.jsx`, `RevisionLayout.jsx` | `unit` "a coverage warning names", "a comparison of layouts" | Pass |
+| E01-REQ-34, coverage warnings and the comparison of layouts | `coverage.js`, `revisionComparison.js`, `RevisionPanel.jsx`, `RevisionLayout.jsx` | `unit` "a coverage warning names"; "a comparison of layouts shows labels" (the list's data) and "the comparison of layouts draws and lists" (what is shown) | Pass; the second was added by the separate review |
 | E01-REQ-34, the number of a new device | `nextDeviceLabel` in `deviceLabel.js`; `place` in `App.jsx` | `unit` "the next number is one above"; `browser` places C-01 and then C-02 | Pass |
-| E01-REQ-34, the label is kept when the project is rebuilt; a prototype project gets none | `normalizeDevice` in `projectModel.js` | `unit` "the label survives", "a project file that is opened" | Pass |
+| E01-REQ-34, the label is kept when the project is rebuilt; a prototype project gets none | `normalizeDevice` in `projectModel.js`; `{ labels: false }` in `App.jsx` | `unit` "the label survives", "a project file that is opened", "two floors and a revision"; `browser` "Labels" (a label written into the opened file) | Pass; the revision, the second floor and the opening in the page were added by the separate review |
 | E01-REQ-50, export of two cameras, a switch, a route and a note, opened with no server | `namedByLabels` and `exportPortableProject` in `projectModel.js` | `unit` "the exported file names devices"; `browser` "Labels" (the download, then the file opened with no server) | Pass |
 | E01-REQ-50, two devices with one label, an empty label, a route or note naming a device that is gone | `exportPortableProject` | `unit` "no file is made of two devices", "no file is made while a route or a note" | Pass: no file, and the message holds no identifier |
 | E01-REQ-50, what a reviewer is sent (not offered in a shared project yet) | `reviewModel.js` | `unit` "what a reviewer is sent" | Pass |
@@ -97,6 +97,22 @@ Medium: two fresh reviewer subagents, both asked for on model `opus` at medium e
 | Older: a route with an empty name shows its identifier on the map and to a screen reader, and so may a wall | Fixed (ruling above). `browser` "A route or a wall whose name is emptied" |
 
 Nothing was rejected.
+
+## Separate review
+
+A fresh agent's review of the built part. All seven findings are fixed. Every new or changed assertion was seen to fail with its fault in; for F7, whose assertions did not change, five seconds were put in before them.
+
+| Finding | What was done | Proof |
+| --- | --- | --- |
+| F1, code: `nextDeviceLabel` could give a label that was taken or not a label, as `Number()` reads "Infinity", "1e5" and "0x10". With no server two devices then had one identifier, and neither the local save nor the export worked | The number is read from a hyphen and digits at the end, and only when it is counted exactly; the count goes on while any device of any type has the label. Past the last exact number it goes on from 1, so that the search ends. Ordinary labels give what they gave | `unit` "a label that only looks like a number", "a project with a camera named C-Infinity"; both failed on the old function |
+| F2, test: nothing covered labels in named revisions or on a second floor | A test of two floors and one revision, exported and opened with no server | `unit` "two floors and a revision"; fails when the revision's design is not renamed, and when its snapshot drops labels |
+| F3, test: nothing covered `App.jsx` opening a file with `labels: false` | The opened file has a stray label on one camera | `browser` "Labels"; fails without the option |
+| F4, test and record: the layout comparison had no test of what it shows | `LayoutComparison` is exported and drawn by the test, with its change list, its marks and its titles. Two rows of the table above are corrected. A title in `RevisionLayout.jsx` is one string now, as React asks of a title | `unit` "the comparison of layouts draws and lists"; fails with a change marked or listed by the wrong value |
+| F5, tests that could not fail: the coverage choice was the fallback; a pattern matched the list of choices; only a wall's tooltip was opened | C-02 is chosen; the selected ends are read, a Viewer's lines for a Viewer; the route's, the obstacle's and the wall's tooltips are opened. The test's wall was on a phone still a drawing under way; it is now saved first, and checked to be | `browser` "Labels" (fails with the choice ignored, and with another end selected), "A route or a wall" (fails with an identifier in the route's or the obstacle's tooltip) |
+| F6, test: the browser's storage was read for the Editor alone, and for the cameras' identifiers | Read again after the Viewer's walk, for every device's identifier | `browser` "Labels"; fails when the Viewer's page stores the reader's identifier |
+| F7, test: two assertions depended on a message that goes after 4.5 seconds | Its timer is held, with `holdTimers` | With five seconds added before them: fails without the hold, passes with it |
+
+After the fixes: type check and build pass; `npm test` 1,739 pass; `device-labels` 6 pass, in Chromium and in the phone project.
 
 ## Not verified, and leftover notes
 

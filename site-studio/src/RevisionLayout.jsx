@@ -17,7 +17,7 @@ export default function RevisionLayout({ entry, floor, frame, changes, overlay, 
       ? `${floor.devices.length} ${floor.devices.length === 1 ? 'device' : 'devices'} · ${floor.routes.length} cable ${floor.routes.length === 1 ? 'route' : 'routes'}`
       : 'Floor absent in this design'}</span></figcaption>
     {floor ? <svg viewBox={viewBox} role="img" aria-label={`${entry.name} floor layout`} {...svgProps}>
-      <title>{entry.name} floor layout</title>
+      <title>{`${entry.name} floor layout`}</title>
       {image && <image href={plan.url} x={image.x - image.width / 2} y={image.y - image.height / 2}
         width={image.width} height={image.height} opacity={plan.opacity} preserveAspectRatio="none"
         transform={`rotate(${plan.rotation} ${image.x} ${image.y})`}/>}

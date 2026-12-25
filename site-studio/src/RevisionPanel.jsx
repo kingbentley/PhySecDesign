@@ -14,7 +14,7 @@ function revisionSummary(design) {
   return `${design.floors.length} ${design.floors.length === 1 ? 'floor' : 'floors'} · ${devices} ${devices === 1 ? 'device' : 'devices'}`;
 }
 
-function LayoutComparison({ entries, pair, setPair, activeFloorId }) {
+export function LayoutComparison({ entries, pair, setPair, activeFloorId }) {
   const [floorId, setFloorId] = useState(activeFloorId);
   const left = entries.find(entry => entry.id === pair.left) ?? entries[1];
   const right = entries.find(entry => entry.id === pair.right) ?? entries[0];
