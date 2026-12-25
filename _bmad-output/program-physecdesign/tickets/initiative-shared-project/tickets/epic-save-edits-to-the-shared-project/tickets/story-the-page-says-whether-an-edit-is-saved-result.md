@@ -29,9 +29,11 @@ Paths are under `site-studio/`. In a shared project the header, a wall's propert
 | INV-3 | Unchanged from story 1 | `browser` "Two edits, the first refused as stale" | Pass |
 | INV-4 | A refused or unanswered edit keeps its value and mark; so does a text half typed when the role goes, until it is given back | `browser` "The server …" (four), "The session ends, and the role goes" | Pass |
 | Extra check, high risk | `queue`, "100 random edits of three walls" | 30 runs of 100 edits with fixed random numbers, up to 12 % of the replies lost, each step compared with a store of the test's own; runs with 0, 1, 2 and 3 walls that lost a reply all occur | Pass |
-| Accessibility | A label and a shape for each state; only a refused or unanswered edit is announced, in the open window when there is one | axe on the header's status, the properties' mark and the rows' marks, in each state; the announcements in "Held back" and "The server …" | Pass |
+| Accessibility | A label and a shape for each state; only a refused or unanswered edit is announced, in the window or dialog on top when one is open | axe on the header's status, the properties' mark and the rows' marks, in each state; the announcements in "Held back" and "The server …" | Pass |
 
-Runs on the final code: type check and build pass; `npm test` 1,721 pass; the server files `project-save-queue`, `project-changes` and `project-obstructions` 107 pass. Browser files in Chromium: `save-state`, `project-walls`, `project-changes`, `shared-project`, `view-only`, `project-data`, `project-page`, `session-in-place`, `pending-input`, `window-messages`, `projects`, `admin-projects`, `membership`: 216 pass. In the phone project (WebKit): `project-walls`, `project-changes` and `shared-project` pass; `save-state` 15 pass and 2 are for the desktop alone. The first WebKit run failed in one test, "A field that goes away", which typed into properties that drawing on a phone had closed; the test now opens them, and passes in both browsers. No application code changed after these runs. The whole suites were not run here; CI runs them.
+Runs before the separate review: type check and build pass; `npm test` 1,721 pass; the server files `project-save-queue`, `project-changes` and `project-obstructions` 107 pass. Browser files in Chromium: `save-state`, `project-walls`, `project-changes`, `shared-project`, `view-only`, `project-data`, `project-page`, `session-in-place`, `pending-input`, `window-messages`, `projects`, `admin-projects`, `membership`: 216 pass. In the phone project (WebKit): `project-walls`, `project-changes` and `shared-project` pass; `save-state` 15 pass and 2 are for the desktop alone. The first WebKit run failed in one test, "A field that goes away", which typed into properties that drawing on a phone had closed; the test now opens them, and passes in both browsers. No application code changed after these runs.
+
+Runs after the separate review's fixes, on the final code: type check and build pass; `npm test` 1,721 pass; the same server files 107 pass. In Chromium `save-state`, `project-walls`, `project-changes`, `shared-project`, `view-only`, `project-page`, `session-in-place`, `session-use`, `pending-input`, `window-messages`, `membership`, `users-invite`, `shared-classes` and every file whose name has `account`, `access-tokens` or `two-step`: 368 pass. In the phone project `save-state`: 18 pass and 3 are for the desktop alone. The whole suites were not run here; CI runs them.
 
 **Looked at** in the built app at 1280 and 375 px: saved, typing, saving two, and view-only with two unsaved, with a long name and an obstruction that blocks no view. That showed the account menu pushed off a phone's screen, rows wider than the panel, and the project's name squeezed out beside "View only"; all three are corrected.
 
@@ -59,8 +61,8 @@ Runs on the final code: type check and build pass; `npm test` 1,721 pass; the se
 - With no server, and in a drawing not yet finished, each valid key is passed on at once, as before.
 - Enter in the name keeps the focus there; in the height it leaves the field, as it always did.
 - A finished drawing of an existing wall sends only what the drawing changed since it began. Before, it could put back a height typed just before.
-- While a pointer is held down on the map, the map is drawn again only after it is let go. Without that, pressing the map to leave a field lost the press: a corner was not dragged, a wall not chosen. It holds for every item, on Google Maps too, and in the package with no server, where the same happened with a camera's number fields.
-- On a header of 850 px or less the status has a line of its own under the buttons, and up to 620 px the brand's word gives way, so that the account menu stays on screen.
+- While a finger, a pen or a mouse's primary button is held down on the map, the map is drawn again only after it is let go. Without that, pressing the map to leave a field lost the press: a corner was not dragged, a wall not chosen. It holds for every item, on Google Maps too, and in the package with no server, where the same happened with a camera's number fields.
+- On a header of 900 px or less, or 1,050 px beside "View only", the status has a line of its own under the buttons, and up to 620 px the brand's word gives way, so that the account menu stays on screen.
 - A refused edit is announced as "Unsaved 1", the header's words; the reason comes with story 3.
 
 ## Review
@@ -78,11 +80,26 @@ Medium: two fresh reviewer subagents, both asked for on model `opus` at medium e
 
 Nothing was rejected.
 
+### Separate review
+
+A review of the whole part by a fresh agent, after the build. All five findings hold, and are fixed. Each new test but the last failed on the code before.
+
+| Finding | Outcome |
+| --- | --- |
+| Medium: when the two seconds ran out between the page becoming view-only and the field's clean-up, the text was lost and no longer counted | While the person may not edit, nothing is committed or cleared by the timer, by leaving or by Enter, so the clean-up keeps the text. `browser` "The two seconds run out just as the role goes" ends the two seconds at that moment |
+| Low: a right press on the map held back its drawing, and its release may never come | Only the primary button holds. The context menu ends a mouse's press, and a window that loses the focus ends its own, the Google frame's window too. Each pointer is counted, so the first of two fingers to be lifted ends nothing. `browser` "Another button, and a window left" |
+| Low: with "View only" and the status, a long account name was cut off from 851 px and the project's name hardly shown | Two lines for both up to 1,050 px, and up to 900 px for the status alone. Up to 1,400 px the stage badge gives way, and with both also the product's name. The review asked for about 950 px; the longer names of the test showed the same fault above that, for an Editor too |
+| Low: the test of the header's widths had no "View only" and no long names; "A press on the map" could pass after two real seconds | Both added, with 851, 900 and wider widths, and the project's name measured; the press is made while the page's clock stands still |
+| Low: with My account or another dialog open, "Unsaved 1" was announced on the page behind it | Said in the dialog on top. Each shared dialog (`ModalDialog`, and `PanelDialog`, which My account uses) has an empty live region for it, found through `statusPlace` in `src/modalLayer.js`. `browser` "With My account open" |
+| A missing test: another floor chosen while a height is typed | `browser` "Another floor": one request, for the right wall. It passed on the code before; a field that drops its value makes it fail |
+
+Leaving the field or Enter at the moment of the first finding cannot be tried in a browser: the field is taken off in the same step that shows "View only". The code covers both. The check that the page may edit and the one of the project's store are set in one step of the page, with nothing running between them.
+
 ## Not verified, and leftover notes
 
-- The press on the map is tested with a mouse in Chromium alone. By touch, and on Google Maps, it is not tested.
+- The press on the map is tested with a mouse in Chromium alone. By touch it is tested with made-up events alone, and on Google Maps not at all.
 - A real screen reader was not used; the announcements are checked as text in a live region.
-- In WebKit (the phone project) only the four files above were run; CI runs the rest.
+- In WebKit (the phone project) only the four files above were run, and after the last fixes only `save-state`; CI runs the rest.
 - `develop` brought a test, `tests/access-checks.test.mjs`, that failed on a Windows checkout, as it did not read Windows line ends. Corrected in one line on `story/2.2`; the check itself is unchanged.
 - The header says Saved while devices, routes and the rest are not on the server, and the notices still say that only buildings and floors are saved: stories 6 to 9; nothing reaches `develop` before story 9.
 - An addition or rename of a building or a floor is not in the status: story 4.

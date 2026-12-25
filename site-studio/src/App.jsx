@@ -13,6 +13,7 @@ import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState } from './sync/saveState.js';
+import { statusPlace } from './modalLayer.js';
 import { TypedValues, createTypedValues } from './sync/typedValues.js';
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
@@ -699,13 +700,14 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
   useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume()}else queue.tell()},[queue,typedValues,shared,mayEdit]);
   // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
-  // open window makes the page behind it silent, so the line goes where the reader is then.
+  // open window or dialog makes the page behind it silent, so the line goes into the one on top then: a window of this page
+  // (`Modal`), or a dialog over it, such as My account (modalLayer.js). It stays there, and is not said again on the page.
   const [unsavedNews,setUnsavedNews]=useState(null),toldUnsaved=useRef(new Set());
   useEffect(()=>{
     const keys=new Set(queueRows.filter(({state})=>state===UNSAVED).map(itemKey));
     const more=[...keys].some(key=>!toldUnsaved.current.has(key));
     toldUnsaved.current=keys;
-    setUnsavedNews(before=>more?{count:keys.size,host:windowNoticeHost,number:(before?.number??0)+1}:before?.count===keys.size?before:null);
+    setUnsavedNews(before=>more?{count:keys.size,host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before?.count===keys.size?before:null);
   },[queueRows]);
 
   // A person who becomes a Viewer while the project is open: what they had half done ends, and the design stays as it is.
@@ -1029,7 +1031,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     <div role="status">{!windowNoticeHost&&noticeCard}</div>
     {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
     {shared&&<div role="status" className="sr-only">{unsavedNews?.host===null&&unsavedLine}</div>}
-    {windowNoticeHost&&unsavedNews?.host===windowNoticeHost&&createPortal(<span className="sr-only">{unsavedLine}</span>,windowNoticeHost)}
+    {unsavedNews?.host?.isConnected&&createPortal(<span className="sr-only">{unsavedLine}</span>,unsavedNews.host)}
     {mayEdit&&<input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}

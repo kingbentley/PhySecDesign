@@ -67,11 +67,14 @@ export async function store(playwright, origin, project, change) {
     await admin.dispose();
   }
 }
-/** A new project of `label`'s, an Editor, open in `page`; `spec` is the test file's own part of the email address. */
-export async function openedBy(page, playwright, testInfo, label, spec = "projectwalls") {
+/**
+ * A new project of `label`'s, an Editor, open in `page`; `spec` is the test file's own part of the email address, and `names`
+ * the project's and the person's when a test needs its own.
+ */
+export async function openedBy(page, playwright, testInfo, label, spec = "projectwalls", names = {}) {
   const origin = originOf(testInfo);
-  const [project] = await secondServerProjects(playwright, origin, [`Walls ${label} ${testInfo.project.name}`]);
-  const member = await person(playwright, origin, { email: emailFor(label, testInfo, spec), name: `Walls ${label}`, projects: [{ projectId: project.id, role: "editor" }] });
+  const [project] = await secondServerProjects(playwright, origin, [names.project ?? `Walls ${label} ${testInfo.project.name}`]);
+  const member = await person(playwright, origin, { email: emailFor(label, testInfo, spec), name: names.person ?? `Walls ${label}`, projects: [{ projectId: project.id, role: "editor" }] });
   await signInThroughApi(page.context(), origin, member);
   await open(page, origin, project);
   return { origin, project, member };

@@ -10,6 +10,7 @@ import { FOCUSABLE } from './focusable.js';
 export function PanelDialog({ className, panelClassName, labelledBy, onRequestClose, onResume, children }) {
   const panel = useRef(null);
   const layer = useRef(null);
+  const status = useRef(null);
   // The latest values, so the key handler is registered once and never calls a stale function.
   const onRequestCloseNow = useRef(onRequestClose);
   onRequestCloseNow.current = onRequestClose;
@@ -20,7 +21,7 @@ export function PanelDialog({ className, panelClassName, labelledBy, onRequestCl
   // dialog opened over it takes Tab and Escape. A layout effect, so Escape and the Tab trap work
   // from the moment the panel can be seen.
   useLayoutEffect(() => {
-    layer.current = openLayer({ element: panel.current, onResume: () => { onResumeNow.current?.(); } });
+    layer.current = openLayer({ element: panel.current, status: status.current, onResume: () => { onResumeNow.current?.(); } });
     return () => {
       layer.current?.close();
       layer.current = null;
@@ -61,6 +62,8 @@ export function PanelDialog({ className, panelClassName, labelledBy, onRequestCl
     <div className={`ui-dialog-backdrop ui-dialog-backdrop-dim ${className}`}>
       <div ref={panel} className={`ui-panel ui-panel-raised ${panelClassName}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
         {children}
+        {/* For the page's short messages (`statusPlace` in modalLayer.js), which are not heard from behind the dialog. */}
+        <div ref={status} className="sr-only" aria-live="polite"/>
       </div>
     </div>
   );

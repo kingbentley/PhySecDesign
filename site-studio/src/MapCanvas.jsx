@@ -1019,22 +1019,37 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   const pendingArea = useRef(null);
   // Drawing the map again takes every item off it for a moment, and the one under the pointer with it: its drag would
   // end, or its click would be lost. Pressing on the map also leaves a field, whose value may change what is drawn. So
-  // while a pointer is held down on the map, drawing waits until it is let go and the click that follows is handled.
-  const press = useRef({ held: false, owed: false, timer: 0 });
-  const draw = () => { if (press.current.held) press.current.owed = true; else engine.current?.render(); };
-  const pressed = () => { clearTimeout(press.current.timer); press.current.held = true; };
-  const released = () => {
-    if (!press.current.held) return;
+  // while a pointer is held down on the map, drawing waits until the last one is let go and the click that follows is
+  // handled. `held` has each by its window and identifier, with its kind; `waits` is true until then.
+  const press = useRef({ held: new Map(), waits: false, owed: false, timer: 0 });
+  const draw = () => { if (press.current.waits) press.current.owed = true; else engine.current?.render(); };
+  const hold = (key, kind) => { clearTimeout(press.current.timer); press.current.held.set(key, kind); press.current.waits = true; };
+  /** Lets go of the presses that `which(key, kind)` names. */
+  const letGo = (which) => {
+    const { held } = press.current;
+    for (const [key, kind] of [...held]) if (which(key, kind)) held.delete(key);
+    if (held.size || !press.current.waits) return;
     clearTimeout(press.current.timer);
     press.current.timer = setTimeout(() => {
       const { owed } = press.current;
-      Object.assign(press.current, { held: false, owed: false });
+      Object.assign(press.current, { waits: false, owed: false });
       if (owed) engine.current?.render();
     }, 0);
   };
-  const watchPresses = (area, view, how) => {
-    for (const name of ['pointerdown', 'mousedown']) area[how](name, pressed, true);
-    for (const name of ['pointerup', 'pointercancel', 'mouseup']) view[how](name, released, true);
+  /** Watches the presses that begin in `area`, a part of the window `view` or that window itself, until `signal` ends. */
+  const watchPresses = (area, view, name, signal) => {
+    const on = (target, event, handler) => target.addEventListener(event, handler, { capture: true, signal });
+    const keyOf = (event) => name + ' ' + (event.pointerId ?? 'mouse');
+    // A mouse's other buttons drag and choose nothing here. A mouse says each press twice, as a pointer and as a mouse;
+    // a finger's press as a mouse comes after it is lifted, with the click.
+    on(area, 'pointerdown', (event) => { if (event.button === 0) hold(keyOf(event), event.pointerType); });
+    on(area, 'mousedown', (event) => { if (event.button === 0) hold(name + ' mouse', 'mouse'); });
+    for (const event of ['pointerup', 'pointercancel']) on(view, event, (ended) => letGo((key) => key === keyOf(ended)));
+    on(view, 'mouseup', (event) => { if (event.button === 0) letGo((key) => key === name + ' mouse'); });
+    // The browser's menu can take the release of a mouse. A long press opens it too, but its finger is still reported.
+    on(view, 'contextmenu', () => letGo((key, kind) => key.startsWith(name + ' ') && kind === 'mouse'));
+    // The window itself, not a field in it, which a press on the map leaves.
+    on(view, 'blur', (event) => { if (event.target === view) letGo((key) => key.startsWith(name + ' ')); });
   };
   current.current = props;
 
@@ -1042,6 +1057,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     let disposed = false;
     const element = host.current;
     const loading = new AbortController();
+    const watching = new AbortController();
     let googleFrame;
     const keydown = (event) => { if (event.key === 'Escape') { engine.current?.clearMeasure(); if (current.current.alignment && event.currentTarget !== window) current.current.onAlignmentCancel?.(); } };
     const pendingView = () => viewport.current ?? { lat: current.current.plan.lat, lng: current.current.plan.lng, zoom: 19 };
@@ -1069,7 +1085,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
           frameDocument.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#map{height:100%;width:100%;margin:0;padding:0;overflow:hidden}</style></head><body><div id="map"></div></body></html>');
           frameDocument.close();
           googleFrame.contentWindow.addEventListener('keydown', keydown);
-          watchPresses(googleFrame.contentWindow, googleFrame.contentWindow, 'addEventListener');
+          watchPresses(googleFrame.contentWindow, googleFrame.contentWindow, 'google', watching.signal);
           const maps = await loadGoogle(props.googleKey.trim(), googleFrame.contentWindow, loading.signal, (message) => current.current.onError?.(message));
           if (disposed) return;
           instance = makeGoogle(frameDocument.getElementById('map'), maps, current, viewport.current);
@@ -1083,12 +1099,12 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     };
     start();
     window.addEventListener('keydown', keydown);
-    watchPresses(element, window, 'addEventListener');
+    watchPresses(element, window, 'page', watching.signal);
     return () => {
       disposed = true;
-      watchPresses(element, window, 'removeEventListener');
+      watching.abort();
       clearTimeout(press.current.timer);
-      Object.assign(press.current, { held: false, owed: false });
+      press.current = { held: new Map(), waits: false, owed: false, timer: 0 };
       loading.abort();
       window.removeEventListener('keydown', keydown);
       if (engine.current) viewport.current = engine.current.getView();

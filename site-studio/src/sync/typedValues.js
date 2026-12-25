@@ -66,7 +66,13 @@ export function useTypedValue({ of, value, show = String, read, leave = read, on
   const now = useRef(null);
   useLayoutEffect(() => { now.current = { of, value, read, onCommit }; });
 
+  /**
+   * Commits `next`, or drops the text when that is undefined. Not once the person may no longer edit: the page would refuse
+   * the value, and the text would be gone. It is left as it is then, for the clean-up below, which runs a moment after the
+   * page became view-only.
+   */
   function commit(next) {
+    if (!typed.mayEdit()) return;
     clearTimeout(timer.current);
     pending.current = null;
     typed.drop(field.current);
@@ -96,6 +102,7 @@ export function useTypedValue({ of, value, show = String, read, leave = read, on
       }, TYPED_FOR_MS);
     },
     onBlur() {
+      if (!typed.mayEdit()) return;
       if (pending.current !== null) commit(leave(pending.current));
       setDraft(null);
     },

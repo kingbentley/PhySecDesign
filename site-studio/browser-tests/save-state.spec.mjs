@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import { answered, changesOf, chooseWall, drawWall, handle, heightShown, lines, open, openedBy as openedFor, store, walls } from "./wall-helpers.mjs";
-import { centreOf, clearMap, clickMap, drag, field, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, freePlace, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
 // properties and on its row, and when a typed value is committed. Against the real built Worker, with real accounts and
@@ -14,7 +14,7 @@ import { centreOf, clearMap, clickMap, drag, field, inspector, mapStill, press, 
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.use({ actionTimeout: 20_000 });
 
-const openedBy = (page, playwright, testInfo, label) => openedFor(page, playwright, testInfo, label, "savestate");
+const openedBy = (page, playwright, testInfo, label, names) => openedFor(page, playwright, testInfo, label, "savestate", names);
 const status = (page) => page.locator(".app-header .save-state");
 const markOf = (page) => inspector(page).locator(".save-state");
 const rowOf = (page, name) => sidebar(page).locator(".barrier-sidebar-list button", { hasText: name }).locator(".save-state");
@@ -33,6 +33,11 @@ async function typeOver(page, input, text) {
   if (text === "") await page.keyboard.press("Delete");
   else await page.keyboard.type(text);
 }
+/** Lets the page do what it has begun: its own next turns, and the timers that are due at once. */
+const settle = (page) => page.evaluate(async () => {
+  for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(null); });
+  await new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 20)); });
+});
 /** Lets the page do what it has begun, and then says how many changes it has sent: a request of the test's own goes after them. */
 async function sentBy(page, changes) {
   await page.evaluate(async () => {
@@ -62,9 +67,9 @@ async function expectAccessible(page, selector) {
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target.join(" ")).join(", ")}`), selector).toEqual([]);
 }
 /** A project with Wall 1 in it, saved, chosen and with its properties open. */
-async function withWall(page, playwright, testInfo, label, { clock = false } = {}) {
+async function withWall(page, playwright, testInfo, label, { clock = false, names } = {}) {
   if (clock) await page.clock.install({ time: Date.now() });
-  const opened = await openedBy(page, playwright, testInfo, label);
+  const opened = await openedBy(page, playwright, testInfo, label, names);
   const changes = await changesOf(page);
   await answered(page, () => drawWall(page, [0.35, 0.5], [0.55, 0.6]));
   await chooseWall(page, "Wall 1");
@@ -324,21 +329,27 @@ test("Two edits, the first refused as stale: the wall stays Unsaved with the las
 
 test("A press on the map while a value is typed: the value is saved, and the press still drags a corner or chooses another wall (E01-REQ-02)", async ({ page, playwright }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "on a phone the properties lie over the map");
-  const { origin, project, changes } = await withWall(page, playwright, testInfo, "presser");
+  const { origin, project, changes } = await withWall(page, playwright, testInfo, "presser", { clock: true });
   await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
   await chooseWall(page, "Wall 1");
   await mapStill(page);
   const [, before] = (await store(playwright, origin, project))[0].values.points;
   const [x, y] = await centreOf(handle(page, 2));
+  // The clock stands still, so it is the press that takes the value from the field, not two seconds without typing.
+  await stopClock(page);
   await heightShown(page).fill("5");
+  expect(await sentBy(page, changes)).toBe(2);
   await drag(page, [x, y], [-30, 24]);
+  await page.clock.resume();
   await expect(status(page)).toHaveText("Saved");
   const [first] = (await store(playwright, origin, project)).map(({ values }) => values);
   expect(first.height).toBe(5);
   expect(first.points[1], "the corner was dragged").not.toEqual(before);
+  await stopClock(page);
   await heightShown(page).fill("6");
   const box = await lines(page).nth(1).boundingBox();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.clock.resume();
   await expect(nameShown(page)).toHaveValue("Wall 2");
   await expect(status(page)).toHaveText("Saved");
   expect((await store(playwright, origin, project)).map(({ values }) => values.height)).toEqual([6, 3]);
@@ -347,12 +358,20 @@ test("A press on the map while a value is typed: the value is saved, and the pre
 
 test("The header at each width: whole on screen with the status in it, and so is the account menu when it is open (E01-REQ-20)", async ({ page, playwright }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "the widths are set here; the phone's own is one of them");
-  await withWall(page, playwright, testInfo, "widths");
+  const { changes } = await withWall(page, playwright, testInfo, "widths", { names: { person: "Alexandra Bartholomew-Fitzgerald Montgomery", project: `Harbourside Estate, north and south buildings ${testInfo.project.name}` } });
   const onScreen = async (part, what) => {
     const { x, width } = await part.boundingBox();
     expect(x >= 0 && x + width <= page.viewportSize().width, what).toBe(true);
   };
-  for (const width of [360, 375, 430, 501, 600, 700, 850, 1024, 1280]) {
+  // Up to 500 px the name is not shown.
+  const name = page.locator(".app-header .breadcrumb strong");
+  const menuOnScreen = async (what) => {
+    await page.locator(".account-trigger").click();
+    await onScreen(page.locator(".account-panel"), `${what}: the account menu`);
+    await page.locator(".account-trigger").click();
+  };
+  const WIDTHS = [360, 375, 430, 501, 600, 700, 850, 851, 900, 950, 1050, 1051, 1150, 1250, 1251, 1280, 1400, 1401];
+  for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     if (!(await heightShown(page).isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
     for (const [text, says] of [["3", "Saved"], ["", "Unsaved 1"]]) {
@@ -361,11 +380,65 @@ test("The header at each width: whole on screen with the status in it, and so is
       await expect(status(page)).toHaveText(says);
       await onScreen(status(page), `${width}: the status, ${says}`);
       await onScreen(page.locator(".account-trigger"), `${width}: the account button, ${says}`);
+      if (width > 500) expect.soft((await name.boundingBox()).width, `${width}: the project's name can be read, ${says}`).toBeGreaterThan(50);
     }
-    await page.locator(".account-trigger").click();
-    await onScreen(page.locator(".account-panel"), `${width}: the account menu`);
-    await page.locator(".account-trigger").click();
+    await menuOnScreen(`${width}`);
   }
+  // "View only" beside it: an edit is refused because the role is gone.
+  changes.hold = true;
+  await heightShown(page).fill("4");
+  await heightShown(page).press("Enter");
+  await expect.poll(() => changes.held.length).toBe(1);
+  await changes.held[0](refusalFor("access_changed"));
+  const viewOnly = page.locator(".view-only-mark");
+  await expect(viewOnly).toBeVisible();
+  await expect(status(page)).toHaveText("Unsaved 1");
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [part, what] of [[status(page), "the status"], [viewOnly, "View only"], [page.locator(".account-trigger"), "the account button"]]) await onScreen(part, `${width}, view only: ${what}`);
+    if (width > 500) expect.soft((await name.boundingBox()).width, `${width}, view only: the project's name can be read`).toBeGreaterThan(50);
+    await menuOnScreen(`${width}, view only`);
+  }
+});
+
+test("Another button, and a window left: a right press on the map does not hold back its drawing, a left one does until it is let go or the window loses the focus", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "a mouse's buttons");
+  await withWall(page, playwright, testInfo, "buttons");
+  await mapStill(page);
+  const [x, y] = await freePlace(page, 0.2, 0.5);
+  /** Whether the wall's line was drawn anew since `mark`. */
+  const mark = () => lines(page).first().evaluate((line) => { line.marked = true; });
+  const drawnAnew = () => lines(page).first().evaluate((line) => !line.marked);
+  await page.mouse.move(x, y);
+  for (const [height, button] of [["4", "right"], ["5", "left"]]) {
+    await heightShown(page).fill(height);
+    await mark();
+    await page.mouse.down({ button });
+    await expect(sidebar(page).locator(".barrier-sidebar-list button", { hasText: "Wall 1" })).toContainText(`${height} m`);
+    await settle(page);
+    expect(await drawnAnew(), `${button} button down`).toBe(button === "right");
+    if (button === "left") {
+      // A field's own blur, which the press caused, is not the window's.
+      await page.evaluate(() => window.dispatchEvent(new FocusEvent("blur")));
+      await expect.poll(drawnAnew, "the window lost the focus").toBe(true);
+    }
+    await page.mouse.up({ button });
+  }
+  // Two fingers: drawing waits for the last one.
+  const finger = (type, pointerId) => page.locator(".physec-map-canvas").evaluate((map, [name, id]) => map.dispatchEvent(new PointerEvent(name, { pointerId: id, pointerType: "touch", button: 0, bubbles: true })), [type, pointerId]);
+  await chooseWall(page, "Wall 1");
+  await settle(page);
+  await finger("pointerdown", 11);
+  await finger("pointerdown", 12);
+  await mark();
+  await heightShown(page).fill("6");
+  await heightShown(page).press("Enter");
+  await finger("pointerup", 11);
+  await page.locator(".physec-map-canvas").evaluate((map) => map.dispatchEvent(new PointerEvent("contextmenu", { pointerType: "touch", bubbles: true })));
+  await settle(page);
+  expect(await drawnAnew(), "one finger is still down, its long press too").toBe(false);
+  await finger("pointerup", 12);
+  await expect.poll(drawnAnew, "both are lifted").toBe(true);
 });
 
 test("Half typed: a wall's name and its height count as one unsaved item, and no key sends a request (E01-REQ-20)", async ({ page, playwright }, testInfo) => {
@@ -460,6 +533,82 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
   await expectState(page, "Saved", "Saved", "Wall 2");
   await expect(heightShown(page)).toHaveValue("6");
   expect(await heights()).toEqual([5, 6]);
+});
+
+test("The two seconds run out just as the role goes: the text is kept and counted, and saved once the role is back (E01-REQ-63; INV-4)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWall(page, playwright, testInfo, "justasrole");
+  await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
+  await chooseWall(page, "Wall 1");
+  changes.hold = true;
+  await heightShown(page).fill("4");
+  await heightShown(page).press("Enter");
+  await expect.poll(() => changes.held.length).toBe(1);
+  await chooseWall(page, "Wall 2");
+  // The end of the two seconds is the test's: at the moment the page has become view-only, before anything else runs.
+  await page.evaluate(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (run, delay, ...rest) => {
+      if (delay !== 2000) return later(run, delay, ...rest);
+      window.twoSecondsOver = run;
+      return 0;
+    };
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector(".view-only-mark")) return;
+      observer.disconnect();
+      window.twoSecondsOver();
+      window.ranOut = true;
+    }).observe(document.querySelector(".app-header"), { childList: true });
+  });
+  await heightShown(page).fill("6");
+  await changes.held[0](refusalFor("access_changed"));
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  expect(await page.evaluate(() => window.ranOut)).toBe(true);
+  await expect(status(page)).toHaveText("Unsaved 2");
+  await expect(rowOf(page, "Wall 2")).toHaveText("Unsaved");
+  changes.hold = false;
+  await readAgain(page, member);
+  await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  expect((await store(playwright, origin, project)).map(({ values }) => values.height)).toEqual([4, 6]);
+});
+
+test("Another floor, with a height typed and its field not left: one request, for the wall it was typed for (E01-REQ-63)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, changes } = await withWall(page, playwright, testInfo, "floors", { clock: true });
+  const [{ id }] = await store(playwright, origin, project);
+  const [level, other] = [crypto.randomUUID(), crypto.randomUUID()];
+  await store(playwright, origin, project, ({ buildings: [building] }) => ({ action: "add", item: "floor", id: level, buildingId: building.id, name: "Level 2" }));
+  await store(playwright, origin, project, ({ items: [{ values }] }) => ({ action: "add", item: "obstruction", id: other, floorId: level, values: { type: "wall", name: "Wall 1", points: values.points, height: 2, blocksViews: true } }));
+  await open(page, origin, project);
+  await chooseWall(page, "Wall 1");
+  await stopClock(page);
+  await typeOver(page, heightShown(page), "4.5");
+  await answered(page, () => press(page.locator(".floor-select", { hasText: "Level 2" })));
+  await expect(status(page)).toHaveText("Saved");
+  await expect(rowOf(page, "Wall 1")).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(2);
+  expect(changes.sent[1].changes).toEqual([{ action: "change", item: "obstruction", id, version: 1, values: { height: 4.5 } }]);
+  expect(Object.fromEntries((await store(playwright, origin, project)).map((item) => [item.id, item.values.height]))).toEqual({ [id]: 4.5, [other]: 2 });
+});
+
+test("With My account open: an edit then refused is told in that dialog, which hides the page behind it, and not again when it closes", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWall(page, playwright, testInfo, "myaccount");
+  changes.hold = true;
+  await heightShown(page).fill("4");
+  await heightShown(page).press("Enter");
+  await expect.poll(() => changes.held.length).toBe(1);
+  await page.locator(".account-trigger").click();
+  await page.locator(".account-panel").getByRole("button", { name: "My account" }).click();
+  const dialog = page.getByRole("dialog", { name: "My account" });
+  await expect(dialog).toBeVisible();
+  const line = dialog.locator("> [aria-live=polite]");
+  await expect(line, "the place is there before the line").toHaveCount(1);
+  await changes.held[0](refusalFor("invalid_input"));
+  await expect(line).toHaveText("Unsaved 1");
+  await expect(told(page)).toHaveText("");
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(told(page)).toHaveText("");
 });
 
 test("Undo and redo: a shared project has neither, and the keys change nothing (E01-REQ-47)", async ({ page, playwright }, testInfo) => {

@@ -7,7 +7,10 @@
 // every other child of `document.body` (the app's root and every portal, My account and the invite
 // panel included, and any added while it is open), and puts back what each had when it closes.
 
-/** @typedef {{ id: number, element: Element | null, isolate: boolean, onResume?: () => void }} Layer */
+// A dialog may also give the layer a place for the page's own short messages (`status`, an empty live region in it): while
+// the dialog is open, a screen reader hears nothing of the page behind it.
+
+/** @typedef {{ id: number, element: Element | null, isolate: boolean, status: Element | null, onResume?: () => void }} Layer */
 
 /** @type {Layer[]} */
 const stack = [];
@@ -68,9 +71,9 @@ function applyIsolation() {
  * panel's code finishing loading after the session-ended dialog opened), goes beneath it: the
  * isolating dialog stays on top, and the new one, drawn behind it, is made inert with the rest.
  */
-export function openLayer({ element = null, isolate = false, onResume } = {}) {
+export function openLayer({ element = null, isolate = false, status = null, onResume } = {}) {
   /** @type {Layer} */
-  const layer = { id: nextId++, element, isolate, onResume };
+  const layer = { id: nextId++, element, isolate, status, onResume };
   let isolating = -1;
   for (let index = stack.length - 1; index >= 0; index -= 1) if (stack[index].isolate) { isolating = index; break; }
   if (!isolate && isolating !== -1) stack.splice(isolating, 0, layer);
@@ -89,3 +92,6 @@ export function openLayer({ element = null, isolate = false, onResume } = {}) {
     },
   };
 }
+
+/** Where the page says a short message now: the live region of the dialog on top, or null when it has none or none is open. */
+export const statusPlace = () => stack[stack.length - 1]?.status ?? null;

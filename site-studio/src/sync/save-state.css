@@ -14,10 +14,19 @@
 .barrier-sidebar-list>button.disabled-barrier:has(.save-row)>:not(.save-row){opacity:.55}
 /* A narrow header has no room for the status beside its buttons: it has a line of its own under them, with "View only"
    when that shows, so that the buttons and the account menu stay where they are whatever the status says. */
-@media(max-width:850px){
+@media(max-width:900px){
  .shared-project .app-header:has(.project-save-state){flex-wrap:wrap;height:auto;padding-block:8px;row-gap:6px}
  .shared-project .app-header:has(.project-save-state)::after{content:"";order:1;flex-basis:100%;height:0;margin-top:-6px}
  .shared-project .app-header:has(.project-save-state)>:is(.project-save-state,.view-only-mark){order:2}
 }
-/* With "View only" beside the status, the project's name needs the room of the prototype's stage. */
-@media(max-width:1400px){.view-only .app-header:has(.project-save-state) .stage-badge{display:none}}
+/* Both beside each other need the room for longer. */
+@media(max-width:1050px){
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark){flex-wrap:wrap;height:auto;padding-block:8px;row-gap:6px}
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark)::after{content:"";order:1;flex-basis:100%;height:0;margin-top:-6px}
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark)>:is(.project-save-state,.view-only-mark){order:2}
+}
+/* The project's name needs the room of the prototype's stage beside the status, and with "View only" that of the product's name too. */
+@media(max-width:1400px){
+ .shared-project .app-header:has(.project-save-state) .stage-badge{display:none}
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark) .studio-label{display:none}
+}
