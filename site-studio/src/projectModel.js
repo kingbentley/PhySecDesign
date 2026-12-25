@@ -1,3 +1,4 @@
+import { deviceLabel } from './deviceLabel.js';
 import { imageWidth } from './dori.js';
 import { ZONE_DORI_LEVELS, ZONE_TYPES } from './securityZones.js';
 import { MEASUREMENT_UNITS, SURVEY_LIMITS, SURVEY_PHOTO_LIMIT_MESSAGE, surveyPhotoSize } from './survey.js';
@@ -135,12 +136,13 @@ function normalizeCamera(d) {
   };
 }
 
-function normalizeDevice(raw, seen) {
+function normalizeDevice(raw, seen, labels) {
   const d = object(raw, 'Device');
   if (!DEVICE_TYPES.includes(d.type)) throw new Error('A device has an unsupported type.');
   if (d.status !== undefined && !['proposed', 'existing'].includes(d.status)) throw new Error('A device has an unsupported status.');
   return {
     id: uniqueId(d.id, 'Device', seen), type: d.type, name: text(d.name, 'New ' + d.type),
+    ...(labels && d.label !== undefined ? { label: text(d.label, '', 96) } : {}),
     ...coordinate(d, 'Device'),
     bearing: number(d.bearing, 'Device bearing', 0, 360, 0),
     height: number(d.height, 'Device mounting height', 0, 1000, 3.2),
@@ -317,7 +319,7 @@ function migrateV1(data) {
     costs: {},
   };
 }
-function normalizeDesign(data, allowLocalAssets) {
+function normalizeDesign(data, allowLocalAssets, labels = true) {
   object(data, 'Project');
   if (data.format !== 'physec-studio' || ![1, 2].includes(data.version)) throw new Error('This is not a supported PhySec project file.');
   const p = data.version === 1 ? migrateV1(data) : data;
@@ -332,7 +334,7 @@ function normalizeDesign(data, allowLocalAssets) {
     const f = object(raw, 'Floor');
     const floorId = uniqueId(f.id, 'Floor', floorIds);
     if (!buildingIds.has(f.buildingId)) throw new Error('A floor refers to a missing building.');
-    const devices = list(f.devices ?? [], 'Devices', 5000).map(d => normalizeDevice(d, deviceIds));
+    const devices = list(f.devices ?? [], 'Devices', 5000).map(d => normalizeDevice(d, deviceIds, labels));
     const floorDevices = new Set(devices.map(d => d.id));
     const barrierIds = new Set();
     const zoneIds = new Set();
@@ -368,15 +370,18 @@ function normalizeDesign(data, allowLocalAssets) {
   };
 }
 
-/** Rebuild known fields only. Revision designs cannot contain their own revision histories. */
-export function normalizeProject(data, { allowLocalAssets = false } = {}) {
-  const design = normalizeDesign(data, allowLocalAssets);
+/**
+ * Rebuild known fields only. Revision designs cannot contain their own revision histories. `labels` false is for a
+ * project file that is opened: a prototype file names a device by its identifier, so a label written into one is dropped.
+ */
+export function normalizeProject(data, { allowLocalAssets = false, labels = true } = {}) {
+  const design = normalizeDesign(data, allowLocalAssets, labels);
   const ids = new Set();
   const revisions = list(data.revisions ?? [], 'Revisions', MAX_PROJECT_REVISIONS).map(raw => {
     const revision = object(raw, 'Revision');
     const name = text(revision.name, '', MAX_REVISION_NAME);
     if (!name) throw new Error('Enter a name for the revision.');
-    const snapshot = normalizeDesign(revision.design, allowLocalAssets);
+    const snapshot = normalizeDesign(revision.design, allowLocalAssets, labels);
     if (snapshot.id !== design.id) throw new Error('A revision belongs to a different project.');
     return {
       id: uniqueId(revision.id, 'Revision', ids), name,
@@ -420,6 +425,20 @@ function blobDataUrl(blob) {
     reader.readAsDataURL(blob);
   });
 }
+// A prototype file names a device by its label (E01-REQ-50). So a shared project's devices, and the routes and notes
+// that name them, take the labels as identifiers. Devices without a label are left as they are.
+function namedByLabels(design) {
+  return { ...design, floors: design.floors.map(floor => {
+    const labels = new Map(floor.devices.map(device => [device.id, deviceLabel(device)]));
+    return {
+      ...floor,
+      devices: floor.devices.map(({ label, ...device }) => ({ ...device, id: label ?? device.id })),
+      routes: floor.routes.map(route => ({ ...route, fromDeviceId: labels.get(route.fromDeviceId), toDeviceId: labels.get(route.toDeviceId) })),
+      surveyNotes: floor.surveyNotes.map(note => note.anchor.kind === 'device'
+        ? { ...note, anchor: { ...note.anchor, deviceId: labels.get(note.anchor.deviceId) } } : note),
+    };
+  }) };
+}
 /** Portable object suitable for JSON.stringify; local demo assets are embedded once. */
 export async function exportPortableProject(project) {
   const clean = normalizeProject(project, { allowLocalAssets: true });
@@ -435,5 +454,6 @@ export async function exportPortableProject(project) {
     }
     floor.plan.url = assets.get(assetUrl);
   }
-  return normalizeProject(clean);
+  // Checked once more under the labels: two devices with one label make no file.
+  return normalizeProject({ ...namedByLabels(clean), revisions: clean.revisions.map(revision => ({ ...revision, design: namedByLabels(revision.design) })) });
 }

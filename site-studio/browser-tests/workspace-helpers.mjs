@@ -97,3 +97,15 @@ export async function readAgain(page, member) {
   await expect(dialog).toHaveCount(0);
   await reply;
 }
+
+/** Enough of the Google Maps script to hold what the app puts on its map. */
+export const GOOGLE_STAND_IN = `(() => {
+  const live = window.liveMarkers = new Set();
+  class Thing { constructor(options = {}) { this.options = options; } setMap(map) { this.options.map = map; } setOptions() {} setPath() {} setStyle() {} setPosition() {} setIcon() {} add() {} addListener() { return { remove() {} }; } }
+  class Marker extends Thing { constructor(options) { super(options); live.add(this); } setMap(map) { if (!map) live.delete(this); } }
+  class LatLng { constructor(lat, lng) { this.at = [lat, lng]; } lat() { return this.at[0]; } lng() { return this.at[1]; } }
+  class Map extends Thing { getCenter() { return new LatLng(this.options.center.lat, this.options.center.lng); } getZoom() { return 19; } setCenter() {} setZoom() {} fitBounds() {} setMapTypeId() {} }
+  class Data extends Thing {} Data.MultiPolygon = class {};
+  window.google = { maps: { Map, Marker, LatLng, Data, Polyline: Thing, Polygon: Thing, OverlayView: Thing, Size: class {}, Point: class {}, LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 }, event: { clearInstanceListeners() {} } } };
+  window[new URL(document.currentScript.src).searchParams.get("callback")]();
+})();`;

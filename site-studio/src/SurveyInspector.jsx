@@ -1,16 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Check, Crosshair, MapPin, NotePencil, Plus, Ruler, Trash, X } from '@phosphor-icons/react';
 import { makeId } from './projectModel.js';
+import { deviceLabel, labelById } from './deviceLabel.js';
 import { MEASUREMENT_UNITS, prepareSurveyPhoto, SURVEY_LIMITS } from './survey.js';
 import ItemValues from './ItemValues.jsx';
 import './survey.css';
 
-export function SurveyNoteList({ notes, selectedId, onOpen, showAnchor = false }) {
+export function SurveyNoteList({ notes, selectedId, onOpen, showAnchor = false, devices = [] }) {
   return <div className="survey-note-list">
     {notes.map(note => <button key={note.id} type="button" className={note.id === selectedId ? 'selected' : ''}
       onClick={() => onOpen(note)}>
       {note.anchor.kind === 'point' && showAnchor ? <MapPin size={16}/> : <NotePencil size={16}/>}
-      <span><strong>{note.title}</strong>{showAnchor && <small>{note.anchor.kind === 'device' ? note.anchor.deviceId : 'Map pin'}</small>}</span>
+      <span><strong>{note.title}</strong>{showAnchor && <small>{note.anchor.kind === 'device' ? labelById(devices, note.anchor.deviceId) : 'Map pin'}</small>}</span>
       {note.photos.length > 0 && <small className="survey-note-count" title={note.photos.length + ' photos'}><Camera size={14}/>{note.photos.length}</small>}
     </button>)}
   </div>;
@@ -23,7 +24,7 @@ function SurveyHeading({ title, device, floorName, onClose }) {
       <h1>{title}</h1>
       <button type="button" className="icon-button" aria-label="Close survey note" onClick={onClose}><X size={18}/></button>
     </div>
-    <p>{floorName} · {device ? device.id + ' · ' + device.name : 'Map pin'}</p>
+    <p>{floorName} · {device ? deviceLabel(device) + ' · ' + device.name : 'Map pin'}</p>
   </div>;
 }
 

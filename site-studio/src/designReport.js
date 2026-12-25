@@ -1,6 +1,7 @@
 import { normalizeProject } from './projectModel.js';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
 import { DEVICE_TYPES } from './catalog.js';
+import { deviceLabel, labelById } from './deviceLabel.js';
 import { ZONE_TYPES, formatZonePercent } from './securityZones.js';
 import { packPdfPages } from './rasterPdf.js';
 import { drawReportPlan, refId } from './reportPlan.js';
@@ -143,7 +144,7 @@ async function drawSchedules(book, floor, label) {
   await drawTable(book, layout, label, 'Equipment', [
     ['ID', 0.10], ['Type', 0.15], ['Name / model', 0.28], ['Mounting / installation notes', 0.35], ['Status', 0.12],
   ], floor.devices.map(device => [
-    device.id, DEVICE_TYPES[device.type].singular,
+    deviceLabel(device), DEVICE_TYPES[device.type].singular,
     [device.name, device.model].filter(Boolean).join('\n'),
     [[device.mounting, device.type === 'camera' ? metres(device.height) + ' high' : ''].filter(Boolean).join(' · '), device.notes].filter(Boolean).join('\n'),
     device.status === 'existing' ? 'Existing' : 'Proposed',
@@ -152,7 +153,7 @@ async function drawSchedules(book, floor, label) {
     ['Ref', 0.075], ['Route', 0.23], ['Endpoints', 0.23], ['Cable', 0.16],
     ['Drawn', 0.10], ['Slack', 0.085], ['Planned', 0.12],
   ], floor.routes.map((route, index) => [
-    refId('R', index), route.name, route.fromDeviceId + ' → ' + route.toDeviceId,
+    refId('R', index), route.name, labelById(floor.devices, route.fromDeviceId) + ' → ' + labelById(floor.devices, route.toDeviceId),
     CABLE_TYPES[route.cableType]?.label ?? route.cableType,
     metres(routeLengthMeters(route, floor.devices)), route.slackPercent + '%',
     metres(routeBillableMeters(route, floor.devices)),
@@ -184,7 +185,7 @@ async function drawSurvey(book, floor, floorLabel, includePhotos) {
     const device = note.anchor.kind === 'device'
       ? floor.devices.find(item => item.id === note.anchor.deviceId)
       : null;
-    const anchor = device ? device.id + ' · ' + device.name
+    const anchor = device ? deviceLabel(device) + ' · ' + device.name
       : 'Map pin · ' + note.anchor.lat.toFixed(6) + ', ' + note.anchor.lng.toFixed(6);
 
     function drawHeading(continued) {

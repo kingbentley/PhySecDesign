@@ -8,6 +8,7 @@ import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
 import { createBlankPlan, makeId, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
+import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
@@ -353,12 +354,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const place=(type,pos)=>{
     const meta=TYPE_META[type];if(!meta)return;
     const item=placementItem?.type===type?placementItem:EQUIPMENT_CATALOG.find(i=>i.type===type);
-    const maxId=allDevices.filter(d=>d.type===type).reduce((m,d)=>Math.max(m,Number(d.id.split('-').pop())||0),0);
-    const id=meta.prefix+'-'+String(maxId+1).padStart(2,'0');
+    const label=nextDeviceLabel(allDevices,type,meta.prefix);
+    // In a shared project two people may give one label, so the identity is random and the label a value (story 2.2).
+    const identity=shared?{id:randomUuid(),label}:{id:label},id=identity.id;
     const defaults={bearing:180,fov:72,range:28,height:3.2,lens:4,mounting:'',...item?.defaults};
-    setDevices(ds=>[...ds,{...defaults,id,type,name:item?.name||'New '+meta.singular.toLowerCase(),catalogId:item?.id||'',model:item?.model||'Generic',lat:pos.lat,lng:pos.lng,notes:'',requirement:'',status:'proposed'}]);
+    setDevices(ds=>[...ds,{...defaults,...identity,type,name:item?.name||'New '+meta.singular.toLowerCase(),catalogId:item?.id||'',model:item?.model||'Generic',lat:pos.lat,lng:pos.lng,notes:'',requirement:'',status:'proposed'}]);
     if(type==='camera')setAnalysisCameraId(id);
-    setSelected({kind:'device',id});setCompactPanel('inspector');setTool('select');setChanged(true);setVisibleTypes(v=>({...v,[type]:true}));toast(id+' placed on '+floor.name+'.');
+    setSelected({kind:'device',id});setCompactPanel('inspector');setTool('select');setChanged(true);setVisibleTypes(v=>({...v,[type]:true}));toast(label+' placed on '+floor.name+'.');
   };
   function chooseCatalog(item){clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setBarrierDraft(null);setBarrierError('');setPlacementItem(item);setTool(item.type);setRouteDraft(null);setModal(null);setActiveTab('Design');setCompactPanel(null);toast('Click the map to place '+item.name+'.')}
   function removeDevice(id){
@@ -692,7 +694,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       if(file.size>MAX_PROJECT_FILE_BYTES)throw new Error('Project files must be under 100 MB.');
       const contents=await file.text();
       if(token!==importRequest.current.token)return;
-      const restored=normalizeProject(JSON.parse(contents));
+      const restored=normalizeProject(JSON.parse(contents),{labels:false});
       cancelImport();
       replaceProject(restored);resetEditing();setChanged(false);setModal(null);setActiveTab('Design');
       const f=restored.floors.find(f=>f.id===restored.activeFloorId)||restored.floors[0];mapApi.current?.goTo(f.plan.lat,f.plan.lng,19);
@@ -940,7 +942,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
           {mayEdit&&<button className="text-button" onClick={() => startZone()}><Plus size={15}/>Draw zone</button>}</>}
           {(mayEdit||surveyNotes.length>0)&&<><div className="side-divider"/>
           <div className="section-heading"><h2>Site survey</h2><span className="count">{surveyNotes.length}</span></div>
-          <SurveyNoteList notes={surveyNotes} selectedId={currentSurvey?.id} showAnchor onOpen={note => {
+          <SurveyNoteList notes={surveyNotes} devices={devices} selectedId={currentSurvey?.id} showAnchor onOpen={note => {
             choose({kind:'survey', id:note.id});
             locateSurvey(note);
           }}/>
@@ -978,7 +980,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         </section>}
         {!alignment&&!surveying&&!activeZone&&!zoneDraft&&(analysisCamera||coverageMode==='combined')&&<section className={'coverage-map-card '+(!showCoverage?'coverage-hidden':'')} aria-label="Camera coverage analysis">
           <div className="coverage-map-heading"><label htmlFor="coverage-camera">{coverageMode==='combined'?'Combined coverage':'Camera coverage'}</label><button className="icon-button" aria-label={showCoverage?'Hide camera coverage':'Show camera coverage'} onClick={()=>setShowCoverage(v=>!v)}>{showCoverage?<Eye size={17}/>:<EyeSlash size={17}/>}</button></div>
-          <select id="coverage-camera" aria-label="Coverage view" disabled={Boolean(barrierDraft||routeDraft||coverageAreaDraft)} value={coverageMode==='combined'?'all':analysisCamera?.id||'all'} onChange={e=>{if(e.target.value==='all'){openCombinedCoverage();return;}setCoverageMode('single');setAnalysisCameraId(e.target.value);choose({kind:'device',id:e.target.value});}}><option value="all">All cameras · this floor ({floorCameras.length})</option>{floorCameras.map(d=><option key={d.id} value={d.id}>{d.id} · {d.name}</option>)}</select>
+          <select id="coverage-camera" aria-label="Coverage view" disabled={Boolean(barrierDraft||routeDraft||coverageAreaDraft)} value={coverageMode==='combined'?'all':analysisCamera?.id||'all'} onChange={e=>{if(e.target.value==='all'){openCombinedCoverage();return;}setCoverageMode('single');setAnalysisCameraId(e.target.value);choose({kind:'device',id:e.target.value});}}><option value="all">All cameras · this floor ({floorCameras.length})</option>{floorCameras.map(d=><option key={d.id} value={d.id}>{deviceLabel(d)} · {d.name}</option>)}</select>
           <CoverageStyleControl dori={dori} onChange={changeCoverageOverlay}/>
           {showCoverage && <>
             {dori ? <DoriLegend combined={coverageMode==='combined'}/> : coverageMode==='combined' ?
@@ -1000,7 +1002,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
                 openCombinedCoverage();
               }}>{mayEdit?'Area & analysis settings':'Analysis details'}<ArrowRight size={13}/></button>
             </> : <>
-              <p>{barrierDraft?'Preview · ':''}{analysisCamera?.id} · target {analysisCamera?.targetHeight??0} m<br/>
+              <p>{barrierDraft?'Preview · ':''}{deviceLabel(analysisCamera)} · target {analysisCamera?.targetHeight??0} m<br/>
                 {dori && <>Pixel density estimate · IEC 2014<br/></>}
                 {coverageResult?.stats?.nominalArea > 0.000001
                   ? <>{coverageResult.stats.blockedPercent.toFixed(0)}% of view blocked · {coverageResult.stats.cellSize.toFixed(2)} m sampling</>
@@ -1032,7 +1034,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
           onSave={saveZone} onCancel={() => choose(activeZone ? {kind:'zone', id:activeZone.id} : {kind:'plan'})}
           onFit={() => mapApi.current?.fitArea?.(currentZone.points)} onRedraw={() => startZone(currentZone)}
           onRemove={() => removeZone(currentZone)} onClose={closeZoneReview}
-        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} reasons={standingReasons(unsavedItems.get(itemKey(barrierItem(currentBarrier.id))))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{currentDevice.id}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
+        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} reasons={standingReasons(unsavedItems.get(itemKey(barrierItem(currentBarrier.id))))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{deviceLabel(currentDevice)}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
           <div className="device-heading" style={{color:TYPE_META[currentDevice.type].color}}>{React.createElement(TYPE_META[currentDevice.type].Icon,{size:36,weight:'duotone'})}<div><strong>{catalogItem(currentDevice.catalogId)?.name||TYPE_META[currentDevice.type].singular}</strong><small>{currentDevice.model||'Generic design object'}</small></div></div>
           {(mayEdit||deviceNotes.length>0)&&<div className="survey-device-section">
             <SurveyNoteList notes={deviceNotes}

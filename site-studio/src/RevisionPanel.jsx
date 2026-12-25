@@ -60,7 +60,7 @@ function LayoutComparison({ entries, pair, setPair, activeFloorId }) {
       {drawingChanged && <p className="revision-drawing-change">The drawing or its overlay settings changed.</p>}
       {changes.length > 0 && <div className="revision-change-list"><ul aria-label="Changed devices">{changes.map(change => <li key={change.id}>
         <span className={`revision-change-state ${change.state.toLowerCase()}`}>{change.state}</span>
-        <strong>{change.id}</strong><span>{change.name}</span>{change.detail && <small>{change.detail}</small>}
+        <strong>{change.label}</strong><span>{change.name}</span>{change.detail && <small>{change.detail}</small>}
       </li>)}</ul></div>}
     </div>
   </section>;

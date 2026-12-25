@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { deviceLabel } from './deviceLabel.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VideoCamera, CreditCard, Lightbulb, ArrowsOutCardinal, ArrowsOutSimple, Crosshair, Door, Broadcast, PhoneCall, Network, HardDrives, NotePencil } from '@phosphor-icons/react';
 import L from 'leaflet';
@@ -386,8 +387,8 @@ function makeLeaflet(host, current, viewport) {
       }).addTo(scene);
       if (canSelect) {
         line.on('click', (event) => { L.DomEvent.stopPropagation(event); current.current.onSelect?.({ kind: 'route', id: route.id }); });
-        line.bindTooltip(escapeHtml((route.name || route.id) + ' · ' + routeLengthMeters(route, props.devices).toFixed(1) + ' m'), { sticky: true });
-        line.getElement()?.setAttribute('aria-label', 'Cable route ' + (route.name || route.id));
+        line.bindTooltip(escapeHtml((route.name || 'Cable route') + ' · ' + routeLengthMeters(route, props.devices).toFixed(1) + ' m'), { sticky: true });
+        line.getElement()?.setAttribute('aria-label', route.name ? 'Cable route ' + route.name : 'Cable route');
       }
       if ((selected && props.mayEdit) || draft) (route.via || []).forEach((position, index) => {
         const size = selected ? 26 : 22;
@@ -531,8 +532,8 @@ function makeLeaflet(host, current, viewport) {
       const shape = points.length >= 2 ? (obstacle && points.length >= 3 ? L.polygon(points, options) : L.polyline(points, options)).addTo(scene) : null;
       if (shape && !draft && props.tool === 'select') {
         shape.on('click', (event) => { L.DomEvent.stopPropagation(event); current.current.onSelect?.({ kind: 'barrier', id: barrier.id }); });
-        shape.bindTooltip(escapeHtml((barrier.name || barrier.id) + ' · ' + (barrier.height ?? 3) + ' m high' + (enabled ? '' : ' · excluded')), { sticky: true });
-        shape.getElement()?.setAttribute('aria-label', (obstacle ? 'Obstacle ' : 'Wall ') + (barrier.name || barrier.id));
+        shape.bindTooltip(escapeHtml((barrier.name || (obstacle ? 'Obstacle' : 'Wall')) + ' · ' + (barrier.height ?? 3) + ' m high' + (enabled ? '' : ' · excluded')), { sticky: true });
+        shape.getElement()?.setAttribute('aria-label', (obstacle ? 'Obstacle' : 'Wall') + (barrier.name ? ' ' + barrier.name : ''));
       }
       if ((selected && props.mayEdit) || draft) points.forEach((position, index) => {
         const size = draft ? 22 : 26;
@@ -637,9 +638,9 @@ function makeLeaflet(host, current, viewport) {
       const tint = color[device.type] || color.camera;
       const Icon = icons[device.type] || VideoCamera;
       const markup = renderToStaticMarkup(<Icon size={18} weight="regular" />);
-      const icon = L.divIcon({ className: 'physec-device-marker', html: `<div style="position:relative;width:32px;height:32px;display:grid;place-items:center;background:${isSelected ? tint : '#fff'};color:${isSelected ? '#fff' : tint};border:2px solid ${tint};border-radius:50%;box-shadow:${isSelected ? `0 0 0 5px ${tint}26,` : ''}0 2px 7px #142b2b20">${markup}<span style="position:absolute;left:37px;top:5px;white-space:nowrap;color:${isSelected ? '#fff' : '#263b37'};background:${isSelected ? tint : '#ffffffee'};border-radius:4px;padding:3px 5px;font:600 10px Inter,Arial,sans-serif;box-shadow:0 1px 3px #142b2b15">${escapeHtml(device.id)}</span></div>`, iconSize: [32, 32], iconAnchor: [16, 16] });
+      const icon = L.divIcon({ className: 'physec-device-marker', html: `<div style="position:relative;width:32px;height:32px;display:grid;place-items:center;background:${isSelected ? tint : '#fff'};color:${isSelected ? '#fff' : tint};border:2px solid ${tint};border-radius:50%;box-shadow:${isSelected ? `0 0 0 5px ${tint}26,` : ''}0 2px 7px #142b2b20">${markup}<span style="position:absolute;left:37px;top:5px;white-space:nowrap;color:${isSelected ? '#fff' : '#263b37'};background:${isSelected ? tint : '#ffffffee'};border-radius:4px;padding:3px 5px;font:600 10px Inter,Arial,sans-serif;box-shadow:0 1px 3px #142b2b15">${escapeHtml(deviceLabel(device))}</span></div>`, iconSize: [32, 32], iconAnchor: [16, 16] });
       const interactive = !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool);
-      const marker = L.marker(device, { icon, draggable: props.mayEdit && props.tool === 'select', interactive, keyboard: interactive, title: `${device.id} — ${device.name}`, zIndexOffset: isSelected ? 400 : 200, bubblingMouseEvents: false }).addTo(scene);
+      const marker = L.marker(device, { icon, draggable: props.mayEdit && props.tool === 'select', interactive, keyboard: interactive, title: `${deviceLabel(device)} — ${device.name}`, zIndexOffset: isSelected ? 400 : 200, bubblingMouseEvents: false }).addTo(scene);
       marker.on('click', (event) => { L.DomEvent.stopPropagation(event); current.current.onSelect?.({ kind: 'device', id: device.id }); });
       marker.on('dragstart', () => hideAnalysis(device.id));
       marker.on('dragend', () => { const position = marker.getLatLng(); current.current.onDeviceChange?.(device.id, { lat: position.lat, lng: position.lng }); });
@@ -984,7 +985,7 @@ function makeGoogle(host, maps, current, viewport) {
       const deviceSelected = props.selected?.kind === 'device' && props.selected.id === device.id;
       const selected = deviceSelected || props.surveyDeviceId === device.id;
       const tint = color[device.type] || color.camera;
-      const item = marker({ lat: device.lat, lng: device.lng }, { draggable: props.mayEdit && props.tool === 'select', clickable: !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool), title: `${device.id} — ${device.name}`, zIndex: selected ? 700 : 500, icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 17 : 15, fillColor: selected ? tint : '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 }, label: { text: String(device.id), color: selected ? '#fff' : tint, fontSize: '10px', fontWeight: '600' } });
+      const item = marker({ lat: device.lat, lng: device.lng }, { draggable: props.mayEdit && props.tool === 'select', clickable: !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool), title: `${deviceLabel(device)} — ${device.name}`, zIndex: selected ? 700 : 500, icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 17 : 15, fillColor: selected ? tint : '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 }, label: { text: String(deviceLabel(device)), color: selected ? '#fff' : tint, fontSize: '10px', fontWeight: '600' } });
       item.addListener('click', () => current.current.onSelect?.({ kind: 'device', id: device.id }));
       item.addListener('dragstart', () => hideAnalysis(device.id));
       item.addListener('dragend', (event) => current.current.onDeviceChange?.(device.id, point(event.latLng)));

@@ -7,7 +7,7 @@ import {
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
 import { heldRepeats, told } from "./wall-helpers.mjs";
-import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
+import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
 // real accounts, projects and memberships on each browser project's second sign-in server. Of a design the server holds
@@ -183,7 +183,7 @@ async function visitAll(page, look) {
   await look("combined coverage");
   await chooseDevice(page, "C-01");
   await look("a camera, with combined coverage shown");
-  await fillHidden(page.getByLabel("Coverage view"), "C-01");
+  await fillHidden(page.getByLabel("Coverage view"), await page.locator("#coverage-camera option", { hasText: /^C-01 · / }).getAttribute("value"));
   await pressIn(page.locator(".coverage-map-card"), "DORI");
   await look("DORI");
   await pressIn(page.locator(".coverage-map-card"), "Visibility");
@@ -774,18 +774,6 @@ test("Removed: a person taken out of the project keeps what is on the open page,
   await expect(page.locator(".physec-device-marker"), "the design stays").toHaveCount(1);
   expect(editingAmong(await controlsOn(page))).toEqual([]);
 });
-
-/** Enough of the Google Maps script to hold what the app puts on its map. */
-const GOOGLE_STAND_IN = `(() => {
-  const live = window.liveMarkers = new Set();
-  class Thing { constructor(options = {}) { this.options = options; } setMap(map) { this.options.map = map; } setOptions() {} setPath() {} setStyle() {} setPosition() {} setIcon() {} add() {} addListener() { return { remove() {} }; } }
-  class Marker extends Thing { constructor(options) { super(options); live.add(this); } setMap(map) { if (!map) live.delete(this); } }
-  class LatLng { constructor(lat, lng) { this.at = [lat, lng]; } lat() { return this.at[0]; } lng() { return this.at[1]; } }
-  class Map extends Thing { getCenter() { return new LatLng(this.options.center.lat, this.options.center.lng); } getZoom() { return 19; } setCenter() {} setZoom() {} fitBounds() {} setMapTypeId() {} }
-  class Data extends Thing {} Data.MultiPolygon = class {};
-  window.google = { maps: { Map, Marker, LatLng, Data, Polyline: Thing, Polygon: Thing, OverlayView: Thing, Size: class {}, Point: class {}, LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 }, event: { clearInstanceListeners() {} } } };
-  window[new URL(document.currentScript.src).searchParams.get("callback")]();
-})();`;
 
 test("On Google Maps too: what an Editor can drag, a Viewer cannot (a stand-in for the map script; E01-REQ-27)", async ({ page, playwright }, testInfo) => {
   const { becomeViewer } = await openAs(page, playwright, testInfo, "google", "editor");

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowCounterClockwise, Check, Info, Path, PencilSimple, Trash } from '@phosphor-icons/react';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
+import { deviceLabel, labelById } from './deviceLabel.js';
 import ItemValues, { READING_BODY } from './ItemValues.jsx';
 import './routes.css';
 
@@ -51,9 +52,9 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
       <span>{label}</span>
       <select value={value} onChange={event => onChange({ [field]: event.target.value })}>
         <option value="" disabled>Choose a device</option>
-        {value && !devices.some(device => device.id === value) && <option value={value} disabled>{value} — unavailable</option>}
+        {value && !devices.some(device => device.id === value) && <option value={value} disabled>{labelById(devices, value)} — unavailable</option>}
         {devices.map(device => <option key={device.id} value={device.id} disabled={device.id === otherId}>
-          {device.id}{device.name ? ` — ${device.name}` : ''}
+          {deviceLabel(device)}{device.name ? ` — ${device.name}` : ''}
         </option>)}
       </select>
     </label>;
@@ -61,7 +62,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
 
   const deviceText = id => {
     const device = devices.find(item => item.id === id);
-    return device ? device.id + (device.name ? ` — ${device.name}` : '') : id && `${id} — unavailable`;
+    return device ? deviceLabel(device) + (device.name ? ` — ${device.name}` : '') : id && `${labelById(devices, id)} — unavailable`;
   };
 
   return <>

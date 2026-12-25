@@ -1,4 +1,5 @@
 import React from 'react';
+import { deviceLabel } from './deviceLabel.js';
 import { MapTrifold } from '@phosphor-icons/react';
 import { routePoints } from './cables.js';
 import './revisions.css';
@@ -35,10 +36,10 @@ export default function RevisionLayout({ entry, floor, frame, changes, overlay, 
         const change = changes?.get(device.id);
         const aim = device.type === 'camera';
         return <g key={device.id} className={`revision-device ${change?.toLowerCase() ?? ''}`} transform={`translate(${x} ${y})`}>
-          <title>{device.id + ' — ' + device.name + (change ? ` · ${change}` : '')}</title>
+          <title>{deviceLabel(device) + ' — ' + device.name + (change ? ` · ${change}` : '')}</title>
           {aim && <path d={`M${-marker * 0.9},0 0,${-marker * 4} ${marker * 0.9},0Z`} transform={`rotate(${device.bearing})`}/>}
           <circle r={marker * (aim ? 1.25 : 1)} vectorEffect="non-scaling-stroke"/>
-          <text x={marker * 1.7} y={marker} fontSize={marker * 2.6}>{device.id}</text>
+          <text x={marker * 1.7} y={marker} fontSize={marker * 2.6}>{deviceLabel(device)}</text>
         </g>;
       })}
       {overlay}

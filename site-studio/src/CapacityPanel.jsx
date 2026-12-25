@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CellSignalFull, Crosshair, HardDrives, Info, Network, VideoCamera, WarningCircle, Lightning } from '@phosphor-icons/react';
 import { buildCapacityPlan, CAPACITY_LIMITS, normalizeDeviceCapacity } from './capacity.js';
+import { deviceLabel, labelById } from './deviceLabel.js';
 import ItemValues from './ItemValues.jsx';
 import './capacity.css';
 
@@ -52,7 +53,7 @@ function LabeledInput({ label, ...props }) {
 }
 
 function SwitchBudgetFields({ device, capacity, mayEdit, onChange }) {
-  const id = device.id;
+  const id = deviceLabel(device);
   if (!mayEdit) return <ItemValues items={[
     ['Copper ports', capacity.copperPorts], ['PoE ports', capacity.poePorts],
     ['Total PoE budget', entered(capacity.poeBudgetWatts, 'W')], ['Max PoE per port', entered(capacity.poePerPortWatts, 'W')],
@@ -86,12 +87,12 @@ export function CapacityDeviceSettings({ device, mayEdit = true, onChange }) {
       </label>}
       {capacity.networked && <div className="capacity-device-fields">
         {camera && <>
-          <LabeledInput label="Stream bitrate" name={device.id + ' stream bitrate'} value={capacity.bitrateMbps} setting="bitrateMbps"
+          <LabeledInput label="Stream bitrate" name={deviceLabel(device) + ' stream bitrate'} value={capacity.bitrateMbps} setting="bitrateMbps"
             unit="Mbps" onCommit={value => onChange({ bitrateMbps: value })}/>
-          <LabeledInput label="Recording time" name={device.id + ' recording time'} value={capacity.recordingPercent} setting="recordingPercent"
+          <LabeledInput label="Recording time" name={deviceLabel(device) + ' recording time'} value={capacity.recordingPercent} setting="recordingPercent"
             unit="%" onCommit={value => onChange({ recordingPercent: value })}/>
         </>}
-        <LabeledInput label="PoE allocation" name={device.id + ' PoE allocation'} value={capacity.poeWatts} setting="poeWatts"
+        <LabeledInput label="PoE allocation" name={deviceLabel(device) + ' PoE allocation'} value={capacity.poeWatts} setting="poeWatts"
           unit="W" onCommit={value => onChange({ poeWatts: value })}/>
       </div>}
     </>}
@@ -111,7 +112,7 @@ function Metric({ icon: Icon, title, value, detail }) {
 
 function DeviceCell({ row }) {
   return <div className="capacity-device-name">
-    <strong>{row.device.id} · {row.device.name}</strong>
+    <strong>{deviceLabel(row.device)} · {row.device.name}</strong>
     <small>{row.floorLabel}</small>
   </div>;
 }
@@ -129,9 +130,9 @@ function RecordingTable({ plan, mayEdit, onChangeDevice, onLocate }) {
       <div className="capacity-table-wrap"><table className="capacity-table">
         <thead><tr><th scope="col">Camera</th><th scope="col">Bitrate</th><th scope="col">Recorded time</th><th scope="col">Storage</th><th scope="col">PoE allocation</th><th scope="col">Switch</th><th scope="col"><span className="sr-only">Map</span></th></tr></thead>
         <tbody>{plan.cameras.map(row => {
-          const id = row.device.id;
-          const update = partial => onChangeDevice(row.floorId, id, partial);
-          return <tr key={id}>
+          const id = deviceLabel(row.device);
+          const update = partial => onChangeDevice(row.floorId, row.device.id, partial);
+          return <tr key={row.device.id}>
             <td><DeviceCell row={row}/></td>
             <td><CapacityValue mayEdit={mayEdit} name={id + ' stream bitrate'} value={row.capacity.bitrateMbps} setting="bitrateMbps" unit="Mbps"
               onCommit={value => update({ bitrateMbps: value })}/></td>
@@ -140,7 +141,7 @@ function RecordingTable({ plan, mayEdit, onChangeDevice, onLocate }) {
             <td className="capacity-nowrap">{storage(row.storageTB)}</td>
             <td><CapacityValue mayEdit={mayEdit} name={id + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
               onCommit={value => update({ poeWatts: value })}/></td>
-            <td className="capacity-nowrap">{row.switchId || <span className="capacity-attention">Unassigned</span>}</td>
+            <td className="capacity-nowrap">{row.switchId ? labelById(plan.switches.map(item => item.device), row.switchId) : <span className="capacity-attention">Unassigned</span>}</td>
             <td><Locate row={row} onLocate={onLocate}/></td>
           </tr>;
         })}</tbody>
@@ -166,9 +167,9 @@ function SwitchTable({ plan, mayEdit, onChangeDevice, onLocate }) {
       <SwitchBudgetFields device={row.device} capacity={row.capacity} mayEdit={mayEdit}
         onChange={partial => onChangeDevice(row.floorId, row.device.id, partial)}/>
       <p className="capacity-section-note">{count(row.endpoints.length, 'endpoint')} · {count(row.uplinks, 'copper uplink port')}
-        {row.endpoints.length > 0 && <> · {row.endpoints.map(endpoint => endpoint.device.id).join(', ')}</>}</p>
+        {row.endpoints.length > 0 && <> · {row.endpoints.map(endpoint => deviceLabel(endpoint.device)).join(', ')}</>}</p>
       {row.limits.length > 0 && <p className="capacity-switch-warning"><WarningCircle size={17}/>
-        <span>Exceeded: {row.limits.join(', ')}{row.highPowerIds.length > 0 && <> · High-power endpoints: {row.highPowerIds.join(', ')}</>}</span>
+        <span>Exceeded: {row.limits.join(', ')}{row.highPowerIds.length > 0 && <> · High-power endpoints: {row.highPowerIds.map(id => labelById(row.endpoints.map(item => item.device), id)).join(', ')}</>}</span>
       </p>}
     </article>)}</div>
   </>;
@@ -183,7 +184,7 @@ function UnassignedTable({ plan, mayEdit, onChangeDevice, onLocate }) {
         <tbody>{plan.unassigned.map(row => <tr key={row.device.id}>
           <td><DeviceCell row={row}/></td>
           <td>{row.reason}</td>
-          <td><CapacityValue mayEdit={mayEdit} name={row.device.id + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
+          <td><CapacityValue mayEdit={mayEdit} name={deviceLabel(row.device) + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W"
             onCommit={value => onChangeDevice(row.floorId, row.device.id, { poeWatts: value })}/></td>
           <td><Locate row={row} onLocate={onLocate}/></td>
         </tr>)}</tbody>

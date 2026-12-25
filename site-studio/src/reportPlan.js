@@ -6,6 +6,7 @@ import { DEVICE_TYPES } from './catalog.js';
 import { DORI_BANDS } from './dori.js';
 import { surveyPosition } from './survey.js';
 import { fitText, rule, textStyle, wrapText, REPORT_LINE, REPORT_MUTED, REPORT_TEAL } from './reportPaper.js';
+import { deviceLabel } from './deviceLabel.js';
 
 const VISIBILITY = [
   { label: 'Unseen', color: '#ca675d', opacity: 0.26, key: 'uncoveredPolygons' },
@@ -255,7 +256,7 @@ export function drawReportPlan(page, floor, image, mode) {
     const point = project(device);
     const color = DEVICE_TYPES[device.type]?.color ?? REPORT_TEAL;
     mark(context, point, color, device.status === 'existing');
-    writeLabel(device.id, point, color);
+    writeLabel(deviceLabel(device), point, color);
   });
   floor.surveyNotes.forEach((note, index) => {
     const position = surveyPosition(note, floor.devices);
