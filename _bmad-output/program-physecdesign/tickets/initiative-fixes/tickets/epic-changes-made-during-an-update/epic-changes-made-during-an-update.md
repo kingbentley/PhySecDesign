@@ -10,7 +10,7 @@ after: []
 invariants: ["INV-1", "INV-2", "INV-3"]
 refined: true
 risk: high
-status: in-progress
+status: done
 ---
 
 # Story 12.1: Changes made during an update are kept once, and one failing job does not stop the others
@@ -154,3 +154,4 @@ Notes: Found by the [app review of 2026-12-23](../../../../app-review-2026-12-23
 - For story 4: the number of failures is kept without raising the data-format version, in a way the build before can still read and write: a raised version would make every existing store refuse until Epic 9 can convert it. The test "keeps a kind scheduled when its handler throws" changes. A store started by its own alarm runs each due job once.
 - Checked: 2026-12-24, the set was checked by a separate agent against the sources and the code: 8 corrections and 11 suggestions, all taken up; its three questions are the product owner's to rule on with the slice. The revision was not checked again.
 - Decision: 2026-12-24, the product owner approved the four stories, the wording above, the reply to a forgotten password, the sessions left by an interrupted sign-in, the sentence for AD-20 and local testing only, and asked for the build.
+- Closure check: 2026-12-24, by the orchestrator as Sofia, against the result files and tests, not by a separate agent. All four stories are done, `tickets.py trace` is clean, and each of the 23 requirements, the three invariants and the lines of "Done when" has test evidence on local servers. What was not verified is in the retrospective. The story is merged only once CI has passed on its pull request (Claude, under the product owner's instruction of 2026-12-24 to carry each story through to its merge).
