@@ -1397,7 +1397,7 @@ test("Unused links and Activity: an emailed reset link reads Issued by \"Forgot 
     await expect(row.locator("th")).toHaveText("Password reset");
     await expect(row.locator("td").nth(1)).toHaveText("Forgot password");
     if (testInfo.project.name === "chromium") await expectSharedClasses(page);
-    await links.getByRole("button", { name: `Cancel the password reset for ${person.name}`, exact: true }).click();
+    await links.getByRole("button", { name: `Cancel the password reset for ${person.name} (${person.email})`, exact: true }).click();
     await expect(links.locator(".users-links-status")).toHaveText("Cancelled. The link no longer works.");
     await expect(row).toHaveCount(0);
     const read = await forgot.post(`${origin}/api/v1/reset-links/read`, { headers: { origin, ...APP }, data: { secret: new URL(emailed).hash.slice(1) } });

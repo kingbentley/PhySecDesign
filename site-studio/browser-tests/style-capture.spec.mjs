@@ -1826,7 +1826,7 @@ test("37 users unused links status line", async ({ page, playwright }, testInfo)
   await asAdministrator(playwright, second.origin, SECOND, (api) => api.invite(INVITEE_37));
   await openAsSecond(page, second.origin, "/administration/users");
   const section = page.getByRole("region", { name: "Unused links", exact: true });
-  await section.getByRole("button", { name: `Cancel the invitation for ${INVITEE_37.name}`, exact: true }).click();
+  await section.getByRole("button", { name: `Cancel the invitation for ${INVITEE_37.name} (${INVITEE_37.email})`, exact: true }).click();
   const status = section.locator(".users-links-status");
   await expect(status).toHaveText("Cancelled. The link no longer works.");
   await capture.state("37-users-links-status", { ready: () => expect(status).toHaveText("Cancelled. The link no longer works.") });

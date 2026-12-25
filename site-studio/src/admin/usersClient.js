@@ -624,11 +624,12 @@ export const UNUSED_LINKS_MESSAGES = {
 };
 
 /**
- * A Cancel button's accessible name (D-10): "Cancel the ‹link kind› for ‹name›", the kind written
- * as the Link column writes it, in lower case inside the sentence.
+ * A Cancel button's accessible name (D-10): "Cancel the ‹link kind› for ‹name› (‹email›)", the kind
+ * written as the Link column writes it, in lower case inside the sentence, and the person as the For
+ * column does: two people can have one name (SCRUM-322).
  */
 export function cancelLabel(row) {
-  return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${row.name}`;
+  return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${UNUSED_LINKS_MESSAGES.forText(row.name, row.email)}`;
 }
 
 /** The change that cancels a row of `kind` ('invitation' or 'resetLink'). */

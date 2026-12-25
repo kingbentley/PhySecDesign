@@ -745,8 +745,11 @@ describe("spec 6: Unused links", () => {
   });
 
   test("each Cancel button's accessible name says which link and whose (D-10)", () => {
-    assert.equal(cancelLabel({ kind: "invitation", name: "Ivy Invitee" }), "Cancel the invitation for Ivy Invitee");
-    assert.equal(cancelLabel({ kind: "resetLink", name: "Bo Reset" }), "Cancel the password reset for Bo Reset");
+    assert.equal(cancelLabel({ kind: "invitation", name: "Ivy Invitee", email: "ivy@acme.test" }), "Cancel the invitation for Ivy Invitee (ivy@acme.test)");
+    assert.equal(cancelLabel({ kind: "resetLink", name: "Bo Reset", email: "bo@acme.test" }), "Cancel the password reset for Bo Reset (bo@acme.test)");
+    // Two people with one name (SCRUM-322).
+    const [first, second] = ["bo@acme.test", "bo.reset@acme.test"].map((email) => cancelLabel({ kind: "resetLink", name: "Bo Reset", email }));
+    assert.notEqual(first, second);
   });
 
   test("both kinds merged into one list, sorted by expiry, the earliest first (D-11)", () => {
