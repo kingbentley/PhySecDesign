@@ -64,9 +64,6 @@ const mayBeSaved = (reason, { id }) => new NotSaved(reason, CHANGE_MESSAGES.noAn
 /** What a person who may no longer edit is told of a closed form's change once the project was read for it; null when it is there. */
 const LOOKED = { made: null, notMade: REASONS.access, changedFirst: REASONS.changed, madeThenChanged: REASONS.changedSince, changedSince: REASONS.changedSince, deletedSince: REASONS.deletedSince };
 
-/** Refusals of a repeat, made before the project's store looks, that say nothing of the sending before (E01-REQ-52). */
-const BEFORE_THE_STORE = new Set(['not_signed_in', 'two_step_setup_required', 'account_changed']);
-
 const AGAIN = { updating: 'updating', data_newer_than_build: 'data', update_not_completed: 'data' };
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
 
@@ -354,7 +351,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
       if (!looks && outcome.kind !== 'saved' && !outcome.settled) {
         const isOwn = change.name === name;
-        if (isOwn && !BEFORE_THE_STORE.has(outcome.code)) return finished(left.request, outcome);
+        if (isOwn && outcome.kind === 'unanswered') return finished(left.request, outcome);
         if (outcome.signedOut) onSignedOut?.(outcome.reason);
         // Of a name that may have been saved, "not saved:" is not said: the form says what the list does.
         if (isOwn) throw Object.assign(mayBeSaved(outcome.reason, change), { message: REASONS.mayBeInForm });
@@ -370,7 +367,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
           // Whether the name typed was saved cannot be told; another name typed since was never sent.
           throw own ? mayBeSaved(CHANGE_MESSAGES.noAnswerStanding, change) : new NotSaved(CHANGE_MESSAGES.access);
         }
-        throw own ? mayBeSaved(looked.unread, change) : new NotSaved(looked.unread);
+        // Of a name that may have been saved, "not saved:" is not said of an ended session either (E01-REQ-52).
+        if (own && looked.read.kind === 'signedOut') throw Object.assign(mayBeSaved(looked.unread, change), { message: REASONS.mayBeInForm });
+        throw own ? mayBeSaved(looked.unread, change) : new NotSaved(looked.unread, CHANGE_MESSAGES.access);
       }
       const saved = looks ? looked.found : outcome.kind === 'saved';
       open.delete(form);
@@ -386,7 +385,11 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
         }
         // Changed again since by someone else: the name typed was not meant for that one, which the page shows only now.
         const own = now.name.value === change.name && now.version === (change.version ?? 0) + 1;
-        if (!own && !(left.closed && change.action === 'add')) throw new NotSaved(CHANGE_MESSAGES.changed);
+        if (!own && !(left.closed && change.action === 'add')) {
+          // Nor is it said of a name that was, or may have been, saved and was changed since.
+          if (change.name === name && (looked.became === 'changedSince' || looked.became === 'madeThenChanged')) throw Object.assign(new NotSaved(REASONS.changedSince), { message: REASONS.changedSince, standing: REASONS.changedSince });
+          throw new NotSaved(CHANGE_MESSAGES.changed);
+        }
       }
       if (notEditor || looked?.barred) throw new NotSaved(CHANGE_MESSAGES.access);
     }

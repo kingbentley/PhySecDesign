@@ -68,7 +68,7 @@ function changeOf({ item, id, floorId, wanted, held }) {
 const GONE = ['deleted', 'deletedSince', 'used'];
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: null, openAddition: null, kept: null, comingBack: false, coming: null });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: null, openAdditions: [], kept: null, comingBack: false, coming: null });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -109,7 +109,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    * - `triesBefore`, how often it was tried before a reading had it sent as a new request, and 0 once the store answered, and
    *   `wasUnreadable`, whether that was for want of an answer the page can read, with `sentBefore`, the values of the request
    *   that was not made then, as it may still arrive;
-   * - `openAddition`, the values of its addition that was first left without an answer: it may arrive at any later time, also
+   * - `openAdditions`, the values of each of its additions left without an answer: any may arrive at any later time, also
    *   after the store has refused it;
    * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again;
    * - `coming`, the store's own that the page has yet to show in place of `object`.
@@ -270,7 +270,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const unreadable = isUnreadable ? (entry.asked?.unreadable ?? 0) + 1 : 0;
     const asked = { request, change, sent, unreadable, isUsed, byLooking: byLooking || unreadable >= UNREADABLE_MAX, tries: entry.asked?.tries ?? entry.triesBefore };
     Object.assign(entry, { stuck: again ?? 'unanswered', asked });
-    if (change.action === 'add') entry.openAddition ??= change.values;
+    if (change.action === 'add' && !entry.openAdditions.some(values => sameValue(values, change.values))) entry.openAdditions.push(change.values);
     if (asked.byLooking && !entry.triesBefore) lookFor.add(key);
     else tryLater(key, asked);
   }
@@ -303,7 +303,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // operation is kept only once it is made, so one that is kept for another request, as a build before may have, was. An
     // addition once left open may also have arrived after the store refused it, for room that has been made since.
     const isUsed = outcome.code === 'item_exists' && change.action === 'add';
-    if (!saved && (outcome.expired || (outcome.code === 'operation_reused' && entry.asked) || (isUsed && (entry.triesBefore || entry.openAddition)) || (entry.triesBefore && outcome.code === 'item_changed'))) {
+    if (!saved && (outcome.expired || (outcome.code === 'operation_reused' && entry.asked) || (isUsed && (entry.triesBefore || entry.openAdditions.length)) || (entry.triesBefore && outcome.code === 'item_changed'))) {
       leftOpen(entry, sending, { byLooking: true, isUsed });
       return false;
     }
@@ -348,8 +348,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const now = found ? heldOf(found) : null;
     const wasSent = { ...entry.held?.values, ...change.values };
     // The request before, which was not made when the project was last read, has arrived since: that is this page's own too.
-    const before = entry.sentBefore ?? (change.action === 'add' ? entry.openAddition : null);
-    const isBefore = before !== null && now?.version === (entry.held?.version ?? 0) + 1 && sameValue(now.values, { ...entry.held?.values, ...before });
+    // So is an item at version 1: only an addition of this page can have made it, as the page makes the identifier and the
+    // server never lets one be used twice.
+    const before = entry.sentBefore;
+    const isBefore = change.action === 'add' ? now?.version === 1 : before !== null && now?.version === (entry.held?.version ?? 0) + 1 && sameValue(now.values, { ...entry.held?.values, ...before });
     const became = whatBecame(change, now?.version ?? null, now !== null && sameValue(now.values, wasSent));
     const isUnreadable = unreadable >= UNREADABLE_MAX;
     const { wasUnreadable } = entry;
@@ -376,7 +378,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     }
     // Made. What the page's own change made is the base of a later edit; what someone else made of it since is not.
     const isOwn = became === 'made' && now.version === (change.version ?? 0) + 1;
-    const isLater = !sameValue(entry.wanted, sent) || (became === 'madeThenChanged' && isInUse(entry));
+    // An addition found changed may be of an earlier sending with other values: what was sent last is then not in it.
+    const isLater = !sameValue(entry.wanted, sent) || (became === 'madeThenChanged' && (isInUse(entry) || entry.openAdditions.some(values => !sameValue(values, sent))));
     Object.assign(entry, { held: now, refused: undefined });
     if (isLater) {
       if (isOwn) waiting.add(key);

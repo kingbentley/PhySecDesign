@@ -66,6 +66,8 @@ function saverWith(...answers: ((body: Body) => unknown)[]) {
   return { saver, sent, taken, signedOut };
 }
 const reasonOf = async (work: Promise<unknown>) => work.then(() => "saved", (error: Error) => error.message);
+type Failure = Error & { standing: string; openId: string | null };
+const failureOf = (work: Promise<unknown>) => work.then(() => { throw new Error("saved"); }, (error: Failure) => error);
 
 describe("what is sent", () => {
   it("is the route's input: the page's account, an identifier dated by the server and one change under new identifiers or from the version held", async () => {
@@ -198,11 +200,8 @@ describe("a save whose reply was lost", () => {
     }
   });
 
-  type Failure = Error & { standing: string; openId: string | null };
-  const failureOf = (work: Promise<unknown>) => work.then(() => { throw new Error("saved"); }, (error: Failure) => error);
-
   it("sent again under its own name and refused before the store looked: possibly saved, in the words of the list and never as not saved; the ended session is told (E01-REQ-52)", async () => {
-    for (const code of ["not_signed_in", "two_step_setup_required", "account_changed"] as const) {
+    for (const code of ["not_signed_in", "two_step_setup_required", "account_changed", "project_not_found", "origin_refused", "https_required"] as const) {
       const { saver, signedOut } = saverWith(lost, () => refused(code));
       await reasonOf(saver.renameFloor(FLOOR, "Lobby"));
       const failure = await failureOf(saver.renameFloor(FLOOR, "Lobby"));
@@ -684,6 +683,39 @@ describe("in the list of what is not saved (story 2.2, E01-REQ-29, 55)", () => {
     expect([server.reads, list()[0]!.at(-1)]).toEqual([1, REASONS.mayBeReload]);
     server.readAs = null;
     expect([await pass(), list()]).toEqual([[2000], []]);
+  });
+
+  it("sent again, too old, and the session has ended by the reading, or had at an earlier one: the same name is possibly saved, in the words of the list; another name is not saved, and is not tied to the first (E01-REQ-52)", async () => {
+    for (const isClosed of [false, true]) for (const name of ["Lobby", "Atrium"]) {
+      const { server, saver } = await lostSave("the reply", (item) => item.renameFloor(FLOOR, "Lobby"));
+      server.readAs = { kind: "signedOut", message: "Sign in to do this." };
+      if (isClosed) saver.formClosed();
+      else server.refuse = "operation_expired";
+      await settled();
+      const failure = await failureOf(saver.renameFloor(FLOOR, name));
+      expect([failure.message, failure.standing, failure.openId], `${isClosed}, ${name}`).toEqual(name === "Lobby"
+        ? [REASONS.mayBeInForm, `not saved: ${CHANGE_MESSAGES.noAnswerStanding}`, FLOOR]
+        : ["not saved: Sign in to do this.", `not saved: ${CHANGE_MESSAGES.access}`, null]);
+    }
+  });
+
+  it("saved, renamed by someone else since, and the same name saved again: not said to be not saved, whether the form is open or was opened again", async () => {
+    for (const [how, save] of [
+      ["a rename, the form open", (item: ReturnType<typeof standIn>["saver"]) => item.renameFloor(FLOOR, "Lobby")],
+      ["a rename, the form opened again", (item: ReturnType<typeof standIn>["saver"]) => item.renameFloor(FLOOR, "Lobby")],
+      ["an addition, the form open", (item: ReturnType<typeof standIn>["saver"]) => item.addFloor(BUILDING, "Lobby")],
+    ] as const) {
+      const { server, saver, colleague } = await lostSave("the reply", save);
+      if (how.endsWith("again")) {
+        server.readAs = { kind: "failed" };
+        saver.formClosed();
+        await settled();
+        server.readAs = null;
+      } else server.refuse = "operation_expired";
+      colleague("floor", server.received[0]!.changes[0].id, "Atrium");
+      const failure = await failureOf(save(saver));
+      expect([failure.message, failure.standing, failure.openId], how).toEqual([REASONS.changedSince, REASONS.changedSince, null]);
+    }
   });
 
   it("the page is left: nothing is read or told any more", async () => {
