@@ -406,6 +406,11 @@ test("Another button, and a window left: a right press on the map does not hold 
   await withWall(page, playwright, testInfo, "buttons");
   await mapStill(page);
   const [x, y] = await freePlace(page, 0.2, 0.5);
+  // The two seconds never run out: only leaving the field commits a height here, however slow the computer is.
+  await page.evaluate(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (run, delay, ...rest) => (delay === 2000 ? 0 : later(run, delay, ...rest));
+  });
   /** Whether the wall's line was drawn anew since `mark`. */
   const mark = () => lines(page).first().evaluate((line) => { line.marked = true; });
   const drawnAnew = () => lines(page).first().evaluate((line) => !line.marked);
@@ -439,6 +444,24 @@ test("Another button, and a window left: a right press on the map does not hold 
   expect(await drawnAnew(), "one finger is still down, its long press too").toBe(false);
   await finger("pointerup", 12);
   await expect.poll(drawnAnew, "both are lifted").toBe(true);
+});
+
+test("A link dragged off the map: the browser's own drag ends the press without a release, and the map is still drawn again after it", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "a mouse's drag");
+  await withWall(page, playwright, testInfo, "linkdrag");
+  await mapStill(page);
+  await page.evaluate(() => {
+    window.pressed = [];
+    for (const name of ["mousedown", "dragstart", "pointercancel", "mouseup", "dragend"]) window.addEventListener(name, () => window.pressed.push(name), true);
+  });
+  await drag(page, await centreOf(page.locator(".leaflet-control-attribution a").last()), [-60, -60]);
+  expect(await page.evaluate(() => window.pressed), "the drag took the release").toEqual(["mousedown", "dragstart", "pointercancel", "dragend"]);
+  await lines(page).first().evaluate((line) => { line.marked = true; });
+  await heightShown(page).fill("4");
+  await heightShown(page).press("Enter");
+  await expect.poll(() => lines(page).first().evaluate((line) => !line.marked), "the height is drawn").toBe(true);
+  await pressIn(inspector(page), "Remove wall");
+  await expect(lines(page)).toHaveCount(0);
 });
 
 test("Half typed: a wall's name and its height count as one unsaved item, and no key sends a request (E01-REQ-20)", async ({ page, playwright }, testInfo) => {

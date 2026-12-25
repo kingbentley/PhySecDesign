@@ -1046,8 +1046,13 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     on(area, 'mousedown', (event) => { if (event.button === 0) hold(name + ' mouse', 'mouse'); });
     for (const event of ['pointerup', 'pointercancel']) on(view, event, (ended) => letGo((key) => key === keyOf(ended)));
     on(view, 'mouseup', (event) => { if (event.button === 0) letGo((key) => key === name + ' mouse'); });
+    const letGoOfMouse = () => letGo((key, kind) => key.startsWith(name + ' ') && kind === 'mouse');
     // The browser's menu can take the release of a mouse. A long press opens it too, but its finger is still reported.
-    on(view, 'contextmenu', () => letGo((key, kind) => key.startsWith(name + ' ') && kind === 'mouse'));
+    on(view, 'contextmenu', letGoOfMouse);
+    // So does the browser's own drag, of a link in the map say: it cancels the pointer and tells of no release as a mouse.
+    // Not at its start, which the map itself may refuse; the press goes on then.
+    on(view, 'pointercancel', (event) => { if (event.pointerType === 'mouse') letGoOfMouse(); });
+    on(view, 'dragend', letGoOfMouse);
     // The window itself, not a field in it, which a press on the map leaves.
     on(view, 'blur', (event) => { if (event.target === view) letGo((key) => key.startsWith(name + ' ')); });
   };

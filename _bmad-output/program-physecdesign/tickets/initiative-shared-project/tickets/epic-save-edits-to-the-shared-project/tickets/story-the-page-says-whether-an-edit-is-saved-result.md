@@ -1,7 +1,7 @@
 ---
 title: "The page says whether an edit is saved"
 ticket: 2
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -95,6 +95,17 @@ A review of the whole part by a fresh agent, after the build. All five findings 
 
 Leaving the field or Enter at the moment of the first finding cannot be tried in a browser: the field is taken off in the same step that shows "View only". The code covers both. The check that the page may edit and the one of the project's store are set in one step of the page, with nothing running between them.
 
+A repeat review of those fixes, by another fresh agent. Both findings were reproduced, and are fixed:
+
+| Finding | Outcome |
+| --- | --- |
+| Medium: the browser's own drag, begun on the map (the "OpenStreetMap" link in its corner), ends without a release. The mouse then counted as held, and the map was not drawn again until the next click | A cancelled pointer of a mouse, and the end of a drag, let go of that window's mouse too, the Google frame's included. The start of a drag does not, as the map refuses the browser's drag of its own images and goes on with the press. `browser` "A link dragged off the map", which failed on the code before |
+| Medium: "Another button, and a window left" failed when two seconds passed between typing and the press | The test holds back the two seconds' timer alone. With 2.5 seconds put between the two it failed before and passes now |
+
+Looked at and left: letting go of the right button during a drag with the left one ends the wait early, which no one does by accident and which costs one lost drag. In a window under about 350 px the account button passes the edge of the screen; `develop` has the same up to 385 px, so it is older: story 3.1, the project frame.
+
+Runs after these fixes: type check and build pass; `npm test` 1,721 pass; `save-state` and `view-only` pass in Chromium.
+
 ## Not verified, and leftover notes
 
 - The press on the map is tested with a mouse in Chromium alone. By touch it is tested with made-up events alone, and on Google Maps not at all.
@@ -106,5 +117,6 @@ Leaving the field or Enter at the moment of the first finding cannot be tried in
 - A wall that someone else deleted, and that the person then deletes too, stays "Unsaved 1" with no row to show it; so does a refused deletion: story 3.
 - An edit without an answer stays Unsaved until the page is opened again: story 4.
 - Unsaved edits are lost without a warning when the page is closed, or replaced after a sign-out: story 2.3.
+- In a window under about 350 px the account button passes the edge of the screen. Older than this story; owner story 3.1, the project frame.
 - A Viewer's header without a status is still tight between 620 and about 700 px. Older than this story; owner story 3.1, the project frame.
 - The short message at the top ("Wall applied") lies over the header for 4.5 seconds, and so over part of the status. The marks on the wall stay in sight. Its place is older than this story; owner story 3.1.
