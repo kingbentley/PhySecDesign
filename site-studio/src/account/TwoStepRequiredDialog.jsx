@@ -167,12 +167,12 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
 
   /** Try again: the requirement may be gone, two-step verification on, or set-up available by now. */
   async function lookAgain() {
-    if (looking || signOutRunning.current) return;
+    if (looking || leaving()) return;
     setLooking(true);
     asked.current += 1;
     const since = performance.now();
     // The session read closes the dialog when set-up is no longer required.
-    const [result] = await Promise.all([readTwoStepState(), Promise.resolve(onCheck()).catch(() => null)]);
+    const [result, session] = await Promise.all([readTwoStepState(), Promise.resolve(onCheck()).catch(() => null)]);
     if (!live.current) return;
     setLooking(false);
     if (leaving()) return;
@@ -189,8 +189,8 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
       if (!line) setAttempt((count) => count + 1);
       return;
     }
-    // Not known: neither line of the key is said.
-    setUnavailable({ message: result.kind === 'signedOut' ? result.message : NOT_CHECKED, at: since });
+    // Not known: neither line of the key is said, nor that the session ended when its own read says that it has not.
+    setUnavailable({ message: result.kind === 'signedOut' && session?.kind !== 'signedIn' ? result.message : NOT_CHECKED, at: since });
   }
 
   function done() {
@@ -256,7 +256,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
           <>
             <Alert alert={unavailable}/>
             <div className="two-step-row">
-              <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={lookAgain} aria-disabled={looking ? true : undefined}>{looking ? 'Checking…' : 'Try again'}</button>
+              <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={lookAgain} aria-disabled={looking || warning || signingOut ? true : undefined}>{looking ? 'Checking…' : 'Try again'}</button>
             </div>
           </>
         ) : <TwoStepSetup

@@ -707,7 +707,7 @@ test("A late first state read (SCRUM-321): one answered before the steps were us
   await expect(dialog.getByText("cannot be set up")).toHaveCount(0);
 });
 
-test("Try again while leaving, and once it is on (SCRUM-321): an answer that comes while the sign-out is asked about moves no focus; one that says it is already on says so, and the session read after it closes the dialog", async ({ page }, testInfo) => {
+test("Try again while leaving, and once it is on (SCRUM-321): an answer that comes while the sign-out is being sent moves no focus; one that says it is already on says so, and the session read after it closes the dialog", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await setRequired(origin, true);
   const email = emailFor("lookagain", testInfo);

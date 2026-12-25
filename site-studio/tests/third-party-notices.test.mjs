@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const notices = read("../../THIRD_PARTY_NOTICES.md");
+// A Windows checkout may have CRLF line endings.
+const notices = read("../../THIRD_PARTY_NOTICES.md").replaceAll("\r\n", "\n");
 const { dependencies, devDependencies } = JSON.parse(read("../package.json"));
 
 /** The packages of the table under `heading`, each with the license its row gives. */
