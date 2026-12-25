@@ -233,7 +233,7 @@ test("Rows 'One's own detail' (builds 12 and 12b): without tokens the section sa
   await page.reload();
   await expect(section(page).getByRole("region", { name: "Your access tokens", exact: true })).toBeVisible();
   await expect(section(page).getByRole("region", { name: "Their access tokens", exact: true })).toHaveCount(0);
-  await expect(row(page, "My own agent"), "the rest as for another person").toContainText("All of their projects");
+  await expect(row(page, "My own agent"), "and so does what it reaches (SCRUM-296)").toContainText("All of your projects");
   await revokeButton(page, "My own agent").click();
   const made = await row(page, "My own agent").locator("td").nth(3).innerText();
   await expect(question(page, "My own agent").locator("p"), "not: They are not told.").toHaveText([`Created ${made}.`, OWN_QUESTION_TEXT]);

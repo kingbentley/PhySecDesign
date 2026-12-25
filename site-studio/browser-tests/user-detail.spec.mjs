@@ -61,7 +61,7 @@ const detail = (page) => page.locator(".user-detail");
 const detailHeading = (page, name) => page.getByRole("heading", { name, exact: true, level: 2 });
 const backLink = (page) => page.getByRole("link", { name: "Back to Users", exact: true });
 const summary = (page) => detail(page).locator(".user-detail-summary");
-const statusLine = (page) => detail(page).getByRole("status");
+const statusLine = (page) => detail(page).locator(".user-detail-status");
 const section = (page, name) => detail(page).getByRole("region", { name, exact: true });
 const nameField = (page) => section(page, "Name").getByRole("textbox", { name: "Name", exact: true });
 const saveName = (page) => section(page, "Name").getByRole("button", { name: "Save name", exact: true });
@@ -525,6 +525,8 @@ test("Self demotion: on one's own detail, with another administrator, the step a
   await changeRole(page).click();
   const demote = step(page, question);
   await expect(demote).toContainText(SELF_DEMOTION);
+  await expect(demote).toContainText("You keep only the projects you are a member of, and invitations you sent stop working.");
+  await expect(demote).toContainText("You are not a member of any project, so you will see none until added.");
   await expectAccessible(page);
   await demote.getByRole("button", { name: "Make standard user", exact: true }).click();
   await expect(statusLine(page)).toHaveText("Role changed.");
@@ -535,6 +537,7 @@ test("Self demotion: on one's own detail, with another administrator, the step a
   // Deactivating oneself warns too (not confirmed here).
   await deactivateButton(page).click();
   await expect(step(page, "Deactivate Sam Self?")).toContainText("This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.");
+  await expect(step(page, "Deactivate Sam Self?")).toContainText("You can no longer sign in, every session you have ends now, your access tokens are revoked for good, and invitations you sent stop working. Your name stays on everything you did.");
 });
 
 test("Last administrator: with the Users read answering activeAdministrators 1, the administrator's role control and Deactivate are disabled with the reason; unintercepted, enabled (criterion 11; D-19; axe)", async ({ page, playwright }, testInfo) => {
@@ -1081,7 +1084,9 @@ test("Email unchanged: the same email in another case and with spaces says \"Tha
   const requests = watchAccountRequests(page);
   await emailField(page).fill(`  ${person.email.toUpperCase()} `);
   await changeEmail(page).click();
-  await expect(section(page, "Email")).toContainText(EMAIL_UNCHANGED);
+  // A status, not an alert (SCRUM-308): the region is there before its text, so that it is announced.
+  await expect(section(page, "Email").getByRole("status")).toHaveText(EMAIL_UNCHANGED);
+  await expect(section(page, "Email").getByRole("alert")).toHaveCount(0);
   await expect(step(page, "Change Uri Same's email?")).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   expect(requests.filter((request) => request.startsWith("POST")), "nothing sent").toEqual([]);
@@ -1091,7 +1096,7 @@ test("Email unchanged: the same email in another case and with spaces says \"Tha
   await expect(confirm).toBeVisible();
   await emailField(page).fill(person.email);
   await confirm.getByRole("button", { name: "Change email", exact: true }).click();
-  const notice = section(page, "Email").getByRole("alert");
+  const notice = section(page, "Email").getByRole("status");
   await expect(notice).toHaveText(EMAIL_UNCHANGED);
   await expect(notice).toBeFocused();
   await page.waitForLoadState("networkidle");
@@ -1189,16 +1194,23 @@ test("Self: on one's own detail both steps add the self sentence; confirming Sig
   const newEmail = emailFor("selfemailnew", testInfo);
   await openDetail(page, origin, self, self);
   await markDocument(page);
+  // One's own detail speaks of you (SCRUM-296, SCRUM-308). The status is in the page before it says anything.
+  const emailStatus = section(page, "Email").getByRole("status");
+  await expect(emailStatus).toHaveText("");
+  await emailField(page).fill(self.email.toUpperCase());
+  await changeEmail(page).click();
+  await expect(emailStatus).toHaveText("That is already your email. Nothing was sent.");
   await emailField(page).fill(newEmail);
   await changeEmail(page).click();
   const emailStep = step(page, "Change Sel Self's email?");
-  await expect(emailStep).toContainText(EMAIL_STEP);
+  await expect(emailStep).toContainText("Every session you have ends now, and from now on you sign in with the new email. Your access tokens keep working; revoke them under Access tokens.");
   await expect(emailStep).toContainText(SELF_SIGNED_OUT);
   await expectAccessible(page);
   await emailStep.getByRole("button", { name: "Cancel", exact: true }).click();
   await signOutButton(page).click();
   const signOutStep = step(page, "Sign Sel Self out everywhere?");
   await expect(signOutStep).toContainText(SELF_SIGNED_OUT);
+  await expect(signOutStep).toContainText("Every session you have ends now. Your password and two-step verification are unchanged. Your access tokens keep working; revoke them under Access tokens.");
   await expectAccessible(page);
   await signOutStep.getByRole("button", { name: "Sign out everywhere", exact: true }).click();
   await expect(endedDialog(page)).toBeVisible();
@@ -1209,6 +1221,7 @@ test("Self: on one's own detail both steps add the self sentence; confirming Sig
   await changeEmail(page).click();
   await step(page, "Change Sel Self's email?").getByRole("button", { name: "Change email", exact: true }).click();
   await expect(endedDialog(page)).toBeVisible();
+  await expect(page.locator(".user-detail-status")).toHaveText("Email changed. Your sessions have ended.");
   await signInFromDialog(page, newEmail, self.name);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });

@@ -62,6 +62,7 @@ export function passwordChangedLine(count) {
 
 /** The line after "Sign out everywhere else" (`wording.md`). */
 export function signedOutOthersLine(count) {
+  if (count === 0) return 'No other session was signed in.';
   return count === 1 ? 'Signed out of 1 other session.' : `Signed out of ${count} other sessions.`;
 }
 

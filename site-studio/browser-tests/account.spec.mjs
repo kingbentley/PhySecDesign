@@ -828,7 +828,7 @@ test("Pending labels: while their replies are held, Save name, Sign out everywhe
     await others.arrived;
     await expect(panel.getByRole("button", { name: "Signing out…" })).toHaveAttribute("aria-disabled", "true");
     others.release();
-    await expect(panel.getByRole("status").filter({ hasText: "Signed out of 0 other sessions." })).toBeVisible();
+    await expect(panel.getByRole("status").filter({ hasText: "No other session was signed in." })).toBeVisible();
 
     // The two-step buttons, with the state read and each reply mocked.
     await page.route(pathIs(STATE_PATH), (route) => route.fulfill(jsonReply({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: account.email })));

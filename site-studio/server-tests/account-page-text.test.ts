@@ -94,7 +94,7 @@ describe("the session list's wording (D-4, wording.md)", () => {
     expect(passwordChangedLine(0)).toBe("Password changed.");
     expect(passwordChangedLine(1)).toBe("Password changed. You were signed out of 1 other session.");
     expect(passwordChangedLine(3)).toBe("Password changed. You were signed out of 3 other sessions.");
-    expect(signedOutOthersLine(0)).toBe("Signed out of 0 other sessions.");
+    expect(signedOutOthersLine(0)).toBe("No other session was signed in.");
     expect(signedOutOthersLine(1)).toBe("Signed out of 1 other session.");
     expect(signedOutOthersLine(2)).toBe("Signed out of 2 other sessions.");
   });
