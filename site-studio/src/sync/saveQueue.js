@@ -68,7 +68,7 @@ function changeOf({ item, id, floorId, wanted, held }) {
 const GONE = ['deleted', 'deletedSince', 'used'];
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, kept: null, comingBack: false, coming: null });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: null, kept: null, comingBack: false, coming: null });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -107,7 +107,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    *   the identifier of the item is used, `isUnread` when the project could not be read for it, and `looked` once it was looked for while the person may not edit: 'failed', or
    *   'gone' when they have no such project;
    * - `triesBefore`, how often it was tried before a reading had it sent as a new request, and 0 once the store answered, and
-   *   `wasUnreadable`, whether that was for want of an answer the page can read;
+   *   `wasUnreadable`, whether that was for want of an answer the page can read, with `sentBefore`, the values of the request
+   *   that was not made then, as it may still arrive;
    * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again;
    * - `coming`, the store's own that the page has yet to show in place of `object`.
    *
@@ -248,8 +249,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   function tryLater(key, asked) {
     const ms = waitAfter(asked.tries);
     asked.tries += 1;
+    // One at a time: a reading made for another item may have come before.
+    const turn = asked.turn = (asked.turn ?? 0) + 1;
     later(() => {
-      if (entries.get(key).asked !== asked) return;
+      if (entries.get(key).asked !== asked || asked.turn !== turn) return;
       (asked.byLooking ? lookFor : due).add(key);
       void run();
     }, ms);
@@ -293,9 +296,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       return false;
     }
     // Neither says whether an earlier sending was made: the project does. The others come to a request that is sent anew
-    // when the earlier one arrived after the project was read, or, for an identifier that is used, was made and deleted.
+    // when the earlier one arrived after the project was read, or, for an identifier that is used, was made and deleted. An
+    // operation is kept only once it is made, so one that is kept for another request, as a build before may have, was.
     const isUsed = outcome.code === 'item_exists' && change.action === 'add';
-    if (!saved && (outcome.expired || (entry.triesBefore && (isUsed || outcome.code === 'item_changed')))) {
+    if (!saved && (outcome.expired || (outcome.code === 'operation_reused' && entry.asked) || (entry.triesBefore && (isUsed || outcome.code === 'item_changed')))) {
       leftOpen(entry, sending, { byLooking: true, isUsed });
       return false;
     }
@@ -309,7 +313,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     answered(entry);
     const held = saved && change.action !== 'delete' ? heldOf(saved) : null;
     // The store's answer to an edit of an item whose deletion was taken back is what counts from then on.
-    if (saved || outcome.settled) Object.assign(entry, { kept: null, triesBefore: 0, wasUnreadable: false });
+    if (saved || outcome.settled) Object.assign(entry, { kept: null, triesBefore: 0, wasUnreadable: false, sentBefore: null });
     if (saved) {
       Object.assign(entry, { held, refused: undefined });
     } else if (outcome.code === 'item_changed') {
@@ -339,15 +343,22 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const found = items.find(item => itemKey(item) === key);
     const now = found ? heldOf(found) : null;
     const wasSent = { ...entry.held?.values, ...change.values };
+    // The request before, which was not made when the project was last read, has arrived since: that is this page's own too.
+    const isBefore = entry.sentBefore !== null && now?.version === (entry.held?.version ?? 0) + 1 && sameValue(now.values, { ...entry.held?.values, ...entry.sentBefore });
     const became = whatBecame(change, now?.version ?? null, now !== null && sameValue(now.values, wasSent));
     const isUnreadable = unreadable >= UNREADABLE_MAX;
     const { wasUnreadable } = entry;
-    Object.assign(answered(entry), { triesBefore: 0, wasUnreadable: false });
+    Object.assign(answered(entry), { triesBefore: 0, wasUnreadable: false, sentBefore: null });
+    if (isBefore && became !== 'made') {
+      Object.assign(entry, { held: now, refused: undefined });
+      waiting.add(key);
+      return;
+    }
     if (became === 'notMade') {
       if (isUsed) { entry.stuck = 'used'; return; }
       // Tried anew before, and the server still answered each time what the page cannot read: it does not take this.
       if (isUnreadable && wasUnreadable) { entry.refused = { values: sent, reason: REASONS.refused, isFull: false }; return; }
-      Object.assign(entry, { triesBefore: Math.max(tries, 1), wasUnreadable: isUnreadable });
+      Object.assign(entry, { triesBefore: Math.max(tries, 1), wasUnreadable: isUnreadable, sentBefore: change.values ?? null });
       waiting.add(key);
       return;
     }
@@ -394,7 +405,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (read.items) { lookFor.delete(key); due.delete(key); decide(key, read.items); }
       else if (barred) asked.looked = read.isGone ? 'gone' : 'failed';
       // It is looked for again once the queue goes on.
-      else if (!read.refusal) { lookFor.delete(key); asked.isUnread = true; tryLater(key, asked); }
+      else if (!read.refusal) {
+        lookFor.delete(key);
+        due.delete(key);
+        Object.assign(asked, { isUnread: true, byLooking: true });
+        tryLater(key, asked);
+      }
     }
     if (read.isBack) stopped = stopped === 'access' ? null : stopped;
     else if (barred) stopped = 'access';

@@ -219,6 +219,8 @@ function standIn() {
   const taken: { buildings: { id: string }[]; floors: { id: string }[] }[] = [];
   const signedOut: string[] = [];
   let rows: Row[] = [];
+  /** What became of each closed form's change. */
+  const looked: [string, string | null][] = [];
   /** What the page has put off, until the test lets that time pass. */
   let putOff: { run: () => void; ms: number }[] = [];
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -252,6 +254,7 @@ function standIn() {
     mayEdit: () => server.mayEdit,
     onStates: (states: Row[]) => void (rows = states),
     later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
+    onLooked: (id: string, reason: string | null) => void looked.push([id, reason]),
     look: async () => {
       server.reads += 1;
       return server.readAs ?? { kind: "found", project: { id: PROJECT, role: server.role, serverTime: SERVER_TIME, ...copy(items) } };
@@ -274,7 +277,7 @@ function standIn() {
     apply({ action: "rename", item, id, version: now.version, name });
   };
   return {
-    server, saver, taken, signedOut, roles, names, colleague,
+    server, saver, taken, signedOut, roles, names, colleague, looked,
     /** What the header's list shows of each: its name, place, state and reason. */
     listed: () => listed(notSaved(rows), { buildings: [], floors: [] } as never).map(({ kind, name, place, state, reasons }) => [kind, name, place, state, ...reasons]),
     rows: () => rows,
@@ -567,6 +570,35 @@ describe("in the list of what is not saved (story 2.2, E01-REQ-29, 55)", () => {
     expect([names().floors, server.received.length]).toEqual([["Atrium"], 0]);
     await saver.renameFloor(FLOOR, "Reception");
     expect(names().floors).toEqual(["Reception"]);
+  });
+
+  it("a save from the form reads the project just as the page would look again: one reading, and the save's own lost reply is not forgotten", async () => {
+    const { server, saver, listed: list, pass, looked } = await lostSave("the change", (item) => item.addFloor(BUILDING, "Level 2"));
+    server.readAs = { kind: "failed" };
+    saver.formClosed();
+    await settled();
+    server.readAs = null;
+    server.lose = "the reply";
+    const saving = reasonOf(saver.addFloor(BUILDING, "Level 3"));
+    const passing = pass();
+    saver.resume();
+    expect(await saving).toBe(`not saved: ${CHANGE_MESSAGES.noAnswer}`);
+    await passing;
+    expect([server.reads, looked, list()]).toEqual([2, [], [["Floor", "Level 3", "Building A", "unsaved", REASONS.mayBeInForm]]]);
+    await saver.addFloor(BUILDING, "Level 3");
+    expect([server.received.length, new Set(server.received.map(({ operationId }) => operationId)).size]).toEqual([2, 1]);
+  });
+
+  it("the page is told what became of a closed form's change by its item: there, not made, changed first, changed since; whatever other item has the name", async () => {
+    const cases: ["the reply" | "the change", string | null, string | null][] = [["the reply", null, null], ["the change", null, REASONS.access], ["the change", "Atrium", REASONS.changed], ["the reply", "Atrium", REASONS.changedSince]];
+    for (const [lose, theirs, reason] of cases) {
+      const { server, saver, colleague, looked } = await lostSave(lose, (item) => item.renameFloor(FLOOR, "Building A"));
+      if (theirs) colleague("floor", FLOOR, theirs);
+      server.role = "viewer";
+      saver.formClosed();
+      await settled();
+      expect(looked, `${lose}, ${theirs}`).toEqual([[FLOOR, reason]]);
+    }
   });
 
   it("the page is left: nothing is read or told any more", async () => {

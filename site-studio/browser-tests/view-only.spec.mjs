@@ -6,6 +6,7 @@ import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
+import { heldRepeats } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
@@ -738,6 +739,7 @@ test("Lost reply, then a Viewer: a name that had been saved is shown as saved, a
     await expect(list.getByRole("alert")).toContainText("Save again to check");
   };
   await loseReply("Level 2");
+  const repeats = await heldRepeats(page);
   // The page learns of the role, and then cannot read the project for what was lost.
   let [reads, isLost] = [0, true];
   await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads > 1 && isLost ? route.abort() : route.fallback(); });
@@ -745,6 +747,7 @@ test("Lost reply, then a Viewer: a name that had been saved is shown as saved, a
   await expect(list.getByRole("alert")).toHaveText("Level 2 This may have been saved. Your access has changed.");
   await expectAccessiblePage(page, "a save without an answer");
   isLost = false;
+  await repeats.run();
   await expect(list.getByRole("alert"), "it is found, and shown").toHaveCount(0);
   await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
   await becomeEditor();

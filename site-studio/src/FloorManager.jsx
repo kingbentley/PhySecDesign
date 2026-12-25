@@ -16,8 +16,12 @@ const OWN_NAME_RULES = {
 const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's'}`;
 
 // Renaming the project and removing a floor are offered only where their handler is given: a shared
-// project gives neither (story 2.1). Without `mayEdit` nothing is: the list only shows and chooses floors. `openSave` is
-// `{ reason }` while a save may have been made and its form is closed, or null once that is known (story 2.2).
+// project gives neither (story 2.1). Without `mayEdit` nothing is: the list only shows and chooses floors.
+//
+// Of a save that may have been made (story 2.2): `openReason(id)` is why the change to that item is not known to be saved, or
+// not saved, null once it is there and undefined when nothing more is known; `onRefused(id)` hears whose line this list
+// shows, or null; and `reveal`, `{ buildingId, isInForm }`, is the building to unfold, with the open form's field in focus
+// when `isInForm`.
 export default function FloorManager({
   project,
   onSelectFloor,
@@ -29,7 +33,9 @@ export default function FloorManager({
   onRenameProject,
   nameRules = OWN_NAME_RULES,
   onEditorClosed,
-  openSave = null,
+  openReason,
+  onRefused,
+  reveal = null,
   disabled = false,
   mayEdit = true,
 }) {
@@ -40,7 +46,7 @@ export default function FloorManager({
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(null);
   // What a person typed whose save was refused as they lost the right to edit: { name, reason }, shown as text, with
-  // `isOpen` when it may have been saved: it then says what `openSave` does.
+  // `openId` when it may have been saved: it then says what `openReason` does, and goes when that is null.
   const [refused, setRefused] = useState(null);
   // The words for a failed save that stay when its form goes, where they are others: { error, text }.
   const [standing, setStanding] = useState(null);
@@ -68,18 +74,22 @@ export default function FloorManager({
   useEffect(() => {
     if (mayEdit) setRefused(null);
     if (mayEdit || pending) return;
-    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: standing?.error === error ? standing.text : error, isOpen: standing?.error === error && standing.isOpen });
+    if (openEditor && error && draft.trim()) setRefused({ name: draft, reason: standing?.error === error ? standing.text : error, openId: standing?.error === error ? standing.openId : null });
     if (openEditor) closeEditor();
     setManaging(false);
     setRemoving(null);
   }, [mayEdit, pending]);
 
-  // It is known by now: saved, and so shown under its name, or not.
+  const known = refused?.openId ? openReason?.(refused.openId) : undefined;
+  const shownRefusal = known === null ? null : refused && { ...refused, reason: known ?? refused.reason };
+  useEffect(() => { onRefused?.(shownRefusal?.openId ?? null); }, [shownRefusal?.openId]);
+
   useEffect(() => {
-    if (!refused?.isOpen || openSave) return;
-    const isThere = [...buildings, ...floors].some((item) => nameRules.same(item.name, refused.name));
-    setRefused(isThere ? null : { name: refused.name, reason: nameRules.refused('access changed') });
-  }, [refused, openSave]);
+    if (!reveal) return;
+    setCollapsed((state) => ({ ...state, [reveal.buildingId]: false }));
+    // A form in a building that was folded takes the focus as it is drawn again.
+    if (reveal.isInForm) input.current?.focus();
+  }, [reveal]);
 
   function startEditor(kind, id, name = '', buildingId) {
     onEditorClosed?.();
@@ -120,7 +130,7 @@ export default function FloorManager({
       closeEditor();
     } catch (reason) {
       setError(reason?.message || 'The name could not be saved. Try again.');
-      setStanding(reason?.standing ? { error: reason.message, text: reason.standing, isOpen: reason.isOpen } : null);
+      setStanding(reason?.standing ? { error: reason.message, text: reason.standing, openId: reason.openId } : null);
     } finally { setPending(false); }
   }
 
@@ -154,7 +164,7 @@ export default function FloorManager({
     }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button>}</div>
 
     <div className="floor-project-title"><Buildings size={18} /><strong title={project?.name}>{project?.name || 'Untitled project'}</strong>{managing && onRenameProject && <button className="floor-icon-button" aria-label="Rename project" title="Rename project" disabled={locked} onClick={() => startEditor('project', undefined, project?.name)}><PencilSimple size={14} /></button>}</div>
-    {refused && <Message className="floor-refused"><strong>{refused.name}</strong> {(refused.isOpen && openSave?.reason) || refused.reason}</Message>}
+    {shownRefusal && <Message className="floor-refused"><strong>{shownRefusal.name}</strong> {shownRefusal.reason}</Message>}
     {editor?.kind === 'project' && editorForm('Project name', 'Name this project')}
 
     <div className="floor-building-list">

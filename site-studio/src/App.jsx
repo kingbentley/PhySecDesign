@@ -14,6 +14,7 @@ import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import { ITEM_KINDS, withPutBack, withTakenIn } from './sync/itemKinds.js';
+import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
@@ -138,6 +139,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const [queueRows,setQueueRows]=useState([]);
   const [typedRows,setTypedRows]=useState([]);
   const [formRows,setFormRows]=useState([]);
+  // What became of a closed form's change once it was looked for, by its item, and the item whose line the list of floors shows.
+  const [lookedFor,setLookedFor]=useState(new Map());
+  const saidInList=useRef(null);
+  const formReason=id=>formRows.find(row=>row.id===id)?.reason??lookedFor.get(id);
   const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
   const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
   // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
@@ -291,6 +296,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     onRole:role=>working.current.onRole?.(role),
     mayEdit:()=>working.current.mayEdit,
     onStates:setFormRows,
+    onLooked:(id,reason)=>setLookedFor(before=>new Map(before).set(id,reason)),
   }));
   // Everything else the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
   // each time it changes, and says how each item stands (`queueRows`). A project read again, after the person signed in
@@ -729,7 +735,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // An item is told of once for each reason it has, with the number that the header shows then; the line goes when either
   // is no longer so.
   useEffect(()=>{
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    // One that the list of floors shows in an alert of its own is told there.
+    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&row.id===saidInList.current?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
@@ -749,9 +756,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     choose(select??{kind:'plan'});
     if(!select)setCompactPanel(inList?'project':null);
     else mapApi.current?.goTo(at.lat,at.lng,19);
-    if(select||inList)setWentTo({to:inList?'.floor-inline-form input':'.inspector h1[tabindex]'});
+    if(select)setWentTo({});
+    if(inList)setWentTo({reveal:{buildingId:row.named.buildingId,isInForm:row.reasons.includes(REASONS.mayBeInForm)}});
   }
-  useEffect(()=>{if(wentTo)document.querySelector(wentTo.to)?.focus()},[wentTo]);
+  useEffect(()=>{if(wentTo&&!wentTo.reveal)document.querySelector('.inspector h1[tabindex]')?.focus()},[wentTo]);
 
   // A person who becomes a Viewer while the project is open: what they had half done ends, and the design stays as it is.
   const viewOnlyMark=useRef(null),couldEdit=useRef(mayEdit);
@@ -910,7 +918,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} openSave={formRows.find(({state})=>state===UNSAVED)??null} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} openReason={shared?formReason:undefined} onRefused={id=>{saidInList.current=id}} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
           {(mayEdit||hasPlan)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{hasPlan?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>

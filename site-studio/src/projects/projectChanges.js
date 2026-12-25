@@ -49,17 +49,20 @@ export const CHANGE_MESSAGES = {
 };
 
 /**
- * `standing` is the message that stays where the form it was for is gone, when that is another one, and `isOpen` whether the
- * change may have been saved: once its form is closed it is then looked for, and told of by `onStates`.
+ * `standing` is the message that stays where the form it was for is gone, when that is another one, and `openId` names the
+ * item of a change that may have been saved: once its form is closed it is looked for, and told of by `onStates` and
+ * `onLooked`.
  */
 export class NotSaved extends Error {
-  constructor(reason, standing = reason, isOpen = false) {
+  constructor(reason, standing = reason, openId = null) {
     super(`${NOT_SAVED} ${reason}`);
     this.standing = `${NOT_SAVED} ${standing}`;
-    this.isOpen = isOpen;
+    this.openId = openId;
   }
 }
-const mayBeSaved = (reason) => new NotSaved(reason, CHANGE_MESSAGES.noAnswerStanding, true);
+const mayBeSaved = (reason, { id }) => new NotSaved(reason, CHANGE_MESSAGES.noAnswerStanding, id);
+/** What a person who may no longer edit is told of a closed form's change once the project was read for it; null when it is there. */
+const LOOKED = { made: null, notMade: REASONS.access, changedFirst: REASONS.changed, madeThenChanged: REASONS.changedSince, changedSince: REASONS.changedSince, deletedSince: REASONS.deletedSince };
 
 const AGAIN = { updating: 'updating', data_newer_than_build: 'data', update_not_completed: 'data' };
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
@@ -151,10 +154,11 @@ const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeo
  * sent while `mayEdit()` is false.
  *
  * `onStates(rows)` hears of every addition and rename that is being saved or may have been saved, each time that changes: rows
- * as `createSaveQueue` has them, with `named`, `{ kind, name, place }`, as the name is not on the page. `later` is the clock of
- * what looks for a closed form's change again.
+ * as `createSaveQueue` has them, with `named`, `{ kind, name, place, buildingId }`, as the name is not on the page.
+ * `onLooked(id, reason)` hears what became of a closed form's change to the item `id`: null when it is there as sent, or why
+ * it is not. `later` is the clock of what looks for one again.
  */
-export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, onStates, mayEdit = () => true, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), clock = serverClock(contents.serverTime) }) {
+export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, onStates, onLooked, mayEdit = () => true, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), clock = serverClock(contents.serverTime) }) {
   /** Each item as the server last answered it. */
   const held = new Map([...contents.buildings, ...contents.floors].map((item) => [item.id, item]));
   /**
@@ -181,7 +185,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const floorId = change.item === 'floor' && change.action === 'rename' ? change.id : floors.find((floor) => floor.buildingId === buildingId)?.id;
     return {
       item: change.item, id: change.id, floorId, state, ...(reason ? { reason } : {}),
-      named: { kind: change.item === 'building' ? 'Building' : 'Floor', name: change.name, place: place.filter(Boolean).join(' · ') },
+      named: { kind: change.item === 'building' ? 'Building' : 'Floor', name: change.name, place: place.filter(Boolean).join(' · '), buildingId },
     };
   }
 
@@ -288,18 +292,27 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     else if (read.kind === 'signedOut') Promise.resolve(read.heard).then((line) => { if (typeof line === 'string') again(); }, () => {});
   }
 
-  /** Looks in the project for what a closed form sent, unless a save from that form does so (`save`). */
+  /** What the project says of the closed `left`: one reading at a time, whoever asks. */
+  function lookedFor(left) {
+    left.looking ??= arrived(left.request.change)
+      .catch(() => ({ unread: CHANGE_MESSAGES.noAnswer, read: { kind: 'failed' } }))
+      .finally(() => { left.looking = null; });
+    return left.looking;
+  }
+
+  /** Looks in the project for what a closed form sent, unless that is done already: a save from that form does it too. */
   async function lookForClosed(form, left) {
     if (!isLive || left.looking || open.get(form) !== left) return;
     left.isTaken = false;
-    left.looking = arrived(left.request.change).catch(() => ({ unread: CHANGE_MESSAGES.noAnswer, read: { kind: 'failed' } }));
-    const looked = await left.looking;
-    left.looking = null;
-    if (left.isTaken) return;
+    const looked = await lookedFor(left);
+    // A save took the reading for its own, or has settled it since.
+    if (left.isTaken || open.get(form) !== left) return;
     if (looked.unread !== undefined) stillOpen(form, left, looked.read);
     else {
+      const { change } = left.request;
       open.delete(form);
-      if (looked.found && looked.became !== 'made' && left.request.change.action === 'rename') renamedSince.add(left.request.change.id);
+      if (looked.found && looked.became !== 'made' && change.action === 'rename') renamedSince.add(change.id);
+      if (isLive) onLooked?.(change.id, LOOKED[looked.became]);
     }
     tell();
   }
@@ -309,7 +322,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     if (outcome.kind === 'saved') return change.id;
     if (outcome.signedOut) onSignedOut?.(outcome.reason);
     if (outcome.notEditor) onRole?.(null);
-    throw outcome.kind === 'unanswered' ? mayBeSaved(outcome.reason) : new NotSaved(outcome.reason);
+    throw outcome.kind === 'unanswered' ? mayBeSaved(outcome.reason, change) : new NotSaved(outcome.reason);
   }
 
   /** The change to `name` of an item held, from the version held. */
@@ -332,20 +345,20 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       // Refused to a person who may no longer edit, which says nothing of the first sending: it is looked for once.
       const notEditor = Boolean(outcome?.notEditor);
       if (notEditor) onRole?.(null);
-      const looks = left.closed || outcome.expired || notEditor;
+      // Too old, or kept for another request, as a build before may have: neither says that it was not saved.
+      const looks = left.closed || outcome.expired || outcome.code === 'operation_reused' || notEditor;
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
       if (!looks && outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
-      // The reading for a closed form may be under way: one is enough.
       left.isTaken = true;
-      const looked = looks ? await (left.looking ?? arrived(change)) : null;
+      const looked = left.closed ? await lookedFor(left) : looks ? await arrived(change) : null;
       if (looked?.unread !== undefined) {
         if (left.closed) stillOpen(form, left, looked.read);
         const own = change.name === name;
         if (notEditor || looked.unread === CHANGE_MESSAGES.access) {
           // Whether the name typed was saved cannot be told; another name typed since was never sent.
-          throw own ? mayBeSaved(CHANGE_MESSAGES.noAnswerStanding) : new NotSaved(CHANGE_MESSAGES.access);
+          throw own ? mayBeSaved(CHANGE_MESSAGES.noAnswerStanding, change) : new NotSaved(CHANGE_MESSAGES.access);
         }
-        throw own ? mayBeSaved(looked.unread) : new NotSaved(looked.unread);
+        throw own ? mayBeSaved(looked.unread, change) : new NotSaved(looked.unread);
       }
       const saved = looks ? looked.found : outcome.kind === 'saved';
       open.delete(form);

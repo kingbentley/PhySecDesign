@@ -34,8 +34,8 @@ export function pageWith(...items: SavedItem[]) {
   /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
   const session: { line: string | null } = { line: null };
   const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME) };
-  /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for. */
-  const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null };
+  /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for, and `isShownLater` has `takenIn` told and nothing shown. */
+  const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isShownLater: false };
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
   let rows: Row[] = [];
@@ -60,6 +60,7 @@ export function pageWith(...items: SavedItem[]) {
     },
     onTakeIn: (items: { id: string }[]) => {
       takenIn.push(...items.map(({ id }) => id));
+      if (reading.isShownLater) return;
       project = withTakenIn(project as never, items as never) as unknown as Project;
       void queue.take(project);
     },
@@ -111,6 +112,11 @@ export function pageWith(...items: SavedItem[]) {
     list: () => listed(notSaved(rows), project as never) as unknown as { key: string; name: string; kind: string; place: string; reasons: string[]; row: Row }[],
     /** The walls the page was told to show again. */
     restored,
+    /** Has only what was put off first come. */
+    async passFirst() {
+      putOff.shift()!.run();
+      await settled();
+    },
     /** Lets the time pass that the queue waits for, and answers how long that was, in milliseconds. */
     async pass() {
       const now = putOff;

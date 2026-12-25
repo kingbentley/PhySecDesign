@@ -203,6 +203,32 @@ describe("too old to be sent again: the project decides (E01-REQ-53)", () => {
     expect([other.reasons(), heightIn(other)]).toEqual([[[WALL, REASONS.changed]], 9]);
   });
 
+  it("the request not made when it was read arrives after all, and the wall was edited meanwhile: that is this page's own, and the last value goes on its version, never lost", async () => {
+    for (const kind of ["add", "change"] as const) for (const then of ["edit", "remove"]) {
+      const page = await lookedFor(async () => undefined, kind, { behind: (at) => (then === "edit" ? at.edit(WALL, { height: 5 }) : kind === "change" ? at.remove(WALL) : at.edit(WALL, { height: 5 })) });
+      await page.refuse(0, "operation_expired");
+      // The first one, late, and then the one sent in its place.
+      page.make(0);
+      await page.refuse(1, kind === "add" ? "item_exists" : "item_changed", { current: [] });
+      await page.pass();
+      const isRemoved = kind === "change" && then === "remove";
+      expect(page.change(2), `${kind}, ${then}`).toMatchObject({ action: isRemoved ? "delete" : "change", version: kind === "add" ? 1 : 2, ...(isRemoved ? {} : { values: { height: 5 } }) });
+      await page.save(2);
+      expect([page.states(), heightIn(page), page.barrier(WALL)?.height], `${kind}, ${then}`).toEqual([[], isRemoved ? undefined : 5, isRemoved ? undefined : 5]);
+    }
+  });
+
+  it("sent again and refused as another request with its identifier, as a server updated meanwhile may: only what was made is kept, so the project is read, and it is Saved", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.reading.answer = async () => page.found();
+    await page.edit(WALL, { height: 4 });
+    page.make(0);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.pass();
+    await page.refuse(1, "operation_reused", { field: "operationId" });
+    expect([page.states(), page.reading.count, page.sent.length]).toEqual([[], 1, 2]);
+  });
+
   it("a change: one version on as sent, Saved; one on with others, changed by someone else; the base, sent as a new request; further on, changed since; gone, deleted since", async () => {
     for (const [what, how] of TOO_OLD) {
       const made = await lookedFor(how, "change", { isMade: true });
@@ -282,6 +308,21 @@ describe("too old to be sent again: the project decides (E01-REQ-53)", () => {
     expect([page.sent.length, heightIn(page)]).toEqual([1, 9]);
   });
 
+  it("an addition found changed, and the wall edited in the moment before the page shows it: that edit was made before the reading, so it is not sent on the version that was read", async () => {
+    for (const then of ["edit", "remove"]) {
+      const page = pageWith();
+      page.reading.answer = async () => page.found();
+      page.reading.isShownLater = true;
+      await page.draw(WALL);
+      page.make(0);
+      page.theirs(WALL, { height: 9 });
+      await page.refuse(0, "operation_expired");
+      expect(page.takenIn).toEqual([WALL]);
+      await (then === "edit" ? page.edit(WALL, { height: 5 }) : page.remove(WALL));
+      expect([page.sent.length, page.reasons(), heightIn(page), page.barrier(WALL)?.height], then).toEqual([1, [[WALL, REASONS.changed]], 9, then === "edit" ? 5 : 3]);
+    }
+  });
+
   it("the project cannot be read: possibly saved, with no promise to send it, and read again after 2, 5, 15 and every 30 seconds, never at once", async () => {
     const page = pageWith(wallOf(WALL, 1));
     await page.edit(WALL, { height: 4 });
@@ -309,6 +350,23 @@ describe("too old to be sent again: the project decides (E01-REQ-53)", () => {
       expect([page.sent.length, page.reading.count]).toEqual([n + 2, n + 1]);
     }
     expect(waits).toEqual([5000, 15000, 30000, 30000]);
+  });
+
+  it("several too old, and the project cannot be read: one reading for all each time, after 2, 5, 15 and every 30 seconds, however many there are", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(OTHER, { height: 5 });
+    await page.sent[1]!.answer(NO_ANSWER);
+    page.clock.now += DAY + 1000;
+    // The first one's time comes, and the reading is for both. When the other's comes there is nothing to do.
+    await page.passFirst();
+    await page.passFirst();
+    expect(page.reading.count).toBe(1);
+    const counts: number[] = [];
+    for (let n = 0; n < 5; n += 1) { await page.pass(); counts.push(page.reading.count); }
+    expect(counts).toEqual([2, 3, 4, 5, 6]);
+    expect((await page.pass()).length, "one timer for each").toBe(2);
   });
 
   it("several too old at once: one reading settles them all", async () => {
@@ -439,6 +497,21 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       await page.sent[2]!.answer(result);
       expect(page.states(), kind).toEqual([]);
     }
+  });
+
+  it("still a Viewer when the project was not readable, and the page has read it again since: it is looked for once more", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    page.make(0);
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.editing.may = false;
+    void page.queue.mayEditChanged();
+    await settled();
+    expect(page.reasons()).toEqual([[WALL, REASONS.mayBeAccess]]);
+    page.reading.answer = async () => page.found("viewer");
+    void page.queue.resume();
+    await settled();
+    expect([page.states(), page.reading.count, page.sent.length]).toEqual([[], 2, 1]);
   });
 
   it("the page learns of the role without a refusal, as a reply is still open: it is looked for all the same, once", async () => {

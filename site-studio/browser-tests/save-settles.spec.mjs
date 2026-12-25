@@ -5,7 +5,7 @@ import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, 
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
 import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
-import { inspector, pressIn } from "./workspace-helpers.mjs";
+import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
 // meanwhile, and in the end Saved; the same for the forms of buildings and floors, which send nothing by themselves. Against
@@ -155,6 +155,10 @@ test("A floor added, its answer held back and then lost: Saving, then Unsaved wi
   await expect(told(page), "the form says it itself").toHaveText("");
   await expectAccessible(page, ".project-save-state");
   await expectSharedClasses(page, { within: ".project-save-state" });
+  // Its building is folded, which takes the form off the page.
+  await showBuildings(page);
+  await buildings(page).locator(".floor-building-toggle").click();
+  await expect(buildings(page).getByRole("textbox")).toHaveCount(0);
   await rows(page).getByRole("button").click();
   await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toBeInViewport();
@@ -203,6 +207,27 @@ test("A floor without an answer, then Cancel, and the project cannot be read: th
   await expectList(page, "Saved", []);
   await showBuildings(page);
   await expect(floors(page).filter({ hasText: "Roof" })).toHaveCount(1);
+  expect(await sentBy(page, changes)).toBe(1);
+});
+
+test("A floor that was not made, its form closed as the person becomes a Viewer: the list of floors says that it is not saved, though another building has a floor of that name, and it is told once (E01-REQ-52, 55; INV-4)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "samename", []);
+  await store(playwright, origin, project, () => ({ action: "add", item: "building", id: crypto.randomUUID(), name: "Annexe", floor: { id: crypto.randomUUID(), name: "Ground floor" } }));
+  await page.reload();
+  await showBuildings(page);
+  await buildings(page).getByRole("button", { name: "Manage" }).click();
+  await buildings(page).getByRole("button", { name: "Add floor" }).last().click();
+  await buildings(page).getByRole("textbox").fill("Level 2");
+  const lose = await heldBack(changes, () => buildings(page).getByRole("textbox").press("Enter"));
+  await lose(NO_ANSWER);
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await setRole(playwright, origin, project, member, "viewer");
+  await readAgain(page, member);
+  await expect(viewOnly(page)).toBeVisible();
+  await expect(buildings(page).getByRole("alert")).toHaveText("Level 2 not saved: access changed");
+  await expect(status(page)).toHaveCount(0);
+  await expect(told(page)).toHaveText("");
+  await expect(floors(page).filter({ hasText: "Level 2" })).toHaveCount(1);
   expect(await sentBy(page, changes)).toBe(1);
 });
 
