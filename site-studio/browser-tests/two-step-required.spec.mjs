@@ -317,6 +317,44 @@ test("Required while open, Over My account, Sign out: a request refused while Cr
   expect(session.signedIn).toBe(false);
 });
 
+test("Try again and the sign-out warning (SCRUM-321): an answer that comes while the warning is open leaves it its focus, and Try again waits until the warning is answered", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "againwarned", "Agi Againwarned");
+  await signInThroughApi(page, server.origin, account);
+  await page.goto(`${server.origin}/projects`);
+  await expect(projectsHeading(page)).toBeVisible();
+  // An unsaved name, so that Sign out asks first; then the requirement, and a refused save opens the dialog.
+  const myAccount = await openMyAccount(page);
+  await myAccount.getByLabel("Name", { exact: true }).fill("A name typed and not yet saved");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  const state = (availability) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: false, recoveryCodesRemaining: 0, availability, email: account.email, required: true }) });
+  let answer = (route) => route.fulfill(state("no_key"));
+  await page.route((url) => url.pathname === "/api/v1/account/two-step", (route) => answer(route));
+  await myAccount.getByRole("button", { name: "Save name" }).click();
+  const dialog = setupDialog(page);
+  await expect(dialog.getByRole("alert")).toHaveText(REFUSALS.deployment_key_missing.message);
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let reads = 0;
+  answer = async (route) => { reads += 1; if (reads === 1) await held; await route.fulfill(state("available")); };
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  const warning = dialog.getByRole("heading", { name: WARNING_HEADING });
+  await expect(warning).toBeFocused();
+  release();
+  const again = dialog.getByRole("button", { name: "Try again" });
+  await expect(again, "the answer has come").toBeVisible();
+  await expect(warning).toBeFocused();
+  await expect(again).toHaveAttribute("aria-disabled", "true");
+  await again.click({ force: true });
+  expect(reads, "nothing asked while the warning is open").toBe(1);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(again).not.toHaveAttribute("aria-disabled", "true");
+  await again.click();
+  await expect(dialog.getByLabel("Password", { exact: true })).toBeFocused();
+});
+
 test("Sign out not confirmed: the dialog says that the person may still be signed in and keeps Sign out, whatever the answer; one request each, and a confirmed one signs out (story 12.1, E01-REQ-21)", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const account = await newAccount(playwright, server.origin, testInfo, "notconfirmed", "Nico Notconfirmed");

@@ -11,11 +11,15 @@
 // - A time counts while it is less than a minute old: `t` counts at `now` when `now - 60000 < t <= now`. A time ahead
 //   of the clock (it stepped back) is dropped when its list is next read, so no request is held up for more than a
 //   minute. A list left empty is removed, with its token's person.
-// - At most 10,000 addresses are kept; a new one pushes out the one seen longest ago.
+// - At most 10,000 addresses are kept; a new one pushes out the one seen longest ago (`AddressRate`).
 //
 // The clock is the caller's: every method takes the time to count at and reads no clock of its own. A refusal is
 // answered as its wait, in whole seconds, rounded up and at least 1, until the count falls below the limit that
 // refused; the gate refuses with it. Nothing here is logged: no address, token id or count.
+//
+// `AddressRate`, the count by address alone, also counts the looks at password reset links (SCRUM-322,
+// resetLinkStore.ts); what an unknown address means there is that store's to say. This file imports nothing and has
+// no constructor shorthand, so that tests/ loads it under `node --test`.
 
 /** Requests a minute with one access token (CG-04). */
 export const TOKEN_REQUESTS_PER_MINUTE = 300;
@@ -28,6 +32,56 @@ export const ADDRESSES_KEPT = 10_000;
 
 const MINUTE_MS = 60_000;
 
+/** Requests by network address over the sliding minute, of which one address may make `limit`. */
+export class AddressRate {
+  /** Each address's times, in the order the addresses were last seen, the oldest first. */
+  private readonly addresses = new Map<string, number[]>();
+  /** When every list was last cleared of old times. */
+  private sweptAt = Number.NEGATIVE_INFINITY;
+
+  private readonly limit: number;
+
+  /** `limit` is how many requests a minute one address may make. */
+  constructor(limit: number) {
+    this.limit = limit;
+  }
+
+  /** A request from `address` at `at`: null once it is counted, or the wait in seconds when the address already has `limit` in the minute. */
+  count(address: string, at: number): number | null {
+    this.sweep(at);
+    const times = inMinute(this.addresses.get(address) ?? [], at);
+    // Read or written, the address is now the one seen last.
+    this.addresses.delete(address);
+    if (times.length >= this.limit) {
+      this.addresses.set(address, times);
+      return waitFor(times, this.limit, at);
+    }
+    if (this.addresses.size >= ADDRESSES_KEPT) {
+      const oldest = this.addresses.keys().next();
+      if (!oldest.done) this.addresses.delete(oldest.value);
+    }
+    times.push(at);
+    this.addresses.set(address, times);
+    return null;
+  }
+
+  /** How many addresses are kept, for the tests of the bound. */
+  size(): number {
+    return this.addresses.size;
+  }
+
+  /** Once a minute, or when the clock has stepped back, removes the times that no longer count. */
+  sweep(at: number): void {
+    if (at - this.sweptAt < MINUTE_MS && at >= this.sweptAt) return;
+    this.sweptAt = at;
+    for (const [address, times] of [...this.addresses]) {
+      const kept = inMinute(times, at);
+      if (kept.length === 0) this.addresses.delete(address);
+      else this.addresses.set(address, kept);
+    }
+  }
+}
+
 /** One token's times, oldest first, and the person who owns it. */
 interface TokenTimes {
   owner: string;
@@ -39,8 +93,8 @@ export class TokenRates {
   private readonly tokens = new Map<string, TokenTimes>();
   /** Each person's tokens with a time in the minute, by the person's account id. */
   private readonly people = new Map<string, Set<string>>();
-  /** Each address's times of tokens not accepted, in the order the addresses were last seen, the oldest first. */
-  private readonly addresses = new Map<string, number[]>();
+  /** The tokens not accepted, by address (`AddressRate`). */
+  private readonly refused = new AddressRate(REFUSED_PER_ADDRESS_PER_MINUTE);
   /** When every list was last cleared of old times. */
   private sweptAt = Number.NEGATIVE_INFINITY;
 
@@ -50,20 +104,7 @@ export class TokenRates {
    */
   notAccepted(address: string, at: number): number | null {
     this.sweep(at);
-    const times = inMinute(this.addresses.get(address) ?? [], at);
-    // Read or written, the address is now the one seen last.
-    this.addresses.delete(address);
-    if (times.length >= REFUSED_PER_ADDRESS_PER_MINUTE) {
-      this.addresses.set(address, times);
-      return waitFor(times, REFUSED_PER_ADDRESS_PER_MINUTE, at);
-    }
-    if (this.addresses.size >= ADDRESSES_KEPT) {
-      const oldest = this.addresses.keys().next();
-      if (!oldest.done) this.addresses.delete(oldest.value);
-    }
-    times.push(at);
-    this.addresses.set(address, times);
-    return null;
+    return this.refused.count(address, at);
   }
 
   /**
@@ -87,7 +128,7 @@ export class TokenRates {
 
   /** How many tokens, people and addresses are kept, for the tests of the bounds. */
   sizes(): { tokens: number; people: number; addresses: number } {
-    return { tokens: this.tokens.size, people: this.people.size, addresses: this.addresses.size };
+    return { tokens: this.tokens.size, people: this.people.size, addresses: this.refused.size() };
   }
 
   /** A token's times in the minute at `at`; its list, and its person's entry, removed when none is left. */
@@ -114,11 +155,7 @@ export class TokenRates {
     if (at - this.sweptAt < MINUTE_MS && at >= this.sweptAt) return;
     this.sweptAt = at;
     for (const tokenId of [...this.tokens.keys()]) this.timesOf(tokenId, at);
-    for (const [address, times] of [...this.addresses]) {
-      const kept = inMinute(times, at);
-      if (kept.length === 0) this.addresses.delete(address);
-      else this.addresses.set(address, kept);
-    }
+    this.refused.sweep(at);
   }
 }
 

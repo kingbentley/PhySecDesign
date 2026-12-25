@@ -1070,6 +1070,28 @@ describe("an administrator's reset under the setting (criterion 8)", { timeout: 
   });
 });
 
+describe("a reset under the setting while the key cannot be used (SCRUM-321)", { timeout: 600_000 }, () => {
+  it("is refused for the key, writing nothing; the setting turned off without a key, the reset goes through and confines nobody", async () => {
+    const ann = await annOf("reset-key");
+    const { installed } = ann;
+    const tess = await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Standard" });
+    await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    await setEveryone(installed, true);
+    const noKey = { ...installed.env, DEPLOYMENT_KEY: undefined } as unknown as Env;
+    const input = { accountId: ann.accountId, userId: tess.accountId };
+    const reset = async () => answer(await post(noKey, ROUTES.accountTwoStepReset.path, input, { cookies: ann.cookies }));
+    expect(await reset()).toMatchObject({ status: 503, code: "deployment_key_mismatch" });
+    expect(await stateOf(installed, tess.cookies)).toMatchObject({ enabled: true });
+
+    const { signIn: group } = (await (await get(noKey, ROUTES.settings.path, { cookies: ann.cookies })).json()) as { signIn: Record<string, unknown> };
+    const { version, sessionIdleMinutes, invitationDays, standardUsersCreate } = group;
+    const off = await post(noKey, ROUTES.settingsSignIn.path, { accountId: ann.accountId, version, sessionIdleMinutes, invitationDays, standardUsersCreate, requireTwoStep: false }, { cookies: ann.cookies });
+    expect(off.status, await off.clone().text()).toBe(200);
+    expect(await reset()).toMatchObject({ status: 200, body: { twoStep: false, twoStepRequiredEffective: false } });
+    expect(await sessionOf(installed, tess.cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
+  });
+});
+
 describe("recovery under the setting (D-6; criterion 13)", { timeout: 600_000 }, () => {
   it("Recovery under the setting: the setting is unchanged, the recovered administrator's sign-in is confined, and no offer is answered", async () => {
     const ann = await gateAdministrator("two-step-everyone-recovery", undefined, { name: "Ann Admin", email: "ann@acme.test" });

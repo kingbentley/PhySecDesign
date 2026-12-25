@@ -808,11 +808,15 @@ export const HANDLERS: RouteHandlers = {
 
   // The reset read (story 1.11, spec 2; D-4). A secret not shaped as the server issues them is
   // unusable without asking the object (D-8); otherwise only its SHA-256 is passed on. Read-only, so
-  // retried once after a bare reset. Answers only the four fields the page shows.
-  async resetLinkRead(input, env) {
+  // retried once after a bare reset. Answers only the four fields the page shows. The object counts it by
+  // the request's network address, and refuses too many as `signin_wait` (SCRUM-322).
+  async resetLinkRead(input, env, context) {
     if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
     const { namespace, id } = installation(env);
-    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash: await sha256Hex(input.secret) });
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", {
+      secretHash: await sha256Hex(input.secret),
+      address: clientAddressKey(context.request, env),
+    });
     if (!info.ok) return info;
     const { issuerName, installationName, email, name } = info.value;
     return { ok: true, value: { issuerName, installationName, email, name } };
@@ -821,7 +825,7 @@ export const HANDLERS: RouteHandlers = {
   // Using a reset link (story 1.11, spec 2; D-4, D-5). The router has already checked the origin and
   // the app's header, then the input (the password's length, NFKC-normalised by its schema). Order: a
   // full hash queue is refused as busy before anything else (deferred row R7); a malformed secret is
-  // unusable without asking the object; the link is read (retried once after a bare reset; its
+  // unusable without asking the object; the link is read (counted and retried as `resetLinkRead`'s; its
   // refusals pass through); the password must meet story 1.2's rules for the account's email
   // (`invalid_input`, field `password`); the password is hashed through the one queue; the object
   // uses the link in one step, never retried after a bare reset. It signs nobody in and sets no cookie.
@@ -830,7 +834,8 @@ export const HANDLERS: RouteHandlers = {
     if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await sha256Hex(input.secret);
-    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash });
+    const address = clientAddressKey(context.request, env);
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash, address });
     if (!info.ok) return info;
     if (!passwordRules(input.password, info.value.email).every((rule) => rule.met)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
@@ -847,8 +852,8 @@ export const HANDLERS: RouteHandlers = {
     const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", {
       secretHash,
       passwordHash,
-      // The request's network address key for the use's activity entry (story 1.14, spec 3, D-5).
-      address: clientAddressKey(context.request, env),
+      // For the use's activity entry (story 1.14, spec 3, D-5).
+      address,
     });
     if (!usedLink.ok) return usedLink;
     return { ok: true, value: {} };
@@ -1438,10 +1443,16 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // Resetting an account's two-step verification (story 1.11, D-13): a write, never retried after a
-  // bare reset (a retry would be refused two_step_off for a reset that was made). Answers the detail entry.
+  // bare reset (a retry would be refused two_step_off for a reset that was made). The Worker's key goes only in
+  // the input (story 1.5, D-22): a required account is reset only while set-up is available (SCRUM-321).
+  // Answers the detail entry.
   async accountTwoStepReset(input, env, context) {
     const { namespace, id } = installation(env);
-    const reset = await callObject<AccountDetailReply>(namespace, id, "resetAccountTwoStep", { gate: context.gate, userId: input.userId });
+    const reset = await callObject<AccountDetailReply>(namespace, id, "resetAccountTwoStep", {
+      gate: context.gate,
+      userId: input.userId,
+      ...deploymentKeyInput(env),
+    });
     if (!reset.ok) return reset;
     return { ok: true, value: accountDetailValue(reset.value) };
   },

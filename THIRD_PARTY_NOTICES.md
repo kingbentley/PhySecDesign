@@ -4,18 +4,43 @@ The root MIT license applies to original PhySecDesign code and documentation. It
 
 ## Software dependencies
 
-The following direct dependencies and versions are recorded in `site-studio/package-lock.json`. Their own license and copyright notices remain applicable.
+Versions are recorded in `site-studio/package-lock.json`. The licenses below are the ones each package's own files declare. Their license and copyright notices remain applicable.
+
+### In the built application
 
 | Package | Declared license | Upstream |
 | --- | --- | --- |
 | `react`, `react-dom` | MIT | https://github.com/facebook/react |
+| `scheduler` (used by `react-dom`) | MIT | https://github.com/facebook/react |
 | `@phosphor-icons/react` | MIT | https://github.com/phosphor-icons/react |
-| `vite` | MIT | https://github.com/vitejs/vite |
-| `@vitejs/plugin-react` | MIT | https://github.com/vitejs/vite-plugin-react |
 | `leaflet` | BSD-2-Clause | https://github.com/Leaflet/Leaflet |
 | `pdfjs-dist` | Apache-2.0 | https://github.com/mozilla/pdf.js |
+| `qrcode-generator` | MIT | https://github.com/kazuhikoarase/qrcode-generator |
+| `zod` | MIT | https://github.com/colinhacks/zod |
 
-The lockfile also records transitive packages under MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, and CC-BY-4.0 terms. This table is an inventory, not a substitute for the upstream license texts and required notices. Before distributing a compiled build or bundled dependencies, retain the applicable copyright, license, attribution, and NOTICE files, including notices for bundled fonts and other assets. The PDF.js preparation script copies its LICENSE and resource directories into the generated assets.
+The PDF.js preparation script (`site-studio/scripts/copy-pdf-assets.mjs`) copies its LICENSE and its resource folders into the built application, each folder with the license files of what it holds: the character maps (`cmaps/LICENSE`, Adobe), the standard fonts (`LICENSE_FOXIT` and `LICENSE_LIBERATION`), the color profile (`iccs/LICENSE`, CC0 1.0) and the image decoders and script engine (`wasm/LICENSE_*`: JBIG2 from PDFium, OpenJPEG, qcms and QuickJS, each with Mozilla's for its build).
+
+### Used only to develop, build, test and deploy
+
+None of these packages' code is in the built application, apart from the small loading helpers that the build tool writes into it. `workerd` is also the program that runs a self-hosted server.
+
+| Package | Declared license | Upstream |
+| --- | --- | --- |
+| `@axe-core/playwright` | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
+| `@cloudflare/vite-plugin` | MIT | https://github.com/cloudflare/workers-sdk |
+| `@cloudflare/vitest-plugin` | MIT | https://github.com/cloudflare/workers-sdk |
+| `@cloudflare/workers-types` | MIT OR Apache-2.0 | https://github.com/cloudflare/workerd |
+| `@playwright/test` | Apache-2.0 | https://github.com/microsoft/playwright |
+| `@vitejs/plugin-react` | MIT | https://github.com/vitejs/vite-plugin-react |
+| `jsqr` | Apache-2.0 | https://github.com/cozmo/jsQR |
+| `playwright-core` | Apache-2.0 | https://github.com/microsoft/playwright |
+| `typescript` | Apache-2.0 | https://github.com/microsoft/TypeScript |
+| `vite` | MIT | https://github.com/vitejs/vite |
+| `vitest` | MIT | https://github.com/vitest-dev/vitest |
+| `workerd` | Apache-2.0 | https://github.com/cloudflare/workerd |
+| `wrangler` | MIT OR Apache-2.0 | https://github.com/cloudflare/workers-sdk |
+
+The lockfile also records transitive packages, almost all of these tools' own; it gives each one's declared license. These tables are an inventory, not a substitute for the upstream license texts and required notices. Before distributing a compiled build or bundled dependencies, retain the applicable copyright, license, attribution, and NOTICE files, including notices for bundled fonts and other assets.
 
 BMAD framework code and generated skills are not included in this repository. Separately installed BMAD components retain their upstream terms.
 

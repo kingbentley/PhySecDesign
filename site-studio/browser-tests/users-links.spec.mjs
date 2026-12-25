@@ -56,7 +56,7 @@ const linkRowsFor = (page, email) => linkRows(page).filter({ hasText: `(${email}
 const statusLine = (page) => linksSection(page).locator(".users-links-status");
 const peopleTable = (page) => page.getByRole("table", { name: "People on this installation" });
 const peopleRowFor = (page, email) => peopleTable(page).getByRole("row").filter({ has: page.getByRole("cell", { name: email, exact: true }) });
-const cancelFor = (page, kind, name) => linksSection(page).getByRole("button", { name: `Cancel the ${kind} for ${name}`, exact: true });
+const cancelFor = (page, kind, { name, email }) => linksSection(page).getByRole("button", { name: `Cancel the ${kind} for ${name} (${email})`, exact: true });
 const usersReadMatcher = (url) => new URL(url).pathname === USERS_READ_PATH;
 const ENDED_HEADING = "Your session has ended";
 const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
@@ -260,8 +260,8 @@ test("List: one invitation and one reset link (made through the routes) are two 
   await expect(inviteRows).toHaveCount(1);
   expect(await rowCells(inviteRows)).toEqual(["Invitation", `${invitee.name} (${invitee.email})`, SECOND.name, await expiryInPage(page, invitationExpiresAt)]);
   // Each row has its own Cancel, named for its link and person.
-  await expect(cancelFor(page, "password reset", person.name)).toBeVisible();
-  await expect(cancelFor(page, "invitation", invitee.name)).toBeVisible();
+  await expect(cancelFor(page, "password reset", person)).toBeVisible();
+  await expect(cancelFor(page, "invitation", invitee)).toBeVisible();
   if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expect(resetRows.getByRole("button")).toHaveCount(1);
   // No link is shown again (D-12): no field, no link text, no secret anywhere in the section.
@@ -285,6 +285,25 @@ test("List: one invitation and one reset link (made through the routes) are two 
   await expectAccessible(page);
 });
 
+test("Same name (SCRUM-322): two people with one name have Cancel buttons with different names, and each cancels its own link", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const { admin } = await adminWithTwoLinks(playwright, origin, testInfo, "samename");
+  const [first, second] = ["samename-one", "samename-two"].map((label) => ({ name: "Alex Alike", email: emailFor(label, testInfo) }));
+  await asAdministrator(playwright, origin, async (api) => { for (const who of [first, second]) await api.invite(who); });
+  await openUsers(page, origin, admin);
+  for (const who of [first, second]) await expect(cancelFor(page, "invitation", who)).toHaveCount(1);
+  await linkRowsFor(page, second.email).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("same-name.png") });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await linkRowsFor(page, second.email).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("same-name-phone.png") });
+  await page.setViewportSize(size);
+  await cancelFor(page, "invitation", second).click();
+  await expect(linkRowsFor(page, second.email)).toHaveCount(0);
+  await expect(cancelFor(page, "invitation", first)).toBeVisible();
+});
+
 test("Cancel invitation: Cancel sends the invitation's link id once, says it is cancelled with focus on the status, reads Users again; its row and its Invited row go; its page shows invitation_cancelled's text (criteria 13, 16; D-10, D-20; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const { admin, invitee, invitation } = await adminWithTwoLinks(playwright, origin, testInfo, "cancelinv");
@@ -296,7 +315,7 @@ test("Cancel invitation: Cancel sends the invitation's link id once, says it is 
   const posts = watchPosts(page, INVITATION_CANCEL_PATH);
   await watchFocusOnAppear(page, "status", CANCELLED);
   // Acts at once (D-20): no confirmation step.
-  await cancelFor(page, "invitation", invitee.name).click();
+  await cancelFor(page, "invitation", invitee).click();
   await expect(statusLine(page)).toHaveText(CANCELLED);
   expect(await focusedOnAppear(page, CANCELLED), "focus on the status as it appears").toBe(true);
   await expect(statusLine(page)).toBeFocused();
@@ -338,18 +357,18 @@ test("Cancel reset: Cancel sends the reset link's link id once, says it is cance
   await expect(statusLine(page)).toBeEmpty();
   expect(await statusLine(page).evaluate((element) => getComputedStyle(element).display), "the empty status line is rendered").not.toBe("none");
   // Pressed from the keyboard, so it has focus in WebKit too (which does not focus a clicked button).
-  await cancelFor(page, "password reset", person.name).focus();
+  await cancelFor(page, "password reset", person).focus();
   await page.keyboard.press("Enter");
   // Held with aria-disabled, not disabled, so the pressed button keeps focus (finding 8).
   await expect(linksSection(page).locator('.users-links-cancel:not([aria-disabled="true"])')).toHaveCount(0);
   await expect(linksSection(page).locator(".users-links-cancel:disabled")).toHaveCount(0);
-  await expect(cancelFor(page, "password reset", person.name)).toBeFocused();
-  await cancelFor(page, "invitation", invitee.name).click({ force: true }).catch(() => {});
+  await expect(cancelFor(page, "password reset", person)).toBeFocused();
+  await cancelFor(page, "invitation", invitee).click({ force: true }).catch(() => {});
   release();
   await expect(statusLine(page)).toHaveText(CANCELLED);
   await page.unroute(cancelMatcher);
   // Pressable again once the read after it has settled.
-  await expect(cancelFor(page, "invitation", invitee.name)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(cancelFor(page, "invitation", invitee)).not.toHaveAttribute("aria-disabled", "true");
   expect(await focusedOnAppear(page, CANCELLED), "focus on the status as it appears").toBe(true);
   await expect(linkRowsFor(page, person.email)).toHaveCount(0);
   // The other link stays.
@@ -375,7 +394,7 @@ test("Gone: a reset link used in another tab before Cancel says \"Not saved: ‹
   await useResetLink(playwright, origin, reset.link);
   const requests = watchLinkRequests(page);
   await watchFocusOnAppear(page, "status", LINK_GONE);
-  await cancelFor(page, "password reset", person.name).click();
+  await cancelFor(page, "password reset", person).click();
   await expect(statusLine(page)).toHaveText(LINK_GONE);
   expect(await focusedOnAppear(page, LINK_GONE), "focus on the line as it appears").toBe(true);
   await expect(linkRowsFor(page, person.email)).toHaveCount(0);
@@ -433,7 +452,7 @@ test("Role removed: demoted before Cancel, the press says \"Not saved: access ch
   const sessionReads = [];
   page.on("request", (request) => { if (request.method() === "GET" && new URL(request.url()).pathname === SESSION_PATH) sessionReads.push(request.url()); });
   await watchFocusOnAppear(page, "status", ACCESS_CHANGED);
-  await cancelFor(page, "password reset", person.name).click();
+  await cancelFor(page, "password reset", person).click();
   await expect(statusLine(page)).toHaveText(ACCESS_CHANGED);
   expect(await focusedOnAppear(page, ACCESS_CHANGED), "focus on the line as it appears").toBe(true);
   // The refusal reads the session, which takes Administration out of the menu (story 1.10's D-18).
@@ -454,7 +473,7 @@ test("No answer: a Cancel with no answer says so with focus on it, sends nothing
   await openUsers(page, origin, admin);
   await page.route(cancelMatcher, (route) => route.abort("connectionreset"));
   const requests = watchLinkRequests(page);
-  await cancelFor(page, "password reset", person.name).click();
+  await cancelFor(page, "password reset", person).click();
   await expect(statusLine(page)).toHaveText(NO_ANSWER);
   await expect(statusLine(page)).toBeFocused();
   await expect.poll(() => {
@@ -479,7 +498,7 @@ test("No answer, landed: a Cancel whose answer is lost after it landed clears th
     await route.abort("connectionreset");
   });
   const read = page.waitForResponse((response) => usersReadMatcher(response.url()) && response.request().method() === "GET");
-  await cancelFor(page, "password reset", person.name).click();
+  await cancelFor(page, "password reset", person).click();
   await read;
   expect(landed, "the cancel reached the server").toBe(true);
   await expect(linkRowsFor(page, person.email)).toHaveCount(0);
@@ -502,7 +521,7 @@ test("Cancel under the invite panel: a Cancel whose reply comes while Invite a p
     await released;
     await route.fulfill({ response: reply });
   });
-  await cancelFor(page, "password reset", person.name).click();
+  await cancelFor(page, "password reset", person).click();
   await page.getByRole("button", { name: "Invite a person", exact: true }).click();
   const panel = page.locator(".invite-panel");
   await expect(panel).toBeVisible();
@@ -523,7 +542,7 @@ test("Email then: an email change to an invited address is refused until the inv
   // Before: refused with the new wording.
   expect(await asAdministrator(playwright, origin, (api) => api.changeEmail(person.email, invitee.email))).toEqual({ status: 409, code: "account_email_invited" });
   await openUsers(page, origin, admin);
-  await cancelFor(page, "invitation", invitee.name).click();
+  await cancelFor(page, "invitation", invitee).click();
   await expect(statusLine(page)).toHaveText(CANCELLED);
   // The person's detail (story 1.10) now changes the email to that address.
   await peopleRowFor(page, person.email).getByRole("link", { name: person.name, exact: true }).click();
@@ -560,7 +579,7 @@ test("Session ended: a Cancel after the administrator was deactivated shows the 
   await openUsers(page, origin, admin);
   await expect(linkRowsFor(page, person.email)).toHaveCount(1);
   await asAdministrator(playwright, origin, (api) => api.deactivate(admin.email));
-  await cancelFor(page, "password reset", person.name).click();
+  await cancelFor(page, "password reset", person).click();
   await expect(endedDialog(page)).toBeVisible();
   expect((await readResetLink(playwright, origin, reset.link)).status, "the link still reads").toBe(200);
   await expectAccessible(page);

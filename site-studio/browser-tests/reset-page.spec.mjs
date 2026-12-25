@@ -37,6 +37,7 @@ const REVOKES_TOKENS = "Using it revokes the account's access tokens.";
 const SUCCESS = "Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.";
 const NO_ANSWER = "The password may have been changed. Try signing in with the new one; if it does not work, ask an administrator for a new link.";
 const BUSY = "Site Survey Design is busy. Try again shortly.";
+const WAIT = "Too many attempts. Wait 45 seconds before trying again.";
 const REOPEN = "Open the reset link again to continue.";
 const UNUSABLE_TITLE = "This reset link no longer works.";
 const UNUSABLE_DETAIL = "It may have been used, or it expired. Ask an administrator for a new one.";
@@ -468,7 +469,7 @@ test("No secret: /reset opened without a fragment shows the reopen line and read
   expect(reads).toEqual([]);
 });
 
-test("Cannot check, updating: a read that fails says the link could not be checked and Try again reads again; a read answered updating says so", async ({ page }, testInfo) => {
+test("Cannot check, updating: a read that fails says the link could not be checked and Try again reads again; a read answered updating says so, and one over the limit how long to wait (axe)", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   let answer = { status: 500, body: "" };
   await page.route((url) => new URL(url).pathname === READ_PATH, (route) => route.fulfill(answer));
@@ -482,6 +483,12 @@ test("Cannot check, updating: a read that fails says the link could not be check
   await expect(page.getByText(UPDATING)).toBeVisible();
   await expectNoRevokesTokens(page);
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  // SCRUM-322: too many looks at links from this address.
+  answer = refusalFor("signin_wait", { retryAfterSeconds: 45 });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(WAIT)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Reset link" })).toBeFocused();
+  await expectAccessible(page);
 });
 
 test("No answer: when the use request is aborted the page shows the no-answer line and the form stays", async ({ page, playwright }, testInfo) => {
@@ -532,15 +539,15 @@ test("May have been changed: a use that was made and answered so says it; the us
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
 });
 
-test("After a use that was not settled: updating and busy leave it so, and a cancelled link is still told as cancelled (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
+test("After a use that was not settled: updating, busy and a wait leave it so, and a cancelled link is still told as cancelled (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "maybecancelled", "Cass Maybecancelled");
   const link = await issueResetLink(playwright, server.origin, account.email);
-  await answerInTurn(page, USE_PATH, [CONNECTION_LOST, refusalFor("updating"), refusalFor("signin_busy"), refusalFor("reset_link_unusable"), refusalFor("reset_link_cancelled")]);
+  await answerInTurn(page, USE_PATH, [CONNECTION_LOST, refusalFor("updating"), refusalFor("signin_busy"), refusalFor("signin_wait", { retryAfterSeconds: 45 }), refusalFor("reset_link_unusable"), refusalFor("reset_link_cancelled")]);
   await openForm(page, link.url);
   await newPassword(page).fill(NEW_PASSWORD);
   await newPasswordAgain(page).fill(NEW_PASSWORD);
-  for (const line of [NO_ANSWER, UPDATING, BUSY]) {
+  for (const line of [NO_ANSWER, UPDATING, BUSY, WAIT]) {
     await setButton(page).click();
     await expect(page.getByRole("alert")).toHaveText(line);
   }
@@ -550,20 +557,20 @@ test("After a use that was not settled: updating and busy leave it so, and a can
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeFocused();
 });
 
-test("After uses that were settled (updating, busy, a refused password), a link that no longer works says so: nothing may have been changed (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
+test("After uses that were settled (updating, busy, a wait, a refused password), a link that no longer works says so: nothing may have been changed (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "settled", "Seth Settled");
   const link = await issueResetLink(playwright, server.origin, account.email);
   const sent = await answerInTurn(page, USE_PATH, [
-    refusalFor("updating"), refusalFor("signin_busy"), refusalFor("invalid_input", { field: "password" }), refusalFor("reset_link_unusable"),
+    refusalFor("updating"), refusalFor("signin_busy"), refusalFor("signin_wait", { retryAfterSeconds: 45 }), refusalFor("invalid_input", { field: "password" }), refusalFor("reset_link_unusable"),
   ]);
   await openForm(page, link.url);
   await newPassword(page).fill(NEW_PASSWORD);
   await newPasswordAgain(page).fill(NEW_PASSWORD);
-  for (let asked = 1; asked <= 4; asked += 1) {
+  for (let asked = 1; asked <= 5; asked += 1) {
     await page.getByRole("button", { name: /^(Set password|Setting…)$/ }).click();
     await expect.poll(sent.count).toBe(asked);
-    if (asked < 4) await expect(setButton(page)).not.toHaveAttribute("aria-disabled", /.*/);
+    if (asked < 5) await expect(setButton(page)).not.toHaveAttribute("aria-disabled", /.*/);
   }
   await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeFocused();
   await expect(page.getByText(NO_ANSWER)).toHaveCount(0);

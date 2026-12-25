@@ -682,6 +682,17 @@ describe("spec 5: the detail's link and two-step changes", () => {
     assert.deepEqual(await send(400, refusal("invalid_input", { field: "email" })), { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}` });
   });
 
+  test("a two-step reset refused for the deployment key says the way on, which the same refusal of a requirement does not (SCRUM-321)", async () => {
+    const wayOn = "To reset it now, first remove the requirement: here, and in Settings if it is required for everyone.";
+    for (const code of ["deployment_key_missing", "deployment_key_mismatch"]) {
+      const send = (change) => sendSecurityChange(change, ALL_INPUT, { fetcher: answer(503, refusal(code)), loadHeaders: headers, loadRules: loadSecurityRules });
+      assert.deepEqual(await send("twoStepReset"), { kind: "refused", message: `Not saved: ${REFUSALS[code].message} ${wayOn}` });
+      assert.deepEqual(await send("twoStepRequire"), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` });
+    }
+    const off = await sendSecurityChange("twoStepReset", ALL_INPUT, { fetcher: answer(409, refusal("two_step_off")), loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.equal(off.message, `Not saved: ${REFUSALS.two_step_off.message}`);
+  });
+
   test("link_gone on Cancel is its own outcome, so the detail reads the person and Users again (D-10, D-19)", async () => {
     const outcome = await sendSecurityChange("resetLinkCancel", ALL_INPUT, { fetcher: answer(409, refusal("link_gone")), loadHeaders: headers, loadRules: loadSecurityRules });
     assert.deepEqual(outcome, { kind: "gone", message: `Not saved: ${REFUSALS.link_gone.message}` });
@@ -745,8 +756,11 @@ describe("spec 6: Unused links", () => {
   });
 
   test("each Cancel button's accessible name says which link and whose (D-10)", () => {
-    assert.equal(cancelLabel({ kind: "invitation", name: "Ivy Invitee" }), "Cancel the invitation for Ivy Invitee");
-    assert.equal(cancelLabel({ kind: "resetLink", name: "Bo Reset" }), "Cancel the password reset for Bo Reset");
+    assert.equal(cancelLabel({ kind: "invitation", name: "Ivy Invitee", email: "ivy@acme.test" }), "Cancel the invitation for Ivy Invitee (ivy@acme.test)");
+    assert.equal(cancelLabel({ kind: "resetLink", name: "Bo Reset", email: "bo@acme.test" }), "Cancel the password reset for Bo Reset (bo@acme.test)");
+    // Two people with one name (SCRUM-322).
+    const [first, second] = ["bo@acme.test", "bo.reset@acme.test"].map((email) => cancelLabel({ kind: "resetLink", name: "Bo Reset", email }));
+    assert.notEqual(first, second);
   });
 
   test("both kinds merged into one list, sorted by expiry, the earliest first (D-11)", () => {

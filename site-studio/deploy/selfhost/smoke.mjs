@@ -44,6 +44,9 @@
 // project, so the list is empty. The token is held in memory and never printed, and workerd's output of
 // that start must not hold its random part. Agent access stays on: no later check needs it off.
 //
+// SCRUM-286: on the first start every page, and one built file of each kind the app loads, must refuse framing,
+// carry `nosniff` and have its right content type.
+//
 // Waits: a code is accepted only for a step later than the last accepted one, so a code expected to
 // sign in may wait for the next 30-second step (nextCode prints how long). That can happen only for
 // the confirm and the code sign-ins of the first start and the restart, never in the changed-key
@@ -57,7 +60,7 @@
 // request is handled, so it holds no code, cookie or token.
 import { spawn } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -147,6 +150,7 @@ async function main() {
       const status = await readStatus(base);
       if (status.release !== version) fail(`The release is ${status.release}, not package.json's ${version}.`);
       await checkPage(base);
+      await checkPageProtection(base);
       await checkRefusal(base);
       await checkNoListing(base);
       await completeSetup(base);
@@ -804,6 +808,36 @@ async function checkPage(base) {
     if (!invite.ok || !(await invite.text()).includes('<div id="root">')) fail(`GET ${path} did not answer the app page (${invite.status}).`);
     if (invite.headers.get("referrer-policy") !== "no-referrer") {
       fail(`GET ${path} carries Referrer-Policy ${JSON.stringify(invite.headers.get("referrer-policy"))}, not no-referrer.`);
+    }
+  }
+}
+
+/**
+ * No page or asset may be framed, and each has its right content type, which `nosniff` makes the browser hold to
+ * (SCRUM-286). One built file of each kind the app loads: a kind the build no longer has fails, so that the list
+ * is kept true. The disk service gives no file a type of its own, so this is where a missing one shows.
+ */
+async function checkPageProtection(base) {
+  const types = {
+    ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".ttf": "font/ttf",
+    ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".pdf": "application/pdf", ".json": "application/json",
+  };
+  const files = readdirSync(client, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => "/" + path.relative(client, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
+  const pages = ["/", "/invite", "/some/app/route"].map((address) => [address, "text/html"]);
+  const assets = Object.entries(types).map(([extension, type]) => {
+    const file = files.find((name) => name.endsWith(extension));
+    if (!file) fail(`The build has no ${extension} file: take the kind out of checkPageProtection if that is meant.`);
+    return [file, type];
+  });
+  for (const [address, type] of [...pages, ...assets, ["/assets/missing.js", null]]) {
+    const response = await get(base + address, { headers: { accept: type === "text/html" ? "text/html" : "*/*" } });
+    await response.arrayBuffer();
+    if (response.status !== (type === null ? 404 : 200)) fail(`GET ${address} answered ${response.status}.`);
+    if (type !== null && response.headers.get("content-type")?.split(";")[0] !== type) fail(`GET ${address} has content type ${response.headers.get("content-type")}, not ${type}.`);
+    for (const [name, value] of [["x-frame-options", "DENY"], ["content-security-policy", "frame-ancestors 'none'"], ["x-content-type-options", "nosniff"]]) {
+      if (response.headers.get(name) !== value) fail(`GET ${address} carries ${name} ${JSON.stringify(response.headers.get(name))}, not ${value}.`);
     }
   }
 }

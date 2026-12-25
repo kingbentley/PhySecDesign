@@ -275,8 +275,11 @@ export const signAccountOutInput = z.object({ gate: gateField, userId: accountId
 export const issueResetLinkInput = z.object({ gate: gateField, userId: accountIdField }).strict();
 /** Cancelling a reset link or an invitation (story 1.11, D-10): its link id. */
 export const cancelLinkInput = z.object({ gate: gateField, linkId: linkIdField }).strict();
-/** Resetting an account's two-step verification (story 1.11, D-13): the person; no version (D-3). */
-export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: accountIdField }).strict();
+/**
+ * Resetting an account's two-step verification (story 1.11, D-13): the person; no version (D-3). And the Worker's
+ * key, whose state decides whether a required account could set it up again (SCRUM-321).
+ */
+export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: accountIdField, deploymentKey: deploymentKeyField }).strict();
 /**
  * Requiring two-step verification or removing the requirement (story 1.11, D-15): the person, the
  * value and the base version, and the Worker's key (story 1.5, D-22), whose state decides whether a
@@ -1047,15 +1050,15 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Story 1.11, spec 3 (D-3, D-13, D-15, D-28): an administrator's two-step reset and requirement,
-    // each a write, never retried after a bare reset, answering the detail entry. The requirement reads
-    // the deployment key's state in the gate's one await (it writes nothing), then decides, checks the
-    // version and writes in the one step.
+    // each a write, never retried after a bare reset, answering the detail entry. Each reads the
+    // deployment key's state in the gate's one await (it writes nothing), then decides, checks the
+    // version (the requirement's) and writes in the one step.
     this.ops.set("resetAccountTwoStep", {
       run: (raw): Promise<AccountDetailReply> => {
         const input = parseOperationInput(resetAccountTwoStepInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.resetAccountTwoStep, (admitted, decideAt) =>
-          this.accountAdmin.resetTwoStep(input.userId, admitted.actor, decideAt),
-        );
+        const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
+          this.accountAdmin.resetTwoStep(input.userId, admitted.actor, status, decideAt);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.resetAccountTwoStep, change, () => this.keyGuard.keyStatus(input.deploymentKey));
       },
     });
 
@@ -1388,7 +1391,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("resetLinkInfo", {
       run: (raw): ResetLinkInfo => {
         const input = parseOperationInput(resetLinkInfoInput, raw);
-        return this.resetLinks.info(input.secretHash, Date.now());
+        return this.resetLinks.info(input.secretHash, Date.now(), input.address);
       },
     });
 

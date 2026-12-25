@@ -1105,6 +1105,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
         async () => ({
           gate: gateInputFor("accountTwoStepReset", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
           userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          // Required just above, so it is reset only with the key that can set it up again (SCRUM-321).
+          deploymentKey: sweepKey,
         }),
       ],
       // Story 1.13, spec 2: an administrator recovery attempt (counted in set-up's tables), the info of
