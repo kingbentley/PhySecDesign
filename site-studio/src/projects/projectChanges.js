@@ -64,6 +64,9 @@ const mayBeSaved = (reason, { id }) => new NotSaved(reason, CHANGE_MESSAGES.noAn
 /** What a person who may no longer edit is told of a closed form's change once the project was read for it; null when it is there. */
 const LOOKED = { made: null, notMade: REASONS.access, changedFirst: REASONS.changed, madeThenChanged: REASONS.changedSince, changedSince: REASONS.changedSince, deletedSince: REASONS.deletedSince };
 
+/** Refusals of a repeat, made before the project's store looks, that say nothing of the sending before (E01-REQ-52). */
+const BEFORE_THE_STORE = new Set(['not_signed_in', 'two_step_setup_required', 'account_changed']);
+
 const AGAIN = { updating: 'updating', data_newer_than_build: 'data', update_not_completed: 'data' };
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
 
@@ -280,7 +283,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   function stillOpen(form, left, read) {
     // Nothing but the person can change these: it waits for `resume`, or for the next form.
     const waits = { signedOut: REASONS.mayBeSignedOut, notFound: REASONS.mayBeNoMember }[read.kind] ?? (read.otherAccount ? REASONS.mayBeOtherAccount : null);
-    left.line = waits ?? REASONS.mayBeReload;
+    // A session that must set up two-step verification is told so, and the reading is made again all the same.
+    left.line = waits ?? (read.setupRequired ? REASONS.mayBeTwoStep : REASONS.mayBeReload);
     left.turn = (left.turn ?? 0) + 1;
     const { turn } = left;
     const again = () => {
@@ -348,7 +352,15 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       // Too old, or kept for another request, as a build before may have: neither says that it was not saved.
       const looks = left.closed || outcome.expired || outcome.code === 'operation_reused' || notEditor;
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
-      if (!looks && outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
+      if (!looks && outcome.kind !== 'saved' && !outcome.settled) {
+        const isOwn = change.name === name;
+        if (isOwn && !BEFORE_THE_STORE.has(outcome.code)) return finished(left.request, outcome);
+        if (outcome.signedOut) onSignedOut?.(outcome.reason);
+        // Of a name that may have been saved, "not saved:" is not said: the form says what the list does.
+        if (isOwn) throw Object.assign(mayBeSaved(outcome.reason, change), { message: REASONS.mayBeInForm });
+        // The name typed since was never sent: nothing of the first, which may be found saved, stays with it.
+        throw new NotSaved(outcome.reason, CHANGE_MESSAGES.access);
+      }
       left.isTaken = true;
       const looked = left.closed ? await lookedFor(left) : looks ? await arrived(change) : null;
       if (looked?.unread !== undefined) {
@@ -470,6 +482,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     }
     if (read.kind === 'notFound') { onRole?.(null); return { isGone: true }; }
     if (read.kind === 'signedOut') return { refusal: { kind: 'refused', code: 'not_signed_in', signedOut: true, reason: read.message } };
+    if (read.setupRequired) return { refusal: { kind: 'refused', code: 'two_step_setup_required', reason: REFUSALS.two_step_setup_required.message } };
     return read.otherAccount ? { refusal: { kind: 'refused', code: 'account_changed', reason: CHANGE_MESSAGES.otherAccount } } : {};
   }
 

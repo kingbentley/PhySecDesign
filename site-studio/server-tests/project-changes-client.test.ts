@@ -175,7 +175,9 @@ describe("a save whose reply was lost", () => {
       for (const name of ["Level 2", "Level 3"]) {
         const { saver, sent } = saverWith(lost, () => refused(code), savedReply);
         await reasonOf(saver.addFloor(BUILDING, "Level 2"));
-        expect(await reasonOf(saver.addFloor(BUILDING, name)), code).toContain("not saved:");
+        const said = await reasonOf(saver.addFloor(BUILDING, name));
+        if (name === "Level 2" && code !== "access_changed") expect(said, code).toBe(REASONS.mayBeInForm);
+        else expect(said, code).toContain("not saved:");
         expect(sent).toHaveLength(2);
         await saver.addFloor(BUILDING, name);
         expect([sent[1], sent[2]], code).toEqual([sent[0], sent[0]]);
@@ -196,6 +198,41 @@ describe("a save whose reply was lost", () => {
     }
   });
 
+  type Failure = Error & { standing: string; openId: string | null };
+  const failureOf = (work: Promise<unknown>) => work.then(() => { throw new Error("saved"); }, (error: Failure) => error);
+
+  it("sent again under its own name and refused before the store looked: possibly saved, in the words of the list and never as not saved; the ended session is told (E01-REQ-52)", async () => {
+    for (const code of ["not_signed_in", "two_step_setup_required", "account_changed"] as const) {
+      const { saver, signedOut } = saverWith(lost, () => refused(code));
+      await reasonOf(saver.renameFloor(FLOOR, "Lobby"));
+      const failure = await failureOf(saver.renameFloor(FLOOR, "Lobby"));
+      expect([failure.message, failure.openId], code).toEqual([REASONS.mayBeInForm, FLOOR]);
+      expect(failure.standing, code).toBe(`not saved: ${CHANGE_MESSAGES.noAnswerStanding}`);
+      expect(signedOut, code).toEqual(code === "not_signed_in" ? [REFUSALS.not_signed_in.message] : []);
+    }
+  });
+
+  it("under another name, and again not answered or refused before the store looked: what stays of that name, which was never sent, is that it is not saved, and is not tied to the first", async () => {
+    for (const second of [lost, () => refused("not_signed_in"), () => refused("account_changed")]) {
+      const { saver, sent } = saverWith(lost, second);
+      await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+      const failure = await failureOf(saver.addFloor(BUILDING, "Level 3"));
+      expect(failure.message).toContain("not saved: ");
+      expect([failure.standing, failure.openId]).toEqual([`not saved: ${CHANGE_MESSAGES.access}`, null]);
+      expect(sent[1]).toEqual(sent[0]);
+    }
+  });
+
+  it("saved, its rename then refused, and the form closed: the next name is an item of its own", async () => {
+    const { saver, sent } = saverWith(lost, savedReply, () => refused("item_name_taken"), savedReply);
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    await reasonOf(saver.addFloor(BUILDING, "Lobby"));
+    saver.formClosed();
+    await saver.addFloor(BUILDING, "Level 4");
+    const { action, id, name } = sent.at(-1)!.changes[0];
+    expect([action, name, id === sent[0]!.changes[0].id]).toEqual(["add", "Level 4", false]);
+  });
+
   it("no answer again: still kept", async () => {
     const { saver, sent } = saverWith(lost, lost, savedReply);
     for (let time = 0; time < 2; time += 1) expect(await reasonOf(saver.addFloor(BUILDING, "Level 2"))).toContain("not saved:");
@@ -213,7 +250,7 @@ function standIn() {
     buildings: [{ id: BUILDING, version: 3, name: nameOf("Building A") }],
     floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }],
   };
-  const server = { received: [] as Body[], reads: 0, lose: null as "the reply" | "the change" | null, refuse: null as RefusalCode | null, readAs: null as unknown, role: "editor", mayEdit: true };
+  const server = { heard: null as string | null, received: [] as Body[], reads: 0, lose: null as "the reply" | "the change" | null, refuse: null as RefusalCode | null, readAs: null as unknown, role: "editor", mayEdit: true };
   const roles: (string | null)[] = [];
   const results = new Map<string, unknown>();
   const taken: { buildings: { id: string }[]; floors: { id: string }[] }[] = [];
@@ -249,7 +286,7 @@ function standIn() {
     contents: { id: PROJECT, serverTime: SERVER_TIME, ...copy(items) },
     accountId: "account-1",
     onSaved: (saved: (typeof taken)[number]) => void taken.push(saved),
-    onSignedOut: (reason: string) => void signedOut.push(reason),
+    onSignedOut: async (reason: string) => (signedOut.push(reason), server.heard),
     onRole: (role: string | null) => void roles.push(role),
     mayEdit: () => server.mayEdit,
     onStates: (states: Row[]) => void (rows = states),
@@ -599,6 +636,54 @@ describe("in the list of what is not saved (story 2.2, E01-REQ-29, 55)", () => {
       await settled();
       expect(looked, `${lose}, ${theirs}`).toEqual([[FLOOR, reason]]);
     }
+  });
+
+  it("closed, and the server asks this person to set up two-step verification: the row says it is checked then, and it is still looked for by itself", async () => {
+    const { server, saver, listed: list, pass } = await lostSave("the reply", (item) => item.addFloor(BUILDING, "Level 2"));
+    server.readAs = { kind: "failed", setupRequired: true };
+    saver.formClosed();
+    await settled();
+    expect(list()[0]!.at(-1)).toBe(REASONS.mayBeTwoStep);
+    server.readAs = null;
+    expect([await pass(), list()]).toEqual([[2000], []]);
+  });
+
+  it("closed, and signed out, and the same person turns out to be signed in still: it is looked for again by itself", async () => {
+    const { server, saver, listed: list, pass } = await lostSave("the reply", (item) => item.addFloor(BUILDING, "Level 2"));
+    server.readAs = { kind: "signedOut", message: "Sign in to do this." };
+    server.heard = "Your session was renewed meanwhile.";
+    saver.formClosed();
+    await settled();
+    server.readAs = null;
+    expect([await pass(), list()]).toEqual([[2000], []]);
+  });
+
+  it("a rename found as it was made: the next name is saved from it, not refused as someone else's", async () => {
+    const { server, saver, names } = await lostSave("the reply", (item) => item.renameFloor(FLOOR, "Lobby"));
+    saver.formClosed();
+    await settled();
+    await saver.renameFloor(FLOOR, "Reception");
+    expect([names().floors, server.received.length]).toEqual([["Reception"], 2]);
+  });
+
+  it("someone else's rename found, and then another form opened: the page has shown their name by then, and the next one is saved", async () => {
+    const { saver, names, colleague } = await lostSave("the change", (item) => item.renameFloor(FLOOR, "Lobby"));
+    colleague("floor", FLOOR, "Atrium");
+    saver.formClosed();
+    await settled();
+    saver.formClosed();
+    await saver.renameFloor(FLOOR, "Reception");
+    expect(names().floors).toEqual(["Reception"]);
+  });
+
+  it("a save that takes a closed form's reading for its own, in vain: the row says to reload, and it is looked for again by itself", async () => {
+    const { server, saver, listed: list, pass } = await lostSave("the reply", (item) => item.addFloor(BUILDING, "Level 2"));
+    server.readAs = { kind: "failed" };
+    saver.formClosed();
+    await reasonOf(saver.addFloor(BUILDING, "Level 2"));
+    expect([server.reads, list()[0]!.at(-1)]).toEqual([1, REASONS.mayBeReload]);
+    server.readAs = null;
+    expect([await pass(), list()]).toEqual([[2000], []]);
   });
 
   it("the page is left: nothing is read or told any more", async () => {

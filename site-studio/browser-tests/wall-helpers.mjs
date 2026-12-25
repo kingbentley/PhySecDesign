@@ -39,7 +39,7 @@ export const holdTimers = (page, ...lengths) => page.evaluate((held) => {
  * Keeps the page's requests from being given up for want of an answer. Such a timer is known by what it does, as the queue
  * waits 15 seconds too before it sends a change again (src/sync/saveQueue.js).
  */
-const holdTimeouts = (page) => page.evaluate(() => {
+export const holdTimeouts = (page) => page.evaluate(() => {
   const later = window.setTimeout;
   window.setTimeout = (run, delay, ...rest) => (delay === 15000 && String(run).includes(".abort(") ? 0 : later(run, delay, ...rest));
 });

@@ -33,7 +33,7 @@ export function pageWith(...items: SavedItem[]) {
   const editing = { may: true };
   /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
   const session: { line: string | null } = { line: null };
-  const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME) };
+  const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME), sets: [] as string[] };
   /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for, and `isShownLater` has `takenIn` told and nothing shown. */
   const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isShownLater: false };
   /** The walls the page was told to show as the store has them. */
@@ -71,7 +71,7 @@ export function pageWith(...items: SavedItem[]) {
       return reading.answer();
     },
     lookAtClock: () => clock.read(),
-    clock: { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: () => undefined },
+    clock: { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: (time: string) => void clock.sets.push(time) },
     ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
   } as never);
   let project = sharedProjectModel(contents) as unknown as Project;

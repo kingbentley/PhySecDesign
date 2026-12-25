@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
-import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
+import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
@@ -229,6 +229,8 @@ test("A floor that was not made, its form closed as the person becomes a Viewer:
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "samename", []);
   await store(playwright, origin, project, () => ({ action: "add", item: "building", id: crypto.randomUUID(), name: "Annexe", floor: { id: crypto.randomUUID(), name: "Ground floor" } }));
   await page.reload();
+  // The page is another one, which would give its requests up as before.
+  await holdTimeouts(page);
   await showBuildings(page);
   await buildings(page).getByRole("button", { name: "Manage" }).click();
   await buildings(page).getByRole("button", { name: "Add floor" }).last().click();
@@ -315,7 +317,7 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
       await expectAccessible(page, ".project-save-state");
     }
     await expect(walls(page)).toHaveText(["North"]);
-    expect([read.count, await sentBy(page, changes), await repeats.waits()]).toEqual([1, 3, []]);
+    expect([await sentBy(page, changes), read.count, await repeats.waits()]).toEqual([3, 1, []]);
     expect(await versions(playwright, origin, project)).toEqual({ North: 2 });
   });
 }
@@ -332,12 +334,12 @@ test("Another account is signed in in the browser when the project is read for a
   await openList(page);
   await expectList(page, "Unsaved 1", [["North", "Unsaved", PLACE, LINE.otherAccount]]);
   await expect(viewOnly(page)).toHaveCount(0);
-  expect([read.count, await sentBy(page, changes), await repeats.waits()]).toEqual([1, 2, []]);
+  expect([await sentBy(page, changes), read.count, await repeats.waits()]).toEqual([2, 1, []]);
   await signInThroughApi(page.context(), origin, member);
   await chooseWall(page, "South");
   await setHeight(page, "5");
   await expectList(page, "Saved", []);
-  expect([read.count, changes.sent.length]).toEqual([2, 3]);
+  expect([await sentBy(page, changes), read.count]).toEqual([3, 2]);
   expect(await versions(playwright, origin, project)).toEqual({ North: 2, South: 2 });
 });
 

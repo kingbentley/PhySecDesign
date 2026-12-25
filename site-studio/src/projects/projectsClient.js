@@ -249,7 +249,8 @@ export const PROJECT_MESSAGES = {
  * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
- * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else.
+ * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else, with
+ * `setupRequired: true` when the refusal was `two_step_setup_required`.
  *
  * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
  * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
@@ -262,7 +263,7 @@ export function recordOutcome(status, body, schema, id) {
   }
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
-  return signedOutOutcome(error) ?? { kind: 'failed' };
+  return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
 }
 
 /**
