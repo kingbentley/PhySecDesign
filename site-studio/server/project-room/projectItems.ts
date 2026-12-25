@@ -1,11 +1,12 @@
 import type { Actor } from "../../shared/actor";
 import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
-import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey, type ChangedItems, type ItemChange } from "../../shared/projectItems";
+import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey, type ChangedItems, type ItemChange, type SavedItemChange } from "../../shared/projectItems";
 import type { ProjectFloor, ProjectItem, ProjectReply, WorkScopeState } from "../../shared/projects";
 import type { CurrentItem } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
 import type { LoggedChange } from "./changeLog";
+import { SavedItems } from "./savedItems";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
 // format 1, as the installation's are (standing rule 8).
@@ -15,6 +16,7 @@ import type { LoggedChange } from "./changeLog";
 // - `buildings` and `floors`: each item has an identifier that never changes, a `version` (1 when added,
 //   for the base version an operation names), its place in the list, and its name with where the name came
 //   from (AD-22): a source and a reference.
+// - Every other kind of item is in savedItems.ts (story 2.2).
 //
 // The first filling writes one building, its ground floor and the scope in one transaction. It is not a
 // person's change, so it adds no change-log entry and does not move the project's last activity. The two
@@ -67,9 +69,12 @@ const SCHEMA = [
 ];
 
 /** What opening a project reads from its room. */
-export type ProjectContents = Pick<ProjectReply, "scope" | "buildings" | "floors">;
+export type ProjectContents = Pick<ProjectReply, "scope" | "buildings" | "floors" | "items">;
 
-type ItemKind = CurrentItem["item"];
+type ItemKind = "building" | "floor";
+/** A change to a building or a floor. */
+type PlaceChange = Exclude<ItemChange, SavedItemChange>;
+const isSavedItem = (change: ItemChange): change is SavedItemChange => change.item !== "building" && change.item !== "floor";
 const TABLE_OF = { building: BUILDINGS_TABLE, floor: FLOORS_TABLE } as const satisfies Record<ItemKind, string>;
 
 type ItemRow = { id: string; version: number; name: string; name_source: EnteredTextSource; name_ref: string };
@@ -87,8 +92,11 @@ const floorOf = (row: FloorRow): ProjectFloor => ({ ...itemOf(row), buildingId: 
 const writtenBy = ({ accountId, via }: Actor): Pick<EnteredText, "source" | "ref"> => (via === null ? { source: "member", ref: accountId } : { source: "agent", ref: via.tokenId });
 
 export class ProjectItems {
+  private readonly saved: SavedItems;
+
   constructor(private readonly storage: DurableObjectStorage) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
+    this.saved = new SavedItems(storage);
   }
 
   /**
@@ -134,7 +142,7 @@ export class ProjectItems {
     });
   }
 
-  /** The scope, the buildings and the floors, each list in its own order. Writes nothing. */
+  /** The scope, the buildings, the floors and every other item, each list in its own order. Writes nothing. */
   read(): ProjectContents {
     const sql = this.storage.sql;
     return {
@@ -144,25 +152,32 @@ export class ProjectItems {
         .exec<FloorRow>(`SELECT id, building_id, version, name, name_source, name_ref FROM ${FLOORS_TABLE} ORDER BY position, id`)
         .toArray()
         .map(floorOf),
+      items: this.saved.read(),
     };
   }
 
   /**
    * Makes an operation's changes, in their order, and answers each item before and after. Synchronous: call it
    * inside the operation's `transactionSync`, which a refusal rolls back. It refuses, naming the field but for `item_limit`:
-   * - first, before any write: `item_exists` for a new identifier the project uses for anything or that comes twice;
-   *   `item_not_found` for an item, or a floor's building, that is not in the project; `invalid_input` for a second
-   *   change of one item; then `item_changed`, with every item whose version is no longer the one named;
+   * - first, before any write: `item_exists` for a new identifier the project uses for anything, or used for an item
+   *   since deleted, or that comes twice; `item_not_found` for an item, a floor's building or an item's floor that is
+   *   not in the project; `invalid_input` for a second change of one item; then `item_changed`, with every item whose
+   *   version is no longer the one named;
+   * - `invalid_input` for a changed value that breaks a rule together with those the item keeps;
    * - then the rules that span items, on the project as the whole operation leaves it, so that two items may
    *   exchange their names: `item_name_taken` and `item_limit`.
    */
   apply(changes: readonly ItemChange[], actor: Actor): LoggedChange[] {
     this.check(changes);
     const from = writtenBy(actor);
-    const made = changes.flatMap((change) => (change.action === "rename" ? [this.rename(change, from)] : this.add(change, from)));
-    changes.forEach((change, index) => {
-      this.checkNames(change, index);
+    const made = changes.flatMap((change, index) => {
+      if (isSavedItem(change)) return [this.saved.make(change, index, from)];
+      return change.action === "rename" ? [this.rename(change, from)] : this.add(change, from);
     });
+    changes.forEach((change, index) => {
+      if (!isSavedItem(change)) this.checkNames(change, index);
+    });
+    this.saved.checkLimits(changes.filter(isSavedItem));
     const { buildings, floors } = this.storage.sql
       .exec<{ buildings: number; floors: number }>(`SELECT (SELECT COUNT(*) FROM ${BUILDINGS_TABLE}) AS buildings, (SELECT COUNT(*) FROM ${FLOORS_TABLE}) AS floors`)
       .one();
@@ -172,24 +187,27 @@ export class ProjectItems {
   }
 
   private check(changes: readonly ItemChange[]): void {
-    const added = new Map<string, ItemKind>();
-    const renamed = new Set<string>();
+    const added = new Map<string, ItemChange["item"]>();
+    const named = new Set<string>();
     const stale: CurrentItem[] = [];
     let staleField: string | undefined;
-    const addNew = (kind: ItemKind, id: string, field: string) => {
+    const addNew = (kind: ItemChange["item"], id: string, field: string) => {
       if (added.has(id) || this.uses(id)) throw new OperationRefusal("item_exists", field);
       added.set(id, kind);
     };
     changes.forEach((change, index) => {
       const at = `changes.${index}`;
-      if (change.action === "rename") {
-        if (renamed.has(change.id)) throw new OperationRefusal("invalid_input", `${at}.id`);
-        renamed.add(change.id);
-        const now = this.item(change.item, change.id);
+      if (change.action !== "add") {
+        if (named.has(change.id)) throw new OperationRefusal("invalid_input", `${at}.id`);
+        named.add(change.id);
+        const now = isSavedItem(change) ? this.saved.item(change.item, change.id) : this.place(change.item, change.id);
         if (now === null) throw new OperationRefusal("item_not_found", `${at}.id`);
         if (now.version === change.version) return;
-        stale.push({ item: change.item, id: now.id, version: now.version, name: now.name });
+        stale.push(now);
         staleField ??= `${at}.version`;
+      } else if (isSavedItem(change)) {
+        if (added.get(change.floorId) !== "floor" && this.item("floor", change.floorId) === null) throw new OperationRefusal("item_not_found", `${at}.floorId`);
+        addNew(change.item, change.id, `${at}.id`);
       } else if (change.item === "building") {
         addNew("building", change.id, `${at}.id`);
         addNew("floor", change.floor.id, `${at}.floor.id`);
@@ -201,9 +219,16 @@ export class ProjectItems {
     if (stale.length > 0) throw new OperationRefusal("item_changed", staleField, undefined, stale);
   }
 
-  /** Whether the project has this identifier already, for an item of any kind, its scope or itself. */
+  /** A building or a floor as a change made from an old version is answered it. */
+  private place(item: ItemKind, id: string): CurrentItem | null {
+    const now = this.item(item, id);
+    return now && { item, id: now.id, version: now.version, name: now.name };
+  }
+
+  /** Whether the project has this identifier already, for an item of any kind, one since deleted, its scope or itself. */
   private uses(id: string): boolean {
     return (
+      this.saved.uses(id) ||
       this.storage.sql
         .exec(
           `SELECT id FROM ${BUILDINGS_TABLE} WHERE id = ?1 UNION ALL SELECT id FROM ${FLOORS_TABLE} WHERE id = ?1
@@ -222,7 +247,7 @@ export class ProjectItems {
     return "building_id" in row ? floorOf(row) : itemOf(row);
   }
 
-  private add(change: Extract<ItemChange, { action: "add" }>, from: Pick<EnteredText, "source" | "ref">): LoggedChange[] {
+  private add(change: Extract<PlaceChange, { action: "add" }>, from: Pick<EnteredText, "source" | "ref">): LoggedChange[] {
     const next = (table: string) => `(SELECT COALESCE(MAX(position), 0) + 1 FROM ${table})`;
     const addFloor = (id: string, buildingId: string, name: string): LoggedChange => {
       this.storage.sql.exec(
@@ -264,7 +289,7 @@ export class ProjectItems {
   }
 
   /** Refuses a name `change` gave that another building, or another floor of the same building, has. */
-  private checkNames(change: ItemChange, index: number): void {
+  private checkNames(change: PlaceChange, index: number): void {
     const taken = (id: string, name: string, siblings: ItemRow[]) => siblings.some((sibling) => sibling.id !== id && itemNameKey(sibling.name) === itemNameKey(name));
     // A new building's one floor has no siblings, but for one added to it in the same operation, which is checked itself.
     const siblings =
@@ -274,11 +299,14 @@ export class ProjectItems {
     if (taken(change.id, change.name, siblings)) throw new OperationRefusal("item_name_taken", `changes.${index}.name`);
   }
 
-  /** What an operation answers: each item it added or changed, as it is after it. */
+  /** What an operation answers: each item it added or changed, as it is after it, and each it deleted. */
   static changed(changes: readonly LoggedChange[]): ChangedItems {
+    const saved = changes.filter((change) => change.item !== "building" && change.item !== "floor");
     return {
       buildings: changes.flatMap((change) => (change.item === "building" ? [change.after] : [])),
       floors: changes.flatMap((change) => (change.item === "floor" ? [change.after] : [])),
+      items: saved.flatMap(({ after }) => (after === null ? [] : [after])),
+      deleted: saved.flatMap(({ item, before, after }) => (before === null || after !== null ? [] : [{ item, id: before.id }])),
     };
   }
 }

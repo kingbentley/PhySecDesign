@@ -164,8 +164,21 @@ Make a new one for each change, and send the same one again when no answer came.
 
 - A new item takes an identifier the caller makes: a lower-case UUID. A new building comes with its first floor.
 - A rename names the version it was based on, as `GET /api/v1/project?id=<the project>` answered it. If the item was changed since, the request is refused with `item_changed`, and `error.current` is a list of the items changed since, each as it is now.
-- A name has 1 to 80 characters. Two buildings of a project, or two floors of a building, cannot share a name; letter case does not count.
+- A building's or a floor's name has 1 to 80 characters. Two buildings of a project, or two floors of a building, cannot share a name; letter case does not count.
 - The reply holds each item added or changed, with its new version. Each name says where it came from: `agent` with the token's identifier, or `member` with the account's.
+
+**Walls and obstructions.** The same request also adds, changes and deletes them, alone or beside the changes above:
+
+    { "action": "add", "item": "obstruction", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "type": "wall", "name": "Lobby partition", "points": [{ "lat": 41.8898, "lng": -87.6366 }, { "lat": 41.8899, "lng": -87.6366 }], "height": 3, "blocksViews": true } }
+    { "action": "change", "item": "obstruction", "id": "<an obstruction>", "version": 1, "values": { "height": 2.4 } }
+    { "action": "delete", "item": "obstruction", "id": "<an obstruction>", "version": 2 }
+
+- `type` is `wall`, a line of 2 to 100 points, or `obstacle`, a closed outline of 3 to 100 points that does not repeat its first one and does not cross itself. It cannot be changed. Points next to each other are at least 1 cm apart.
+- `height` is 0.1 to 50 metres. The name has at most 100 characters, without line breaks or other control characters, and may be empty.
+- An addition carries every value, a change only the changed ones. Values are saved as they are sent, or the request is refused with the wrong field named.
+- A floor holds at most 100 of them. The identifier of a deleted one is never used again.
+- The project's `items` hold them, and so do the reply's; the reply's `deleted` names what was deleted.
 
 An agent's request does not name an account; a page's names the account it shows, in `accountId`.
 

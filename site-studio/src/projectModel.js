@@ -3,6 +3,8 @@ import { ZONE_DORI_LEVELS, ZONE_TYPES } from './securityZones.js';
 import { MEASUREMENT_UNITS, SURVEY_LIMITS, SURVEY_PHOTO_LIMIT_MESSAGE, surveyPhotoSize } from './survey.js';
 import { normalizeCapacity, normalizeDeviceCapacity } from './capacity.js';
 import { ESTIMATE_LINE_LIMIT, ESTIMATE_UNITS } from './materials.js';
+import { LATITUDE_LIMIT, LONGITUDE_LIMIT, OBSTRUCTION_HEIGHT, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from '../shared/itemLimits.ts';
+import { lineProblem, openRing, outlineProblem } from '../shared/outline.ts';
 
 export const DEVICE_TYPES = Object.freeze(['camera', 'reader', 'light', 'door', 'sensor', 'intercom', 'switch', 'cabinet']);
 export const MAX_PROJECT_REVISIONS = 20;
@@ -32,8 +34,8 @@ const list = (value, label, limit) => {
   return value;
 };
 const coordinate = (value, label) => ({
-  lat: number(value.lat, label + ' latitude', -85, 85),
-  lng: number(value.lng, label + ' longitude', -180, 180),
+  lat: number(value.lat, label + ' latitude', -LATITUDE_LIMIT, LATITUDE_LIMIT),
+  lng: number(value.lng, label + ' longitude', -LONGITUDE_LIMIT, LONGITUDE_LIMIT),
 });
 function uniqueId(value, label, seen) {
   const checked = id(value, label);
@@ -168,86 +170,40 @@ function normalizeRoute(raw, floorDevices, routeIds) {
     cableType: r.cableType, slackPercent: number(r.slackPercent, 'Cable slack', 0, 100, 10),
   };
 }
-function barrierLocalPoints(points) {
-  const first = points[0];
-  const metresLng = 111320 * Math.cos(first.lat * Math.PI / 180);
-  return points.map(p => {
-    const longitudeDelta = ((p.lng - first.lng + 540) % 360) - 180;
-    return { x: longitudeDelta * metresLng, y: (p.lat - first.lat) * 111320 };
-  });
-}
-function barrierSegmentsIntersect(a, b, c, d) {
-  const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  const side = (p, q, r) => {
-    const value = cross(p, q, r);
-    const tolerance = 1e-10 * Math.max(1, Math.hypot(q.x - p.x, q.y - p.y) * Math.hypot(r.x - p.x, r.y - p.y));
-    return Math.abs(value) <= tolerance ? 0 : Math.sign(value);
-  };
-  const onSegment = (p, q, r) => r.x >= Math.min(p.x, q.x) - 1e-7 && r.x <= Math.max(p.x, q.x) + 1e-7
-    && r.y >= Math.min(p.y, q.y) - 1e-7 && r.y <= Math.max(p.y, q.y) + 1e-7;
-  const abC = side(a, b, c), abD = side(a, b, d), cdA = side(c, d, a), cdB = side(c, d, b);
-  if (abC * abD < 0 && cdA * cdB < 0) return true;
-  return (abC === 0 && onSegment(a, b, c)) || (abD === 0 && onSegment(a, b, d))
-    || (cdA === 0 && onSegment(c, d, a)) || (cdB === 0 && onSegment(c, d, b));
-}
-function assertSimpleObstacle(points, message) {
-  for (let i = 0; i < points.length; i++) {
-    for (let j = i + 1; j < points.length; j++) {
-      // Adjacent edges share their defining vertex, including first/last edges.
-      if (j === i + 1 || (i === 0 && j === points.length - 1)) continue;
-      if (barrierSegmentsIntersect(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length])) {
-        throw new Error(message);
-      }
-    }
-  }
-}
-
 function canonicalPolygonPoints(input, label, crossingMessage) {
-  const points = [...input];
-  if (points.length < 3) throw new Error(label + ' needs at least three points.');
-  const local = barrierLocalPoints(points);
+  if (input.length < 3) throw new Error(label + ' needs at least three points.');
   // Store the unique vertices whether the input ring is open or explicitly closed.
-  if (Math.hypot(local.at(-1).x, local.at(-1).y) < 0.01) {
-    points.pop();
-    local.pop();
+  const points = openRing(input);
+  const problem = outlineProblem(points);
+  if (problem) {
+    throw new Error({
+      few: label + ' needs at least three distinct points.',
+      short: label + ' edges must be at least one centimetre long.',
+      crossing: crossingMessage,
+      area: label + ' must enclose a nonzero area.',
+    }[problem]);
   }
-  if (points.length < 3) throw new Error(label + ' needs at least three distinct points.');
-  for (let i = 0; i < local.length; i++) {
-    const a = local[i], next = local[(i + 1) % local.length];
-    if (Math.hypot(next.x - a.x, next.y - a.y) < 0.01) {
-      throw new Error(label + ' edges must be at least one centimetre long.');
-    }
-  }
-  assertSimpleObstacle(local, crossingMessage);
-  let twiceArea = 0;
-  for (let i = 0; i < local.length; i++) {
-    const a = local[i], next = local[(i + 1) % local.length];
-    twiceArea += a.x * next.y - next.x * a.y;
-  }
-  if (Math.abs(twiceArea) < 0.02) throw new Error(label + ' must enclose a nonzero area.');
   return points;
 }
 function normalizedBarrier(raw, seen) {
   const b = object(raw, 'Barrier');
   if (!['wall', 'obstacle'].includes(b.kind)) throw new Error('A barrier has an unsupported kind.');
-  let points = list(b.points, 'Barrier points', 100).map(p => coordinate(object(p, 'Barrier point'), 'Barrier point'));
+  let points = list(b.points, 'Barrier points', POINTS_MAX).map(p => coordinate(object(p, 'Barrier point'), 'Barrier point'));
   if (b.kind === 'obstacle') {
     points = canonicalPolygonPoints(points, 'An obstacle', 'Draw the obstruction outline without crossing its edges.');
   } else {
-    if (points.length < 2) throw new Error('A wall needs at least two points.');
-    const local = barrierLocalPoints(points);
-    for (let i = 0; i < local.length - 1; i++) {
-      if (Math.hypot(local[i + 1].x - local[i].x, local[i + 1].y - local[i].y) < 0.01) {
-        throw new Error('Barrier segments must be at least one centimetre long.');
-      }
-    }
+    const problem = lineProblem(points);
+    if (problem === 'few') throw new Error('A wall needs at least two points.');
+    if (problem) throw new Error('Barrier segments must be at least one centimetre long.');
   }
   if (b.enabled !== undefined && typeof b.enabled !== 'boolean') throw new Error('Barrier enabled must be true or false.');
   return {
     id: uniqueId(b.id, 'Barrier', seen), name: text(b.name, b.kind === 'wall' ? 'Wall' : 'Obstacle'),
-    kind: b.kind, points, height: number(b.height, 'Barrier height', 0.1, 50), enabled: b.enabled !== false,
+    kind: b.kind, points, height: number(b.height, 'Barrier height', OBSTRUCTION_HEIGHT.min, OBSTRUCTION_HEIGHT.max), enabled: b.enabled !== false,
   };
 }
+/** One wall or obstruction by the rules of a project file; throws, saying why, when it breaks one. */
+export const normalizeBarrier = raw => normalizedBarrier(raw, new Set());
 function normalizeCoverageArea(raw) {
   if (raw === undefined || raw === null) return null;
   const area = object(raw, 'Coverage area');
@@ -397,7 +353,7 @@ function normalizeDesign(data, allowLocalAssets) {
       id: floorId, buildingId: f.buildingId, name: text(f.name, 'Floor'),
       plan: normalizePlan(f.plan, allowLocalAssets), devices,
       routes: list(f.routes ?? [], 'Cable routes', 5000).map(r => normalizeRoute(r, floorDevices, routeIds)),
-      barriers: list(f.barriers ?? [], 'Barriers', 100).map(b => normalizedBarrier(b, barrierIds)),
+      barriers: list(f.barriers ?? [], 'Barriers', OBSTRUCTIONS_PER_FLOOR).map(b => normalizedBarrier(b, barrierIds)),
       zones,
       surveyNotes,
       coverageArea: normalizeCoverageArea(f.coverageArea),

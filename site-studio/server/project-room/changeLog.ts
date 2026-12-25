@@ -1,5 +1,6 @@
 import { viaText, type Actor } from "../../shared/actor";
 import type { ProjectFloor, ProjectItem } from "../../shared/projects";
+import type { SavedItemChanged } from "./savedItems";
 
 // The project's change log (story 2.1; AD-5, AD-7): one entry for each applied operation, written in the same
 // transaction as its changes. This is its one writer. Entries are only ever added, in the order of their number;
@@ -29,10 +30,11 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS ${CHANGE_LOG_TABLE}_at ON ${CHANGE_LOG_TABLE} (at)`,
 ];
 
-/** One item an operation added or changed: before it (null for an addition) and after it. */
+/** One item an operation added, changed or deleted: before it (null for an addition) and after it (null for a deletion). */
 export type LoggedChange =
   | { item: "building"; before: ProjectItem | null; after: ProjectItem }
-  | { item: "floor"; before: ProjectFloor | null; after: ProjectFloor };
+  | { item: "floor"; before: ProjectFloor | null; after: ProjectFloor }
+  | SavedItemChanged;
 
 export interface ChangeEntry {
   operationId: string;

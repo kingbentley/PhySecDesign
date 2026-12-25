@@ -52,6 +52,7 @@ export function projectReplyFor({ id, name }) {
     scope: { id: "00000000-0000-4000-8000-0000000000d1", name: "Initial design", state: "in_progress" },
     buildings: [{ id: buildingId, version: 1, name: entered("Building A") }],
     floors: [{ id: "00000000-0000-4000-8000-0000000000e1", buildingId, version: 1, name: entered("Ground floor") }],
+    items: [],
     serverTime: new Date().toISOString(),
   };
 }

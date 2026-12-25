@@ -15,6 +15,7 @@ test("the model holds the server's buildings and floors in order, each floor emp
       { id: id(5), buildingId: id(3), version: 1, name: name("Ground floor") },
       { id: id(6), buildingId: id(4), version: 3, name: name("Level 1") },
     ],
+    items: [],
   });
   assert.equal(model.id, id(1));
   assert.equal(model.name, "Head office");
@@ -30,7 +31,7 @@ test("the model holds the server's buildings and floors in order, each floor emp
 test("what a change answers goes into the model: a new name on the item, a new building and floor at the end, and everything on a floor kept", () => {
   const opened = sharedProjectModel({
     id: id(1), name: "Head office", buildings: [{ id: id(3), version: 1, name: name("Building A") }],
-    floors: [{ id: id(5), buildingId: id(3), version: 1, name: name("Ground floor") }],
+    floors: [{ id: id(5), buildingId: id(3), version: 1, name: name("Ground floor") }], items: [],
   });
   const model = { ...opened, floors: [{ ...opened.floors[0], devices: ["a camera"] }] };
   const plan = { url: null };

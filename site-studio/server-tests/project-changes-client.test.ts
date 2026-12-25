@@ -36,9 +36,9 @@ interface Body {
 function savedReply({ changes: [change] }: Body) {
   const item = { id: change.id, version: (change.version ?? 0) + 1, name: nameOf(change.name) };
   if (change.item === "building") {
-    return { status: 200, body: { buildings: [item], floors: change.floor ? [{ id: change.floor.id, version: 1, name: nameOf(change.floor.name), buildingId: change.id }] : [] } };
+    return { status: 200, body: { buildings: [item], floors: change.floor ? [{ id: change.floor.id, version: 1, name: nameOf(change.floor.name), buildingId: change.id }] : [], items: [], deleted: [] } };
   }
-  return { status: 200, body: { buildings: [], floors: [{ ...item, buildingId: change.buildingId ?? BUILDING }] } };
+  return { status: 200, body: { buildings: [], floors: [{ ...item, buildingId: change.buildingId ?? BUILDING }], items: [], deleted: [] } };
 }
 
 const [PROJECT, BUILDING, FLOOR] = [uuid(), uuid(), uuid()];
@@ -218,19 +218,19 @@ function standIn() {
       if (change.item === "floor") {
         const floor = { ...added, buildingId: change.buildingId! };
         items.floors.push(floor);
-        return { buildings: [], floors: [floor] };
+        return { buildings: [], floors: [floor], items: [], deleted: [] };
       }
       const floor = { id: change.floor!.id, version: 1, name: nameOf(change.floor!.name), buildingId: change.id };
       items.buildings.push(added);
       items.floors.push(floor);
-      return { buildings: [added], floors: [floor] };
+      return { buildings: [added], floors: [floor], items: [], deleted: [] };
     }
     const list = change.item === "building" ? items.buildings : items.floors;
     const item = list.find(({ id }) => id === change.id)!;
     if (item.version !== change.version) return null;
     item.version += 1;
     item.name = nameOf(change.name);
-    return change.item === "building" ? { buildings: [item], floors: [] } : { buildings: [], floors: [item] };
+    return change.item === "building" ? { buildings: [item], floors: [], items: [], deleted: [] } : { buildings: [], floors: [item], items: [], deleted: [] };
   };
   const names = () => ({ buildings: items.buildings.map(({ name }) => name.value), floors: items.floors.map(({ name }) => name.value) });
   const saver = createItemSaver({
@@ -554,7 +554,7 @@ describe("the most a project holds", () => {
   it("is what the workspace opens: the greatest number of each opens, one more does not", () => {
     const contents = (buildings: number, floors: number) => {
       const listed = Array.from({ length: buildings }, () => ({ id: uuid(), version: 1, name: nameOf("B") }));
-      return { id: PROJECT, name: "Full", buildings: listed, floors: Array.from({ length: floors }, () => ({ id: uuid(), version: 1, name: nameOf("F"), buildingId: listed[0]!.id })) };
+      return { id: PROJECT, name: "Full", items: [], buildings: listed, floors: Array.from({ length: floors }, () => ({ id: uuid(), version: 1, name: nameOf("F"), buildingId: listed[0]!.id })) };
     };
     expect(sharedProjectModel(contents(BUILDINGS_MAX, FLOORS_MAX)).floors).toHaveLength(FLOORS_MAX);
     expect(() => sharedProjectModel(contents(BUILDINGS_MAX + 1, 1))).toThrow();

@@ -1,0 +1,296 @@
+import { describe, expect, it } from "vitest";
+import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
+import { ROUTES } from "../shared/routes";
+import { savedItem, type SavedItem } from "../shared/savedItems";
+import { NO_ANSWER } from "../src/admin/postJson.js";
+import { createItemQueue } from "../src/projects/projectChanges.js";
+import { editedBarrier, sharedProjectModel } from "../src/projects/sharedProject.js";
+import { itemsIn } from "../src/sync/itemKinds.js";
+
+// The page's queue of edits to a shared project's items (story 2.2, story 1; src/sync/saveQueue.js), with the requests and
+// outcomes the page gives it (src/projects/projectChanges.js): what is sent, when, on which version, and what is not.
+
+const SERVER_TIME = "2026-12-24T12:00:00.000Z";
+const uuid = () => crypto.randomUUID();
+const [PROJECT, BUILDING, FLOOR, WALL, OTHER] = [uuid(), uuid(), uuid(), uuid(), uuid()];
+const nameOf = (value: string, source: "member" | "agent" = "member") => ({ value, source, ref: "account-1" });
+const POINTS = [{ lat: 41.8898, lng: -87.6366 }, { lat: 41.8899, lng: -87.6366 }];
+const wallOf = (id: string, version: number, name = "Wall 1"): SavedItem => ({ item: "obstruction", id, version, floorId: FLOOR, values: { type: "wall", name: nameOf(name), points: POINTS, height: 3, blocksViews: true } });
+
+interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
+interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
+interface Body { projectId: string; accountId: string; operationId: string; changes: [Change] }
+type Project = { floors: { id: string; barriers: Barrier[] }[] };
+
+const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
+
+/** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
+function pageWith(...items: SavedItem[]) {
+  const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items };
+  const sent: { body: Body; answer: (reply: unknown) => Promise<void> }[] = [];
+  const told: unknown[] = [];
+  const held = new Map(items.map((item) => [item.id, structuredClone(item)]));
+  const editing = { may: true };
+  const queue = createItemQueue({
+    contents,
+    accountId: "account-1",
+    mayEdit: () => editing.may,
+    onSignedOut: (reason: string) => void told.push(reason),
+    onRole: (role: unknown) => void told.push(role),
+    look: async () => ({ kind: "failed" }),
+    ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
+  } as never);
+  let project = sharedProjectModel(contents) as unknown as Project;
+  const show = async (update: (barriers: Barrier[]) => Barrier[]) => {
+    project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) };
+    void queue.take(project);
+    await settled();
+  };
+  queue.open();
+  void queue.take(project);
+  return {
+    queue,
+    sent,
+    told,
+    editing,
+    change: (n: number) => sent[n]!.body.changes[0],
+    /** An edit of a wall on the page, a new wall, and a wall removed. */
+    edit: (id: string, part: Partial<Barrier>) => show((barriers) => barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier))),
+    draw: (id: string) => show((barriers) => [...barriers, { id, name: "Wall 9", kind: "wall", points: POINTS, height: 3, enabled: true }]),
+    remove: (id: string) => show((barriers) => barriers.filter((barrier) => barrier.id !== id)),
+    barrier: (id: string) => project.floors[0]!.barriers.find((barrier) => barrier.id === id),
+    /** Answers the `n`th request as the server does when it saves it. */
+    async save(n: number) {
+      const change = sent[n]!.body.changes[0];
+      const body = { buildings: [], floors: [], items: [] as SavedItem[], deleted: [] as unknown[] };
+      if (change.action === "delete") {
+        held.delete(change.id);
+        body.deleted.push({ item: change.item, id: change.id });
+      } else {
+        const { name, ...values } = change.values!;
+        const before = held.get(change.id) ?? { item: "obstruction", id: change.id, version: 0, floorId: change.floorId!, values: {} };
+        const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as SavedItem;
+        held.set(change.id, now);
+        body.items.push(now);
+      }
+      await sent[n]!.answer({ status: 200, body });
+    },
+    refuse: (n: number, code: RefusalCode, more = {}) => sent[n]!.answer(refused(code, more)),
+  };
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("what is sent (E01-REQ-01, 07, 09)", () => {
+  it("opening sends nothing, and a stored wall is shown and kept exactly as saved, whatever the page's own rules make of its texts", async () => {
+    const odd = wallOf(OTHER, 4, "  Lobby\u200b  partition ");
+    const page = pageWith(wallOf(WALL, 1), odd);
+    await settled();
+    expect(page.sent).toEqual([]);
+    expect(page.barrier(OTHER)).toEqual({ id: OTHER, name: "  Lobby\u200b  partition ", kind: "wall", points: POINTS, height: 3, enabled: true });
+    // The page's edit of its height, by the page's rules, leaves the name out of the request.
+    const now = page.barrier(OTHER)!;
+    await page.edit(OTHER, editedBarrier(now, { ...now, height: 2 }) as Partial<Barrier>);
+    expect(page.change(0)).toEqual({ action: "change", item: "obstruction", id: OTHER, version: 4, values: { height: 2 } });
+    expect(savedItem.safeParse(odd).success).toBe(true);
+  });
+
+  it("a new wall goes with all its values, a change with the changed ones on the version held, a deletion with the version, each as the route takes it", async () => {
+    const page = pageWith(wallOf(WALL, 3));
+    const id = uuid();
+    await page.draw(id);
+    await page.save(0);
+    await page.edit(id, { points: [...POINTS, { lat: 41.89, lng: -87.6366 }] });
+    await page.save(1);
+    await page.edit(WALL, { enabled: false, name: "Lobby" });
+    await page.save(2);
+    await page.remove(WALL);
+    await page.save(3);
+    expect(page.sent.map(({ body }) => body.changes)).toEqual([
+      [{ action: "add", item: "obstruction", id, floorId: FLOOR, values: { type: "wall", name: "Wall 9", points: POINTS, height: 3, blocksViews: true } }],
+      [{ action: "change", item: "obstruction", id, version: 1, values: { points: [...POINTS, { lat: 41.89, lng: -87.6366 }] } }],
+      [{ action: "change", item: "obstruction", id: WALL, version: 3, values: { name: "Lobby", blocksViews: false } }],
+      [{ action: "delete", item: "obstruction", id: WALL, version: 4 }],
+    ]);
+    for (const { body } of page.sent) {
+      expect(ROUTES.projectChange.input.safeParse(body).success).toBe(true);
+      expect(body).toMatchObject({ projectId: PROJECT, accountId: "account-1" });
+    }
+    expect(new Set(page.sent.map(({ body }) => body.operationId)).size).toBe(4);
+  });
+
+  it("one is on its way at a time, in the order they were edited; what was put back before its turn, or drawn and removed, is not sent", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    const [first, drawn] = [uuid(), uuid()];
+    await page.draw(first);
+    await page.edit(OTHER, { height: 4 });
+    await page.edit(WALL, { height: 5 });
+    await page.draw(drawn);
+    await page.edit(OTHER, { height: 3 });
+    await page.remove(drawn);
+    await page.edit(OTHER, { enabled: false });
+    expect(page.sent).toHaveLength(1);
+    await page.save(0);
+    await page.save(1);
+    await page.save(2);
+    expect(page.sent.map(({ body: { changes: [{ id, values }] } }) => [id, values?.height, values?.blocksViews])).toEqual([[first, 3, true], [OTHER, undefined, false], [WALL, 5, undefined]]);
+  });
+});
+
+describe("edited again while it is saved (E01-REQ-08)", () => {
+  it("the later value goes after the answer, on the version it gave, and stays", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.edit(WALL, { height: 5 });
+    expect(page.sent).toHaveLength(1);
+    await page.save(0);
+    expect(page.change(1)).toEqual({ action: "change", item: "obstruction", id: WALL, version: 2, values: { height: 5 } });
+    await page.save(1);
+    expect([page.sent.length, page.barrier(WALL)!.height]).toEqual([2, 5]);
+  });
+
+  it("put back to what it was while the change is on its way: the first value is sent again", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.edit(WALL, { height: 3 });
+    await page.save(0);
+    expect(page.change(1)).toMatchObject({ version: 2, values: { height: 3 } });
+  });
+
+  it("a new wall removed while it is saved is deleted once it is there, and not at all when it was refused", async () => {
+    const [kept, dropped] = [pageWith(), pageWith()];
+    const id = uuid();
+    for (const page of [kept, dropped]) {
+      await page.draw(id);
+      await page.remove(id);
+      expect(page.sent).toHaveLength(1);
+    }
+    await kept.save(0);
+    expect(kept.change(1)).toEqual({ action: "delete", item: "obstruction", id, version: 1 });
+    await dropped.refuse(0, "item_limit");
+    expect(dropped.sent).toHaveLength(1);
+  });
+});
+
+describe("someone else's change (E01-REQ-57, INV-3)", () => {
+  it("refused as changed: nothing more of that wall is sent, not a later edit, one made before the answer or its deletion, whatever version the refusal names; other walls go on", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.edit(WALL, { height: 5 });
+    await page.refuse(0, "item_changed", { field: "changes.0.version", current: [{ ...wallOf(WALL, 2), values: { ...wallOf(WALL, 2).values, height: 9 } }] });
+    expect(page.sent).toHaveLength(1);
+    await page.edit(WALL, { height: 6 });
+    expect([page.sent.length, page.barrier(WALL)!.height]).toEqual([1, 6]);
+    await page.edit(OTHER, { height: 7 });
+    expect(page.change(1)).toMatchObject({ id: OTHER, version: 1 });
+    await page.save(1);
+    void page.queue.resume();
+    await page.remove(WALL);
+    expect(page.sent).toHaveLength(2);
+  });
+
+  it("deleted by someone else: a change is not sent again, and is not made an addition", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "item_not_found", { field: "changes.0.id" });
+    await page.edit(WALL, { height: 5 });
+    expect(page.sent).toHaveLength(1);
+  });
+
+  it("no answer, or a reply that is not about the wall: nothing more of it is sent, and other walls go on", async () => {
+    for (const reply of [NO_ANSWER, refused("may_have_been_saved"), refused("updating"), { status: 200, body: { buildings: [], floors: [], items: [], deleted: [] } }]) {
+      const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.sent[0]!.answer(reply);
+      await page.edit(WALL, { height: 5 });
+      expect(page.sent).toHaveLength(1);
+      await page.edit(OTHER, { height: 5 });
+      expect(page.change(1)).toMatchObject({ id: OTHER });
+    }
+  });
+});
+
+describe("refused for another reason (E01-REQ-26 in the queue)", () => {
+  it("a good value set while a bad one is on its way goes out by itself on the same version, and is saved", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { name: "x".repeat(101) });
+    await page.edit(WALL, { name: "Lobby" });
+    await page.refuse(0, "invalid_input", { field: "changes.0.values.name" });
+    expect(page.change(1)).toEqual({ action: "change", item: "obstruction", id: WALL, version: 1, values: { name: "Lobby" } });
+    await page.save(1);
+    await page.edit(WALL, { height: 4 });
+    expect(page.change(2)).toMatchObject({ version: 2, values: { height: 4 } });
+  });
+
+  it("the refused value is not sent again by itself, nor when it is set again; another one is, and so is a refused new wall", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { name: "bad" });
+    await page.refuse(0, "invalid_input");
+    void page.queue.resume();
+    await settled();
+    await page.edit(WALL, { name: "Wall 1" });
+    await page.edit(WALL, { name: "bad" });
+    expect(page.sent).toHaveLength(1);
+    await page.edit(WALL, { name: "good" });
+    expect(page.change(1)).toMatchObject({ version: 1, values: { name: "good" } });
+    await page.save(1);
+    const id = uuid();
+    await page.draw(id);
+    await page.refuse(2, "item_limit");
+    await page.edit(id, { height: 4 });
+    expect(page.change(3)).toMatchObject({ action: "add", id, values: { height: 4 } });
+  });
+});
+
+describe("refused before the store looked", () => {
+  it("the session ended, or the role changed: the page is told, the rest waits, and all of it goes in order once it may", async () => {
+    for (const [code, heard] of [["not_signed_in", REFUSALS.not_signed_in.message], ["access_changed", null]] as const) {
+      const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.edit(OTHER, { height: 5 });
+      await page.refuse(0, code);
+      expect([page.sent.length, page.told], code).toEqual([1, [heard]]);
+      page.editing.may = false;
+      void page.queue.resume();
+      await settled();
+      expect(page.sent, "not while the person may not edit").toHaveLength(1);
+      page.editing.may = true;
+      void page.queue.resume();
+      await settled();
+      await page.save(1);
+      expect([page.change(1), page.change(2)]).toMatchObject([{ id: WALL, version: 1, values: { height: 4 } }, { id: OTHER, values: { height: 5 } }]);
+      expect(page.sent[1]!.body.operationId).not.toBe(page.sent[0]!.body.operationId);
+    }
+  });
+
+  it("a page that was left sends nothing more and is told nothing", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.edit(OTHER, { height: 5 });
+    page.queue.close();
+    await page.refuse(0, "not_signed_in");
+    expect([page.sent.length, page.told]).toEqual([1, []]);
+    const saving = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await saving.edit(WALL, { height: 4 });
+    await saving.edit(OTHER, { height: 5 });
+    saving.queue.close();
+    await saving.save(0);
+    expect(saving.sent).toHaveLength(1);
+  });
+});
+
+describe("an edit by the page's rules (editedBarrier)", () => {
+  const theirs = { id: WALL, name: "  Lobby ", kind: "obstacle", points: [...POINTS, { lat: 41.8899, lng: -87.6365 }], height: 3, enabled: true };
+
+  it("touches only what was edited, and refuses a wrong outline", () => {
+    expect(editedBarrier(theirs, { ...theirs, height: 5 })).toEqual({ ...theirs, height: 5 });
+    expect(editedBarrier(theirs, { ...theirs, name: " Lift " }).name).toBe("Lift");
+    const closed = [...theirs.points.map((point) => ({ ...point, lat: point.lat + 0.0001 })), { lat: 41.8899, lng: -87.6366 }];
+    expect(editedBarrier(theirs, { ...theirs, points: closed })).toEqual({ ...theirs, points: closed.slice(0, 3) });
+    expect(() => editedBarrier(theirs, { ...theirs, points: POINTS })).toThrow("needs at least three");
+    expect(editedBarrier(undefined, theirs).name).toBe("Lobby");
+  });
+
+  it("every item on a floor is found, and a floor without any is no problem", () => {
+    expect(itemsIn({ floors: [{ id: FLOOR, barriers: [theirs] }, { id: uuid() }] })).toEqual([{ item: "obstruction", id: WALL, floorId: FLOOR, object: theirs }]);
+  });
+});

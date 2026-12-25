@@ -1,7 +1,9 @@
 // A shared project in the workspace (story 2.1): the workspace's own model of the project, built from
 // what the server answers when the project is opened, and the words the page shows for what is not
 // available or not saved yet. Nothing here reads or writes the browser's stored project data.
-import { createBlankPlan, normalizeProject } from '../projectModel.js';
+import { sameDesignValue } from '../projectHistory.js';
+import { createBlankPlan, normalizeBarrier, normalizeProject } from '../projectModel.js';
+import { withItems } from '../sync/itemKinds.js';
 import { PROJECTS_MESSAGES } from './projectsClient.js';
 
 export const SHARED_PROJECT_MESSAGES = {
@@ -17,11 +19,12 @@ export const SHARED_PROJECT_MESSAGES = {
 
 /**
  * The workspace's model of `contents` (the project read's reply): the server's name, buildings and floors
- * under the server's identifiers, each floor with no drawing and nothing on it, since only buildings and
- * floors are held by the server so far. The first floor is the one shown.
+ * under the server's identifiers, each floor with no drawing, and on it the items the server holds (story 2.2),
+ * exactly as saved: `normalizeProject` cuts and rewrites texts, so they are put in after it. The first floor is the
+ * one shown.
  */
 export function sharedProjectModel(contents) {
-  return normalizeProject({
+  const model = normalizeProject({
     format: 'physec-studio',
     version: 2,
     id: contents.id,
@@ -31,6 +34,18 @@ export function sharedProjectModel(contents) {
     floors: contents.floors.map(({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan: createBlankPlan(), devices: [], routes: [] })),
     costs: {},
   });
+  return withItems(model, contents.items);
+}
+
+/**
+ * A wall or an obstruction edited on the page: `after` made to fit the page's rules, as `normalizeBarrier` has them and
+ * throws, but for what is as it was `before` (undefined for a new one), which is left alone. So an edit of its height
+ * does not rewrite the name another person or an agent gave it.
+ */
+export function editedBarrier(before, after) {
+  const clean = normalizeBarrier(after);
+  if (!before) return clean;
+  return Object.fromEntries(Object.entries(clean).map(([key, value]) => [key, sameDesignValue(after[key], before[key]) ? before[key] : value]));
 }
 
 /**

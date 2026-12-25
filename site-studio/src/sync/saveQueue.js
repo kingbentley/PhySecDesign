@@ -1,0 +1,147 @@
+// The page's queue of edits to a shared project's items (story 2.2; AD-5). It is given the project each time the page's
+// state changes, compares each item with what the store holds, and sends what differs. So every edit is sent, whichever
+// control made it, and a control needs no code of its own for that. Buildings and floors are saved by their form
+// (projects/projectChanges.js) and are not seen here.
+//
+// - One operation is on its way at a time, in the order the items were edited, each with one item: an addition with all
+//   its values, a change with the changed values alone, or a deletion.
+// - An item edited while its save is on its way is sent again once that is saved, on the version the save made.
+// - The version sent is only ever one this page's own saves made, or the one it opened with, never the current one a
+//   refusal names: an edit sent on that would write over what someone else did.
+// - Refused because someone else changed or deleted the item, or not answered: nothing more of that item is sent. The
+//   page keeps the person's value.
+// - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
+//   longer the refused ones, also when they were changed before the refusal came.
+// - Refused before the store looked (a session that ended, a role that changed): the queue stops until `resume` or the
+//   next edit, and keeps what it holds.
+//
+// It keeps nothing in the browser and shows nothing.
+import { ITEM_KINDS, itemsIn } from './itemKinds.js';
+
+/** Whether two values are the same as JSON carries them. */
+function sameValue(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+/** What the store holds of an item it answered, its values read as the page's own are, so that the two compare. */
+const heldOf = saved => ({ version: saved.version, values: ITEM_KINDS[saved.item].values(ITEM_KINDS[saved.item].shown(saved)) });
+
+/** The change that takes an item from what the store holds to what the page shows, or null when there is none to make. */
+function changeOf({ item, id, floorId, wanted, held }) {
+  if (held === null) return wanted && { action: 'add', item, id, floorId, values: wanted };
+  if (wanted === null) return { action: 'delete', item, id, version: held.version };
+  const changed = Object.entries(wanted).filter(([key, value]) => !sameValue(value, held.values[key]));
+  return changed.length ? { action: 'change', item, id, version: held.version, values: Object.fromEntries(changed) } : null;
+}
+
+/**
+ * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
+ * `send(request, change)` to its outcome, as `changeOutcome` of projects/projectChanges.js has it. Nothing is sent
+ * before `open()`, after `close()` or while `mayEdit()` is false. `onStopped(outcome)` hears of a refusal that stopped it.
+ */
+export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped }) {
+  /**
+   * Each item by its identifier: `object` as the page last had it (null once it is gone, undefined before it was seen),
+   * `wanted`, its values there (null for a deletion), `held`, what the store holds as this page knows it (null for
+   * nothing), `refused`, `{ values }` the store refused, and `stuck`, why nothing more of it is sent: 'changed' or
+   * 'deleted' by someone else, or 'unanswered', with the `request` that got no answer.
+   */
+  const entries = new Map(items.map(saved => [saved.id, { item: saved.item, id: saved.id, floorId: saved.floorId, object: undefined, wanted: null, held: heldOf(saved), stuck: null }]));
+  /** The items edited since they were last sent, the first edited first. */
+  let waiting = new Set();
+  let [isOpen, stopped, running] = [false, false, false];
+
+  const maySend = () => isOpen && !stopped && mayEdit();
+
+  /** The next item to send and its change. Items with nothing to send leave the queue; those that are stuck stay. */
+  function next() {
+    for (const id of waiting) {
+      const entry = entries.get(id);
+      if (entry.stuck) continue;
+      const change = entry.refused && sameValue(entry.refused.values, entry.wanted) ? null : changeOf(entry);
+      if (change) return { entry, change };
+      waiting.delete(id);
+    }
+    return null;
+  }
+
+  function settle(entry, change, sent, request, outcome) {
+    const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(({ id }) => id === change.id));
+    if (saved) {
+      entry.held = change.action === 'delete' ? null : heldOf(saved);
+      entry.refused = undefined;
+    } else if (outcome.kind !== 'refused') {
+      Object.assign(entry, { stuck: 'unanswered', request });
+    } else if (outcome.code === 'item_changed') {
+      entry.stuck = 'changed';
+    } else if (outcome.code === 'item_not_found' && change.action === 'delete') {
+      entry.held = null;
+    } else if (outcome.code === 'item_not_found' && change.action === 'change') {
+      entry.stuck = 'deleted';
+    } else if (outcome.settled || outcome.expired) {
+      entry.refused = { values: sent };
+    } else {
+      stopped = true;
+      waiting = new Set([entry.id, ...waiting]);
+      if (isOpen) onStopped?.(outcome);
+    }
+  }
+
+  async function run() {
+    if (running) return;
+    running = true;
+    try {
+      for (let found; maySend() && (found = next());) {
+        const { entry, change } = found;
+        const request = await requestFor(change);
+        if (!maySend()) break;
+        // Edits made while the request was being prepared are not in it, so the item goes on waiting for those.
+        const sent = change.action === 'delete' ? null : change.action === 'add' ? change.values : { ...entry.held.values, ...change.values };
+        if (sameValue(sent, entry.wanted)) waiting.delete(entry.id);
+        settle(entry, change, sent, request, await send(request, change));
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    /** Takes the project as the page has it now, and sends what was edited. */
+    take(project) {
+      const here = new Set();
+      const want = (entry, object, values) => {
+        // As it was opened: nothing was edited.
+        const opened = entry.object === undefined && entry.held !== null;
+        Object.assign(entry, { object, wanted: values });
+        if (opened) return;
+        waiting.add(entry.id);
+        stopped = false;
+      };
+      for (const { item, id, floorId, object } of itemsIn(project)) {
+        here.add(id);
+        if (!entries.has(id)) entries.set(id, { item, id, floorId, object: undefined, wanted: null, held: null, stuck: null });
+        const entry = entries.get(id);
+        if (entry.object !== object) want(entry, object, ITEM_KINDS[item].values(object));
+      }
+      // Only what the page has shown can have been deleted on it.
+      for (const entry of entries.values()) if (entry.object && !here.has(entry.id)) want(entry, null, null);
+      return run();
+    },
+    /** Goes on after a refusal that stopped it. */
+    resume() {
+      stopped = false;
+      return run();
+    },
+    open() {
+      isOpen = true;
+      return run();
+    },
+    /** Sends nothing more, and tells the page nothing more. */
+    close() {
+      isOpen = false;
+    },
+  };
+}

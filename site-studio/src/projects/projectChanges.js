@@ -9,11 +9,14 @@
 // - A form that was closed never writes again: what it sent without an answer is looked for in the project, and taken
 //   into the page when it is there, before the next save from that form. So is a request too old to be sent again.
 //
+// Every other item is saved by a queue (story 2.2; ../sync/saveQueue.js), which is given its requests and outcomes here.
+//
 // No message repeats what was typed. The names' rules are the server's own (shared/projectItems.ts).
 import { changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey } from '../../shared/projectItems.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, postJson } from '../admin/postJson.js';
 import { randomUuid } from '../projectModel.js';
+import { createSaveQueue } from '../sync/saveQueue.js';
 import { readProject } from './projectsClient.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
@@ -67,7 +70,7 @@ export const SHARED_NAME_RULES = {
 };
 
 /**
- * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', reason }`, with `signedOut: true` for a
+ * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', code, reason }`, with `signedOut: true` for a
  * session that ended, `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an earlier sending of the same request
  * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
  * a 5xx, or a reply that is not the declared one.
@@ -86,13 +89,13 @@ export function changeOutcome(reply, item) {
   if (reply.status >= 500) return { kind: 'unanswered', reason: known };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
-  if (code === 'item_changed') return { kind: 'refused', settled, reason: CHANGE_MESSAGES.changed };
+  if (code === 'item_changed') return { kind: 'refused', code, settled, reason: CHANGE_MESSAGES.changed };
   // The gate's answer to a Viewer, and to a person who is no member any more.
-  if (code === 'access_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.access, notEditor: true };
-  if (code === 'project_not_found') return { kind: 'refused', reason: CHANGE_MESSAGES.access };
-  if (code === 'account_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.otherAccount };
-  if (code === 'item_name_taken') return { kind: 'refused', settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
-  return { kind: 'refused', settled, expired, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  if (code === 'access_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access, notEditor: true };
+  if (code === 'project_not_found') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access };
+  if (code === 'account_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.otherAccount };
+  if (code === 'item_name_taken') return { kind: 'refused', code, settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
+  return { kind: 'refused', code, settled, expired, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -278,5 +281,29 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   };
 }
 
-/** What the workspace is given to save a shared project's buildings and floors (App.jsx's `saving`). */
-export const ITEM_SAVING = { createSaver: createItemSaver, nameRules: SHARED_NAME_RULES };
+/**
+ * The queue that saves the project's other items (../sync/saveQueue.js), for the project `contents` and the account the
+ * page shows. `onSignedOut` and `onRole` are told what `createItemSaver`'s are when a refusal stops the queue.
+ */
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, mayEdit, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+  async function serverTime() {
+    if (clock.now() === null) {
+      const read = await look();
+      if (read.kind === 'found') clock.set(read.project.serverTime);
+    }
+    return clock.now() ?? clock.guess();
+  }
+  return createSaveQueue({
+    items: contents.items,
+    mayEdit,
+    requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
+    send: async (request, { item }) => changeOutcome(await ask(request), item),
+    onStopped({ signedOut, notEditor, reason }) {
+      if (signedOut) onSignedOut?.(reason);
+      if (notEditor) onRole?.(null);
+    },
+  });
+}
+
+/** What the workspace is given to save a shared project (App.jsx's `saving`). */
+export const ITEM_SAVING = { createSaver: createItemSaver, createQueue: createItemQueue, nameRules: SHARED_NAME_RULES };

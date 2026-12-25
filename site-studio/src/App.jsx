@@ -7,9 +7,10 @@ import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
-import { createBlankPlan, makeId, normalizeProject, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
+import { createBlankPlan, makeId, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
-import { SHARED_PROJECT_MESSAGES, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
+import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
+import { SHARED_PROJECT_MESSAGES, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
@@ -79,10 +80,11 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 //
 // `shared` is the project the server answered for this address (story 2.1), or null where there is no
 // server. A shared project shows the server's name, scope, buildings and floors, saves an added or renamed
-// building or floor on the server, outside undo and redo (story 2.1, story 3), keeps everything else in
+// building or floor on the server, outside undo and redo (story 2.1, story 3), sends each wall and obstruction as it is
+// drawn, changed or deleted (story 2.2), keeps everything else in
 // this page's memory alone, and never reads or writes the browser's stored project. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
-// and opening a project file. `saving` comes with it: how its buildings and floors are saved and their names'
+// and opening a project file. `saving` comes with it: how its items are saved and its buildings' and floors' names'
 // rules (projects/projectChanges.js), passed in so that a page with no server does not load them. Without `shared` the project is the browser's own, with every control.
 //
 // `mayEdit` is the one place that says whether the person may edit: always, but for a Viewer of a shared project
@@ -263,6 +265,18 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     onRole:role=>working.current.onRole?.(role),
     mayEdit:()=>working.current.mayEdit,
   }));
+  // Everything else the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
+  // each time it changes. A project read again, after the person signed in again say, or the Editor's role given back
+  // lets it go on after a refusal; the reading itself goes nowhere.
+  const [queue]=useState(()=>shared&&saving.createQueue({
+    contents:shared,accountId:account?.accountId,
+    onSignedOut:reason=>working.current.onSessionLost?.(reason),
+    onRole:role=>working.current.onRole?.(role),
+    mayEdit:()=>working.current.mayEdit,
+  }));
+  useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
+  useEffect(()=>{queue?.take(project)},[queue,project]);
+  useEffect(()=>{if(mayEdit)queue?.resume()},[queue,shared,mayEdit]);
   async function saveAdded(added,name,hint){
     const begun=working.current;
     const id=await added;
@@ -336,21 +350,27 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     setBarrierDraft(existing?{...existing,points:existing.points.map(p=>({...p}))}:{name:(kind==='wall'?'Wall ':'Obstruction ')+(barriers.filter(b=>b.kind===kind).length+1),kind,points:[],height:kind==='wall'?3:2,enabled:true});
     setTool(kind);setCompactPanel('inspector');setSelected({kind:'barrier'});setShowCoverage(true);
   }
-  function normalizeBarriers(next){
+  function normalizeBarriers(next,id){
+    // In a shared project only the one edited, and of it only what was edited: the others may be someone else's.
+    if(shared){
+      if(next.length>OBSTRUCTIONS_PER_FLOOR)throw new Error('A floor holds at most '+OBSTRUCTIONS_PER_FLOOR+' walls and obstructions.');
+      return next.map(b=>b.id===id?editedBarrier(barriers.find(old=>old.id===id),b):b);
+    }
     return normalizeProject({...project,floors:project.floors.map(f=>f.id===floor.id?{...f,barriers:next}:f)},{allowLocalAssets:true}).floors.find(f=>f.id===floor.id).barriers;
   }
   function saveBarrier(){
     if(!barrierDraft)return;
-    const barrier={...barrierDraft,id:barrierDraft.id||makeId('barrier')};
+    const barrier={...barrierDraft,id:barrierDraft.id||(shared?randomUuid():makeId('barrier'))};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
-    try{next=normalizeBarriers(next)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
+    try{next=normalizeBarriers(next,barrier.id)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
     updateFloor(floor.id,f=>({...f,barriers:next}));setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
   }
   function changeBarrier(id,partial){
     let next=barriers.map(b=>b.id===id?{...b,...partial}:b);
-    try{next=normalizeBarriers(next)}catch(error){toast(error.message||'This outline is invalid.');updateFloor(floor.id,f=>({...f,barriers:[...(f.barriers||[])]}));return}
+    try{next=normalizeBarriers(next,id)}catch(error){toast(error.message||'This outline is invalid.');updateFloor(floor.id,f=>({...f,barriers:[...(f.barriers||[])]}));return}
     // Normalize geometry immediately, while keeping spaces the user is still typing.
-    if(Object.hasOwn(partial,'name'))next=next.map(b=>b.id===id?{...b,name:partial.name}:b);
+    // The server refuses a control character, which a pasted name may hold.
+    if(Object.hasOwn(partial,'name'))next=next.map(b=>b.id===id?{...b,name:shared?partial.name.replace(/\p{Cc}/gu,' '):partial.name}:b);
     updateFloor(floor.id,f=>({...f,barriers:next}));setChanged(true);
   }
   function cancelBarrier(){setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'plan'})}
@@ -836,7 +856,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
             <div className="basemap-style" role="group" aria-label="Map view"><button aria-pressed={mapStyle==='street'} onClick={()=>{setMapStyle('street');setMapError('')}}>Street</button><button aria-pressed={mapStyle==='satellite'} onClick={()=>{setMapStyle('satellite');setMapError('')}}>Satellite</button></div>
           </div>
         </div>
-        {!hasPlan&&devices.length===0&&tool==='select'&&!routeDraft&&!barrierDraft&&!activeZone&&!currentSurvey&&coverageMode!=='combined'&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>Import a drawing for this floor, or place equipment directly on the map.</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>No drawing or devices on this floor yet.</p>}</div>}
+        {/* Over the middle of the map, so in a shared project not over the walls that another member finds there. */}
+        {!hasPlan&&devices.length===0&&!(shared&&barriers.length)&&tool==='select'&&!routeDraft&&!barrierDraft&&!activeZone&&!currentSurvey&&coverageMode!=='combined'&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>Import a drawing for this floor, or place equipment directly on the map.</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>No drawing or devices on this floor yet.</p>}</div>}
         <div className="north"><NavigationArrow size={22} weight="fill"/><span>N</span></div>
         {!alignment&&toolText&&<div className="map-hint"><Crosshair size={16}/><span>{toolText}</span></div>}
         {mapError&&<div className="map-error"><WarningCircle size={18}/><span>{mapError}</span>{(provider==='google'||mapStyle==='satellite')&&<button onClick={()=>selectProvider('osm')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}

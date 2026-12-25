@@ -1,0 +1,126 @@
+import type { EnteredText } from "../../shared/enteredText";
+import type { SavedItemChange } from "../../shared/projectItems";
+import { floorLimitMessage } from "../../shared/refusal";
+import { SAVED_KINDS, type SavedItem, type SavedKindName } from "../../shared/savedItems";
+import { OperationRefusal } from "../objects/ObjectBase";
+
+// Every item of a project but its buildings and floors (story 2.2; AD-5): one table for all kinds, so that versions,
+// deletion and the log have one path, and a kind or a value added later needs no new column. The database checks no
+// value: the shared rules (shared/savedItems.ts) do, before it is written. The tables are made when absent, under
+// data format 1, so a store filled before story 2.2 opens as it is.
+//
+// - `items`: each item with its kind, its floor (null for one of the whole project), its version, its place among
+//   those of its kind on its floor, and its values as JSON, each text in it with where it came from (AD-22). The key
+//   holds the kind too, for the kinds that will be named by their floor's identifier.
+// - `deleted_items`: the identifiers of deleted items, which are never used again. Their last values are in the
+//   change log.
+//
+// Restoring a revision (story 4.2) returns walls and obstructions to the revision's values; each later kind says here what
+// it does (standing rule 9).
+//
+// Everything here is one step of an operation (ProjectItems.apply), inside its transaction.
+
+export const ITEMS_TABLE = "items";
+export const DELETED_ITEMS_TABLE = "deleted_items";
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS ${ITEMS_TABLE} (
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     floor_id TEXT REFERENCES floors (id),
+     version INTEGER NOT NULL,
+     position INTEGER NOT NULL,
+     content TEXT NOT NULL,
+     PRIMARY KEY (id, kind)
+   )`,
+  `CREATE INDEX IF NOT EXISTS ${ITEMS_TABLE}_place ON ${ITEMS_TABLE} (floor_id, kind, position)`,
+  `CREATE TABLE IF NOT EXISTS ${DELETED_ITEMS_TABLE} (
+     id TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     PRIMARY KEY (id, kind)
+   )`,
+];
+
+type Row = { id: string; kind: SavedKindName; floor_id: string; version: number; content: string };
+type Source = Pick<EnteredText, "source" | "ref">;
+type Values = Record<string, unknown>;
+
+/** An item an operation added, changed or deleted: before it (null for an addition) and after it (null for a deletion). */
+export type SavedItemChanged = { item: SavedKindName; before: SavedItem | null; after: SavedItem | null };
+
+// The values were checked by the shared rules before they were written.
+const itemOf = ({ id, kind, floor_id, version, content }: Row) => ({ item: kind, id, version, floorId: floor_id, values: JSON.parse(content) as unknown }) as SavedItem;
+
+const isText = (item: SavedKindName, key: string) => (SAVED_KINDS[item].texts as readonly string[]).includes(key);
+/** `values` as sent, each text with where it comes from. */
+const written = (item: SavedKindName, values: Values, from: Source): Values =>
+  Object.fromEntries(Object.entries(values).map(([key, value]) => [key, isText(item, key) ? { value, ...from } : value]));
+/** The values of an item as a change sends them, each text alone. */
+const plain = ({ item, values }: SavedItem): Values =>
+  Object.fromEntries(Object.entries(values).map(([key, value]) => [key, isText(item, key) ? (value as EnteredText).value : value]));
+
+export class SavedItems {
+  constructor(private readonly storage: DurableObjectStorage) {
+    for (const statement of SCHEMA) storage.sql.exec(statement);
+  }
+
+  /** Every item; those of one kind on one floor are in the order they were added. */
+  read(): SavedItem[] {
+    return this.storage.sql.exec<Row>(`SELECT * FROM ${ITEMS_TABLE} ORDER BY floor_id, kind, position, id`).toArray().map(itemOf);
+  }
+
+  item(kind: SavedKindName, id: string): SavedItem | null {
+    const [row] = this.storage.sql.exec<Row>(`SELECT * FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, kind).toArray();
+    return row ? itemOf(row) : null;
+  }
+
+  /** Whether an item of any kind has this identifier, or had it before it was deleted. */
+  uses(id: string): boolean {
+    return this.storage.sql.exec(`SELECT 1 FROM ${ITEMS_TABLE} WHERE id = ?1 UNION ALL SELECT 1 FROM ${DELETED_ITEMS_TABLE} WHERE id = ?1`, id).toArray().length > 0;
+  }
+
+  /**
+   * Makes one change of an operation, the `index`th of it, whose item, floor and version were checked. Refuses values
+   * that, together with those the item keeps, break a rule: `invalid_input`, naming the value.
+   */
+  make(change: SavedItemChange, index: number, from: Source): SavedItemChanged {
+    const { item, id } = change;
+    if (change.action === "add") {
+      this.storage.sql.exec(
+        `INSERT INTO ${ITEMS_TABLE} (id, kind, floor_id, version, position, content)
+         VALUES (?1, ?2, ?3, 1, (SELECT COALESCE(MAX(position), 0) + 1 FROM ${ITEMS_TABLE} WHERE floor_id = ?3 AND kind = ?2), ?4)`,
+        id,
+        item,
+        change.floorId,
+        JSON.stringify(written(item, change.values, from)),
+      );
+      return { item, before: null, after: this.item(item, id) };
+    }
+    const before = this.item(item, id);
+    if (before === null) throw new Error("An item was changed that the operation's check did not find.");
+    if (change.action === "delete") {
+      this.storage.sql.exec(`DELETE FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, item);
+      this.storage.sql.exec(`INSERT INTO ${DELETED_ITEMS_TABLE} (id, kind) VALUES (?, ?)`, id, item);
+      return { item, before, after: null };
+    }
+    const wrong = SAVED_KINDS[item].wrongValue({ ...plain(before), ...change.values });
+    if (wrong !== null) throw new OperationRefusal("invalid_input", `changes.${index}.values.${wrong}`);
+    this.storage.sql.exec(
+      `UPDATE ${ITEMS_TABLE} SET version = version + 1, content = ? WHERE id = ? AND kind = ?`,
+      JSON.stringify({ ...before.values, ...written(item, change.values, from) }),
+      id,
+      item,
+    );
+    return { item, before, after: this.item(item, id) };
+  }
+
+  /** Refuses an operation that added an item to a floor which now holds more of its kind than it may: `item_limit`. */
+  checkLimits(changes: readonly SavedItemChange[]): void {
+    for (const change of changes) {
+      if (change.action !== "add") continue;
+      const { max, called } = SAVED_KINDS[change.item].perFloor;
+      const { held } = this.storage.sql.exec<{ held: number }>(`SELECT COUNT(*) AS held FROM ${ITEMS_TABLE} WHERE floor_id = ? AND kind = ?`, change.floorId, change.item).one();
+      if (held > max) throw new OperationRefusal("item_limit", undefined, undefined, undefined, floorLimitMessage(max, called));
+    }
+  }
+}

@@ -955,8 +955,8 @@ export const ROUTES = {
     input: projectReadInput,
     reply: projectReply,
     summary:
-      "A project's identifier and name, the caller's role in it, the server's time, its work scope, and its buildings and floors, each with " +
-      "its identifier, version and name, for an account that may open it.",
+      "A project's identifier and name, the caller's role in it, the server's time, its work scope, and its buildings, floors and other " +
+      "items, each with its identifier, version and values, for an account that may open it.",
     class: "read",
     projectField: "id",
   }),
@@ -970,9 +970,10 @@ export const ROUTES = {
     input: projectChangeInput,
     reply: changedItems,
     summary:
-      "Adds and renames a project's buildings and floors, as one operation: all of its changes are saved, or none. A new item takes " +
-      "an identifier the caller makes, a new building comes with its first floor, and a rename names the version it was based on. " +
-      "Answers each item added or changed as it is now. An old version is refused with the item's current version and name. " +
+      "Adds and renames a project's buildings and floors, and adds, changes and deletes its walls and obstructions, as one operation: " +
+      "all of its changes are saved, or none. A new item takes an identifier the caller makes, a new building comes with its first " +
+      "floor, and a rename, change or deletion names the version it was based on; a change carries the changed values alone. Answers " +
+      "each item added or changed as it is now, and each deleted. An old version is refused with the item as it is now. " +
       "The same operationId with the same request answers the first result again.",
     class: "draftChange",
     projectField: "projectId",

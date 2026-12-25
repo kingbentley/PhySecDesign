@@ -6,6 +6,7 @@ import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
 // real accounts, projects and memberships on each browser project's second sign-in server. The server holds only
@@ -24,72 +25,9 @@ const originOf = (testInfo) => signInServers(testInfo.project.name)[1].origin;
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "viewonly");
 const mark = (page) => page.locator(".app-header").getByText("View only", { exact: true });
 const nav = (page, name) => page.getByRole("navigation", { name: "Project workflow" }).getByRole("button", { name, exact: true });
-const map = (page) => page.locator(".leaflet-container");
 const openWindow = (page) => page.locator("dialog.modal[open]");
-const inspector = (page) => page.locator(".inspector");
-const sidebar = (page) => page.locator(".sidebar");
 /** The list of buildings and floors, out of sight on a phone too. */
 const buildings = (page) => page.locator(".floor-manager");
-
-/** Presses a control as the page has it, wherever a phone's panels lie. */
-const press = (locator) => locator.evaluate((element) => element.click());
-const pressIn = (place, name) => press(place.getByRole("button", { name, exact: true, includeHidden: true }));
-const pressTool = (page, name) => pressIn(page.getByRole("toolbar", { name: "Map drawing tools", includeHidden: true }), `${name} tool`);
-/** Sets a field that a phone may have out of sight, and leaves it, as a person would. */
-async function fillHidden(locator, value) {
-  await locator.evaluate((field, text) => {
-    const type = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement : field instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement;
-    Object.getOwnPropertyDescriptor(type.prototype, "value").set.call(field, text);
-    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
-    field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-  }, value);
-}
-const field = (place, name) => place.locator(`label:has(> span:text-is("${name}")) :is(input, select, textarea), [aria-label="${name}"]`).first();
-
-/** On a phone the project panel and the properties lie over the map. */
-async function clearMap(page) {
-  for (const name of ["Project & layers", "Properties"]) {
-    const panel = page.getByRole("button", { name, exact: true });
-    if ((await panel.isVisible()) && (await panel.getAttribute("aria-pressed")) === "true") await panel.click();
-  }
-  // No map tile loads in these tests, and the map says so over its middle.
-  const message = page.getByRole("button", { name: "Dismiss map message" });
-  if (await message.count()) await press(message);
-}
-/** The place nearest `fx`, `fy` (parts of the map's width and height) where nothing lies over the map. */
-async function freePlace(page, fx, fy) {
-  const place = await map(page).evaluate((element, [x, y]) => {
-    const box = element.getBoundingClientRect();
-    const free = [];
-    for (let left = box.left + 24; left < box.right - 24; left += 10) for (let top = box.top + 24; top < box.bottom - 24; top += 10) {
-      const near = [[0, 0], [-14, 0], [14, 0], [0, -14], [0, 14]].every(([dx, dy]) => {
-        const over = document.elementFromPoint(left + dx, top + dy);
-        return over && element.contains(over) && !over.closest(".leaflet-marker-icon, .leaflet-control");
-      });
-      if (near) free.push([left, top]);
-    }
-    const from = ([left, top]) => Math.hypot(left - box.left - box.width * x, top - box.top - box.height * y);
-    return free.sort((a, b) => from(a) - from(b))[0];
-  }, [fx, fy]);
-  expect(place, "a free place on the map").toBeTruthy();
-  return place;
-}
-async function clickMap(page, ...places) {
-  for (const place of places) {
-    await clearMap(page);
-    await page.mouse.click(...await freePlace(page, ...place));
-    // Two clicks at once would be a double click, which zooms.
-    await page.waitForTimeout(350);
-  }
-}
-async function drag(page, [x, y], [dx, dy]) {
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
-  await page.mouse.move(x + dx, y + dy, { steps: 4 });
-  await page.mouse.up();
-}
-const centreOf = async (locator) => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
 
 /** A drawing of `width` by `height`, made in the page. */
 async function drawingFile(page, name, width = 80, height = 60) {

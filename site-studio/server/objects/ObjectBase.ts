@@ -33,6 +33,8 @@ export class OperationRefusal extends Error {
     readonly retryAfterSeconds?: number,
     /** The items as they are now, for a change made from an old version (`item_changed`). */
     readonly current?: CurrentItem[],
+    /** In place of the code's own message, for one that names a limit (`item_limit`). Never an entered value. */
+    readonly wording?: string,
   ) {
     super(code);
   }
@@ -136,7 +138,7 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       return jsonResponse({ value: value ?? null });
     } catch (error) {
       if (error instanceof OperationRefusal && isRefusalCode(error.code)) {
-        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current }));
+        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current, message: error.wording }));
       }
       throw error;
     }
