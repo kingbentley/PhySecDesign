@@ -335,7 +335,7 @@ describe("refused before the store looked", () => {
 
 describe("when something fails that should not", () => {
   /** A queue of two stored walls whose `requestFor` and `send` the test gives. */
-  function queueWith(given: { requestFor?: (change: Change) => Promise<unknown>; send: (request: unknown, change: Change) => Promise<unknown> }) {
+  function queueWith(given: { requestFor?: (change: Change) => Promise<unknown>; send: (request: unknown, change: Change) => Promise<unknown>; onStopped?: (outcome: unknown) => unknown }) {
     const items = [wallOf(WALL, 1), wallOf(OTHER, 1)];
     const queue = createSaveQueue({ items, requestFor: async (change: Change) => ({ change }), ...given } as never);
     let project = sharedProjectModel({ id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items }) as unknown as Project;
@@ -389,6 +389,55 @@ describe("when something fails that should not", () => {
       if (again === "resume") await page.queue.resume();
       else await page.edit(OTHER, { height: 6 });
       expect(asked.map(({ id, version, values }) => [id, version, values]), again).toEqual([[WALL, 1, { height: 4 }], ...(again === "edit" ? [[OTHER, 1, { height: 6 }]] : [])]);
+    }
+  });
+
+  it("making the request fails after an edit, or a call to go on, that came meanwhile: it is tried once more for that, and not for ever", async () => {
+    for (const during of ["edit", "resume"]) {
+      for (const failures of [1, Infinity]) {
+        const what = `${during}, ${failures}`;
+        const making: { fail: () => void; make: () => void }[] = [];
+        const asked: Change[] = [];
+        const page = queueWith({
+          requestFor: (change) => new Promise((resolve, reject) => void making.push({ fail: () => reject(new Error("test")), make: () => resolve({ change }) })),
+          send: async (_request, change) => { asked.push(change); return savedAs(change); },
+        });
+        void page.edit(WALL, { height: 4 });
+        await settled();
+        void (during === "edit" ? page.edit(WALL, { height: 5 }) : page.queue.resume());
+        making[0]!.fail();
+        await settled();
+        expect(making, what).toHaveLength(2);
+        if (failures === 1) making[1]!.make();
+        else making[1]!.fail();
+        await settled();
+        expect(making, what).toHaveLength(2);
+        expect(asked.map(({ values }) => values), what).toEqual(failures === 1 ? [{ height: during === "edit" ? 5 : 4 }] : []);
+      }
+    }
+  });
+
+  it("a value that is not a number is sent once, as JSON has it, and holds up nothing", async () => {
+    let tries = 0;
+    const asked: Change[] = [];
+    const page = queueWith({
+      // Far more than one: a queue that tries for ever fails here instead of hanging.
+      requestFor: async (change) => { if ((tries += 1) > 50) throw new Error("test"); return { change }; },
+      send: async (_request, change) => { asked.push(change); return change.id === WALL ? { kind: "refused", settled: true } : savedAs(change); },
+    });
+    await page.edit(WALL, { height: NaN });
+    await page.edit(OTHER, { height: 6 });
+    expect([tries, asked.map(({ id }) => id)]).toEqual([2, [WALL, OTHER]]);
+  });
+
+  it("the page fails when it is told of a refusal, at once or later: the edit is kept, and goes once it may", async () => {
+    for (const onStopped of [() => { throw new Error("test"); }, async () => { throw new Error("test"); }]) {
+      const asked: Change[] = [];
+      const page = queueWith({ onStopped, send: async (_request, change) => { asked.push(change); return asked.length === 1 ? { kind: "refused", code: "not_signed_in" } : savedAs(change); } });
+      await expect(page.edit(WALL, { height: 4 })).resolves.toBeUndefined();
+      await settled();
+      await page.queue.resume();
+      expect(asked.map(({ values }) => values)).toEqual([{ height: 4 }, { height: 4 }]);
     }
   });
 });

@@ -83,3 +83,6 @@ Verify: Lose the reply to a wall's save: the header says Unsaved 1, the list say
 - The change route answers a Viewer and a person who was removed alike (`access_changed`), so the page reads the project once to tell them apart.
 - Left to story 2.3: the banner, the warning on leaving, another account's own edits.
 - If this proves too much for one session, the cut is before buildings and floors (E01-REQ-29, 55).
+- Handed over by story 1's second separate review (2026-12-24): an answer that is unreadable every time would be sent again for ever, so decide when to stop.
+- The same: a request refused because of its identifier's time (`operation_expired`, `operation_from_future`) is today kept as a refused value (`settle` in `saveQueue.js`) and not sent again. E01-REQ-53 replaces that.
+- The same: when the project cannot be read after signing in again, nothing calls the queue's `resume`, so waiting edits stay until the next edit.

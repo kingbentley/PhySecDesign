@@ -1946,3 +1946,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: `server-tests/email-smtp-send.test.ts`, "tls: Nothing sent", case "silent at the sign-in", failed once in a run of the whole server suite: the message was to be tried again where it should have been dropped. It then passed four times alone and in a second whole run. The probable cause, not proven, is a slow machine: the case shortens the 30-second limit to 1.5 seconds for every reply, so a slow step before the sign-in ends first. Older than story 12.1.
   owner: the next story that changes the email job.
   Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-finished-wall-is-saved-for-everyone-result.md` (the second separate review)
+  summary: A project filled to its limits (250 floors, each with 100 outlines of 100 points) is about 110 MB by estimate, not measured, and may be too large to open whole, as the project's read answers every item at once.
+  owner: version 6 story 2.6 (loading one floor at a time).
+  Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).

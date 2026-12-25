@@ -13,14 +13,19 @@
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
 //   longer the refused ones, also when they were changed before the refusal came.
 // - Refused before the store looked (a session that ended, a role that changed): the queue stops until `resume` or the
-//   next edit, and keeps what it holds. So it does when a request cannot be made: nothing was sent.
+//   next edit, and keeps what it holds. So it does when a request cannot be made: nothing was sent. When either came
+//   while that request was being made, it tries once more for it.
 // - Anything that fails once a request may have gone counts as no answer.
 //
 // It keeps nothing in the browser and shows nothing.
 import { ITEM_KINDS, itemsIn } from './itemKinds.js';
 
+/** A number that JSON cannot carry (NaN) goes as null. */
+const asSent = value => (typeof value === 'number' && !Number.isFinite(value) ? null : value);
+
 /** Whether two values are the same as JSON carries them. */
-function sameValue(a, b) {
+function sameValue(left, right) {
+  const [a, b] = [asSent(left), asSent(right)];
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
@@ -57,6 +62,13 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
   /** The keys of the items edited since they were last sent, the first edited first. */
   let waiting = new Set();
   let [isOpen, stopped, running] = [false, false, false];
+  /** How often it was told to go on, by an edit or by `resume`. */
+  let told = 0;
+
+  function goOn() {
+    stopped = false;
+    told += 1;
+  }
 
   const maySend = () => isOpen && !stopped && mayEdit();
 
@@ -102,10 +114,12 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     try {
       for (let found; maySend() && (found = next());) {
         const { entry, change } = found;
+        const toldBefore = told;
         let request;
         try {
           request = await requestFor(change);
         } catch {
+          if (told !== toldBefore) continue;
           stopped = true;
           break;
         }
@@ -121,7 +135,8 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         } catch {
           Object.assign(entry, { stuck: 'unanswered', request });
         }
-        if (refusal && isOpen) onStopped?.(refusal);
+        // What the page does with it is the page's: a failure there is none of the queue's.
+        if (refusal && isOpen) (async () => onStopped?.(refusal))().catch(() => {});
       }
     } finally {
       running = false;
@@ -138,7 +153,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         Object.assign(entry, { object, wanted: values });
         if (opened) return;
         waiting.add(keyOf(entry));
-        stopped = false;
+        goOn();
       };
       for (const { item, id, floorId, object } of itemsIn(project)) {
         const key = keyOf({ item, id });
@@ -153,7 +168,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     },
     /** Goes on after a refusal that stopped it. */
     resume() {
-      stopped = false;
+      goOn();
       return run();
     },
     open() {

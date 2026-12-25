@@ -1,7 +1,7 @@
 ---
 title: "A finished wall is saved for everyone"
 ticket: 1
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -95,6 +95,16 @@ A review of the whole story by a fresh agent, after the build. Everything it fou
 | An exception in the queue's `requestFor`, `send` or `settle` dropped the edit | After the request may have gone, the item counts as not answered (`queue:354`); before, the queue stops and keeps it until `resume` or the next edit (`queue:372`) |
 | Unused imports, a second `SavedItem` type, a room comment that left out the other items | Removed; corrected |
 
+A second review of the fixes, by another fresh agent. Everything it found is fixed or handed over:
+
+| Finding | Outcome |
+| --- | --- |
+| An edit, or a `resume`, that came while a request was being made was forgotten when making it then failed: the queue stopped over it | It is tried once more for each of these, and stops when nothing new came (`queue`, "after an edit, or a call to go on, that came meanwhile") |
+| A value that is not a number never equalled itself, so the queue compared for ever | Compared as JSON sends it (`queue`, "a value that is not a number") |
+| An exception in `onStopped` made `run` and `take` reject with nobody to catch it | Caught, thrown at once or later (`queue`, "the page fails when it is told") |
+| README and the leftover note left out redoing a drawing that was undone | Stated |
+| Three points for a save without an answer; the size of a project filled to its limits | In story 4's notes; in `deferred-work.md`, owner story 2.6 |
+
 **A browser test that failed now and then** (`view-only`, "Every control", at the Measure tool, in WebKit). The fault was the test's. `clickMap` looked for a place free of devices while the map was still sliding to the place searched for; when the slide ended before the click, a device lay under it, was chosen, and measuring ended. `workspace-helpers.mjs` now waits until the map stands still. With the slide's frames held back so that this happens, the steps failed 5 times of 40 before and 0 of 40 after.
 
 ## Not verified, and leftover notes
@@ -102,7 +112,7 @@ A review of the whole story by a fresh agent, after the build. Everything it fou
 - In WebKit (the phone project) only the new file was run; CI runs the rest. Dragging a corner on Google Maps was not tested; its code is unchanged.
 - The self-hosted server was not started; the restart was tested in the Workers test runtime.
 - The notices still say that only buildings and floors are saved. That is no longer true of walls; story 9 owns their wording, and nothing reaches `develop` before it.
-- Until story 2, undo and redo stay: undoing a wall's change sends the earlier value as a new edit; undoing a saved deletion shows the wall again on this page, but its identifier is used, so it is refused and stays on the page alone.
+- Until story 2, undo and redo stay: undoing a wall's change sends the earlier value as a new edit; undoing a saved deletion shows the wall again on this page, but its identifier is used, so it is refused and stays on the page alone. Redoing a drawing that was undone does the same, once the undoing had deleted the saved wall.
 - Until story 2, a wall's name and height are sent as they are typed: a request for each valid keystroke, or for the last one while an earlier is on its way.
 - Until story 3, a refused deletion is not shown again, and a refused edit is not marked. The page says "Applied", never "Saved".
 - Until story 4, a wall whose save got no answer, or "updating", is not sent again while the page is open.
