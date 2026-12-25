@@ -716,6 +716,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter review and confirmed by reading `THIRD_PARTY_NOTICES.md` lines 13-14. The omission is older than this change. That file is outside the Codacy fix's scope.
   owner: none named.
   Status: open, deferred.
+  update (2026-12-25, SCRUM-309, row 11; Claude, accepted on the product owner's instruction): fixed: `THIRD_PARTY_NOTICES.md` lists the packages in the built application and those used only to develop, build, test and deploy in two tables, checked by `site-studio/tests/third-party-notices.test.mjs`. Status: closed (2026-12-25).
 
 ## Deferred from: CI speed-up (2026-11-29)
 

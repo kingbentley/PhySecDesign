@@ -627,7 +627,7 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 | 8 | `experiments\r7-vite-plugin` pins the vulnerable vite 6.4.2 | codacy-fix-2026-11-29 L49 | Claude/K | None | Not tracked | medium |
 | 9 | `deploy\probe\` is still analysed by Codacy | DW 763–766 | — | None | DW 763 | medium |
 | 10 | `makeId` throws with no crypto, and plain HTTP is not browser-tested | codacy-fix-2026-11-30 L29, 68 | Unstated | None | Not tracked | low |
-| 11 | THIRD_PARTY_NOTICES is inaccurate | DW 707–710 | — | None | DW 707 | medium |
+| 11 | **Closed 2026-12-25.** THIRD_PARTY_NOTICES is inaccurate. Fixed by SCRUM-309: one table lists the packages whose code is in the built application (found from the source maps of a build: `scheduler`, `qrcode-generator` and `zod` were missing), another those used only to develop, build, test and deploy (`vite` and `@vitejs/plugin-react` were listed as shipped), each with the license its package file declares; `site-studio/tests/third-party-notices.test.mjs` keeps both true | DW 707–710 | — | None | DW 707 | medium |
 | 12 | **Closed 2026-12-25.** The password-change ticket is stored raw (see story 1.6): fixed by SCRUM-279 for every one-time ticket | DW 695–698 | — | None | DW 695 | high |
 
 ## Prototype documents (`site-studio\`)
