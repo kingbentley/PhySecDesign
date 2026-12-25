@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { enteredText } from "./enteredText";
 import { CONTROL_CHARACTER, itemVersion, projectIdField } from "./fields";
-import { LATITUDE_LIMIT, LONGITUDE_LIMIT, OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from "./itemLimits";
+import { LATITUDE_LIMIT, LONGITUDE_LIMIT, OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from "./itemLimits";
 import { lineProblem, outlineProblem, type MapPoint } from "./outline";
 import { characterCount } from "./setup";
 
@@ -47,7 +47,7 @@ interface SavedKind {
 export const SAVED_KINDS = {
   obstruction: {
     texts: ["name"],
-    perFloor: { max: OBSTRUCTIONS_PER_FLOOR, called: "walls and obstructions" },
+    perFloor: { max: OBSTRUCTIONS_PER_FLOOR, called: OBSTRUCTIONS_CALLED },
     wrongValue: ({ type, points }) => ((type === "wall" ? lineProblem : outlineProblem)(points as readonly MapPoint[]) === null ? null : "points"),
   },
 } as const satisfies Record<string, SavedKind>;

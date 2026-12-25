@@ -11,6 +11,8 @@ export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/];
 
 export const EDITING = [
   ...NO_SERVER_ONLY,
+  // The save status, which opens the list of what is not saved: a Viewer has nothing to save
+  /^header \/ button \/ Saved$/,
   // Toolbar and the narrow page's bar
   /^panels \/ button \/ Import plan$/,
   // Buildings and floors

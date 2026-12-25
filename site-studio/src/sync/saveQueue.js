@@ -10,17 +10,27 @@
 //   refusal names: an edit sent on that would write over what someone else did.
 // - Refused because someone else changed or deleted the item, or not answered: nothing more of that item is sent. The
 //   page keeps the person's value.
+// - Answered that the server is updating, or cannot open its data yet: that was no refusal, and the same request is sent
+//   again by itself until it is answered (`sendLater`). Later edits of the item wait for that.
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
 //   longer the refused ones, also when they were changed before the refusal came.
+// - A deletion that is refused, or that may not be sent any more, is taken back: the page is given the item again
+//   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
+//   as its addition was refused or never sent or someone else deleted it, is gone with its deletion, and nothing is sent.
 // - Refused before the store looked (a session that ended, a role that changed): the queue stops until `resume` or the
 //   next edit, and keeps what it holds. So it does when a request cannot be made: nothing was sent. When either came
 //   while that request was being made, it tries once more for it.
 // - Anything that fails once a request may have gone counts as no answer.
 //
-// It tells the page which items are not saved, and how each stands (`onStates`). It keeps nothing in the browser and
+// It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
 import { ITEM_KINDS, itemsIn } from './itemKinds.js';
 import { SAVING, UNSAVED, itemKey } from './saveState.js';
+import { REASONS, refusalReason, stopReason } from './unsavedReasons.js';
+
+/** How long after an answer that settled nothing the same request goes again: the first times, and every time after. */
+const AGAIN_AFTER_MS = [2000, 5000, 15000];
+const AGAIN_EVERY_MS = 30000;
 
 /** A number that JSON cannot carry (NaN) goes as null. */
 const asSent = value => (typeof value === 'number' && !Number.isFinite(value) ? null : value);
@@ -45,86 +55,191 @@ function changeOf({ item, id, floorId, wanted, held }) {
   return changed.length ? { action: 'change', item, id, version: held.version, values: Object.fromEntries(changed) } : null;
 }
 
+/** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, place: 0, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, kept: null, comingBack: false });
+
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
  * `send(request, change)` to its outcome, as `changeOutcome` of projects/projectChanges.js has it. Nothing is sent
  * before `open()`, after `close()` or while `mayEdit()` is false. `onStopped(outcome)` hears of a refusal that stopped it.
+ *
  * `onStates(rows)` hears of every item not saved each time that list changes: `{ item, id, floorId, state }`, the item
- * edited first coming first. An item that is not in it is as the store holds it.
+ * edited first coming first, with `reason`, a line of unsavedReasons.js, when it is Unsaved, and `deleted`, its kind and
+ * name, when the page has deleted it. An item that is not in the list is as the store holds it.
+ *
+ * `onPutBack(items)` hears of the items whose deletion is taken back, as `itemsIn` has them: the page shows them again.
+ * `later(run, ms)` is the clock.
  */
-export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped, onStates }) {
+export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped, onStates, onPutBack, later = (run, ms) => setTimeout(run, ms) }) {
   /**
-   * Each item by its key: `object` as the page last had it (null once it is gone, undefined before it was seen),
-   * `wanted`, its values there (null for a deletion), `held`, what the store holds as this page knows it (null for
-   * nothing), `refused`, `{ values }` the store refused, and `stuck`, why nothing more of it is sent: 'changed' or
-   * 'deleted' by someone else, or 'unanswered', with the `request` that got no answer.
+   * Each item by its key:
+   * - `object` as the page last had it (null once it is gone, undefined before it was seen), with `place` in its floor's
+   *   list, and `last`, the one before it was gone;
+   * - `wanted`, its values there (null for a deletion), and `held`, what the store holds as this page knows it (null for
+   *   nothing);
+   * - `refused`, `{ values, reason }` the store refused;
+   * - `stuck`, why nothing more of it is sent: 'changed' or 'deleted' by someone else, or with the answer still open
+   *   'unanswered', 'updating' or 'data'. `asked` is then the sending that is open: `{ request, change, sent, tries,
+   *   mayBeMade }`, `tries` being how often it was to be sent again, and `mayBeMade` whether one sending got no answer;
+   * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again.
    */
-  const entries = new Map(items.map(saved => [itemKey(saved), { item: saved.item, id: saved.id, floorId: saved.floorId, object: undefined, wanted: null, held: heldOf(saved), stuck: null }]));
+  const entries = new Map(items.map(saved => [itemKey(saved), newEntry(saved, heldOf(saved))]));
   /** The keys of the items edited since they were last sent, the first edited first. */
   let waiting = new Set();
+  /** The keys of the items whose open request is to be sent again now. */
+  const due = new Set();
   /** The keys of the items edited and not known to be saved, and the item on its way. */
   const unsettled = new Set();
   let onItsWay = null;
   let toldRows = '';
-  let [isOpen, stopped, running] = [false, false, false];
+  let [isOpen, running] = [false, false];
+  /** Why the queue stopped, one of the names in `REASONS`, or null. */
+  let stopped = null;
   /** How often it was told to go on, by an edit or by `resume`. */
   let told = 0;
 
   function goOn() {
-    stopped = false;
+    stopped = null;
     told += 1;
   }
 
   const maySend = () => isOpen && !stopped && mayEdit();
+  /** Whether the person may no longer edit, as the page says or as a refusal did. */
+  const isBarred = () => stopped === 'access' || !mayEdit();
+  const isRefused = ({ refused, wanted }) => Boolean(refused) && sameValue(refused.values, wanted);
 
   /**
    * How an item stands: null when the page shows what the store holds, SAVING while its edit is on its way or waits its
    * turn, and UNSAVED for everything else, whatever the reason, so that nothing unforeseen passes for saved.
    */
   function stateOf(key, entry) {
+    // First: a request sent again does not make the item look as if all were well.
+    if (entry.stuck || entry.kept) return UNSAVED;
     if (entry === onItsWay) return SAVING;
-    if (entry.stuck) return UNSAVED;
     if (!changeOf(entry)) return null;
-    const refused = entry.refused && sameValue(entry.refused.values, entry.wanted);
-    return waiting.has(key) && !refused && maySend() ? SAVING : UNSAVED;
+    return waiting.has(key) && !isRefused(entry) && maySend() ? SAVING : UNSAVED;
+  }
+
+  /** Why an Unsaved item is not saved. */
+  function reasonOf(entry) {
+    const { stuck, asked } = entry;
+    if (asked && maySend()) return stuck === 'unanswered' && asked.tries ? REASONS.unansweredAgain : REASONS[stuck];
+    // Nothing is sent again now. What may have been made is not said to be refused.
+    if (asked && (asked.mayBeMade || entry === onItsWay)) return REASONS.unanswered;
+    if (stuck && !asked) return REASONS[stuck];
+    if (entry.kept) return entry.kept;
+    if (!asked && isRefused(entry)) return entry.refused.reason;
+    return REASONS[stopped !== 'notSent' && !mayEdit() ? 'access' : stopped ?? 'unanswered'];
+  }
+
+  /**
+   * Settles the deletions that will not be made, and answers the items to be shown again. One of an item that is not in
+   * the store needs none; one that was refused, or that the person may no longer make, is taken back. While it may have
+   * been made it stays as it is.
+   */
+  function takeBackDeletions() {
+    const back = [];
+    for (const key of unsettled) {
+      const entry = entries.get(key);
+      const { stuck, asked, refused, last } = entry;
+      if (entry.object !== null || entry === onItsWay) continue;
+      if (stuck === 'deleted') Object.assign(entry, { held: null, stuck: null });
+      if (stuck === 'unanswered' || asked?.mayBeMade) continue;
+      if (entry.held === null) {
+        // Its addition was answered that it was not made, and can no longer be.
+        if (asked && isBarred()) Object.assign(entry, { stuck: null, asked: null });
+        continue;
+      }
+      const reason = stuck === 'changed' ? REASONS.changed : refused?.values === null ? refused.reason : isBarred() ? REASONS.access : null;
+      if (reason === null) continue;
+      if (asked) Object.assign(entry, { stuck: null, asked: null });
+      Object.assign(entry, { object: last, wanted: ITEM_KINDS[entry.item].values(last), refused: undefined, kept: reason, comingBack: true });
+      back.push({ item: entry.item, id: entry.id, floorId: entry.floorId, place: entry.place, object: last });
+    }
+    return back;
   }
 
   /** Tells the page how the items stand, when that has changed. */
   function tell() {
     if (!isOpen) return;
+    const back = takeBackDeletions();
     const rows = [];
     for (const key of unsettled) {
       const entry = entries.get(key);
       const state = stateOf(key, entry);
-      if (state) rows.push({ item: entry.item, id: entry.id, floorId: entry.floorId, state });
-      else unsettled.delete(key);
+      if (!state) { unsettled.delete(key); continue; }
+      rows.push({
+        item: entry.item, id: entry.id, floorId: entry.floorId, state,
+        ...(state === UNSAVED ? { reason: reasonOf(entry) } : {}),
+        ...(entry.object === null ? { deleted: ITEM_KINDS[entry.item].about(entry.last) } : {}),
+      });
     }
     const now = JSON.stringify(rows);
-    if (now === toldRows) return;
-    toldRows = now;
-    onStates?.(rows);
+    if (now !== toldRows) {
+      toldRows = now;
+      onStates?.(rows);
+    }
+    if (back.length) onPutBack?.(back);
   }
 
-  /** The next item to send and its change. Items with nothing to send leave the queue; those that are stuck stay. */
+  /** The next request to send: one that is sent again, or the change of an edited item. Items with nothing to send leave the queue; those that are stuck stay. */
   function next() {
+    for (const key of due) {
+      due.delete(key);
+      const entry = entries.get(key);
+      if (entry.asked) return { entry, asked: entry.asked, change: entry.asked.change };
+    }
     for (const key of waiting) {
       const entry = entries.get(key);
       if (entry.stuck) continue;
-      const change = entry.refused && sameValue(entry.refused.values, entry.wanted) ? null : changeOf(entry);
+      const change = isRefused(entry) ? null : changeOf(entry);
       if (change) return { entry, change };
       waiting.delete(key);
     }
     return null;
   }
 
+  /** Has the open request `asked` of the item sent again after a while. */
+  function sendLater(key, asked) {
+    const ms = AGAIN_AFTER_MS[asked.tries] ?? AGAIN_EVERY_MS;
+    asked.tries += 1;
+    later(() => {
+      if (entries.get(key).asked !== asked) return;
+      due.add(key);
+      void run();
+    }, ms);
+  }
+
+  /** The request got no answer, or with `again` ('updating' or 'data') one that says it was not made and may be sent again. */
+  function leftOpen(entry, { request, change, sent }, again) {
+    const before = entry.asked;
+    const asked = { request, change, sent, tries: before?.tries ?? 0, mayBeMade: !again || Boolean(before?.mayBeMade) };
+    Object.assign(entry, { stuck: again ?? 'unanswered', asked });
+    // One that got no answer is sent again only when it was being sent again already (the rest is story 4's).
+    if (again || asked.tries) sendLater(itemKey(entry), asked);
+  }
+
   /** Takes an outcome in, and returns whether it stopped the queue. */
-  function settle(entry, change, sent, request, outcome) {
+  function settle(entry, sending, outcome) {
+    const { change, sent } = sending;
+    const key = itemKey(entry);
     const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(item => itemKey(item) === itemKey(change)));
+    if (!saved && outcome.kind !== 'refused') {
+      leftOpen(entry, sending, outcome.again);
+      return false;
+    }
+    if (!saved && !outcome.settled && entry.asked?.mayBeMade) {
+      // It says nothing of the sending that got no answer. Unless it is too old, the same request goes again once it may.
+      entry.stuck = 'unanswered';
+      if (outcome.expired) { entry.asked.tries = 0; return false; }
+      due.add(key);
+      stopped = stopReason(outcome);
+      return true;
+    }
+    const held = saved && change.action !== 'delete' ? heldOf(saved) : null;
+    Object.assign(entry, { stuck: null, asked: null });
     if (saved) {
-      entry.held = change.action === 'delete' ? null : heldOf(saved);
-      entry.refused = undefined;
-    } else if (outcome.kind !== 'refused') {
-      Object.assign(entry, { stuck: 'unanswered', request });
+      Object.assign(entry, { held, refused: undefined });
     } else if (outcome.code === 'item_changed') {
       entry.stuck = 'changed';
     } else if (outcome.code === 'item_not_found' && change.action === 'delete') {
@@ -132,10 +247,10 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     } else if (outcome.code === 'item_not_found' && change.action === 'change') {
       entry.stuck = 'deleted';
     } else if (outcome.settled || outcome.expired) {
-      entry.refused = { values: sent };
+      entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }) };
     } else {
-      stopped = true;
-      waiting = new Set([itemKey(entry), ...waiting]);
+      stopped = stopReason(outcome);
+      waiting = new Set([key, ...waiting]);
       return true;
     }
     return false;
@@ -147,27 +262,30 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     try {
       for (let found; maySend() && (found = next());) {
         const { entry, change } = found;
-        const toldBefore = told;
-        let request;
-        try {
-          request = await requestFor(change);
-        } catch {
-          if (told !== toldBefore) continue;
-          stopped = true;
-          break;
+        let sending = found.asked;
+        if (!sending) {
+          const toldBefore = told;
+          let request;
+          try {
+            request = await requestFor(change);
+          } catch {
+            if (told !== toldBefore) continue;
+            stopped = 'notSent';
+            break;
+          }
+          if (!maySend()) break;
+          // Edited while the request was being prepared: another change, or none, is to be sent.
+          if (!sameValue(changeOf(entry), change)) continue;
+          sending = { request, change, sent: entry.wanted };
+          waiting.delete(itemKey(entry));
         }
-        if (!maySend()) break;
-        // Edited while the request was being prepared: another change, or none, is to be sent.
-        if (!sameValue(changeOf(entry), change)) continue;
-        const { wanted: sent } = entry;
-        waiting.delete(itemKey(entry));
         onItsWay = entry;
         let refusal = null;
         try {
-          const outcome = await send(request, change);
-          if (settle(entry, change, sent, request, outcome)) refusal = outcome;
+          const outcome = await send(sending.request, change);
+          if (settle(entry, sending, outcome)) refusal = outcome;
         } catch {
-          Object.assign(entry, { stuck: 'unanswered', request });
+          leftOpen(entry, sending);
         }
         onItsWay = null;
         tell();
@@ -176,7 +294,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       }
     } catch {
       // Nothing above should fail. If it does, nothing more goes by itself, and what waits is not said to be on its way.
-      stopped = true;
+      stopped = 'notSent';
     } finally {
       running = false;
       tell();
@@ -197,21 +315,22 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       const want = (entry, object, values) => {
         // As it was opened: nothing was edited.
         const opened = entry.object === undefined && entry.held !== null;
-        Object.assign(entry, { object, wanted: values });
+        Object.assign(entry, { last: object ?? entry.object, object, wanted: values, kept: null });
         if (opened) return;
         waiting.add(itemKey(entry));
         unsettled.add(itemKey(entry));
         goOn();
       };
-      for (const { item, id, floorId, object } of itemsIn(project)) {
+      for (const { item, id, floorId, place, object } of itemsIn(project)) {
         const key = itemKey({ item, id });
         here.add(key);
-        if (!entries.has(key)) entries.set(key, { item, id, floorId, object: undefined, wanted: null, held: null, stuck: null });
+        if (!entries.has(key)) entries.set(key, newEntry({ item, id, floorId }, null));
         const entry = entries.get(key);
+        Object.assign(entry, { place, comingBack: false });
         if (entry.object !== object) want(entry, object, ITEM_KINDS[item].values(object));
       }
-      // Only what the page has shown can have been deleted on it.
-      for (const [key, entry] of entries) if (entry.object && !here.has(key)) want(entry, null, null);
+      // Only what the page has shown can have been deleted on it, and not what it has yet to show again.
+      for (const [key, entry] of entries) if (entry.object && !here.has(key) && !entry.comingBack) want(entry, null, null);
       return start();
     },
     /** Goes on after a refusal that stopped it. */

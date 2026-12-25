@@ -3,6 +3,8 @@
 
 /** The most walls and solid obstructions on one floor. */
 export const OBSTRUCTIONS_PER_FLOOR = 100;
+/** What they are called together, in a message on that limit. */
+export const OBSTRUCTIONS_CALLED = "walls and obstructions";
 /** The most characters an obstruction's name has. */
 export const OBSTRUCTION_NAME_MAX = 100;
 /** From the floor to the top, in metres. */

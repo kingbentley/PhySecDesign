@@ -43,7 +43,7 @@ function HeightField({ value, onChange }) {
 /** The height of a saved wall of a shared project: passed on once it is committed (sync/typedValues.js), not at each key. */
 function SavedHeightField({ of, value, onChange }) {
   const { text, onChange: onType, onBlur } = useTypedValue({
-    of, value, onCommit: onChange,
+    of, name: 'Height above floor', value, onCommit: onChange,
     read: typed => { const height = heightOf(typed); return height !== undefined && inRange(height) === height ? height : undefined; },
     leave: typed => { const height = heightOf(typed); return height === undefined ? undefined : inRange(height); },
   });
@@ -52,15 +52,16 @@ function SavedHeightField({ of, value, onChange }) {
 
 /** Its name, the same. Every text is a name, an empty one too. */
 function SavedNameInput({ of, value, onChange, ...props }) {
-  const { text, onChange: onType, onBlur, onKeyDown } = useTypedValue({ of, value, onCommit: onChange, read: typed => typed });
+  const { text, onChange: onType, onBlur, onKeyDown } = useTypedValue({ of, name: 'Name', value, onCommit: onChange, read: typed => typed });
   return <input {...props} value={text} onChange={onType} onBlur={onBlur} onKeyDown={onKeyDown}/>;
 }
 
 /**
  * `item` is the wall as the project's store knows it, `{ item, id, floorId }`, and `saveState` how it stands there; both
- * are left out where there is no store. `saveState` is null for a wall with nothing to say of it.
+ * are left out where there is no store. `saveState` is null for a wall with nothing to say of it. `reasons` are the lines
+ * that say why it is not saved. The heading takes the focus when the wall is chosen in the list of unsaved items.
  */
-export default function BarrierInspector({ barrier, item, saveState = null, isDraft = false, mayEdit = true, savedText = 'Saved', onChange, onSave, onCancel, onEditShape, onRemove, onUndoPoint, error }) {
+export default function BarrierInspector({ barrier, item, saveState = null, reasons = [], isDraft = false, mayEdit = true, savedText = 'Saved', onChange, onSave, onCancel, onEditShape, onRemove, onUndoPoint, error }) {
   const typed = useContext(TypedValues);
   if (!barrier) return null;
 
@@ -80,11 +81,12 @@ export default function BarrierInspector({ barrier, item, saveState = null, isDr
     <div className="inspector-header barrier-inspector-header">
       <div className="eyebrow">{label.toUpperCase()}</div>
       <div className="title-row">
-        <h1>{isDraft ? isWall ? 'Trace a wall' : 'Outline an obstruction' : barrier.name?.trim() || label}</h1>
+        <h1 tabIndex={-1} className="ui-focus-target">{isDraft ? isWall ? 'Trace a wall' : 'Outline an obstruction' : barrier.name?.trim() || label}</h1>
         {item && !isDraft ? saveState && <SaveMark state={saveState}/>
           : mayEdit && <span className="barrier-status">{isDraft ? 'Draft' : savedText}</span>}
       </div>
       <p>{isWall ? 'A wall on the current floor' : 'A solid footprint on the current floor'}</p>
+      {!isDraft && reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
     </div>
     <div className={'inspector-body barrier-inspector-body' + (mayEdit ? '' : ' ui-focus-ring')} {...(mayEdit ? null : READING_BODY)}>
       {isDraft && <div className="barrier-guide"><Path size={20} aria-hidden="true"/><p>{isWall

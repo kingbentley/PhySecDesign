@@ -83,3 +83,35 @@ export async function open(page, origin, project) {
   await page.goto(`${origin}/projects/${project.id}`);
   await expect(page.locator("main.workspace")).toBeVisible();
 }
+
+// The save state (stories 2 and 3 of version 6 story 2.2).
+
+/** The one status in the header: the mark in its button. */
+export const status = (page) => page.locator(".project-save-state > button .save-state");
+export const markOf = (page) => inspector(page).locator(".save-state");
+export const rowOf = (page, name) => sidebar(page).locator(".barrier-sidebar-list button", { hasText: name }).locator(".save-state");
+export const told = (page) => page.locator(".app > .sr-only[role=status]");
+/** What the header, the chosen wall's properties and its row say. */
+export async function expectState(page, header, wall, name = "Wall 1") {
+  await expect(status(page)).toHaveText(header);
+  await expect(markOf(page)).toHaveText(wall);
+  await expect(rowOf(page, name)).toHaveText(wall);
+}
+/** Lets the page do what it has begun, and then says how many changes it has sent: a request of the test's own goes after them. */
+export async function sentBy(page, changes) {
+  await page.evaluate(async () => {
+    for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(null); });
+    await fetch("/api/v1/setup/state", { headers: { "x-site-survey-design": "1" } });
+  });
+  return changes.sent.length;
+}
+/** Stops the page's clock, which only `page.clock.runFor` then moves. */
+export async function stopClock(page) {
+  // The clock runs on until it is stopped, so on a busy computer the moment may be past by then: another one is taken.
+  await expect(async () => page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))).toPass();
+}
+export async function expectAccessible(page, selector) {
+  const { default: AxeBuilder } = await import("@axe-core/playwright");
+  const { violations } = await new AxeBuilder({ page }).include(selector).analyze();
+  expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target.join(" ")).join(", ")}`), selector).toEqual([]);
+}

@@ -1,0 +1,40 @@
+// What the list of the save status shows of each item that is not saved (story 2.2, E01-REQ-21; UX section 5.1, S-01),
+// worked out from the rows of `notSaved` (saveState.js), one for one: a row is never left out, as the header counts it.
+import { ITEM_KINDS, itemOf, itemsIn } from './itemKinds.js';
+import { itemKey } from './saveState.js';
+
+/**
+ * Each of `rows` as the list shows it, in their order: `{ key, row, kind, name, place, state, typed, reasons }`. `kind` and
+ * `name` are the item's own, a deleted one's from before; `place` is its building and floor.
+ */
+export function listed(rows, project) {
+  const items = new Map(itemsIn(project).map(found => [itemKey(found), found]));
+  const floors = new Map(project.floors.map(floor => [floor.id, floor]));
+  const buildings = new Map(project.buildings.map(building => [building.id, building]));
+  return [...rows].map(([key, row]) => {
+    const { kind, name } = row.deleted ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
+    const floor = floors.get(row.floorId);
+    return {
+      key, row, kind, state: row.state, typed: row.typed, reasons: row.reasons,
+      name: (name?.trim() || kind) + (row.deleted ? ' (deleted)' : ''),
+      place: floor ? [buildings.get(floor.buildingId)?.name, floor.name].filter(Boolean).join(' · ') : '',
+    };
+  });
+}
+
+/** What is told of the items `news`, as `listed` has them, that have just become Unsaved, or are so for another reason now. */
+export function newsText(news) {
+  if (news.length === 1) return `${news[0].name}: ${news[0].reasons.join(' ')}`;
+  return [...new Set(news.flatMap(({ reasons }) => reasons))].join(' ');
+}
+
+/**
+ * Where the workspace shows the item of a row: `{ floorId, select, at }`, what to select on its floor and its place on the
+ * map. Both are undefined for one that is not there any more: its floor alone is shown.
+ */
+export function placeOf(row, project) {
+  const found = itemOf(project, row);
+  if (!found) return { floorId: row.floorId };
+  const { select, at } = ITEM_KINDS[row.item];
+  return { floorId: found.floorId, select: select(row.id), at: at(found.object) };
+}

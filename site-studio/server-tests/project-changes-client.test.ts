@@ -123,7 +123,7 @@ describe("what a reply means", () => {
   it("no answer, a 5xx, an unknown code or another reply than the declared one: it may have been saved", () => {
     const unknown = [NO_ANSWER, refused("internal_error"), { status: 502, body: null }, { status: 200, body: {} }, { status: 200, body: null }, { status: 400, body: { error: { code: "made_up" } } }];
     for (const reply of unknown) expect(changeOutcome(reply as never, "floor")).toEqual({ kind: "unanswered", reason: CHANGE_MESSAGES.noAnswer });
-    expect(changeOutcome(refused("updating") as never, "floor")).toEqual({ kind: "unanswered", reason: REFUSALS.updating.message });
+    expect(changeOutcome(refused("updating") as never, "floor")).toEqual({ kind: "unanswered", reason: REFUSALS.updating.message, again: "updating" });
   });
 });
 

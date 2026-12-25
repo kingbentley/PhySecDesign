@@ -1,0 +1,43 @@
+// Why an item is not saved, in the words the list of the save status shows (story 2.2, E01-REQ-21; the wording is the
+// epic's). "not saved:" is said only of what is known not to be in the project's store; of an edit that got no answer the
+// line says that it may be. No line repeats what was typed.
+import { ITEM_KINDS } from './itemKinds.js';
+
+export const REASONS = {
+  typing: 'Finish typing to save this.',
+  /** No answer, and not sent again by itself. */
+  unanswered: 'The server has not confirmed this, so it may have been saved.',
+  unansweredAgain: 'The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.',
+  updating: 'Site Survey Design is updating. This is sent again by itself.',
+  data: 'The server cannot open this project’s data yet. This is sent again by itself.',
+  changed: 'not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.',
+  deleted: 'not saved: someone else deleted this.',
+  access: 'not saved: access changed',
+  otherAccount: 'not saved: another account is signed in in this browser',
+  signedOut: 'not saved: you were signed out. This is sent when you sign in again with the same account.',
+  twoStep: 'not saved: set up two-step verification first. This is sent when you have.',
+  /** The page could not make the request, or the queue failed: nothing was sent. */
+  notSent: 'not saved: this could not be sent. It is sent again with your next edit.',
+  refused: 'not saved: the server did not accept this change.',
+};
+
+/** The refusals that come before the project's store has looked, by their code; any other is `refused`. */
+const STOPPED = {
+  not_signed_in: 'signedOut',
+  two_step_setup_required: 'twoStep',
+  access_changed: 'access',
+  project_not_found: 'access',
+  account_changed: 'otherAccount',
+};
+/** Which of `REASONS` a refusal is that stopped the queue. */
+export const stopReason = ({ code }) => STOPPED[code] ?? 'refused';
+
+/** Why the project's store refused `change`, one of an item's changes, whose outcome is `{ code, field }`. */
+export function refusalReason({ code, field = '' }, { item, values }) {
+  const { fields, perFloor } = ITEM_KINDS[item];
+  if (code === 'item_limit') return `not saved: this floor already has ${perFloor.max} ${perFloor.called}, the most it can hold.`;
+  const key = field.match(/^changes\.0\.values\.(\w+)/)?.[1];
+  if (key === undefined || !Object.hasOwn(fields, key)) return REASONS.refused;
+  const { called, wrong } = fields[key];
+  return `not saved: ${wrong?.(values?.[key], values) ?? `the server did not accept ${called}.`}`;
+}

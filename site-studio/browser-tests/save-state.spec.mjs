@@ -3,7 +3,7 @@ import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, handle, heightShown, lines, open, openedBy as openedFor, store, walls } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, freePlace, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
@@ -15,17 +15,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.use({ actionTimeout: 20_000 });
 
 const openedBy = (page, playwright, testInfo, label, names) => openedFor(page, playwright, testInfo, label, "savestate", names);
-const status = (page) => page.locator(".app-header .save-state");
-const markOf = (page) => inspector(page).locator(".save-state");
-const rowOf = (page, name) => sidebar(page).locator(".barrier-sidebar-list button", { hasText: name }).locator(".save-state");
 const nameShown = (page) => field(inspector(page), "Wall name");
-const told = (page) => page.locator(".app > .sr-only[role=status]");
-/** What the header, the chosen wall's properties and its row say. */
-async function expectState(page, header, wall, name = "Wall 1") {
-  await expect(status(page)).toHaveText(header);
-  await expect(markOf(page)).toHaveText(wall);
-  await expect(rowOf(page, name)).toHaveText(wall);
-}
 /** Types `text` over what `input` holds, key by key, and stays in it. */
 async function typeOver(page, input, text) {
   await input.click();
@@ -38,33 +28,15 @@ const settle = (page) => page.evaluate(async () => {
   for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(null); });
   await new Promise((resolve) => { requestAnimationFrame(() => setTimeout(resolve, 20)); });
 });
-/** Lets the page do what it has begun, and then says how many changes it has sent: a request of the test's own goes after them. */
-async function sentBy(page, changes) {
-  await page.evaluate(async () => {
-    for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(null); });
-    await fetch("/api/v1/setup/state", { headers: { "x-site-survey-design": "1" } });
-  });
-  return changes.sent.length;
-}
-/** Stops the page's clock, which only `page.clock.runFor` then moves. */
-async function stopClock(page) {
-  // The clock runs on until it is stopped, so on a busy computer the moment may be past by then: another one is taken.
-  await expect(async () => page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))).toPass();
-}
 /** Every text the header's status shows from now on, one after the other. */
 async function historyOf(page) {
   await page.evaluate(() => {
-    const read = () => document.querySelector(".app-header .save-state")?.textContent ?? "";
+    const read = () => document.querySelector(".project-save-state .save-state")?.textContent ?? "";
     window.statuses = [read()];
     new MutationObserver(() => { if (read() !== window.statuses.at(-1)) window.statuses.push(read()); })
       .observe(document.querySelector(".app-header"), { childList: true, characterData: true, subtree: true });
   });
   return () => page.evaluate(() => window.statuses);
-}
-async function expectAccessible(page, selector) {
-  const { default: AxeBuilder } = await import("@axe-core/playwright");
-  const { violations } = await new AxeBuilder({ page }).include(selector).analyze();
-  expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ target }) => target.join(" ")).join(", ")}`), selector).toEqual([]);
 }
 /** A project with Wall 1 in it, saved, chosen and with its properties open. */
 async function withWall(page, playwright, testInfo, label, { clock = false, names } = {}) {
@@ -232,13 +204,13 @@ test("Held back: the wall, its row and the header say Saving until the server ha
   // A text that is no height stays as it is however long the checks take.
   await heightShown(page).fill("");
   await expectState(page, "Unsaved 1", "Unsaved");
-  await expectAccessible(page, ".app-header .save-state");
+  await expectAccessible(page, ".project-save-state");
   await expectAccessible(page, ".barrier-sidebar-list .save-state");
   await heightShown(page).fill("4");
   await heightShown(page).press("Enter");
   await expect.poll(() => changes.held.length).toBe(1);
   await expectState(page, "Saving 1", "Saving");
-  await expectAccessible(page, ".app-header .save-state");
+  await expectAccessible(page, ".project-save-state");
   await expectAccessible(page, ".inspector .save-state");
   // A second wall waits its turn.
   await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
@@ -251,7 +223,7 @@ test("Held back: the wall, its row and the header say Saving until the server ha
   await expect.poll(() => changes.held.length).toBe(2);
   await changes.held[1]();
   await expectState(page, "Saved", "Saved", "Wall 2");
-  await expectAccessible(page, ".app-header .save-state");
+  await expectAccessible(page, ".project-save-state");
   await expect(told(page), "nor is saved").toHaveText("");
   expect(await statuses()).toEqual(["Saved", "Unsaved 1", "Saving 1", "Saving 2", "Saving 1", "Saved"]);
   // Label and shape: each state has its own.
@@ -277,6 +249,7 @@ for (const [what, answer] of [
   ["may have made it", refusalFor("may_have_been_saved")],
 ]) {
   test(`The server ${what}: Unsaved on the wall and in the header, the typed value still there, never Saved, and told to a screen reader (E01-REQ-19, 20; INV-2, INV-4)`, async ({ page, playwright }, testInfo) => {
+    const line = `Unsaved 1. Wall 1: ${what === "refuses" ? "not saved: the server did not accept this change." : "The server has not confirmed this, so it may have been saved."}`;
     const { changes } = await withWall(page, playwright, testInfo, `lost${what.replace(/\W/g, "").slice(0, 12)}`);
     const statuses = await historyOf(page);
     changes.hold = true;
@@ -289,12 +262,12 @@ for (const [what, answer] of [
     await changes.held[0](answer);
     await expectState(page, "Unsaved 1", "Unsaved");
     if (what === "refuses") {
-      await expect(page.locator("dialog[open] [role=status]")).toHaveText("Unsaved 1");
+      await expect(page.locator("dialog[open] [role=status]")).toHaveText(line);
       await pressIn(page.locator("dialog[open]"), "Close dialog");
       await expect(told(page), "and is not said again").toHaveText("");
-    } else await expect(told(page)).toHaveText("Unsaved 1");
+    } else await expect(told(page)).toHaveText(line);
     await expect(heightShown(page)).toHaveValue("4");
-    await expectAccessible(page, ".app-header .save-state");
+    await expectAccessible(page, ".project-save-state");
     await expectAccessible(page, ".inspector .save-state");
     expect(await sentBy(page, changes)).toBe(2);
     expect(await statuses()).toEqual(["Saved", "Unsaved 1", "Saving 1", "Unsaved 1"]);
@@ -530,7 +503,7 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
   await expect(markOf(page)).toHaveText("Unsaved");
   for (const name of ["Wall 1", "Wall 2"]) await expect(rowOf(page, name)).toHaveText("Unsaved");
   await page.clock.resume();
-  await expectAccessible(page, ".app-header .save-state");
+  await expectAccessible(page, ".project-save-state");
   expect(await sentBy(page, changes)).toBe(4);
   const heights = async () => (await store(playwright, origin, project)).map(({ values }) => values.height);
   expect(await heights()).toEqual([3, 3]);
@@ -626,7 +599,7 @@ test("With My account open: an edit then refused is told in that dialog, which h
   const line = dialog.locator("> [aria-live=polite]");
   await expect(line, "the place is there before the line").toHaveCount(1);
   await changes.held[0](refusalFor("invalid_input"));
-  await expect(line).toHaveText("Unsaved 1");
+  await expect(line).toHaveText("Unsaved 1. Wall 1: not saved: the server did not accept this change.");
   await expect(told(page)).toHaveText("");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toHaveCount(0);

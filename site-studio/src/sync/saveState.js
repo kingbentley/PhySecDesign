@@ -1,7 +1,13 @@
-// The save state of a shared project's items (story 2.2; UX section 6, the save-state family; FR-21): what the header
-// and the marks on the items say. It is worked out from rows `{ item, id, state }`, one for each item that is not saved:
-// those of the queue (saveQueue.js) and those of the fields that hold a typed value (typedValues.js). An item without a
-// row is saved. A new source of unsaved edits is one more list of rows.
+// The save state of a shared project's items (story 2.2; UX section 6, the save-state family; FR-21): what the header,
+// its list and the marks on the items say. It is worked out from rows `{ item, id, floorId, state }`: those of the queue
+// (saveQueue.js), one for each item that is not saved, and those of the fields that hold a typed value (typedValues.js).
+// An item without a row is saved. A new source of unsaved edits is one more list of rows.
+//
+// The header's count, the list and the marks all read the one answer of `notSaved`, so that none can disagree with
+// another. A row may also hold `reason`, a line of unsavedReasons.js, `deleted`, the kind and name of an item that the
+// page has deleted, and `typed`, `{ field, text }` for a text that is kept without its field.
+import { REASONS } from './unsavedReasons.js';
+
 export const SAVED = 'saved';
 export const SAVING = 'saving';
 export const UNSAVED = 'unsaved';
@@ -9,12 +15,26 @@ export const UNSAVED = 'unsaved';
 /** What an item is known by: its kind too, as two kinds may be named by one floor's identifier. */
 export const itemKey = ({ item, id }) => `${item} ${id}`;
 
-/** The items not saved, one row for each by its key: Unsaved when any of its rows is. */
+/**
+ * The items not saved, one row for each by its key: Unsaved when any of its rows is, with `reasons`, each line once, and
+ * `typed`, every text kept.
+ */
 export function notSaved(...lists) {
   const rows = new Map();
-  for (const row of lists.flat()) if (rows.get(itemKey(row))?.state !== UNSAVED) rows.set(itemKey(row), row);
+  for (const { reason, typed, ...row } of lists.flat()) {
+    const before = rows.get(itemKey(row)) ?? { ...row, reasons: [], typed: [] };
+    rows.set(itemKey(row), {
+      ...before,
+      state: before.state === UNSAVED ? UNSAVED : row.state,
+      reasons: reason && !before.reasons.includes(reason) ? [...before.reasons, reason] : before.reasons,
+      typed: typed ? [...before.typed, typed] : before.typed,
+    });
+  }
   return rows;
 }
+
+/** The reasons to show where the item is edited: the field in use says itself that it is. */
+export const standingReasons = (row) => row?.reasons.filter(reason => reason !== REASONS.typing) ?? [];
 
 /** The one status of the project, `{ state, count }`: Unsaved before Saving before Saved, with the number of such items. */
 export function projectState(rows) {

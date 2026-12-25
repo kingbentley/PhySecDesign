@@ -6,6 +6,7 @@
 // give: there the fields pass their values on as they always did.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { UNSAVED } from './saveState.js';
+import { REASONS } from './unsavedReasons.js';
 
 /** How long a valid value must stay unchanged to be committed while its field is still in use. */
 export const TYPED_FOR_MS = 2000;
@@ -14,12 +15,13 @@ export const TYPED_FOR_MS = 2000;
 export const TypedValues = createContext(null);
 
 /**
- * The page's fields that hold a typed value. `onRows(rows)` hears of `{ item, id, floorId, state }`, one row for each such
- * field, when one begins or ends, not at each key. `mayEdit()` is whether the person may edit now.
+ * The page's fields that hold a typed value. `onRows(rows)` hears of `{ item, id, floorId, state, reason }`, one row for
+ * each such field, when one begins or ends, not at each key. The row of a field that went away with its text because the
+ * person may no longer edit has that too, in `typed`. `mayEdit()` is whether the person may edit now.
  */
 export function createTypedValues({ mayEdit, onRows }) {
   const fields = new Map();
-  const tell = () => onRows([...fields.values()].map(({ of }) => ({ ...of, state: UNSAVED })));
+  const tell = () => onRows([...fields.values()].map(({ of, typed }) => ({ ...of, state: UNSAVED, ...(typed ? { reason: REASONS.access, typed } : { reason: REASONS.typing }) })));
   return {
     mayEdit,
     /** `field` (any object that stands for it) holds a typed value of the item `of`. */
@@ -31,9 +33,9 @@ export function createTypedValues({ mayEdit, onRows }) {
     drop(field) {
       if (fields.delete(field)) tell();
     },
-    /** `field` went away because the person may no longer edit: its item stays unsaved, and `commit` waits for them. */
-    keep(field, of, commit) {
-      fields.set(field, { of, commit });
+    /** `field` went away because the person may no longer edit: its item stays unsaved with what was `typed`, `{ field, text }`, and `commit` waits for them. */
+    keep(field, of, typed, commit) {
+      fields.set(field, { of, typed, commit });
       tell();
     },
     /** The person may edit again: what was kept is committed. */
@@ -48,14 +50,14 @@ export function createTypedValues({ mayEdit, onRows }) {
 }
 
 /**
- * One field's text and handlers. `of` is its item, `{ item, id, floorId }`, and `value` the item's value there, shown
- * by `show`. `read(text)` answers the value of a text, or undefined while it is not valid; `leave(text)` the same when
+ * One field's text and handlers. `of` is its item, `{ item, id, floorId }`, `name` what the list of unsaved items calls the
+ * field, and `value` the item's value there, shown by `show`. `read(text)` answers the value of a text, or undefined while it is not valid; `leave(text)` the same when
  * the field is left, where a field may correct the text. `onCommit(value)` hears of a committed value that is not the
  * item's. The text stays as typed until the field is left.
  *
  * The field belongs to one item: give it a `key` that changes with the item.
  */
-export function useTypedValue({ of, value, show = String, read, leave = read, onCommit }) {
+export function useTypedValue({ of, name, value, show = String, read, leave = read, onCommit }) {
   const typed = useContext(TypedValues);
   const [draft, setDraft] = useState(null);
   /** The text typed and not committed, or null; and the object that stands for the field. */
@@ -64,7 +66,7 @@ export function useTypedValue({ of, value, show = String, read, leave = read, on
   const field = useRef(null);
   field.current ??= {};
   const now = useRef(null);
-  useLayoutEffect(() => { now.current = { of, value, read, onCommit }; });
+  useLayoutEffect(() => { now.current = { of, name, value, read, onCommit }; });
 
   /**
    * Commits `next`, or drops the text when that is undefined. Not once the person may no longer edit: the page would refuse
@@ -85,7 +87,7 @@ export function useTypedValue({ of, value, show = String, read, leave = read, on
     const { read: valid } = now.current;
     if (typed.mayEdit()) { commit(valid(text)); return; }
     clearTimeout(timer.current);
-    typed.keep(field.current, now.current.of, () => commit(valid(text)));
+    typed.keep(field.current, now.current.of, { field: now.current.name, text }, () => commit(valid(text)));
   }, []);
 
   return {

@@ -51,6 +51,7 @@ export class NotSaved extends Error {
 }
 const mayBeSaved = (reason) => new NotSaved(reason, CHANGE_MESSAGES.noAnswerStanding);
 
+const AGAIN = { updating: 'updating', data_newer_than_build: 'data', update_not_completed: 'data' };
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
 
 /** Why a cleaned name is refused, or ''. */
@@ -72,8 +73,10 @@ export const SHARED_NAME_RULES = {
 /**
  * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', code, reason }`, with `signedOut: true` for a
  * session that ended, `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an earlier sending of the same request
- * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
- * a 5xx, or a reply that is not the declared one.
+ * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one, and `field`
+ * when the server named one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
+ * a 5xx, or a reply that is not the declared one. Its `again` is there when this sending was not saved and the same request may
+ * be sent again: 'updating' while the server updates, 'data' while it cannot open the project's data (standing rule 11).
  */
 export function changeOutcome(reply, item) {
   const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
@@ -86,7 +89,7 @@ export function changeOutcome(reply, item) {
   const known = typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code].message : null;
   if (known === null || code === 'internal_error') return unanswered;
   // The server tries an update's refusal again itself, so an earlier try of its own may have been saved.
-  if (reply.status >= 500) return { kind: 'unanswered', reason: known };
+  if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
   if (code === 'item_changed') return { kind: 'refused', code, settled, reason: CHANGE_MESSAGES.changed };
@@ -97,7 +100,8 @@ export function changeOutcome(reply, item) {
   if (code === 'item_name_taken') return { kind: 'refused', code, settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
   // The server's own words name which limit was met.
   const reason = code === 'item_limit' && typeof reply.body.error.message === 'string' ? reply.body.error.message : known;
-  return { kind: 'refused', code, settled, expired, reason, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  const { field } = reply.body.error;
+  return { kind: 'refused', code, settled, expired, reason, ...(typeof field === 'string' ? { field } : {}), ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -288,9 +292,10 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
  * page shows. `onSignedOut` and `onRole` are told what `createItemSaver`'s are when a refusal stops the queue.
  * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, once, until something is saved again.
- * `onStates` hears how the items not saved stand, as `createSaveQueue` has it.
+ * `onStates` hears how the items not saved stand, and `onPutBack` which are to be shown again, as `createSaveQueue` has it;
+ * `later` is its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, mayEdit, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, mayEdit, later, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
   async function serverTime() {
     if (clock.now() === null) {
       const read = await look();
@@ -303,14 +308,17 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     items: contents.items,
     mayEdit,
     onStates,
+    onPutBack,
+    later,
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
     send: async (request, { item }) => {
       const outcome = changeOutcome(await ask(request), item);
       if (outcome.kind === 'saved') wentOn = false;
       return outcome;
     },
-    async onStopped({ signedOut, notEditor, reason }) {
-      if (notEditor) onRole?.(null);
+    async onStopped({ code, signedOut, notEditor, reason }) {
+      // A project that is not there for this person any more is one they may not edit.
+      if (notEditor || code === 'project_not_found') onRole?.(null);
       if (!signedOut) return;
       const line = await onSignedOut?.(reason);
       if (typeof line !== 'string' || line === reason || wentOn) return;

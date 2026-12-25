@@ -14,6 +14,8 @@ export const SHARED_PROJECT_MESSAGES = {
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
+  // Items the person deleted that the page shows again; the list of unsaved items says why.
+  putBack: names => (names.length === 1 ? `${names[0]} is back: its deletion is not saved.` : `${names.length} items are back: their deletions are not saved.`),
   scopeLabel: 'Work scope',
 };
 
