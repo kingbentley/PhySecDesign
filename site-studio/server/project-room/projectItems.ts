@@ -308,7 +308,8 @@ export class ProjectItems {
       buildings: changes.flatMap((change) => (change.item === "building" ? [change.after] : [])),
       floors: changes.flatMap((change) => (change.item === "floor" ? [change.after] : [])),
       items: saved.flatMap(({ after }) => (after === null ? [] : [after])),
-      deleted: saved.flatMap(({ item, before, after }) => (before === null || after !== null ? [] : [{ item, id: before.id }])),
+      // Only a kind that may be deleted is ever without an `after`.
+      deleted: saved.flatMap(({ item, before, after }) => (before === null || after !== null ? [] : [{ item: item as ChangedItems["deleted"][number]["item"], id: before.id }])),
     };
   }
 }

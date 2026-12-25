@@ -1,3 +1,4 @@
+import { DEVICE_PREFIXES, nextDeviceLabel, type DeviceType } from "../../shared/deviceRules";
 import type { EnteredText } from "../../shared/enteredText";
 import type { SavedItemChange } from "../../shared/projectItems";
 import { floorLimitMessage } from "../../shared/refusal";
@@ -86,13 +87,16 @@ export class SavedItems {
   make(change: SavedItemChange, index: number, from: Source): SavedItemChanged {
     const { item, id } = change;
     if (change.action === "add") {
+      // The store alone gives a device its label, here in the addition's own transaction (E01-REQ-33). The operation's
+      // stored result answers a repeated request, so a device is never given two.
+      const label = item === "device" ? { label: this.nextLabel(change.values.type) } : {};
       this.storage.sql.exec(
         `INSERT INTO ${ITEMS_TABLE} (id, kind, floor_id, version, position, content)
          VALUES (?1, ?2, ?3, 1, (SELECT COALESCE(MAX(position), 0) + 1 FROM ${ITEMS_TABLE} WHERE floor_id = ?3 AND kind = ?2), ?4)`,
         id,
         item,
         change.floorId,
-        JSON.stringify(written(item, change.values, from)),
+        JSON.stringify({ ...written(item, change.values, from), ...label }),
       );
       return { item, before: null, after: this.item(item, id) };
     }
@@ -112,6 +116,14 @@ export class SavedItems {
       item,
     );
     return { item, before, after: this.item(item, id) };
+  }
+
+  /** The label of the next device of `type`, among every device of the project. */
+  private nextLabel(type: DeviceType): string {
+    const devices = this.storage.sql
+      .exec<{ type: string; label: string }>(`SELECT json_extract(content, '$.type') AS type, json_extract(content, '$.label') AS label FROM ${ITEMS_TABLE} WHERE kind = 'device'`)
+      .toArray();
+    return nextDeviceLabel(devices, type, DEVICE_PREFIXES[type]);
   }
 
   /** Refuses an operation that added an item to a floor which now holds more of its kind than it may: `item_limit`. */

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEVICE_TYPE_KEYS, DEVICES_CALLED, DEVICES_PER_FLOOR, MULTILINE_TEXTS, wrongDeviceValue } from "./deviceRules";
 import { enteredText } from "./enteredText";
 import { CONTROL_CHARACTER, itemVersion, projectIdField } from "./fields";
 import { LATITUDE_LIMIT, LONGITUDE_LIMIT, OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from "./itemLimits";
@@ -32,12 +33,54 @@ const obstructionShape = {
   blocksViews: z.boolean(),
 };
 
+/**
+ * A device (story 2.2). Which values its type has, their limits and the rules between them are `wrongDeviceValue`'s
+ * (deviceRules.ts), so that the page and the store check one set. A device stays the type it was added as.
+ */
+const optionalNumber = z.number().optional();
+const deviceShape = {
+  name: z.string(),
+  ...mapPoint.shape,
+  /** Where it points, in degrees from north. */
+  bearing: z.number(),
+  height: z.number(),
+  fov: z.number(),
+  range: z.number(),
+  lens: z.number(),
+  catalogId: z.string(),
+  model: z.string(),
+  mounting: z.string(),
+  requirement: z.string(),
+  notes: z.string(),
+  status: z.enum(["proposed", "existing"]),
+  // A camera's alone.
+  sensorWidth: optionalNumber,
+  aspectRatio: optionalNumber,
+  tilt: optionalNumber,
+  targetHeight: optionalNumber,
+  imageWidth: optionalNumber,
+  // What it needs of a switch (`networked`, `poeWatts`, a camera's recording), or what a switch has to give.
+  networked: z.boolean().optional(),
+  poeWatts: optionalNumber,
+  bitrateMbps: optionalNumber,
+  recordingPercent: optionalNumber,
+  copperPorts: optionalNumber,
+  poePorts: optionalNumber,
+  poeBudgetWatts: optionalNumber,
+  poePerPortWatts: optionalNumber,
+};
+const deviceType = z.enum(DEVICE_TYPE_KEYS);
+/** The label is the store's own to give (E01-REQ-33): one that is sent is refused by name. */
+const noLabel = { label: z.never().optional() };
+
 type Values = Readonly<Record<string, unknown>>;
 
 /** What the project's store needs to know of a kind; it holds nothing else about one. */
 interface SavedKind {
   /** The values that are texts, each kept with where it came from (AD-22). */
   readonly texts: readonly string[];
+  /** The texts among them that keep their line breaks. */
+  readonly multiline?: readonly string[];
   /** The most of them on one floor, and what they are called when there are too many. */
   readonly perFloor: { readonly max: number; readonly called: string };
   /** The value that breaks a rule that needs other values of the item too, or null. The values are whole, each text as sent. */
@@ -49,6 +92,12 @@ export const SAVED_KINDS = {
     texts: ["name"],
     perFloor: { max: OBSTRUCTIONS_PER_FLOOR, called: OBSTRUCTIONS_CALLED },
     wrongValue: ({ type, points }) => ((type === "wall" ? lineProblem : outlineProblem)(points as readonly MapPoint[]) === null ? null : "points"),
+  },
+  device: {
+    texts: ["name", "model", "mounting", "requirement", "notes"],
+    multiline: MULTILINE_TEXTS,
+    perFloor: { max: DEVICES_PER_FLOOR, called: DEVICES_CALLED },
+    wrongValue: wrongDeviceValue,
   },
 } as const satisfies Record<string, SavedKind>;
 
@@ -78,6 +127,29 @@ export const changeObstruction = z
     values: z.object(obstructionShape).partial().strict().refine(someValue),
   })
   .strict();
+export const addDevice = z
+  .object({
+    action: z.literal("add"),
+    item: z.literal("device"),
+    id: projectIdField,
+    floorId: projectIdField,
+    values: z
+      .object({ type: deviceType, ...deviceShape, ...noLabel })
+      .strict()
+      .superRefine(wholeValues("device")),
+  })
+  .strict();
+/** The changed values alone, as for an obstruction. */
+export const changeDevice = z
+  .object({
+    action: z.literal("change"),
+    item: z.literal("device"),
+    id: projectIdField,
+    version: itemVersion,
+    values: z.object(deviceShape).partial().extend(noLabel).strict().refine(someValue),
+  })
+  .strict();
+/** A saved device is not removed here: version 6 story 2.10 guards that. */
 export const deleteItem = z.object({ action: z.literal("delete"), item: z.enum(["obstruction"]), id: projectIdField, version: itemVersion }).strict();
 
 const savedObstruction = z
@@ -90,8 +162,20 @@ const savedObstruction = z
   })
   .strict();
 
+const savedDevice = z
+  .object({
+    item: z.literal("device"),
+    id: projectIdField,
+    version: itemVersion,
+    floorId: projectIdField,
+    values: z
+      .object({ type: deviceType, label: z.string(), ...deviceShape, name: enteredText, model: enteredText, mounting: enteredText, requirement: enteredText, notes: enteredText })
+      .strict(),
+  })
+  .strict();
+
 /** An item of one of `SAVED_KINDS` as it is answered: its values, each text with where it came from. */
-export const savedItem = z.discriminatedUnion("item", [savedObstruction]);
+export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice]);
 
 export type SavedItem = z.infer<typeof savedItem>;
 export type SavedKindName = keyof typeof SAVED_KINDS;

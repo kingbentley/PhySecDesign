@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { SavedItem } from "../shared/savedItems";
 import { REFUSALS, type RefusalCode } from "../shared/refusal";
 import { ROUTES } from "../shared/routes";
 import { savedItem } from "../shared/savedItems";
@@ -521,7 +522,7 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
       const lost = new Set<string>();
       let [edits, answered] = [0, 0];
       const same = (id: string) => {
-        const [shown, { values }] = [page.barrier(id)!, page.held.get(id)!];
+        const [shown, { values }] = [page.barrier(id)!, page.held.get(id) as Extract<SavedItem, { item: "obstruction" }>];
         return shown.height === values.height && shown.enabled === values.blocksViews && shown.name === values.name.value;
       };
       const check = () => {
@@ -811,7 +812,7 @@ describe("a full floor (E01-REQ-26, its exception)", () => {
   const FULL = "not saved: this floor already has 100 walls and obstructions, the most it can hold.";
 
   it("room is made by a deletion that is saved, or was done already: the refused walls of that floor and kind go again as they are, the first edited first, until it is full again; none of another floor or kind, and none for another refusal", async () => {
-    const kinds = ITEM_KINDS as Record<string, (typeof ITEM_KINDS)["obstruction"]>;
+    const kinds = ITEM_KINDS as unknown as Record<string, (typeof ITEM_KINDS)["obstruction"]>;
     kinds.stub = { ...ITEM_KINDS.obstruction, list: "stubs" };
     try {
       for (const done of ["saved", "not there"]) {
@@ -1122,7 +1123,7 @@ describe("the list (E01-REQ-21, 22; src/sync/unsavedList.js)", () => {
 
 describe("what later kinds rely on", () => {
   it("two kinds named by one identifier, as a floor's placement and settings will be, are two items", async () => {
-    const kinds = ITEM_KINDS as Record<string, (typeof ITEM_KINDS)["obstruction"]>;
+    const kinds = ITEM_KINDS as unknown as Record<string, (typeof ITEM_KINDS)["obstruction"]>;
     kinds.stub = { ...ITEM_KINDS.obstruction, list: "stubs" };
     try {
       const page = pageWith(wallOf(WALL, 1), { ...wallOf(WALL, 7), item: "stub" } as never);
