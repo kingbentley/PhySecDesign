@@ -29,12 +29,20 @@ export async function drawObstruction(page, ...places) {
 }
 /**
  * Keeps the page's timers of these lengths, in milliseconds, from ever running out, however slow the computer is: 2000 for a
- * typed value, 4500 for a short message, 15000 for a request without an answer.
+ * typed value, 4500 for a short message.
  */
 export const holdTimers = (page, ...lengths) => page.evaluate((held) => {
   const later = window.setTimeout;
   window.setTimeout = (run, delay, ...rest) => (held.includes(delay) ? 0 : later(run, delay, ...rest));
 }, lengths);
+/**
+ * Keeps the page's requests from being given up for want of an answer. Such a timer is known by what it does, as the queue
+ * waits 15 seconds too before it sends a change again (src/sync/saveQueue.js).
+ */
+const holdTimeouts = (page) => page.evaluate(() => {
+  const later = window.setTimeout;
+  window.setTimeout = (run, delay, ...rest) => (delay === 15000 && String(run).includes(".abort(") ? 0 : later(run, delay, ...rest));
+});
 /**
  * Every change the page sends: `sent`, each one's body, and `held`, while `hold` is true, a function for each that lets it
  * go on to the server, or answers it with a reply, or hands its route to a function. The page as it is open now waits for
@@ -42,7 +50,7 @@ export const holdTimers = (page, ...lengths) => page.evaluate((held) => {
  */
 export async function changesOf(page) {
   const changes = { sent: [], held: [], hold: false };
-  await holdTimers(page, 15000);
+  await holdTimeouts(page);
   await page.route((url) => new URL(url).pathname === CHANGE_PATH, async (route) => {
     changes.sent.push(route.request().postDataJSON());
     if (!changes.hold) return route.continue();

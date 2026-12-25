@@ -1095,6 +1095,22 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     expect([other.sent.length, other.reasons()]).toEqual([2, [[WALL, line]]]);
   });
 
+  it("a deletion refused after an edit that had not been sent: the wall is back with that value, which then goes by itself and is saved; the line until then is never that it may have been", async () => {
+    for (const code of ["operation_from_future", "operation_expired", "invalid_input"] as const) {
+      const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+      await page.edit(OTHER, { height: 6 });
+      await page.edit(WALL, { height: 4 });
+      await page.remove(WALL);
+      await page.save(0);
+      expect(page.change(1), code).toMatchObject({ action: "delete", id: WALL });
+      await page.refuse(1, code);
+      expect([page.restored, page.barrier(WALL)?.height, page.reasons()], code).toEqual([[WALL], 4, [[WALL, undefined]]]);
+      expect(page.change(2), code).toEqual({ action: "change", item: "obstruction", id: WALL, version: 1, values: { height: 4 } });
+      await page.save(2);
+      expect([page.states(), page.held.get(WALL)!.values.height], code).toEqual([[], 4]);
+    }
+  });
+
   it("a deletion that waits behind an earlier edit without an answer was never sent: back when the role is lost, and the line is that of the edit, also for a wall whose addition got none", async () => {
     for (const isNew of [false, true]) {
       const page = isNew ? pageWith() : pageWith(wallOf(WALL, 1));

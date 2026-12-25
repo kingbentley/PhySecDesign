@@ -135,7 +135,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     // Before the deletion's: this is what the person has to correct.
     if (isRefused(entry)) return entry.refused.reason;
     // An edit of its own that still waits has the present reason.
-    if (entry.kept && !changeOf(entry)) return entry.kept;
+    if (entry.kept && !(waiting.has(itemKey(entry)) && changeOf(entry))) return entry.kept;
     return REASONS[!mayEdit() ? 'access' : stopped ?? 'unanswered'];
   }
 
@@ -158,6 +158,8 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       if (reason === null) continue;
       // What the store refused of its values stays refused.
       Object.assign(entry, { object: last, wanted: ITEM_KINDS[entry.item].values(last), refused: refused?.values === null ? undefined : refused, kept: reason, comingBack: true });
+      // An edit made before the deletion, which went in its place, is still to be sent.
+      if (!entry.stuck && !isRefused(entry) && changeOf(entry)) waiting.add(key);
       const all = [...entries.values()];
       const after = all.slice(all.indexOf(entry) + 1).filter(({ item, floorId }) => item === entry.item && floorId === entry.floorId).map(({ id }) => id);
       back.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object: last, after });

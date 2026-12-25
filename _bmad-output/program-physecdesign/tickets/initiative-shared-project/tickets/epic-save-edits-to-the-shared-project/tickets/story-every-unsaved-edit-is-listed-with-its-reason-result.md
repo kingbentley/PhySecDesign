@@ -1,7 +1,7 @@
 ---
 title: "Every unsaved edit is listed with its reason"
 ticket: 3
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -125,6 +125,15 @@ Looked through for other uses of real time: `changesOf`, in all files that use i
 Eight more faults were put into the queue (room made on any floor, for any kind or any refusal, in the wrong order, or not after a deletion already done; an open deletion taken back; an old reason first; a new identifier after a stop), and each made its test fail.
 
 Runs after these fixes: type check and build pass; `npm test` 1,721 pass; `project-save-queue`, `project-changes`, `project-changes-client` and `project-obstructions` 135 pass. In Chromium `unsaved-list`, `save-state`, `project-walls` and `view-only` pass: 55, and the one named above, which passes since its correction. In the phone project `unsaved-list`: 14 pass, and 4 are for the desktop alone.
+
+A repeat review of those fixes, by another fresh agent, with 6,000 random runs of the queue against a simulated store: no lost edit, no second identifier, no second item and no false Saved. Its two findings, both low, are fixed:
+
+| Finding | Outcome |
+| --- | --- |
+| Low, reproduced: a wall's height was changed while another wall was on its way, and the wall then deleted. When the store refused that deletion, the wall came back with the new height, said that it may have been saved though that edit was never sent, and nothing sent it | An edit that the deletion had gone in place of waits again, and goes by itself. Only an edit that waits has the present reason; any other the one its deletion was taken back for. `queue` "a deletion refused after an edit that had not been sent", which failed on the code before |
+| Test: the tests held back every timer of 15 seconds, which is also how long the queue waits before its third repeat, so no browser test could see that repeat | The timer of a request is now known by what it does. `browser` "The server is updating" goes on to the third repeat; with the old helper it fails |
+
+Runs after these fixes: type check and build pass; `npm test` 1,721 pass; `project-save-queue` and `project-changes-client` 97 pass. In Chromium `unsaved-list` and `save-state` pass.
 
 ## Not verified, and leftover notes
 

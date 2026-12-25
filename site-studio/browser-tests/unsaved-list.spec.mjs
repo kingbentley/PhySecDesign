@@ -189,7 +189,7 @@ test("Nothing unsaved: the list says so, also while a wall is half drawn; Escape
   expect(await sentBy(page, changes)).toBe(0);
 });
 
-test("The server is updating: Unsaved with that line, the same request again by itself after 2 and 5 seconds, then Saved; never \"not saved\", and told once (E01-REQ-25)", async ({ page, playwright }, testInfo) => {
+test("The server is updating: Unsaved with that line, the same request again by itself after 2, 5 and 15 seconds, then Saved; never \"not saved\", and told once (E01-REQ-25)", async ({ page, playwright }, testInfo) => {
   const { changes, byName } = await withWalls(page, playwright, testInfo, "updating", [{ name: "North" }], { clock: true });
   await chooseWall(page, "North");
   await stopClock(page);
@@ -198,7 +198,7 @@ test("The server is updating: Unsaved with that line, the same request again by 
   changes.hold = true;
   await setHeight(page, "4");
   await expect.poll(() => changes.held.length).toBe(1);
-  for (const [n, wait] of [[0, 2000], [1, 5000]]) {
+  for (const [n, wait] of [[0, 2000], [1, 5000], [2, 15000]]) {
     await changes.held[n](refusalFor("updating"));
     // The page has read the answer, and so begun to wait, before its clock goes on.
     expect(await sentBy(page, changes)).toBe(n + 1);
@@ -209,10 +209,9 @@ test("The server is updating: Unsaved with that line, the same request again by 
     await expect.poll(() => changes.held.length).toBe(n + 2);
     await expectState(page, "Unsaved 1", "Unsaved", "North");
   }
-  await changes.held[2]();
+  await changes.held[3]();
   await expectList(page, "Saved", []);
-  expect(changes.sent[1]).toEqual(changes.sent[0]);
-  expect(changes.sent[2]).toEqual(changes.sent[0]);
+  for (const again of changes.sent.slice(1)) expect(again).toEqual(changes.sent[0]);
   expect(await byName()).toEqual({ North: 4 });
   expect(await said()).toEqual([`Unsaved 1. North: ${LINE.updating}`]);
 });
