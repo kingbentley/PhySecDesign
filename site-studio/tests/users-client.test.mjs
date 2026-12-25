@@ -683,7 +683,7 @@ describe("spec 5: the detail's link and two-step changes", () => {
   });
 
   test("a two-step reset refused for the deployment key says the way on, which the same refusal of a requirement does not (SCRUM-321)", async () => {
-    const wayOn = "To reset it now, first remove the requirement: here, or in Settings if it is required for everyone.";
+    const wayOn = "To reset it now, first remove the requirement: here, and in Settings if it is required for everyone.";
     for (const code of ["deployment_key_missing", "deployment_key_mismatch"]) {
       const send = (change) => sendSecurityChange(change, ALL_INPUT, { fetcher: answer(503, refusal(code)), loadHeaders: headers, loadRules: loadSecurityRules });
       assert.deepEqual(await send("twoStepReset"), { kind: "refused", message: `Not saved: ${REFUSALS[code].message} ${wayOn}` });

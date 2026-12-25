@@ -522,7 +522,7 @@ export const SECURITY_MESSAGES = {
     confirm: 'Reset two-step verification',
   }),
   // Added to the key's refusal of a reset (SCRUM-321): the way on, which needs no key.
-  removeRequirementFirst: 'To reset it now, first remove the requirement: here, or in Settings if it is required for everyone.',
+  removeRequirementFirst: 'To reset it now, first remove the requirement: here, and in Settings if it is required for everyone.',
   confirmRequire: (name) => ({
     question: `Require two-step verification for ${name}?`,
     detail: 'If they have not set it up, they must do so before anything else, from their next request.',

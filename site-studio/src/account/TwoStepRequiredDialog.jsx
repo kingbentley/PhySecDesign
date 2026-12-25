@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { ModalDialog } from '../ui/ModalDialog.jsx';
 import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
-import { SIGN_IN_MESSAGES, requestSignOut } from '../admin/signInClient.js';
+import { requestSignOut } from '../admin/signInClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT, noteTwoStepSettled } from '../twoStepRequired.js';
 import TwoStepSetup, { Alert } from './TwoStepSetup.jsx';
 import TwoStepOffer from './TwoStepOffer.jsx';
@@ -27,6 +27,7 @@ const LEAD = 'An administrator requires two-step verification for your account. 
 const LEAD_UNAVAILABLE = 'An administrator requires two-step verification for your account, but it cannot be set up now. Anything you were doing stays on this page.';
 const LEAD_UNKNOWN = 'An administrator requires two-step verification for your account. Anything you were doing stays on this page.';
 
+const NOT_CHECKED = 'Whether two-step verification can be set up now could not be checked. Try again in a moment.';
 /** What the dialog says instead of the steps, by the state read's `availability` (SCRUM-321): My account's lines. */
 const UNAVAILABLE = { no_key: TWO_STEP_MESSAGES.noKey, key_mismatch: TWO_STEP_MESSAGES.mismatch };
 
@@ -130,6 +131,8 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const signOutRunning = useRef(false);
+  const warningNow = useRef(false);
+  warningNow.current = warning;
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -140,10 +143,8 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
   const [unavailable, setUnavailable] = useState(null);
   const [looking, setLooking] = useState(false);
   // Raised by each request of the set-up and each look again: the first state read, if it answers after one, is too
-  // old to take the steps away (the request's own answer says whether set-up is available).
+  // old to take the steps away, or the recovery codes (the request's own answer says whether set-up is available).
   const asked = useRef(0);
-  // Whether the set-up holds its recovery codes, or may: they are never replaced by a late answer.
-  const holding = useRef(false);
   const onCheckNow = useRef(onCheck);
   onCheckNow.current = onCheck;
   useEffect(() => {
@@ -156,14 +157,17 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
       else {
         noteTwoStepSettled(since);
         const line = UNAVAILABLE[result.state.availability];
-        if (line && asked.current === 0 && !holding.current) setUnavailable({ message: line, at: since });
+        if (line && asked.current === 0 && !leaving()) setUnavailable({ message: line, at: since });
       }
     }, () => {});
   }, []);
 
+  /** Whether the person is signing out, or is asked whether to: an answer that comes then changes nothing and moves no focus. */
+  const leaving = () => signOutRunning.current || warningNow.current;
+
   /** Try again: the requirement may be gone, two-step verification on, or set-up available by now. */
   async function lookAgain() {
-    if (looking) return;
+    if (looking || signOutRunning.current) return;
     setLooking(true);
     asked.current += 1;
     const since = performance.now();
@@ -171,6 +175,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
     const [result] = await Promise.all([readTwoStepState(), Promise.resolve(onCheck()).catch(() => null)]);
     if (!live.current) return;
     setLooking(false);
+    if (leaving()) return;
     if (result.kind === 'state' && result.state.enabled) {
       // On already: the session is read once more, as the read above may have been overtaken by a newer one.
       setUnavailable({ message: REFUSALS.two_step_already_on.message, at: since });
@@ -185,17 +190,12 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
       return;
     }
     // Not known: neither line of the key is said.
-    setUnavailable({ message: SIGN_IN_MESSAGES.network, at: since });
-  }
-
-  function hold(held) {
-    holding.current = held;
-    onHold?.(held);
+    setUnavailable({ message: result.kind === 'signedOut' ? result.message : NOT_CHECKED, at: since });
   }
 
   function done() {
     // The codes are saved: the dialog may close, at once if a read has already found set-up done.
-    hold(false);
+    onHold?.(false);
     Promise.resolve(onCheck()).then((read) => {
       // Still open, and a read says set-up is required again (reset meanwhile): it starts afresh. A
       // read that could not decide leaves the codes on screen, and their button reads again.
@@ -261,7 +261,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
           </>
         ) : <TwoStepSetup
           key={attempt} email={email} headingLevel={3} doneLabel="I have saved my codes"
-          onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={hold} onMayBeOn={onMayBeOn}
+          onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={onHold} onMayBeOn={onMayBeOn}
           runConfirm={runSetupConfirm} onBusy={() => { asked.current += 1; }}
         />}
       </div>

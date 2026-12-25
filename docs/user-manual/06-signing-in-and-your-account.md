@@ -75,7 +75,7 @@ Each recovery code works once. If you have none left either, ask an administrato
 
 If you had two-step verification on, it stays on: you still need your authenticator app or a recovery code. If it was off, the page offers it when you sign in. Set it up, or select **Skip for now**.
 
-If the page says "This reset link no longer works.", the link was already used or has expired. Ask for a new one.
+If the page says "This reset link no longer works.", the link was already used or has expired. Ask for a new one. If it says "Too many attempts.", wait for the time shown, a minute at most, and try the same link again.
 
 ## Turn on two-step verification
 
