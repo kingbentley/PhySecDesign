@@ -727,7 +727,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: No `concurrency` group: a new commit on a pull request does not cancel the run of the commit before it, so up to 11 jobs per superseded run keep holding runners.
   evidence: The workflow has no `concurrency` key; with 10 browser shards a run uses up to 11 jobs at once against the free plan's 20. A change of behaviour beyond the approved direction, so not made.
   owner: none named.
-  Status: open, deferred.
+  update (2026-12-25, SCRUM-309, first item): `.github/workflows/test.yml` has a `concurrency` group for each pull request, in which a newer run cancels the older one. A push to `main` or `develop` is in a group of its own run, so it is never cancelled, neither while it runs nor while it waits. The other items of SCRUM-309 are not changed.
+  Status: closed (2026-12-25, SCRUM-309, first item; Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 1.7 spec rulings (2026-11-30)
 

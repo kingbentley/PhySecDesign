@@ -617,7 +617,7 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 
 | # | Limit | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|
-| 1 | A new commit does not cancel the superseded CI run (no concurrency group) | `IA\ci-speedup-2026-11-29.md` L141–142, 165 | Unstated | None | DW 721 | high |
+| 1 | **Closed 2026-12-25.** A new commit does not cancel the superseded CI run (no concurrency group). Fixed by SCRUM-309, first item: a newer commit on a pull request cancels that pull request's older run; a push to `main` or `develop` is never cancelled | `IA\ci-speedup-2026-11-29.md` L141–142, 165 | Unstated | None | DW 721 | high |
 | 2 | `second-step.spec.mjs` bounds the slowest shard at about 14 minutes | ci-speedup L158–160 | Unstated | None | DW 715 | high |
 | 3 | A branch with no pull request gets no CI | ci-speedup L120 | Unstated | None | Not tracked | medium |
 | 4 | A pull request that changes only records skips the browser shards | ci-speedup L187–188 | Unstated | None | Not tracked | low |
