@@ -39,7 +39,7 @@
 - BMAD Core Tools and Method 7.3.0 are installed at this workspace root. Use this directory as `{project-root}` for BMAD commands. `.claude/skills/`, `.agents/skills/` and `_bmad/` are gitignored.
 - Start with `bmad` for guidance. Sofia (`bmad-agent-po`) writes and refines epics and stories, tracks status and handles changes of course; Amelia (`bmad-agent-dev`) builds; John (`bmad-agent-pm`), Sally (`bmad-agent-ux-designer`), Winston (`bmad-agent-architect`) and Mary (`bmad-agent-analyst`) own the product, UX, architecture and analysis documents; `bmad-code-review` and `bmad-review` review.
 - Shared configuration is in `_bmad/config.toml`; overrides are in `_bmad/custom/config.toml` (team) and `_bmad/custom/config.user.toml` (personal). The ticket store is Jira (`_bmad/custom/ticketing-store-config.toml`), reached through the Atlassian connector.
-- Claude Code cloud sessions install BMAD with the setup script of the personal cloud environment "PhySecDesign". On 2026-12-23 it still installed 6.12.4, whose skills do not read the ticket tree.
+- Claude Code cloud sessions install BMAD with the setup script of the personal cloud environment "PhySecDesign". Since 2026-12-25 it installs 7.3.0, as on the workstation (6.12.4 before). `_bmad/custom/` is gitignored, so a cloud session has none of the workstation's overrides, the ticket store setting among them.
 - On this Windows workstation, uv is at `C:\Users\Kevin\.local\bin\uv.exe`. Use the full path when a shell's PATH lacks it.
 
 ### Where things are

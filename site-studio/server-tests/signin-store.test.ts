@@ -5,6 +5,7 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
+import { hashTicket } from "../server/auth/ticket";
 import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { ACCOUNT_ADMIN_ROUTES, MEMBERSHIP_ROUTES, TOKEN_ROUTES, type Installation } from "../server/installation/Installation";
 import {
@@ -213,7 +214,7 @@ describe("an attempt", () => {
     // stored hash's identity and the presented session's hash.
     const ticketRow = await runInDurableObject(stubFor(name), (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${TICKETS_TABLE}`).one());
     expect(ticketRow).toEqual({
-      ticket: value.ticket,
+      ticket: await hashTicket(value.ticket),
       user_id: userId,
       email_key: emailKey,
       address_failure_id: expect.any(Number),

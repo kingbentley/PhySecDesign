@@ -11,6 +11,7 @@ import {
   SCRYPT_R,
   SCRYPT_SALT_BYTES,
 } from "../auth/password";
+import { hashTicket, newTicket } from "../auth/ticket";
 import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
@@ -71,7 +72,8 @@ import type { ActivityLog } from "./activityLog";
 //
 // Tickets: each counted attempt returns a one-time ticket, kept with the fingerprint it was issued
 // under for 5 minutes. Creating the first administrator consumes one, so no create happens without
-// a counted attempt before it.
+// a counted attempt before it. Only the ticket's SHA-256 is stored (`ticket` in `setup_tickets`,
+// SCRUM-279), made before the deciding step, which stays synchronous.
 //
 // Story 1.13 (D-5): administrator recovery attempts count in these same tables through the same
 // functions (`countAttempt`, `clearCounts`, `clearTickets`, `consumeTicket`, below); their tickets
@@ -85,7 +87,6 @@ export const ADDRESS_CLEAR_MS = 15 * 60_000;
 export const INSTALLATION_CAP = 100;
 export const CAP_WINDOW_MS = 60 * 60_000;
 export const TICKET_TTL_MS = 5 * 60_000;
-const TICKET_BYTES = 32;
 
 /** How long an address with this many counted failures must wait after its last one. */
 export function addressWaitMs(failures: number): number {
@@ -278,11 +279,12 @@ export function clearTickets(sql: SqlStorage): void {
 }
 
 /**
- * Consumes `ticket` if it was issued under `fingerprint` and is unexpired at `now`; answers whether
- * it did. Synchronous: call it inside the deciding step, so a refusal after it rolls it back.
+ * Consumes the ticket with this hash (`hashTicket`) if it was issued under `fingerprint` and is
+ * unexpired at `now`; answers whether it did. Synchronous: call it inside the deciding step, so a
+ * refusal after it rolls it back.
  */
-export function consumeTicket(sql: SqlStorage, ticket: string, fingerprint: string, now: number): boolean {
-  return sql.exec("DELETE FROM setup_tickets WHERE ticket = ? AND fingerprint = ? AND expires_at > ? RETURNING ticket", ticket, fingerprint, now).toArray().length === 1;
+export function consumeTicket(sql: SqlStorage, ticketHash: string, fingerprint: string, now: number): boolean {
+  return sql.exec("DELETE FROM setup_tickets WHERE ticket = ? AND fingerprint = ? AND expires_at > ? RETURNING ticket", ticketHash, fingerprint, now).toArray().length === 1;
 }
 
 /** Deletes address rows whose count has cleared (D-3): 15 minutes after their wait ended. */
@@ -297,18 +299,12 @@ function deleteClearedAddresses(sql: SqlStorage, now: number): void {
   }
 }
 
-function issueTicket(sql: SqlStorage, fingerprint: string, now: number): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(TICKET_BYTES));
-  const ticket = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  sql.exec("INSERT INTO setup_tickets (ticket, fingerprint, expires_at) VALUES (?, ?, ?)", ticket, fingerprint, now + TICKET_TTL_MS);
-  return ticket;
-}
-
 /**
  * The counting step of one attempt at `now`: prunes cleared address rows, expired tickets and
  * counts outside the installation window; works out the address's and the installation's wait; while
  * one applies and `waitsApply` is true, refuses with `waitRefusal` carrying the seconds, counting
- * nothing; otherwise raises both counts and answers a one-time ticket issued under `fingerprint`.
+ * nothing; otherwise raises both counts and stores the one-time ticket with this hash (`newTicket`),
+ * issued under `fingerprint`.
  * Set-up always passes `waitsApply` true; recovery passes false for an attempt whose code matched
  * (story 1.13's D-19), which is counted and gets its ticket even during a wait.
  */
@@ -318,8 +314,9 @@ export function countAttempt(
   fingerprint: string,
   now: number,
   waitRefusal: "setup_wait" | "admin_recovery_wait",
+  ticketHash: string,
   waitsApply = true,
-): string {
+): void {
   deleteClearedAddresses(sql, now);
   sql.exec("DELETE FROM setup_tickets WHERE expires_at <= ?", now);
   sql.exec("DELETE FROM setup_failures WHERE at <= ?", now - CAP_WINDOW_MS);
@@ -347,7 +344,7 @@ export function countAttempt(
     now,
   );
   sql.exec("INSERT INTO setup_failures (at) VALUES (?)", now);
-  return issueTicket(sql, fingerprint, now);
+  sql.exec("INSERT INTO setup_tickets (ticket, fingerprint, expires_at) VALUES (?, ?, ?)", ticketHash, fingerprint, now + TICKET_TTL_MS);
 }
 
 /** Parses an operation's input or refuses it, naming the field at most. */
@@ -420,14 +417,20 @@ export class SetupStore {
    * Refuses with `setup_closed` once a user exists, with `setup_code_replaced` when the fingerprint
    * is one a newer code replaced (D-7), and with `setup_wait` (carrying the seconds) while the
    * address or the installation must wait; a refused attempt is not counted. A counted
-   * attempt returns a one-time ticket that `createFirstAdministrator` requires.
+   * attempt returns a one-time ticket that `createFirstAdministrator` requires. `decidingClock` is
+   * read once, after the ticket is made, and the step uses that reading (never earlier than `now`);
+   * it defaults to `now`, and the installation object passes the real clock.
    */
-  attempt(address: string, fingerprint: string, now: number): SetupAttemptCounted {
+  async attempt(address: string, fingerprint: string, now: number, decidingClock: () => number = () => now): Promise<SetupAttemptCounted> {
+    const { ticket, ticketHash } = await newTicket();
+    // From here to the return there is no await: the checks and the counting are one step.
+    const decideAt = Math.max(now, decidingClock());
     if (this.hasUsers()) throw new OperationRefusal("setup_closed");
 
-    this.acceptFingerprint(fingerprint, now);
+    this.acceptFingerprint(fingerprint, decideAt);
 
-    return { counted: true, ticket: countAttempt(this.sql, address, fingerprint, now, "setup_wait") };
+    countAttempt(this.sql, address, fingerprint, decideAt, "setup_wait", ticketHash);
+    return { counted: true, ticket };
   }
 
   /**
@@ -435,16 +438,24 @@ export class SetupStore {
    * one synchronous transaction: it confirms there is still no user, that the code fingerprint is
    * still the current one and that the ticket is one issued under it, unexpired and unused, then
    * consumes the ticket and writes. Success clears the wrong-code counts and every ticket.
+   * `decidingClock` is read once, after the ticket is hashed, as in `attempt`.
    */
-  createFirstAdministrator(input: z.output<typeof createFirstAdministratorInput>, now: number): FirstAdministratorCreated {
+  async createFirstAdministrator(
+    input: z.output<typeof createFirstAdministratorInput>,
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<FirstAdministratorCreated> {
+    const ticketHash = await hashTicket(input.ticket);
+    // From here to the return there is no await: the decision and the writes are one step.
+    const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       if (this.hasUsers()) throw new OperationRefusal("setup_closed");
       // A newer code replaced the one this request was accepted under, dropping its ticket (D-7).
       if (this.isReplaced(input.fingerprint)) throw new OperationRefusal("setup_code_replaced");
       if (this.storedFingerprint() !== input.fingerprint) throw new OperationRefusal("setup_code_wrong");
-      if (!consumeTicket(this.sql, input.ticket, input.fingerprint, now)) throw new OperationRefusal("setup_code_wrong");
-      const at = new Date(now).toISOString();
-      const userId = insertUser(this.sql, { email: input.email, name: input.name, role: "administrator", passwordHash: input.passwordHash }, now);
+      if (!consumeTicket(this.sql, ticketHash, input.fingerprint, decideAt)) throw new OperationRefusal("setup_code_wrong");
+      const at = new Date(decideAt).toISOString();
+      const userId = insertUser(this.sql, { email: input.email, name: input.name, role: "administrator", passwordHash: input.passwordHash }, decideAt);
       this.sql.exec(
         `INSERT INTO ${SETTINGS_TABLE} (id, installation_name, public_address, set_up_at) VALUES (1, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET installation_name = excluded.installation_name,
@@ -462,7 +473,7 @@ export class SetupStore {
           networkAddress: input.address ?? UNKNOWN_ADDRESS,
           detail: { installationName: input.installationName },
         },
-        now,
+        decideAt,
       );
       clearCounts(this.sql);
       clearTickets(this.sql);

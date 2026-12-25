@@ -31,6 +31,7 @@ import {
   sha256Hex,
   TOKEN_HASH_PATTERN,
 } from "../auth/session";
+import { hashTicket, newTicket } from "../auth/ticket";
 import { matchingStep } from "../auth/totp";
 import { canonicalAddress, sessionPlace, UNKNOWN_ADDRESS } from "../api/clientAddress";
 import type { Actor } from "../../shared/actor";
@@ -66,7 +67,8 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // - The answer is the stored hash, or a stand-in signal for an unknown email or inactive account,
 //   with the installation's identifier and the ticket, in the same shape either way.
 //
-// The ticket (A-1, E-22, D-5 amended) lasts 5 minutes and records inside the object the account
+// The ticket (A-1, E-22, D-5 amended) lasts 5 minutes; only its SHA-256 is stored, never the ticket
+// (SCRUM-279, server/auth/ticket.ts). It records inside the object the account
 // (or none, for the stand-in), the email key, the address failure row (or none), the marker
 // identifier if a valid one was presented, the stored hash's identity (its salt and value together)
 // and the hash of the session the browser presented. Completion takes
@@ -204,7 +206,6 @@ export const SUCCESSOR_CHAIN_LIMIT = 4;
 
 /** The most expired rows deleted from one table by one attempt or completion. */
 export const PRUNE_BATCH = 20;
-const TICKET_BYTES = 32;
 const IDENTIFIER_BYTES = 16;
 
 const SCHEMA = [
@@ -1020,6 +1021,7 @@ export class SignInStore {
     const markerValue = input.cookies[markerCookieName(keys.identifier)];
     const marker = markerValue !== undefined ? await readMarker(keys.marker, markerValue, now) : null;
     const pendingHash = await this.presentedPendingHash(keys.identifier, input.cookies);
+    const { ticket, ticketHash } = await newTicket();
 
     // From here to the return there is no await: counting and the ticket are one step, decided with
     // one reading of the clock taken after the cryptography (D-15).
@@ -1038,14 +1040,13 @@ export class SignInStore {
     const logging = !this.setUpOpen();
     const tried = user ? { id: user.id, name: user.name, email: user.email } : null;
 
-    const ticket = randomHex(TICKET_BYTES);
     try {
       this.storage.transactionSync(() => {
         const counted = this.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
         this.exec(
           `INSERT INTO ${TICKETS_TABLE} (ticket, user_id, email_key, address_failure_id, marker_id, hash_identity,
              presented_session_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          ticket,
+          ticketHash,
           account?.id ?? null,
           emailKey,
           counted.addressFailureId,
@@ -1125,6 +1126,7 @@ export class SignInStore {
     const freshMarkerId = newMarkerId();
     const pendingToken = newSessionToken();
     const pendingHash = await sessionTokenHash(pendingToken);
+    const ticketHash = await hashTicket(ticket);
 
     // From here to the end of the write there is no await: the ticket's consumption, the account
     // check and the session or pending row are one synchronous step (finding 22), decided with one
@@ -1136,7 +1138,7 @@ export class SignInStore {
         this.exec<TicketRow & Record<string, SqlStorageValue>>(
           `DELETE FROM ${TICKETS_TABLE} WHERE ticket = ? AND expires_at > ?
            RETURNING user_id, email_key, address_failure_id, marker_id, hash_identity, presented_session_hash`,
-          ticket,
+          ticketHash,
           decideAt,
         )[0] ?? null,
     );

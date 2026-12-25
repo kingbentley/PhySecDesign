@@ -3,9 +3,10 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
-import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
+import { createFirstAdministratorInput, SETTINGS_TABLE, TICKET_TTL_MS, USERS_TABLE } from "../server/installation/setupStore";
 import {
   PENDING_TABLE,
   SESSIONS_TABLE,
@@ -262,7 +263,7 @@ describe("SignInStore.attempt decides with the deciding clock", () => {
     const decideAt = now + SIGNIN_TICKET_TTL_MS + 1;
     const attempt = () => inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: UNKNOWN, cookies: {} }, now, () => decideAt));
     const first = valueOf(await attempt());
-    const [ticketRow] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, first.ticket);
+    const [ticketRow] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(first.ticket));
     expect(ticketRow!.expires_at).toBe(decideAt + SIGNIN_TICKET_TTL_MS);
     expect((await countsOf(name)).byEmail[0]!.lastFailureAt).toBe(decideAt);
     const expiry = decideAt + SIGNIN_TICKET_TTL_MS;
@@ -628,7 +629,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { outcome, later } = await throughWrapped(name, "signInAttempt", { email: EMAIL, address: UNKNOWN, cookies: {} }, (i) => i.signIn, "presentedPendingHash", 2 * MINUTE);
     expect(later).toBeGreaterThan(0);
     const { ticket } = valueOf(outcome as Outcome<SignInAttemptCounted>);
-    const [row] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, ticket);
+    const [row] = await query<{ expires_at: number }>(name, `SELECT expires_at FROM ${TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(ticket));
     expect(row!.expires_at).toBe(later + SIGNIN_TICKET_TTL_MS);
     expect((await countsOf(name)).byEmail[0]!.lastFailureAt).toBe(later);
   });
@@ -839,5 +840,49 @@ describe("the administrator recovery use's deciding clock (story 1.13, D-6)", ()
     expect(later).toBeGreaterThan(code.expiresAt);
     expect(outcome).toEqual({ ok: false, code: "admin_recovery_expired" });
     expect(await snapshot()).toEqual(before);
+  });
+});
+
+// SCRUM-279: hashing a ticket is awaited, so set-up's attempt and create and the recovery attempt take a deciding
+// reading after it, as the others do.
+describe("set-up's and administrator recovery's deciding clock (SCRUM-279)", () => {
+  const hex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const later = T0 + 3 * SECOND;
+  const ticketExpiries = (name: string) => query<{ expires_at: number }>(name, "SELECT expires_at FROM setup_tickets");
+
+  it("SetupStore.attempt counts the attempt and dates its ticket at the deciding time, not the request's", async () => {
+    const name = "setup-attempt";
+    valueOf(await inObject(name, (i) => i.setup.attempt(UNKNOWN, hex(), T0, () => later)));
+    expect(await ticketExpiries(name)).toEqual([{ expires_at: later + TICKET_TTL_MS }]);
+    expect(valueOf(await inObject(name, (i) => i.setup.counts())).recent).toEqual([later]);
+  });
+
+  it("AdminRecoveryStore.attempt counts the attempt and dates its ticket at the deciding time, not the request's", async () => {
+    const name = "recovery-attempt";
+    await signedInAccount(name, T0);
+    const code = { fingerprint: hex(), email: EMAIL, expiresAt: T0 + 30 * MINUTE };
+    valueOf(await inObject(name, (i) => i.adminRecovery.attempt({ ...code, address: UNKNOWN, matched: true }, T0, () => later)));
+    expect(await ticketExpiries(name)).toEqual([{ expires_at: later + TICKET_TTL_MS }]);
+    expect(valueOf(await inObject(name, (i) => i.setup.counts())).recent).toEqual([later]);
+  });
+
+  it("SetupStore.createFirstAdministrator refuses a ticket that expires between the request's time and the deciding clock, making no account", async () => {
+    const name = "setup-create";
+    const fingerprint = hex();
+    const { ticket } = valueOf(await inObject(name, (i) => i.setup.attempt(UNKNOWN, fingerprint, T0)));
+    const random = (bytes: number) => toBase64(crypto.getRandomValues(new Uint8Array(bytes)));
+    const input = createFirstAdministratorInput.parse({
+      fingerprint,
+      ticket,
+      installationName: "Acme Security",
+      publicAddress: "https://survey.acme.test",
+      name: "Dana Admin",
+      email: EMAIL,
+      passwordHash: { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: random(16), hash: random(32) },
+    });
+    const expiry = T0 + TICKET_TTL_MS;
+    expect(await inObject(name, (i) => i.setup.createFirstAdministrator(input, expiry - 1, () => expiry))).toEqual({ ok: false, code: "setup_code_wrong" });
+    expect(await query(name, `SELECT id FROM ${USERS_TABLE}`)).toEqual([]);
+    expect(await inObject(name, (i) => i.setup.createFirstAdministrator(input, expiry - 1))).toMatchObject({ ok: true });
   });
 });

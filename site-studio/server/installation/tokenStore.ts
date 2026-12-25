@@ -19,6 +19,7 @@ import {
 } from "../../shared/accessTokens";
 import type { Actor } from "../../shared/actor";
 import { TOKEN_HASH_PATTERN } from "../auth/session";
+import { hashTicket } from "../auth/ticket";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ActivityAppend, ActivityLog } from "./activityLog";
 import type { AgentAccessStore } from "./agentAccessStore";
@@ -276,9 +277,10 @@ export class TokenStore {
     decidingClock: () => number = () => now,
   ): Promise<AccessTokenAnswered | TokenExpiryRefused> {
     const caller = await this.gate.identify(input.gate);
+    const ticketHash = await hashTicket(input.ticket);
     // From here to the return there is no await: one reading of the clock for both steps.
     const decideAt = Math.max(now, decidingClock());
-    const ticket = this.twoStep.consumeAccessTokenTicket(input.ticket, decideAt);
+    const ticket = this.twoStep.consumeAccessTokenTicket(ticketHash, decideAt);
     return this.storage.transactionSync(() => {
       const admitted = this.gate.decide(caller, decideAt, accepts);
       const { actor } = admitted;

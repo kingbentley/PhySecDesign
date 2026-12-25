@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { personNameField } from "../../shared/setup";
 import { newMarkerId } from "../auth/marker";
+import { hashTicket } from "../auth/ticket";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { gateField, type Gate } from "./gate";
 import { passwordHashInput, USERS_TABLE } from "./setupStore";
@@ -218,10 +219,11 @@ export class AccountStore {
     const caller = await this.gate.identify(input.gate);
     const session = await this.signIn.prepareSession();
     const freshMarkerId = newMarkerId();
+    const ticketHash = await hashTicket(input.ticket);
 
     // One reading of the clock, after the cryptography, for the ticket's consumption and the deciding step.
     const decideAt = Math.max(now, decidingClock());
-    const ticket = this.twoStep.consumePasswordTicket(input.ticket, decideAt);
+    const ticket = this.twoStep.consumePasswordTicket(ticketHash, decideAt);
     const decided = this.storage.transactionSync(() => {
       // The gate decides first: the session and the page binding (`account_changed`), at this
       // step's deciding time. The ticket's own checks follow.

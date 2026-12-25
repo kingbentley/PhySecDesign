@@ -11,6 +11,7 @@ import { EMAIL_FREE_FAILURES, MARKER_MAX_AGE_MS, MARKER_MAX_AGE_SECONDS } from "
 import { base32Decode, RECOVERY_CODE_COUNT } from "../shared/twoStep";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { pendingCookieName, sha256Hex } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import { toBase64 } from "../server/auth/password";
 import type { Env } from "../server/env";
 import { adminRecoveryAttemptInput, adminRecoveryUseInput } from "../server/installation/adminRecoveryStore";
@@ -1042,7 +1043,7 @@ describe("turning off while required for everyone (criterion 7)", { timeout: 600
     expect(completion).toBe("two_step_required");
     expect(await failuresChanged(ann.installed, failuresBefore)).toEqual([]);
     // A count, so a failure prints no ticket.
-    expect((await rows(ann.installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, ticket)).length, "the ticket's rows").toBe(1);
+    expect((await rows(ann.installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(ticket))).length, "the ticket's rows").toBe(1);
     expect(await rows(ann.installed, `SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, tess.accountId)).toHaveLength(1);
     const [{ n: codes }] = (await rows(ann.installed, `SELECT COUNT(*) AS n FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, tess.accountId)) as [{ n: number }];
     expect(Number(codes)).toBe(10);

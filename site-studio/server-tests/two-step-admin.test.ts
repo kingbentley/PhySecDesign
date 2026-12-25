@@ -5,6 +5,7 @@ import { isGatedClass, ROUTE_LIST, ROUTES, sessionReply, twoStepStateReply } fro
 import { accountDetailReply } from "../shared/accounts";
 import { normaliseRecoveryCode } from "../shared/twoStep";
 import { sha256Hex } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import type { Env } from "../server/env";
 import type { Installation } from "../server/installation/Installation";
 import { GATE_TWO_STEP_TABLE, SETUP_ONLY_ROUTES } from "../server/installation/gate";
@@ -699,7 +700,7 @@ describe("turning off while required (D-18; criterion 19)", { timeout: 600_000 }
       }
     });
     expect(outcome).toBe("two_step_required");
-    expect(await rows(installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, ticket)).toHaveLength(1);
+    expect(await rows(installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, await hashTicket(ticket))).toHaveLength(1);
     expect(await twoStepRowCounts(installed, tess.accountId)).toMatchObject({ [TWO_STEP_TABLE]: 1, [RECOVERY_CODES_TABLE]: 10 });
     expect(await failureState(installed)).toBe(failuresBefore);
   });

@@ -608,6 +608,11 @@ describe("Cut off", { timeout: 60_000 }, () => {
   it.each(EVERY_STEP.flatMap(([form, step]) => [[form, step, "reset"], [form, step, "close"]] as const))("%s: at %s (%s)", async (form, step, how) => {
     const { result } = await sendTo(form, rulesAt(step, { [how]: true }));
     const lost = step === FIRST_SECURED[form] ? LOST_SECURING : { outcome: "connection_lost", later: !SIGN_IN_STEPS.includes(step) };
+    // A reset as soon as the server accepts can arrive before the connection counts as open here, which is then not reached.
+    if (form === "starttls" && step === "greeting" && how === "reset" && result.outcome === "not_reached") {
+      expect(result).toStrictEqual({ outcome: "not_reached", later: true });
+      return;
+    }
     // Strict: any other lost connection has no `step` at all, not even an undefined one.
     expect(result).toStrictEqual(step === "message" ? UNCONFIRMED : lost);
   });

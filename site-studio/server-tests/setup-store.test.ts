@@ -52,9 +52,9 @@ async function ticketFor(name: string, address: string, fingerprint: string): Pr
 
 /** Runs one attempt directly on the store at a chosen time; answers "counted" or the refusal. */
 async function attemptAt(name: string, address: string, fingerprint: string, now: number) {
-  return runInDurableObject(stubFor(name), (instance: Installation) => {
+  return runInDurableObject(stubFor(name), async (instance: Installation) => {
     try {
-      instance.setup.attempt(address, fingerprint, now);
+      await instance.setup.attempt(address, fingerprint, now);
       return { outcome: "counted" as const };
     } catch (error) {
       const refusal = error as { code?: string; retryAfterSeconds?: number };
@@ -236,9 +236,9 @@ describe("the one-time ticket from a counted attempt", () => {
   /** Creates directly on the store at a chosen time; answers "created" or the refusal code. */
   async function createAt(name: string, input: CreateFirstAdministratorInput, now: number) {
     const parsed = createFirstAdministratorInput.parse(input);
-    return runInDurableObject(stubFor(name), (instance: Installation) => {
+    return runInDurableObject(stubFor(name), async (instance: Installation) => {
       try {
-        instance.setup.createFirstAdministrator(parsed, now);
+        await instance.setup.createFirstAdministrator(parsed, now);
         return "created";
       } catch (error) {
         return (error as { code?: string }).code ?? "error";
@@ -282,7 +282,7 @@ describe("the one-time ticket from a counted attempt", () => {
   it("expires 5 minutes after its attempt", async () => {
     const [fingerprint] = await codeFingerprints();
     const issue = (name: string) =>
-      runInDurableObject(stubFor(name), (instance: Installation) => instance.setup.attempt("198.51.100.10", fingerprint, T0).ticket);
+      runInDurableObject(stubFor(name), async (instance: Installation) => (await instance.setup.attempt("198.51.100.10", fingerprint, T0)).ticket);
 
     const lateName = "ticket-expired";
     const late = await issue(lateName);

@@ -6,6 +6,7 @@ import { normalisePassword } from "../shared/setup";
 import { markerCookieName } from "../server/auth/marker";
 import { hashPassword, toBase64 } from "../server/auth/password";
 import { sha256Hex } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import {
   ADMIN_RECOVERY_CURRENT_TABLE,
   ADMIN_RECOVERY_REPLACED_TABLE,
@@ -201,7 +202,7 @@ describe("the attempt: D-4's order, the clock and set-up (D-3, D-4, D-5, D-7)", 
     expect((await countsOf(stub)).byAddress).toEqual([{ address: ADDRESS, failures: 1, lastFailureAt: T0 }]);
     // Shared tables (I3): the count is set-up's own, and the ticket carries the fingerprint it was issued under.
     expect((await countsOf(stub)).recent).toEqual([T0]);
-    expect(await rows(stub, "SELECT ticket, fingerprint, expires_at FROM setup_tickets")).toEqual([{ ticket, fingerprint: code.fingerprint, expires_at: T0 + TICKET_TTL_MS }]);
+    expect(await rows(stub, "SELECT ticket, fingerprint, expires_at FROM setup_tickets")).toEqual([{ ticket: await hashTicket(ticket), fingerprint: code.fingerprint, expires_at: T0 + TICKET_TTL_MS }]);
   });
 
   it("New code: an address in a wait, then a later fingerprint: the earlier one recorded replaced, every count and ticket cleared, counted from one", async () => {
@@ -213,7 +214,7 @@ describe("the attempt: D-4's order, the clock and set-up (D-3, D-4, D-5, D-7)", 
     const second = secret({ expiresAt: first.expiresAt + MINUTE });
     const ticket = await ticketAt(stub, second, T0 + 20);
     expect(await countsOf(stub)).toEqual({ fingerprint: null, byAddress: [{ address: ADDRESS, failures: 1, lastFailureAt: T0 + 20 }], recent: [T0 + 20] });
-    expect(await rows(stub, "SELECT ticket FROM setup_tickets")).toEqual([{ ticket }]);
+    expect(await rows(stub, "SELECT ticket FROM setup_tickets")).toEqual([{ ticket: await hashTicket(ticket) }]);
     expect((await currentRow(stub))[0]!.fingerprint).toBe(second.fingerprint);
     expect((await rows(stub, `SELECT fingerprint FROM ${ADMIN_RECOVERY_REPLACED_TABLE}`)).map((row) => row.fingerprint)).toEqual([first.fingerprint]);
   });
@@ -377,7 +378,7 @@ describe("the attempt: D-4's order, the clock and set-up (D-3, D-4, D-5, D-7)", 
   it("Set-up open: with no account, the attempt is refused uncounted and set-up's counts and tickets are untouched", async () => {
     const stub = stubFor("setup-open");
     const setupFingerprint = hex();
-    await runInDurableObject(stub, (instance: Installation) => void instance.setup.attempt("198.51.100.72", setupFingerprint, T0));
+    await runInDurableObject(stub, async (instance: Installation) => void (await instance.setup.attempt("198.51.100.72", setupFingerprint, T0)));
     const before = await everything(stub);
     for (const matched of [false, true]) {
       expect(await attemptAt(stub, secret(), T0 + 1, { matched })).toEqual({ ok: false, code: "admin_recovery_account_unusable" });
@@ -484,9 +485,9 @@ describe("the attempt's counting: set-up's limit and wait, and D-19", () => {
     const stub = stubFor("cap");
     await seedUser(stub);
     const code = secret({ expiresAt: T0 + HOUR });
-    await runInDurableObject(stub, (instance: Installation) => {
+    await runInDurableObject(stub, async (instance: Installation) => {
       const input = (n: number) => adminRecoveryAttemptInput.parse({ address: `203.0.113.${n % 250}-${Math.floor(n / 250)}`, matched: false, ...code });
-      for (let n = 0; n < INSTALLATION_CAP; n += 1) instance.adminRecovery.attempt(input(n), T0 + n);
+      for (let n = 0; n < INSTALLATION_CAP; n += 1) await instance.adminRecovery.attempt(input(n), T0 + n);
     });
     expect((await countsOf(stub)).recent).toHaveLength(INSTALLATION_CAP);
     const refused = await attemptAt(stub, code, T0 + 200, { address: "198.51.100.74" });
@@ -749,7 +750,7 @@ describe("the use (D-6)", { timeout: 300_000 }, () => {
       expect(outcome).toEqual({ ok: false, code: "admin_recovery_account_unusable" });
       expect(JSON.stringify(await rows(stub, `SELECT * FROM ${USERS_TABLE}`))).toBe(before);
       expect(await countOf(stub, ADMIN_RECOVERY_USED_TABLE)).toBe(0);
-      expect(await countOf(stub, "setup_tickets", "ticket = ?", ticket)).toBe(1);
+      expect(await countOf(stub, "setup_tickets", "ticket = ?", await hashTicket(ticket))).toBe(1);
     }
   });
 
@@ -813,9 +814,10 @@ describe("the use (D-6)", { timeout: 300_000 }, () => {
     await seedUser(stub);
     const code = secret();
     const gone = await ticketAt(stub, code, T0);
-    await rows(stub, "DELETE FROM setup_tickets WHERE ticket = ?", gone);
+    await rows(stub, "DELETE FROM setup_tickets WHERE ticket = ?", await hashTicket(gone));
+    expect(await ticketsOf(stub)).toEqual([]);
     const foreign = hex();
-    await rows(stub, "INSERT INTO setup_tickets (ticket, fingerprint, expires_at) VALUES (?, ?, ?)", foreign, hex(), T0 + TICKET_TTL_MS);
+    await rows(stub, "INSERT INTO setup_tickets (ticket, fingerprint, expires_at) VALUES (?, ?, ?)", await hashTicket(foreign), hex(), T0 + TICKET_TTL_MS);
     const expiredTicket = await ticketAt(stub, code, T0);
     const before = await everything(stub);
     for (const ticket of [hex(), gone, foreign]) {

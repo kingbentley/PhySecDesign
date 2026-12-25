@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
 import { ROUTES } from "../shared/routes";
+import { hashTicket } from "../server/auth/ticket";
 import type { Installation } from "../server/installation/Installation";
 import { toBase64 } from "../server/auth/password";
 import { acceptInvitationInput, invitationSecretHash, INVITATIONS_TABLE } from "../server/installation/invitationStore";
@@ -276,10 +277,10 @@ describe("Rollback (D-1) at set-up and acceptance", { timeout: 60_000 }, () => {
     expect(await countIn(installed.stub, SETTINGS_TABLE)).toBe(0);
     expect(await runInDurableObject(installed.stub, (instance: Installation) => instance.setup.hasUsers())).toBe(false);
     expect(await runInDurableObject(installed.stub, (instance: Installation) => instance.setup.counts())).toEqual(counts);
-    expect(await countIn(installed.stub, "setup_tickets", "ticket = ?", ticket)).toBe(1);
+    expect(await countIn(installed.stub, "setup_tickets", "ticket = ?", await hashTicket(ticket))).toBe(1);
     expect(await entriesOf(installed.stub)).toEqual([]);
     // The same ticket still creates the administrator once the log writes again.
-    await runInDurableObject(installed.stub, (instance: Installation) => void instance.setup.createFirstAdministrator(input, now));
+    await runInDurableObject(installed.stub, async (instance: Installation) => void (await instance.setup.createFirstAdministrator(input, now)));
     expect(ofKind(await entriesOf(installed.stub), "setup_completed")).toHaveLength(1);
   });
 
