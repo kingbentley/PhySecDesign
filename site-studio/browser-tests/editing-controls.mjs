@@ -6,9 +6,12 @@
 // A control is written "place / kind / name", as `controlsOn` answers it. The place is the window or the part of the
 // page it is in; the kind is button, field, file, link or drag (something on the map that can be dragged).
 
+/** Shown only where there is no server: a shared project offers no undo and redo (story 2.2, E01-REQ-47). */
+export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/];
+
 export const EDITING = [
-  // Header, toolbar and the narrow page's bar
-  /^nav \/ button \/ (Undo|Redo)$/,
+  ...NO_SERVER_ONLY,
+  // Toolbar and the narrow page's bar
   /^panels \/ button \/ Import plan$/,
   // Buildings and floors
   /^buildings \/ button \/ (Manage|Done|Rename .+|Add floor|Add building|Cancel|Add|Save)$/,
@@ -66,7 +69,7 @@ export const READING = [
   /^sidebar \/ button \/ (Hide|Show) (site plan|cameras|access control|network switches)$/i,
   /^sidebar \/ button \/ Ground\.pngGround floor · Plan overlay$/,
   /^sidebar \/ button \/ (Import a drawingLevel 2 · Plan overlay|Equipment schedule|Combined coverage ?Overlap & blind spots)$/,
-  /^sidebar \/ button \/ (Zone 1Other area|Site visitMap pin1|Device checkC-01|Wall 13 m|Obstruction 12 m|Cable route 1)$/,
+  /^sidebar \/ button \/ (Zone 1Other area|Site visitMap pin1|Device checkC-01|Wall 13 m(Saved)?|Obstruction 12 m(Saved)?|Cable route 1)$/,
   // The map
   /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
   /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
@@ -149,8 +152,8 @@ export function listProblems(controls) {
 
 export const editingAmong = (controls) => controls.filter((control) => inList(EDITING, control));
 
-/** The entries of `EDITING` that none of `controls` matches. */
-export const unseenEditing = (controls) => unseen(EDITING, controls);
+/** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
+export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
 export const unseenReading = (controls) => unseen(READING, controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, person, secondServerProjects, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
-import { centreOf, clearMap, clickMap, field, fillHidden, inspector, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { CHANGE_PATH, answered, changesOf, chooseWall, drawObstruction, drawWall, handle, heightShown, lines, open, openedBy, store, walls } from "./wall-helpers.mjs";
+import { centreOf, clearMap, field, fillHidden, inspector, press, pressIn } from "./workspace-helpers.mjs";
 
 // Walls and obstructions saved for everyone as they are drawn, moved and deleted (story 2.2, story 1), in the workspace
 // against the real built Worker. Real projects, accounts and memberships are made on each browser project's second
@@ -12,64 +13,8 @@ import { centreOf, clearMap, clickMap, field, fillHidden, inspector, press, pres
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 test.use({ actionTimeout: 20_000 });
 
-const APP = { "x-site-survey-design": "1" };
-const CHANGE_PATH = "/api/v1/project/change";
-const originOf = (testInfo) => signInServers(testInfo.project.name)[1].origin;
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "projectwalls");
 
-const walls = (page) => sidebar(page).locator(".barrier-sidebar-list").filter({ has: page.locator("small", { hasText: / m$/ }) }).locator("button > span");
-const chooseWall = (page, name) => press(sidebar(page).locator(".barrier-sidebar-list button", { hasText: name }));
-const heightShown = (page) => field(inspector(page), "Height above floor");
-const handle = (page, n) => page.locator(".physec-barrier-handle").nth(n - 1);
-const lines = (page) => page.locator("path.physec-barrier-shape");
-
-async function drawWall(page, ...places) {
-  await pressTool(page, "Wall");
-  await clickMap(page, ...places);
-  await pressIn(inspector(page), "Save wall");
-}
-async function drawObstruction(page, ...places) {
-  await pressTool(page, "Obstacle");
-  await clickMap(page, ...places);
-  await pressIn(inspector(page), "Save obstruction");
-}
-/** Every change the page sends: `sent`, each one's body, and `held`, each one's `answer` while `hold` is true. */
-async function changesOf(page) {
-  const changes = { sent: [], held: [], hold: false };
-  await page.route((url) => new URL(url).pathname === CHANGE_PATH, async (route) => {
-    changes.sent.push(route.request().postDataJSON());
-    if (!changes.hold) return route.continue();
-    return new Promise((resolve) => { changes.held.push(async (reply) => { await (reply ? route.fulfill(reply) : route.continue()); resolve(); }); });
-  });
-  return changes;
-}
-/**
- * Makes one edit and waits until the page has its answer. The page sends one change at a time and joins the edits made
- * meanwhile, so an edit is a request of its own only when the one before it is answered.
- */
-async function answered(page, edit) {
-  const [reply] = await Promise.all([page.waitForResponse((response) => new URL(response.url()).pathname === CHANGE_PATH), edit()]);
-  expect(reply.status(), "the edit is saved").toBe(200);
-}
-/** What the store holds, read as SECOND from outside the page; with `change`, after sending that. */
-async function store(playwright, origin, project, change) {
-  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    await signInThroughApi({ request: admin }, origin, SECOND);
-    const read = async () => (await (await admin.get(`${origin}/api/v1/project?id=${project.id}`, { headers: APP })).json());
-    if (change) {
-      const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
-      const reply = await admin.post(`${origin}${CHANGE_PATH}`, {
-        headers: { origin, ...APP },
-        data: { projectId: project.id, accountId, operationId: `${new Date().toISOString().slice(0, 19)}Z.${crypto.randomUUID()}`, changes: [change(await read())] },
-      });
-      expect(reply.status(), "a change through the API").toBe(200);
-    }
-    return (await read()).items;
-  } finally {
-    await admin.dispose();
-  }
-}
 /** Everything this origin keeps in the browser, as one text. */
 const browserStorage = (page) => page.evaluate(async () => {
   const kept = [Object.entries(localStorage), Object.entries(sessionStorage), document.cookie, await caches.keys()];
@@ -83,20 +28,6 @@ const browserStorage = (page) => page.evaluate(async () => {
   }
   return JSON.stringify(kept);
 });
-
-/** A new project of `label`'s, an Editor, open in `page`. */
-async function openedBy(page, playwright, testInfo, label) {
-  const origin = originOf(testInfo);
-  const [project] = await secondServerProjects(playwright, origin, [`Walls ${label} ${testInfo.project.name}`]);
-  const member = await person(playwright, origin, { email: emailFor(label, testInfo), name: `Walls ${label}`, projects: [{ projectId: project.id, role: "editor" }] });
-  await signInThroughApi(page.context(), origin, member);
-  await open(page, origin, project);
-  return { origin, project, member };
-}
-async function open(page, origin, project) {
-  await page.goto(`${origin}/projects/${project.id}`);
-  await expect(page.locator("main.workspace")).toBeVisible();
-}
 
 test.beforeEach(async ({ request, context }, testInfo) => {
   await stayLocal(context);
@@ -218,7 +149,7 @@ test("Someone else was first: an edit held back and then refused is not sent aga
   await expect(heightShown(page)).toHaveValue("6");
   expect((await store(playwright, origin, project)).map(({ version, values }) => [version, values.height])).toEqual([[2, 9]]);
   await expect(page.locator(".app").getByText(/\bsaved\b/i).filter({ visible: true })).toHaveCount(0);
-  await expect(page.locator(".barrier-status")).toHaveText("Applied");
+  await expect(inspector(page).locator(".save-state")).toHaveText("Unsaved");
   // The rest of the project still goes.
   await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
   await expect.poll(async () => (await store(playwright, origin, project)).length).toBe(2);

@@ -17,8 +17,10 @@
 //   while that request was being made, it tries once more for it.
 // - Anything that fails once a request may have gone counts as no answer.
 //
-// It keeps nothing in the browser and shows nothing.
+// It tells the page which items are not saved, and how each stands (`onStates`). It keeps nothing in the browser and
+// shows nothing.
 import { ITEM_KINDS, itemsIn } from './itemKinds.js';
+import { SAVING, UNSAVED, itemKey } from './saveState.js';
 
 /** A number that JSON cannot carry (NaN) goes as null. */
 const asSent = value => (typeof value === 'number' && !Number.isFinite(value) ? null : value);
@@ -31,9 +33,6 @@ function sameValue(left, right) {
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
 }
-
-/** What an item is known by: its kind too, as two kinds may be named by one floor's identifier. */
-const keyOf = ({ item, id }) => `${item} ${id}`;
 
 /** What the store holds of an item it answered, its values read as the page's own are, so that the two compare. */
 const heldOf = saved => ({ version: saved.version, values: ITEM_KINDS[saved.item].values(ITEM_KINDS[saved.item].shown(saved)) });
@@ -50,17 +49,23 @@ function changeOf({ item, id, floorId, wanted, held }) {
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
  * `send(request, change)` to its outcome, as `changeOutcome` of projects/projectChanges.js has it. Nothing is sent
  * before `open()`, after `close()` or while `mayEdit()` is false. `onStopped(outcome)` hears of a refusal that stopped it.
+ * `onStates(rows)` hears of every item not saved each time that list changes: `{ item, id, floorId, state }`, the item
+ * edited first coming first. An item that is not in it is as the store holds it.
  */
-export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped }) {
+export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped, onStates }) {
   /**
    * Each item by its key: `object` as the page last had it (null once it is gone, undefined before it was seen),
    * `wanted`, its values there (null for a deletion), `held`, what the store holds as this page knows it (null for
    * nothing), `refused`, `{ values }` the store refused, and `stuck`, why nothing more of it is sent: 'changed' or
    * 'deleted' by someone else, or 'unanswered', with the `request` that got no answer.
    */
-  const entries = new Map(items.map(saved => [keyOf(saved), { item: saved.item, id: saved.id, floorId: saved.floorId, object: undefined, wanted: null, held: heldOf(saved), stuck: null }]));
+  const entries = new Map(items.map(saved => [itemKey(saved), { item: saved.item, id: saved.id, floorId: saved.floorId, object: undefined, wanted: null, held: heldOf(saved), stuck: null }]));
   /** The keys of the items edited since they were last sent, the first edited first. */
   let waiting = new Set();
+  /** The keys of the items edited and not known to be saved, and the item on its way. */
+  const unsettled = new Set();
+  let onItsWay = null;
+  let toldRows = '';
   let [isOpen, stopped, running] = [false, false, false];
   /** How often it was told to go on, by an edit or by `resume`. */
   let told = 0;
@@ -71,6 +76,33 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
   }
 
   const maySend = () => isOpen && !stopped && mayEdit();
+
+  /**
+   * How an item stands: null when the page shows what the store holds, SAVING while its edit is on its way or waits its
+   * turn, and UNSAVED for everything else, whatever the reason, so that nothing unforeseen passes for saved.
+   */
+  function stateOf(key, entry) {
+    if (entry === onItsWay) return SAVING;
+    if (entry.stuck) return UNSAVED;
+    if (!changeOf(entry)) return null;
+    const refused = entry.refused && sameValue(entry.refused.values, entry.wanted);
+    return waiting.has(key) && !refused && maySend() ? SAVING : UNSAVED;
+  }
+
+  /** Tells the page how the items stand, when that has changed. */
+  function tell() {
+    const rows = [];
+    for (const key of unsettled) {
+      const entry = entries.get(key);
+      const state = stateOf(key, entry);
+      if (state) rows.push({ item: entry.item, id: entry.id, floorId: entry.floorId, state });
+      else unsettled.delete(key);
+    }
+    const now = JSON.stringify(rows);
+    if (now === toldRows) return;
+    toldRows = now;
+    onStates?.(rows);
+  }
 
   /** The next item to send and its change. Items with nothing to send leave the queue; those that are stuck stay. */
   function next() {
@@ -86,7 +118,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
 
   /** Takes an outcome in, and returns whether it stopped the queue. */
   function settle(entry, change, sent, request, outcome) {
-    const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(item => keyOf(item) === keyOf(change)));
+    const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(item => itemKey(item) === itemKey(change)));
     if (saved) {
       entry.held = change.action === 'delete' ? null : heldOf(saved);
       entry.refused = undefined;
@@ -102,7 +134,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       entry.refused = { values: sent };
     } else {
       stopped = true;
-      waiting = new Set([keyOf(entry), ...waiting]);
+      waiting = new Set([itemKey(entry), ...waiting]);
       return true;
     }
     return false;
@@ -127,7 +159,8 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         // Edited while the request was being prepared: another change, or none, is to be sent.
         if (!sameValue(changeOf(entry), change)) continue;
         const { wanted: sent } = entry;
-        waiting.delete(keyOf(entry));
+        waiting.delete(itemKey(entry));
+        onItsWay = entry;
         let refusal = null;
         try {
           const outcome = await send(request, change);
@@ -135,12 +168,25 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         } catch {
           Object.assign(entry, { stuck: 'unanswered', request });
         }
+        onItsWay = null;
+        tell();
         // What the page does with it is the page's: a failure there is none of the queue's.
         if (refusal && isOpen) (async () => onStopped?.(refusal))().catch(() => {});
       }
+    } catch {
+      // Nothing above should fail. If it does, nothing more goes by itself, and what waits is not said to be on its way.
+      stopped = true;
     } finally {
       running = false;
+      tell();
     }
+  }
+
+  /** Goes on, and tells the page at once how the items stand then. */
+  function start() {
+    const going = run();
+    tell();
+    return going;
   }
 
   return {
@@ -152,11 +198,12 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         const opened = entry.object === undefined && entry.held !== null;
         Object.assign(entry, { object, wanted: values });
         if (opened) return;
-        waiting.add(keyOf(entry));
+        waiting.add(itemKey(entry));
+        unsettled.add(itemKey(entry));
         goOn();
       };
       for (const { item, id, floorId, object } of itemsIn(project)) {
-        const key = keyOf({ item, id });
+        const key = itemKey({ item, id });
         here.add(key);
         if (!entries.has(key)) entries.set(key, { item, id, floorId, object: undefined, wanted: null, held: null, stuck: null });
         const entry = entries.get(key);
@@ -164,17 +211,19 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       }
       // Only what the page has shown can have been deleted on it.
       for (const [key, entry] of entries) if (entry.object && !here.has(key)) want(entry, null, null);
-      return run();
+      return start();
     },
     /** Goes on after a refusal that stopped it. */
     resume() {
       goOn();
-      return run();
+      return start();
     },
     open() {
       isOpen = true;
-      return run();
+      return start();
     },
+    /** What `mayEdit` answers has changed: tells the page how the items stand now. */
+    tell,
     /** Sends nothing more, and tells the page nothing more. */
     close() {
       isOpen = false;

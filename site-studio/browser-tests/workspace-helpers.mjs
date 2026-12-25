@@ -74,3 +74,26 @@ export async function drag(page, [x, y], [dx, dy]) {
   await page.mouse.up();
 }
 export const centreOf = async (locator) => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+
+async function setVisibility(page, state) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+/** Has the open page read its project again, as it does by itself after a session that ended and a new sign-in. */
+export async function readAgain(page, member) {
+  await setVisibility(page, "hidden");
+  await page.context().clearCookies();
+  await setVisibility(page, "visible");
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(member.email);
+  await dialog.getByLabel("Password").fill(member.password);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project");
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await reply;
+}

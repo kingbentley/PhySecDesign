@@ -1,0 +1,21 @@
+/* The save state of a shared project (story 2.2): the header's status, and the mark on an item. */
+.save-state{flex-shrink:0;gap:4px;padding:2px 8px 2px 5px;border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text-muted);font-size:var(--text-xs);line-height:1.4;white-space:nowrap}
+.save-state-saved svg{color:var(--color-accent)}
+.save-state-saving{border-color:var(--color-accent-border-soft);background:var(--color-accent-soft);color:var(--color-accent-text)}
+.save-state-unsaved{border-color:var(--color-warning);background:var(--color-warning-soft);color:var(--color-warning-text)}
+.project-save-state{min-height:var(--target-dense)}
+/* On a row beside the map, under the item's name. */
+.barrier-sidebar-list:has(.save-row){grid-template-columns:minmax(0,1fr)}
+.barrier-sidebar-list>button:has(.save-row){flex-wrap:wrap}
+.barrier-sidebar-list>button>.save-row{flex-basis:100%;padding-left:25px;line-height:1}
+.save-row .save-state{padding:1px 7px 1px 4px}
+/* A wall that blocks no view is drawn pale; its save state is not. */
+.barrier-sidebar-list>button.disabled-barrier:has(.save-row){opacity:1}
+.barrier-sidebar-list>button.disabled-barrier:has(.save-row)>:not(.save-row){opacity:.55}
+/* A phone's header has no room for the status beside its buttons: it goes under them, with "View only" when that shows. */
+@media(max-width:500px){
+ .shared-project .app-header:has(.project-save-state){flex-wrap:wrap;height:auto;padding-block:8px;row-gap:6px}
+ .app-header:has(.project-save-state)>:is(.project-save-state,.view-only-mark){order:1}
+}
+/* With "View only" beside the status, the project's name needs the room of the prototype's stage. */
+@media(max-width:1400px){.view-only .app-header:has(.project-save-state) .stage-badge{display:none}}

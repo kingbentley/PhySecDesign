@@ -1,0 +1,107 @@
+// Values being typed in a shared project's fields (story 2.2; E01-REQ-02, 62 to 64). A typed value is committed when its
+// field is left, on Enter, or once it was valid and unchanged for two seconds; until then the item counts as unsaved. A
+// field keeps the text itself and says here that it holds one.
+//
+// A field takes part with `useTypedValue`. It works only inside `TypedValues`, which a page with no server does not
+// give: there the fields pass their values on as they always did.
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { UNSAVED } from './saveState.js';
+
+/** How long a valid value must stay unchanged to be committed while its field is still in use. */
+export const TYPED_FOR_MS = 2000;
+
+/** What `createTypedValues` made for the page, or null where typed values are not held back. */
+export const TypedValues = createContext(null);
+
+/**
+ * The page's fields that hold a typed value. `onRows(rows)` hears of `{ item, id, floorId, state }`, one row for each such
+ * field, when one begins or ends, not at each key. `mayEdit()` is whether the person may edit now.
+ */
+export function createTypedValues({ mayEdit, onRows }) {
+  const fields = new Map();
+  const tell = () => onRows([...fields.values()].map(({ of }) => ({ ...of, state: UNSAVED })));
+  return {
+    mayEdit,
+    /** `field` (any object that stands for it) holds a typed value of the item `of`. */
+    hold(field, of) {
+      if (fields.has(field)) return;
+      fields.set(field, { of });
+      tell();
+    },
+    drop(field) {
+      if (fields.delete(field)) tell();
+    },
+    /** `field` went away because the person may no longer edit: its item stays unsaved, and `commit` waits for them. */
+    keep(field, of, commit) {
+      fields.set(field, { of, commit });
+      tell();
+    },
+    /** The person may edit again: what was kept is committed. */
+    takeUp() {
+      for (const [field, { commit }] of [...fields]) {
+        if (!commit) continue;
+        this.drop(field);
+        commit();
+      }
+    },
+  };
+}
+
+/**
+ * One field's text and handlers. `of` is its item, `{ item, id, floorId }`, and `value` the item's value there, shown
+ * by `show`. `read(text)` answers the value of a text, or undefined while it is not valid; `leave(text)` the same when
+ * the field is left, where a field may correct the text. `onCommit(value)` hears of a committed value that is not the
+ * item's. The text stays as typed until the field is left.
+ *
+ * The field belongs to one item: give it a `key` that changes with the item.
+ */
+export function useTypedValue({ of, value, show = String, read, leave = read, onCommit }) {
+  const typed = useContext(TypedValues);
+  const [draft, setDraft] = useState(null);
+  /** The text typed and not committed, or null; and the object that stands for the field. */
+  const pending = useRef(null);
+  const timer = useRef(0);
+  const field = useRef(null);
+  field.current ??= {};
+  const now = useRef(null);
+  useLayoutEffect(() => { now.current = { of, value, read, onCommit }; });
+
+  function commit(next) {
+    clearTimeout(timer.current);
+    pending.current = null;
+    typed.drop(field.current);
+    if (next !== undefined && next !== now.current.value) now.current.onCommit(next);
+  }
+  // An effect of its own kind on purpose: when it runs, the page knows already whether the person may still edit.
+  useEffect(() => () => {
+    const text = pending.current;
+    if (text === null) return;
+    const { read: valid } = now.current;
+    if (typed.mayEdit()) { commit(valid(text)); return; }
+    clearTimeout(timer.current);
+    typed.keep(field.current, now.current.of, () => commit(valid(text)));
+  }, []);
+
+  return {
+    text: draft ?? show(value),
+    onChange(event) {
+      const text = event.target.value;
+      setDraft(text);
+      pending.current = text;
+      typed.hold(field.current, of);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        const next = now.current.read(text);
+        if (next !== undefined) commit(next);
+      }, TYPED_FOR_MS);
+    },
+    onBlur() {
+      if (pending.current !== null) commit(leave(pending.current));
+      setDraft(null);
+    },
+    /** For a field that stays in use on Enter. One that is left on Enter needs only `onBlur`. */
+    onKeyDown(event) {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing && pending.current !== null) commit(leave(pending.current));
+    },
+  };
+}

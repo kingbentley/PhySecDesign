@@ -288,8 +288,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
  * page shows. `onSignedOut` and `onRole` are told what `createItemSaver`'s are when a refusal stops the queue.
  * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, once, until something is saved again.
+ * `onStates` hears how the items not saved stand, as `createSaveQueue` has it.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, mayEdit, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, mayEdit, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
   async function serverTime() {
     if (clock.now() === null) {
       const read = await look();
@@ -301,6 +302,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, mayE
   const queue = createSaveQueue({
     items: contents.items,
     mayEdit,
+    onStates,
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
     send: async (request, { item }) => {
       const outcome = changeOutcome(await ask(request), item);

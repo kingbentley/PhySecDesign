@@ -10,7 +10,10 @@ import { computeTwoPointAlignment } from './alignment.js';
 import { createBlankPlan, makeId, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
-import { SHARED_PROJECT_MESSAGES, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
+import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
+import { SAVED, UNSAVED, itemKey, notSaved, projectState } from './sync/saveState.js';
+import { TypedValues, createTypedValues } from './sync/typedValues.js';
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
@@ -81,7 +84,8 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // `shared` is the project the server answered for this address (story 2.1), or null where there is no
 // server. A shared project shows the server's name, scope, buildings and floors, saves an added or renamed
 // building or floor on the server, outside undo and redo (story 2.1, story 3), sends each wall and obstruction as it is
-// drawn, changed or deleted (story 2.2), keeps everything else in
+// drawn, changed or deleted (story 2.2), and says in the header and on the wall whether the server holds it (sync/).
+// It offers no undo and redo, which would change the page and not the server. It keeps everything else in
 // this page's memory alone, and never reads or writes the browser's stored project. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
 // and opening a project file. `saving` comes with it: how its items are saved and its buildings' and floors' names'
@@ -123,6 +127,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const zones = floor.zones ?? EMPTY_ZONES;
   const surveyNotes = floor.surveyNotes ?? EMPTY_SURVEY_NOTES;
   const hasPlan=Boolean(plan.url);
+  // How the project's items stand in its store (sync/saveState.js): those that the queue has not saved, and those of the
+  // fields that hold a typed value. An item in neither is saved.
+  const [queueRows,setQueueRows]=useState([]);
+  const [typedRows,setTypedRows]=useState([]);
+  const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
+  const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
+  // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
+  const saveStateOf=item=>shared?unsavedItems.get(itemKey(item))?.state??(mayEdit?SAVED:null):null;
+  const canUndo=mayEdit&&!shared;
   const updateFloor=(id,update,group)=>setProject(p=>({...p,floors:p.floors.map(f=>f.id===id?update(f):f)}),group ? id + ':' + group : null);
   const setPlan=(update,group)=>updateFloor(floor.id,f=>({...f,plan:typeof update==='function'?update(f.plan):update}),group);
   const setDevices=(update,group)=>updateFloor(floor.id,f=>({...f,devices:typeof update==='function'?update(f.devices):update}),group);
@@ -130,6 +143,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const [routeDraft,setRouteDraft]=useState(null);
   const [barrierDraft,setBarrierDraft]=useState(null);
   const [barrierError,setBarrierError]=useState('');
+  // The wall whose shape is being drawn anew, as it was when that began.
+  const reshaped=useRef(null);
   const [analysisCameraId,setAnalysisCameraId]=useState(null);
   const [showCoverage,setShowCoverage]=useState(true);
   const [dori,setDori]=useState(false);
@@ -266,17 +281,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     mayEdit:()=>working.current.mayEdit,
   }));
   // Everything else the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
-  // each time it changes. A project read again, after the person signed in again say, or the Editor's role given back
-  // lets it go on after a refusal; the reading itself goes nowhere.
+  // each time it changes, and says how each item stands (`queueRows`). A project read again, after the person signed in
+  // again say, or the Editor's role given back lets it go on after a refusal; the reading itself goes nowhere.
   const [queue]=useState(()=>shared&&saving.createQueue({
     contents:shared,accountId:account?.accountId,
     onSignedOut:reason=>working.current.onSessionLost?.(reason),
     onRole:role=>working.current.onRole?.(role),
     mayEdit:()=>working.current.mayEdit,
+    onStates:setQueueRows,
   }));
-  useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
-  useEffect(()=>{queue?.take(project)},[queue,project]);
-  useEffect(()=>{if(mayEdit)queue?.resume()},[queue,shared,mayEdit]);
+  const [typedValues]=useState(()=>shared?createTypedValues({mayEdit:()=>working.current.mayEdit,onRows:setTypedRows}):null);
   async function saveAdded(added,name,hint){
     const begun=working.current;
     const id=await added;
@@ -347,30 +361,51 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   function cancelRoute(){setRouteDraft(null);setTool('select');setSelected({kind:'plan'})}
   function startBarrier(kind,existing=null){
     clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierError('');setPlacementItem(null);setMeasurement(null);
+    reshaped.current=existing;
     setBarrierDraft(existing?{...existing,points:existing.points.map(p=>({...p}))}:{name:(kind==='wall'?'Wall ':'Obstruction ')+(barriers.filter(b=>b.kind===kind).length+1),kind,points:[],height:kind==='wall'?3:2,enabled:true});
     setTool(kind);setCompactPanel('inspector');setSelected({kind:'barrier'});setShowCoverage(true);
   }
   function normalizeBarriers(next,id){
-    // In a shared project only the one edited, and of it only what was edited: the others may be someone else's.
+    // In a shared project only the one drawn: the others may be someone else's.
     if(shared){
       if(next.length>OBSTRUCTIONS_PER_FLOOR)throw new Error('A floor holds at most '+OBSTRUCTIONS_PER_FLOOR+' walls and obstructions.');
-      return next.map(b=>b.id===id?editedBarrier(barriers.find(old=>old.id===id),b):b);
+      return next.map(b=>b.id===id?editedBarrier(undefined,b):b);
     }
     return normalizeProject({...project,floors:project.floors.map(f=>f.id===floor.id?{...f,barriers:next}:f)},{allowLocalAssets:true}).floors.find(f=>f.id===floor.id).barriers;
   }
+  // An edit of a wall of a shared project: only what was edited goes on the wall as it is by then, as a field that goes
+  // away passes its value on after the page has changed. A wall that is gone stays gone.
+  function editBarrier(before,after,more){
+    const edited={...barrierEdit(before,after),...more};
+    updateFloor(floor.id,f=>({...f,barriers:f.barriers.map(b=>b.id===before.id?{...b,...edited}:b)}));
+  }
   function saveBarrier(){
     if(!barrierDraft)return;
+    if(shared&&barrierDraft.id){
+      try{editBarrier(reshaped.current,barrierDraft)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
+      finishBarrier(barrierDraft);return;
+    }
     const barrier={...barrierDraft,id:barrierDraft.id||(shared?randomUuid():makeId('barrier'))};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
     try{next=normalizeBarriers(next,barrier.id)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
-    updateFloor(floor.id,f=>({...f,barriers:next}));setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
+    updateFloor(floor.id,f=>({...f,barriers:next}));finishBarrier(barrier);
+  }
+  function finishBarrier(barrier){
+    setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
   }
   function changeBarrier(id,partial){
+    if(shared){
+      const before=barriers.find(b=>b.id===id);
+      if(!before)return;
+      // The name as it was typed, spaces too, but for a control character, which a pasted name may hold and the server refuses.
+      const name=Object.hasOwn(partial,'name')?{name:partial.name.replace(/\p{Cc}/gu,' ')}:null;
+      try{editBarrier(before,{...before,...partial},name)}catch(error){toast(error.message||'This outline is invalid.');updateFloor(floor.id,f=>({...f,barriers:[...f.barriers]}));return}
+      setChanged(true);return;
+    }
     let next=barriers.map(b=>b.id===id?{...b,...partial}:b);
     try{next=normalizeBarriers(next,id)}catch(error){toast(error.message||'This outline is invalid.');updateFloor(floor.id,f=>({...f,barriers:[...(f.barriers||[])]}));return}
     // Normalize geometry immediately, while keeping spaces the user is still typing.
-    // The server refuses a control character, which a pasted name may hold.
-    if(Object.hasOwn(partial,'name'))next=next.map(b=>b.id===id?{...b,name:shared?partial.name.replace(/\p{Cc}/gu,' '):partial.name}:b);
+    if(Object.hasOwn(partial,'name'))next=next.map(b=>b.id===id?{...b,name:partial.name}:b);
     updateFloor(floor.id,f=>({...f,barriers:next}));setChanged(true);
   }
   function cancelBarrier(){setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'plan'})}
@@ -658,6 +693,20 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
   useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost,
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
+  // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
+  // with it, so that no page reads "Saved" beside an edit that is not.
+  useLayoutEffect(()=>{queue?.take(project)},[queue,project]);
+  useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
+  useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume()}else queue.tell()},[queue,typedValues,shared,mayEdit]);
+  // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
+  // open window makes the page behind it silent, so the line goes where the reader is then.
+  const [unsavedNews,setUnsavedNews]=useState(null),toldUnsaved=useRef(new Set());
+  useEffect(()=>{
+    const keys=new Set(queueRows.filter(({state})=>state===UNSAVED).map(itemKey));
+    const more=[...keys].some(key=>!toldUnsaved.current.has(key));
+    toldUnsaved.current=keys;
+    setUnsavedNews(before=>more?{count:keys.size,host:windowNoticeHost,number:(before?.number??0)+1}:before?.count===keys.size?before:null);
+  },[queueRows]);
 
   // A person who becomes a Viewer while the project is open: what they had half done ends, and the design stays as it is.
   const viewOnlyMark=useRef(null),couldEdit=useRef(mayEdit);
@@ -691,7 +740,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
 
   function travelHistory(direction) {
     const target = direction === 'undo' ? undoTarget : redoTarget;
-    if (!mayEdit || !target || historyLocked || modal) return;
+    if (!canUndo || !target || historyLocked || modal) return;
     if (direction === 'undo') undo();
     else redo();
     setAlignmentUndo(null);
@@ -712,7 +761,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
 
   useEffect(() => {
     function handleHistoryShortcut(event) {
-      if (!mayEdit || event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) || event.repeat ||
+      if (!canUndo || event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey) || event.repeat ||
         event.target?.closest?.('input, textarea, select, [contenteditable], [role="textbox"]') || historyLocked || modal) return;
       const key = event.key.toLowerCase();
       if (key !== 'z' && key !== 'y') return;
@@ -783,13 +832,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   if(!ready)return <div className="project-loading"><BrandMark size={72}/><h1>Opening your workspace</h1><p>Restoring your local project…</p></div>;
   // Keyed by message, so the same message again is a new card, which a screen reader announces again.
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></IconButton></div>;
-  return <NoticeHostContext value={setWindowNoticeHost}><div className={'app'+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
+  const unsavedLine=unsavedNews&&<span key={unsavedNews.number}>{saveStateText({state:UNSAVED,count:unsavedNews.count})}</span>;
+  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><div className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
     <header className="app-header" inert={alignment?true:undefined}>
       <a href="#" className="brand" onClick={e=>{e.preventDefault();mapApi.current?.fitPlan();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
       <span className="studio-label">Site Survey Design</span>
       <div className="breadcrumb"><span>Projects</span><span className="slash">/</span><strong>{project.name}</strong><CaretDown size={13}/></div>
       <span className="stage-badge">Concept design</span>
       {!mayEdit&&<span ref={viewOnlyMark} tabIndex={-1} className="ui-chip ui-focus-target view-only-mark">{SHARED_PROJECT_MESSAGES.viewOnly}</span>}
+      {shared&&(mayEdit||unsavedItems.size>0)&&<SaveMark {...projectState(unsavedItems)} className="project-save-state"/>}
       {!shared&&<span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>}
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
@@ -801,7 +852,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>
     </div>}
     <nav inert={alignment?true:undefined} className="workflow-nav" aria-label="Project workflow">
-      {mayEdit&&<div className="revision-edit-controls" role="group" aria-label="Edit history">
+      {canUndo&&<div className="revision-edit-controls" role="group" aria-label="Edit history">
         <IconButton label="Undo" disabled={!undoTarget || historyLocked} aria-keyshortcuts="Control+Z Meta+Z" onClick={()=>travelHistory('undo')}><ArrowUUpLeft size={18}/></IconButton>
         <IconButton label="Redo" disabled={!redoTarget || historyLocked} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" onClick={()=>travelHistory('redo')}><ArrowUUpRight size={18}/></IconButton>
       </div>}
@@ -840,7 +891,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
           }}/>
           {mayEdit&&<button className="text-button" onClick={startSurveyPin}><MapPin size={15}/>Pin survey note</button>}</>}
           {(mayEdit||barriers.length>0)&&<><div className="side-divider"/><div className="section-heading"><h2>Walls & obstructions</h2><span className="count">{barriers.length}</span></div>
-          <div className="barrier-sidebar-list">{barriers.map(b=><button key={b.id} className={(selected.kind==='barrier'&&selected.id===b.id?'selected ':'')+(!b.enabled?'disabled-barrier':'')} onClick={()=>choose({kind:'barrier',id:b.id})}>{b.kind==='wall'?<Wall size={17}/>:<Polygon size={17}/>}<span>{b.name}</span><small>{b.height} m</small></button>)}</div>
+          <div className="barrier-sidebar-list">{barriers.map(b=><button key={b.id} className={(selected.kind==='barrier'&&selected.id===b.id?'selected ':'')+(!b.enabled?'disabled-barrier':'')} onClick={()=>choose({kind:'barrier',id:b.id})}>{b.kind==='wall'?<Wall size={17}/>:<Polygon size={17}/>}<span>{b.name}</span><small>{b.height} m</small>{saveStateOf(barrierItem(b.id))&&<small className="save-row"><SaveMark state={saveStateOf(barrierItem(b.id))}/></small>}</button>)}</div>
           {mayEdit&&<div className="barrier-add-actions"><button className="text-button" onClick={()=>startBarrier('wall')}><Plus size={14}/>Wall</button><button className="text-button" onClick={()=>startBarrier('obstacle')}><Plus size={14}/>Obstruction</button></div>}</>}
           {(mayEdit||routes.length>0)&&<><div className="side-divider"/><div className="section-heading"><h2>Cable routes</h2><span className="count">{routes.length}</span></div>
           <div className="route-sidebar-list">{routes.map(r=><button key={r.id} className={selected.kind==='route'&&selected.id===r.id?'selected':''} onClick={()=>{setRouteDraft(null);choose({kind:'route',id:r.id})}}><Path size={17}/><span>{r.name}</span></button>)}</div>
@@ -926,7 +977,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
           onSave={saveZone} onCancel={() => choose(activeZone ? {kind:'zone', id:activeZone.id} : {kind:'plan'})}
           onFit={() => mapApi.current?.fitArea?.(currentZone.points)} onRedraw={() => startZone(currentZone)}
           onRemove={() => removeZone(currentZone)} onClose={closeZoneReview}
-        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{currentDevice.id}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
+        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{currentDevice.id}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
           <div className="device-heading" style={{color:TYPE_META[currentDevice.type].color}}>{React.createElement(TYPE_META[currentDevice.type].Icon,{size:36,weight:'duotone'})}<div><strong>{catalogItem(currentDevice.catalogId)?.name||TYPE_META[currentDevice.type].singular}</strong><small>{currentDevice.model||'Generic design object'}</small></div></div>
           {(mayEdit||deviceNotes.length>0)&&<div className="survey-device-section">
             <SurveyNoteList notes={deviceNotes}
@@ -977,6 +1028,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     </main>
     <div role="status">{!windowNoticeHost&&noticeCard}</div>
     {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
+    {shared&&<div role="status" className="sr-only">{unsavedNews?.host===null&&unsavedLine}</div>}
+    {windowNoticeHost&&unsavedNews?.host===windowNoticeHost&&createPortal(<span className="sr-only">{unsavedLine}</span>,windowNoticeHost)}
     {mayEdit&&<input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
@@ -1003,5 +1056,5 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
       <ReportExportPanel project={project} floor={floor} dori={dori} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
     </Modal>}
     {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
-  </div></NoticeHostContext>
+  </div></TypedValues></NoticeHostContext>
 }

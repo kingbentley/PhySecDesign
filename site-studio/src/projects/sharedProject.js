@@ -48,6 +48,11 @@ export function editedBarrier(before, after) {
   return Object.fromEntries(Object.entries(clean).map(([key, value]) => [key, sameDesignValue(after[key], before[key]) ? before[key] : value]));
 }
 
+/** What an edit of a stored wall changed: the values of `editedBarrier` that are not as they were `before`. */
+export function barrierEdit(before, after) {
+  return Object.fromEntries(Object.entries(editedBarrier(before, after)).filter(([key, value]) => value !== before[key]));
+}
+
 /**
  * `project` with the buildings and floors the server answered after a change (story 2.1): each one there gets the
  * server's name, and each new one is added at the end, a floor with `plan` and nothing on it.

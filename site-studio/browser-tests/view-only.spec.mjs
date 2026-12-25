@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { controlsOn, editingAmong, listProblems, unseenEditing, unseenReading } from "./editing-controls.mjs";
+import { NO_SERVER_ONLY, controlsOn, editingAmong, listProblems, unseenEditing, unseenReading } from "./editing-controls.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
-import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // A Viewer sees the project with nothing to edit (Story 2.1, story 4; E01-REQ-27), against the real built Worker, with
 // real accounts, projects and memberships on each browser project's second sign-in server. Of a design the server holds
@@ -56,29 +56,6 @@ async function setRole(playwright, origin, project, member, role) {
   } finally {
     await api.dispose();
   }
-}
-
-async function setVisibility(page, state) {
-  await page.evaluate((value) => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
-}
-
-/** Has the open page read its project again, as it does by itself after a session that ended and a new sign-in. */
-async function readAgain(page, member) {
-  await setVisibility(page, "hidden");
-  await page.context().clearCookies();
-  await setVisibility(page, "visible");
-  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Email").fill(member.email);
-  await dialog.getByLabel("Password").fill(member.password);
-  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project");
-  await dialog.getByRole("button", { name: "Sign in" }).click();
-  await expect(dialog).toHaveCount(0);
-  await reply;
 }
 
 /** A project with `role` in it for a new account, open in `page`. */
@@ -413,6 +390,7 @@ test("Every control: each one an Editor is shown is in the one list of controls,
   const withPlace = (seen) => (problem) => `${problem} (${seen.get(problem.replace(/^in .+?: /, ""))})`;
   expect(listProblems([...editors.keys()]).map(withPlace(editors)), "put each of these controls in one of the lists of editing-controls.mjs").toEqual([]);
   expect(unseenEditing([...editors.keys()]), "entries of EDITING that no control of an Editor matches").toEqual([]);
+  expect([...editors.keys()].filter((control) => NO_SERVER_ONLY.some((pattern) => pattern.test(control))), "shown only with no server").toEqual([]);
   // The comparison does see a control that nobody listed, on screen or not.
   await page.locator(".sidebar-main").evaluate((element) => element.insertAdjacentHTML("beforeend", '<button id="unlisted">Clear this floor</button>'));
   expect(listProblems(await controlsOn(page))).toEqual(["in neither list: sidebar / button / Clear this floor"]);
@@ -642,7 +620,7 @@ test("Nothing changes: a Viewer's undo, redo and delete keys, drags of a device,
   await expect(page.locator(".leaflet-marker-draggable").first()).toBeAttached();
   await dropDrawing(page, "Dropped.png");
   await expect(sidebar(page).locator(".plan-select")).toContainText("Dropped.png");
-  await pressIn(page.locator(".workflow-nav"), "Undo");
+  await dropDrawing(page, "Ground.png");
   await expect(sidebar(page).locator(".plan-select")).toContainText("Ground.png");
 });
 
@@ -684,9 +662,12 @@ test("Role changed while something is half done: a drawing, a form or a window f
     expect(editingAmong(await controlsOn(page)), `a click after ${what}`).toEqual([]);
     await becomeEditor();
   }
-  // The last one's value was taken in when its field lost the focus to the sign-in dialog, while it could be: it can be undone.
-  await pressIn(page.locator(".workflow-nav"), "Undo");
-  expect(await exported(page)).toEqual(design);
+  // The last one's value was taken in when its field lost the focus to the sign-in dialog, while it could be. Nothing else changed.
+  const now = await exported(page);
+  const cameraOf = ({ floors: [{ devices }] }) => devices.find(({ id }) => id === "C-01");
+  expect([cameraOf(design).lens, cameraOf(now).lens]).toEqual([4, 9]);
+  Object.assign(cameraOf(now), { lens: cameraOf(design).lens, fov: cameraOf(design).fov });
+  expect(now).toEqual(design);
   await addSecondFloor(page);
   await expect(page.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
 });
@@ -829,6 +810,6 @@ test("No server: the browser's own project has no 'View only' and offers to edit
   await expect(page.locator("main.workspace")).toBeVisible();
   await expect(page.getByText("View only")).toHaveCount(0);
   const controls = await controlsOn(page);
-  for (const control of ["nav / button / Undo", "buildings / button / Manage", "sidebar / button / Import site plan", "map / button / Camera tool"]) expect(controls).toContain(control);
+  for (const control of ["nav / button / Undo", "nav / button / Redo", "buildings / button / Manage", "sidebar / button / Import site plan", "map / button / Camera tool"]) expect(controls).toContain(control);
   expect(controls.some((control) => control.startsWith("map / drag / ")), "devices can be dragged").toBe(true);
 });

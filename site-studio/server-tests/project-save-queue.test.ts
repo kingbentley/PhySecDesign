@@ -7,9 +7,11 @@ import { changeOutcome, createItemQueue } from "../src/projects/projectChanges.j
 import { editedBarrier, sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, itemsIn } from "../src/sync/itemKinds.js";
 import { createSaveQueue } from "../src/sync/saveQueue.js";
+import { SAVED, SAVING, UNSAVED, itemKey, notSaved, projectState } from "../src/sync/saveState.js";
 
 // The page's queue of edits to a shared project's items (story 2.2, story 1; src/sync/saveQueue.js), with the requests and
-// outcomes the page gives it (src/projects/projectChanges.js): what is sent, when, on which version, and what is not.
+// outcomes the page gives it (src/projects/projectChanges.js): what is sent, when, on which version, and what is not; and
+// what it says of each item's save state (story 2; src/sync/saveState.js).
 
 const SERVER_TIME = "2026-12-24T12:00:00.000Z";
 const uuid = () => crypto.randomUUID();
@@ -21,6 +23,7 @@ const wallOf = (id: string, version: number, name = "Wall 1"): SavedItem => ({ i
 interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
 interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
 interface Body { projectId: string; accountId: string; operationId: string; changes: [Change] }
+interface Row { item: string; id: string; floorId: string; state: string }
 type Project = { floors: { id: string; barriers: Barrier[] }[] };
 
 const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
@@ -35,6 +38,7 @@ function pageWith(...items: SavedItem[]) {
   /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
   const session: { line: string | null } = { line: null };
   const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }) };
+  let rows: Row[] = [];
   const queue = createItemQueue({
     contents,
     accountId: "account-1",
@@ -44,6 +48,7 @@ function pageWith(...items: SavedItem[]) {
       return session.line;
     },
     onRole: (role: unknown) => void told.push(role),
+    onStates: (states: Row[]) => void (rows = states),
     look: () => clock.read(),
     clock: { now: () => (clock.lost ? null : Date.parse(SERVER_TIME)), guess: () => Date.parse(SERVER_TIME), set: () => undefined },
     ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
@@ -54,11 +59,32 @@ function pageWith(...items: SavedItem[]) {
     void queue.take(project);
     await settled();
   };
+  /** Has the store make the `n`th request's change, and answers its reply. */
+  const make = (n: number) => {
+    const change = sent[n]!.body.changes[0];
+    const body = { buildings: [], floors: [], items: [] as SavedItem[], deleted: [] as unknown[] };
+    if (change.action === "delete") {
+      held.delete(change.id);
+      body.deleted.push({ item: change.item, id: change.id });
+    } else {
+      const { name, ...values } = change.values!;
+      const before = held.get(change.id) ?? { item: "obstruction", id: change.id, version: 0, floorId: change.floorId!, values: {} };
+      const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as SavedItem;
+      held.set(change.id, now);
+      body.items.push(now);
+    }
+    return { status: 200, body };
+  };
   queue.open();
   void queue.take(project);
   return {
     queue,
     sent,
+    held,
+    make,
+    /** How each wall not saved stands, in the order they were edited, and what the header says. */
+    states: () => rows.map(({ id, state }) => [id, state]),
+    header: () => { const { state, count } = projectState(notSaved(rows)); return [state, count]; },
     told,
     editing,
     session,
@@ -71,21 +97,7 @@ function pageWith(...items: SavedItem[]) {
     remove: (id: string) => show((barriers) => barriers.filter((barrier) => barrier.id !== id)),
     barrier: (id: string) => project.floors[0]!.barriers.find((barrier) => barrier.id === id),
     /** Answers the `n`th request as the server does when it saves it. */
-    async save(n: number) {
-      const change = sent[n]!.body.changes[0];
-      const body = { buildings: [], floors: [], items: [] as SavedItem[], deleted: [] as unknown[] };
-      if (change.action === "delete") {
-        held.delete(change.id);
-        body.deleted.push({ item: change.item, id: change.id });
-      } else {
-        const { name, ...values } = change.values!;
-        const before = held.get(change.id) ?? { item: "obstruction", id: change.id, version: 0, floorId: change.floorId!, values: {} };
-        const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as SavedItem;
-        held.set(change.id, now);
-        body.items.push(now);
-      }
-      await sent[n]!.answer({ status: 200, body });
-    },
+    save: (n: number) => sent[n]!.answer(make(n)),
     refuse: (n: number, code: RefusalCode, more = {}) => sent[n]!.answer(refused(code, more)),
   };
 }
@@ -335,14 +347,16 @@ describe("refused before the store looked", () => {
 
 describe("when something fails that should not", () => {
   /** A queue of two stored walls whose `requestFor` and `send` the test gives. */
-  function queueWith(given: { requestFor?: (change: Change) => Promise<unknown>; send: (request: unknown, change: Change) => Promise<unknown>; onStopped?: (outcome: unknown) => unknown }) {
+  function queueWith(given: { requestFor?: (change: Change) => Promise<unknown>; send: (request: unknown, change: Change) => Promise<unknown>; onStopped?: (outcome: unknown) => unknown; mayEdit?: () => boolean }) {
     const items = [wallOf(WALL, 1), wallOf(OTHER, 1)];
-    const queue = createSaveQueue({ items, requestFor: async (change: Change) => ({ change }), ...given } as never);
+    let rows: Row[] = [];
+    const queue = createSaveQueue({ items, requestFor: async (change: Change) => ({ change }), onStates: (states: Row[]) => void (rows = states), ...given } as never);
     let project = sharedProjectModel({ id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items }) as unknown as Project;
     queue.open();
     void queue.take(project);
     return {
       queue,
+      states: () => rows.map(({ id, state }) => [id, state]),
       edit(id: string, part: Partial<Barrier>): Promise<void> {
         project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: floor.barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier)) })) };
         return queue.take(project);
@@ -385,6 +399,7 @@ describe("when something fails that should not", () => {
       await expect(page.edit(WALL, { height: 4 }), again).resolves.toBeUndefined();
       await settled();
       expect([tries, asked], again).toEqual([1, []]);
+      expect(page.states(), "it is not on its way").toEqual([[WALL, UNSAVED]]);
       broken = false;
       if (again === "resume") await page.queue.resume();
       else await page.edit(OTHER, { height: 6 });
@@ -417,6 +432,17 @@ describe("when something fails that should not", () => {
     }
   });
 
+  it("the queue itself fails: nothing more goes by itself, and the wall is Unsaved, not Saving for ever", async () => {
+    let broken = false;
+    const page = queueWith({ mayEdit: () => { if (broken) throw new Error("test"); return true; }, send: async (_request, change) => savedAs(change) });
+    broken = true;
+    await expect(page.edit(WALL, { height: 4 })).resolves.toBeUndefined();
+    expect(page.states()).toEqual([[WALL, UNSAVED]]);
+    broken = false;
+    await page.queue.resume();
+    expect(page.states()).toEqual([]);
+  });
+
   it("a value that is not a number is sent once, as JSON has it, and holds up nothing", async () => {
     let tries = 0;
     const asked: Change[] = [];
@@ -439,6 +465,180 @@ describe("when something fails that should not", () => {
       await page.queue.resume();
       expect(asked.map(({ values }) => values)).toEqual([{ height: 4 }, { height: 4 }]);
     }
+  });
+});
+
+describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
+  it("nothing edited: Saved; on its way or waiting its turn: Saving; answered: Saved, each on its own", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await settled();
+    expect([page.states(), page.header()]).toEqual([[], [SAVED, 0]]);
+    await page.edit(WALL, { height: 4 });
+    expect([page.states(), page.header()]).toEqual([[[WALL, SAVING]], [SAVING, 1]]);
+    await page.edit(OTHER, { height: 5 });
+    expect([page.states(), page.header()]).toEqual([[[WALL, SAVING], [OTHER, SAVING]], [SAVING, 2]]);
+    await page.save(0);
+    expect(page.states()).toEqual([[OTHER, SAVING]]);
+    // Edited again on its way: the first answer does not make it saved.
+    await page.edit(OTHER, { height: 6 });
+    await page.save(1);
+    expect(page.states()).toEqual([[OTHER, SAVING]]);
+    await page.save(2);
+    expect([page.states(), page.header()]).toEqual([[], [SAVED, 0]]);
+  });
+
+  it("a new wall and a deletion the same; put back to what the store holds: Saved with nothing sent", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    const id = uuid();
+    await page.draw(id);
+    await page.remove(WALL);
+    await page.edit(OTHER, { height: 4 });
+    expect(page.states()).toEqual([[id, SAVING], [WALL, SAVING], [OTHER, SAVING]]);
+    await page.edit(OTHER, { height: 3 });
+    expect(page.states()).toEqual([[id, SAVING], [WALL, SAVING]]);
+    // Removed while it is being added: not saved before its deletion is.
+    await page.remove(id);
+    await page.save(0);
+    expect(page.states()).toEqual([[id, SAVING], [WALL, SAVING]]);
+    await page.save(1);
+    await page.save(2);
+    expect([page.states(), page.sent.length]).toEqual([[], 3]);
+  });
+
+  it("refused, refused as stale, deleted by someone else, not answered, unreadable: Unsaved, with the later edits of that wall, while others are saved", async () => {
+    const replies: [string, unknown][] = [
+      ["refused", refused("invalid_input")], ["the limit", refused("item_limit")], ["stale", refused("item_changed", { field: "changes.0.version", current: [wallOf(WALL, 2)] })],
+      ["deleted", refused("item_not_found")], ["expired", refused("operation_expired")], ["no answer", NO_ANSWER], ["may have been saved", refused("may_have_been_saved")],
+      ["updating", refused("updating")], ["a failure", { status: 500, body: null }], ["unreadable", { status: 200, body: "saved" }],
+    ];
+    for (const [what, reply] of replies) {
+      const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.edit(OTHER, { height: 5 });
+      await page.sent[0]!.answer(reply);
+      expect(page.states(), what).toEqual([[WALL, UNSAVED], [OTHER, SAVING]]);
+      expect(page.header(), "Unsaved comes before Saving, and counts its own alone").toEqual([UNSAVED, 1]);
+      await page.save(1);
+      expect([page.states(), page.header()], what).toEqual([[[WALL, UNSAVED]], [UNSAVED, 1]]);
+      if (["stale", "deleted", "no answer", "may have been saved", "updating", "a failure", "unreadable"].includes(what)) {
+        // Also when it is put back: the store may hold something else.
+        for (const height of [6, 3]) {
+          await page.edit(WALL, { height });
+          expect([page.states(), page.sent.length], what).toEqual([[[WALL, UNSAVED]], 2]);
+        }
+      } else {
+        await page.edit(WALL, { height: 3 });
+        expect([page.states(), page.sent.length], `${what}: put back to what the store holds`).toEqual([[], 2]);
+      }
+    }
+  });
+
+  it("the queue stopped, for the session, the role or the account: everything that waits is Unsaved, and Saving again once it goes on", async () => {
+    for (const code of ["not_signed_in", "two_step_setup_required", "access_changed", "account_changed", "project_not_found"] as const) {
+      const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.edit(OTHER, { height: 5 });
+      await page.refuse(0, code);
+      expect([page.states(), page.header()], code).toEqual([[[WALL, UNSAVED], [OTHER, UNSAVED]], [UNSAVED, 2]]);
+      void page.queue.resume();
+      await settled();
+      expect(page.states(), code).toEqual([[WALL, SAVING], [OTHER, SAVING]]);
+      await page.save(1);
+      await page.save(2);
+      expect(page.states(), code).toEqual([]);
+    }
+  });
+
+  it("the person may not edit any more: what waits is Unsaved, what is on its way stays so until its answer", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.edit(OTHER, { height: 5 });
+    page.editing.may = false;
+    page.queue.tell();
+    expect(page.states()).toEqual([[WALL, SAVING], [OTHER, UNSAVED]]);
+    await page.save(0);
+    expect([page.states(), page.sent.length]).toEqual([[[OTHER, UNSAVED]], 1]);
+  });
+
+  it("while its request is being prepared: Saving, never Saved", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.clock.lost = true;
+    let go: (read: unknown) => void = () => undefined;
+    page.clock.read = () => new Promise((resolve) => void (go = resolve));
+    await page.edit(WALL, { height: 4 });
+    expect([page.states(), page.sent.length]).toEqual([[[WALL, SAVING]], 0]);
+    page.clock.lost = false;
+    go({ kind: "failed" });
+    await settled();
+    await page.save(0);
+    expect(page.states()).toEqual([]);
+  });
+
+  it("the page's list: one row for each item, Unsaved when any of its rows is, and the count of the state shown alone", () => {
+    const row = (id: string, state: string, item = "obstruction") => ({ item, id, floorId: FLOOR, state });
+    const rows = notSaved([row(WALL, SAVING), row(OTHER, SAVING)], [row(WALL, UNSAVED), row(WALL, UNSAVED)]);
+    expect([...rows].map(([key, { state }]) => [key, state])).toEqual([[itemKey({ item: "obstruction", id: WALL }), UNSAVED], [itemKey({ item: "obstruction", id: OTHER }), SAVING]]);
+    expect(projectState(rows)).toEqual({ state: UNSAVED, count: 1 });
+    expect([...notSaved([row(WALL, UNSAVED)], [row(WALL, SAVING)]).values()].map(({ state }) => state)).toEqual([UNSAVED]);
+    expect(projectState(notSaved([row(FLOOR, SAVING, "placement"), row(FLOOR, SAVING, "analysis")]))).toEqual({ state: SAVING, count: 2 });
+    expect(projectState(notSaved([], []))).toEqual({ state: SAVED, count: 0 });
+  });
+
+  it("100 random edits of three walls, answered at random moments and some never: Saved is said of no wall the store does not hold as the page shows it, at any step; at the end only the walls that lost a reply are Unsaved, and the count is theirs", async () => {
+    /** Random numbers that are the same in every run (mulberry32). */
+    const randomFrom = (seed: number) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const counts = new Set<number>();
+    for (let seed = 1; seed <= 30; seed += 1) {
+      const random = randomFrom(seed);
+      const lossRate = (seed % 4) * 0.04;
+      const ids = [uuid(), uuid(), uuid()];
+      const page = pageWith(...ids.map((id) => wallOf(id, 1)));
+      const lost = new Set<string>();
+      let [edits, answered] = [0, 0];
+      const same = (id: string) => {
+        const [shown, { values }] = [page.barrier(id)!, page.held.get(id)!];
+        return shown.height === values.height && shown.enabled === values.blocksViews && shown.name === values.name.value;
+      };
+      const check = () => {
+        const where = `seed ${seed}, after ${edits} edits and ${answered} answers`;
+        const rows = new Map(page.states() as [string, string][]);
+        const onItsWay = page.sent.length > answered ? page.change(answered).id : null;
+        const expected = ids.map((id) => (lost.has(id) ? UNSAVED : id === onItsWay || !same(id) ? SAVING : undefined));
+        expect(ids.map((id) => rows.get(id)), where).toEqual(expected);
+        const unsaved = expected.filter((state) => state === UNSAVED).length;
+        const saving = expected.filter((state) => state === SAVING).length;
+        expect(page.header(), where).toEqual(unsaved ? [UNSAVED, unsaved] : saving ? [SAVING, saving] : [SAVED, 0]);
+      };
+      const answer = async (mayLose: boolean) => {
+        const n = answered;
+        answered += 1;
+        if (mayLose && random() < lossRate) {
+          lost.add(page.change(n).id);
+          if (random() < 0.5) page.make(n);
+          await page.sent[n]!.answer(NO_ANSWER);
+        } else await page.save(n);
+        check();
+      };
+      while (edits < 100) {
+        if (page.sent.length > answered && random() < 0.45) { await answer(true); continue; }
+        const id = ids[Math.floor(random() * 3)]!;
+        const [what, value] = [random(), Math.floor(random() * 4)];
+        await page.edit(id, what < 0.5 ? { height: 2 + value } : what < 0.8 ? { name: `Wall ${value}` } : { enabled: value > 1 });
+        edits += 1;
+        check();
+      }
+      while (page.sent.length > answered) await answer(false);
+      for (const id of ids) if (!lost.has(id)) expect(same(id), `seed ${seed}: an answered wall is as the store has it`).toBe(true);
+      expect(page.states().map(([id]) => id).sort(), `seed ${seed}`).toEqual([...lost].sort());
+      expect(page.header()).toEqual(lost.size ? [UNSAVED, lost.size] : [SAVED, 0]);
+      counts.add(lost.size);
+    }
+    expect([...counts].sort(), "runs with no lost reply, and with one, two and three walls that lost one").toEqual([0, 1, 2, 3]);
   });
 });
 
