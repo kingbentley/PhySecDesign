@@ -205,6 +205,8 @@ test("A field that goes away while it is typed in: a valid value is saved on its
   await expect(status(page)).toHaveText("Saved");
   await expect.poll(held).toEqual([["Wall 1", 4.5, 2], ["Wall 2", 5, 3]]);
 
+  // Drawing on a phone's map has closed the properties.
+  await chooseWall(page, "Wall 2");
   await typeOver(page, heightShown(page), "6");
   await pressIn(inspector(page), "Remove wall");
   await expect(status(page)).toHaveText("Saved");
@@ -236,6 +238,7 @@ test("Held back: the wall, its row and the header say Saving until the server ha
   // A second wall waits its turn.
   await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
   await expectState(page, "Saving 2", "Saving", "Wall 2");
+  await expect(told(page), "saving is not announced").toHaveText("");
   expect(await sentBy(page, changes)).toBe(2);
   await changes.held[0]();
   await expect(rowOf(page, "Wall 1")).toHaveText("Saved");
@@ -244,7 +247,7 @@ test("Held back: the wall, its row and the header say Saving until the server ha
   await changes.held[1]();
   await expectState(page, "Saved", "Saved", "Wall 2");
   await expectAccessible(page, ".app-header .save-state");
-  await expect(told(page), "none of it is announced").toHaveText("");
+  await expect(told(page), "nor is saved").toHaveText("");
   expect(await statuses()).toEqual(["Saved", "Unsaved 1", "Saving 1", "Saving 2", "Saving 1", "Saved"]);
   // Label and shape: each state has its own.
   await expect(status(page).locator("svg")).toHaveCount(1);
@@ -474,6 +477,7 @@ test("Undo and redo: a shared project has neither, and the keys change nothing (
 });
 
 test("No server: the browser's own project keeps undo and redo, by button and by key, and its own save status; a typed height goes on at once (E01-REQ-47)", async ({ page }, testInfo) => {
+  await page.clock.install({ time: Date.now() });
   await openWithoutServer(page, signInServers(testInfo.project.name)[0].origin);
   await expect(page.locator("main.workspace")).toBeVisible();
   await expect(page.locator(".save-state")).toHaveCount(0);
@@ -485,9 +489,11 @@ test("No server: the browser's own project keeps undo and redo, by button and by
   const count = await walls(page).count();
   await chooseWall(page, "Wall 1");
   await expect(page.locator(".barrier-status")).toHaveText("Saved");
-  // Each valid key is passed on at once there, as before.
+  // Each valid key is passed on at once there, as before: the clock stands still.
+  await stopClock(page);
   await heightShown(page).fill("4");
   await expect(sidebar(page).locator(".barrier-sidebar-list button", { hasText: "Wall 1" })).toContainText("4 m");
+  await page.clock.resume();
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press("Control+z");
   await expect(heightShown(page)).toHaveValue("3");
