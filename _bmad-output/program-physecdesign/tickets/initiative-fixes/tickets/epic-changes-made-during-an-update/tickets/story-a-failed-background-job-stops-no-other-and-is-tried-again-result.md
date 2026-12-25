@@ -1,7 +1,7 @@
 ---
 title: "A failed background job stops no other and is tried again"
 ticket: 4
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
