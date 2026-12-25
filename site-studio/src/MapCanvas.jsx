@@ -1017,6 +1017,25 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   const engine = useRef(null);
   const viewport = useRef(null);
   const pendingArea = useRef(null);
+  // Drawing the map again takes every item off it for a moment, and the one under the pointer with it: its drag would
+  // end, or its click would be lost. Pressing on the map also leaves a field, whose value may change what is drawn. So
+  // while a pointer is held down on the map, drawing waits until it is let go and the click that follows is handled.
+  const press = useRef({ held: false, owed: false, timer: 0 });
+  const draw = () => { if (press.current.held) press.current.owed = true; else engine.current?.render(); };
+  const pressed = () => { clearTimeout(press.current.timer); press.current.held = true; };
+  const released = () => {
+    if (!press.current.held) return;
+    clearTimeout(press.current.timer);
+    press.current.timer = setTimeout(() => {
+      const { owed } = press.current;
+      Object.assign(press.current, { held: false, owed: false });
+      if (owed) engine.current?.render();
+    }, 0);
+  };
+  const watchPresses = (area, view, how) => {
+    for (const name of ['pointerdown', 'mousedown']) area[how](name, pressed, true);
+    for (const name of ['pointerup', 'pointercancel', 'mouseup']) view[how](name, released, true);
+  };
   current.current = props;
 
   useEffect(() => {
@@ -1050,6 +1069,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
           frameDocument.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body,#map{height:100%;width:100%;margin:0;padding:0;overflow:hidden}</style></head><body><div id="map"></div></body></html>');
           frameDocument.close();
           googleFrame.contentWindow.addEventListener('keydown', keydown);
+          watchPresses(googleFrame.contentWindow, googleFrame.contentWindow, 'addEventListener');
           const maps = await loadGoogle(props.googleKey.trim(), googleFrame.contentWindow, loading.signal, (message) => current.current.onError?.(message));
           if (disposed) return;
           instance = makeGoogle(frameDocument.getElementById('map'), maps, current, viewport.current);
@@ -1063,8 +1083,12 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     };
     start();
     window.addEventListener('keydown', keydown);
+    watchPresses(element, window, 'addEventListener');
     return () => {
       disposed = true;
+      watchPresses(element, window, 'removeEventListener');
+      clearTimeout(press.current.timer);
+      Object.assign(press.current, { held: false, owed: false });
       loading.abort();
       window.removeEventListener('keydown', keydown);
       if (engine.current) viewport.current = engine.current.getView();
@@ -1073,7 +1097,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     };
   }, [props.provider, props.googleKey]);
 
-  useEffect(() => { engine.current?.render(); }, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
+  useEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
 
   return <div ref={host} className="physec-map-canvas" role="region" aria-label="Interactive security site map" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#e9ede5' }} />;
 }

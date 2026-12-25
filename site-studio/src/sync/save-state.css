@@ -12,10 +12,12 @@
 /* A wall that blocks no view is drawn pale; its save state is not. */
 .barrier-sidebar-list>button.disabled-barrier:has(.save-row){opacity:1}
 .barrier-sidebar-list>button.disabled-barrier:has(.save-row)>:not(.save-row){opacity:.55}
-/* A phone's header has no room for the status beside its buttons: it goes under them, with "View only" when that shows. */
-@media(max-width:500px){
+/* A narrow header has no room for the status beside its buttons: it has a line of its own under them, with "View only"
+   when that shows, so that the buttons and the account menu stay where they are whatever the status says. */
+@media(max-width:850px){
  .shared-project .app-header:has(.project-save-state){flex-wrap:wrap;height:auto;padding-block:8px;row-gap:6px}
- .app-header:has(.project-save-state)>:is(.project-save-state,.view-only-mark){order:1}
+ .shared-project .app-header:has(.project-save-state)::after{content:"";order:1;flex-basis:100%;height:0;margin-top:-6px}
+ .shared-project .app-header:has(.project-save-state)>:is(.project-save-state,.view-only-mark){order:2}
 }
 /* With "View only" beside the status, the project's name needs the room of the prototype's stage. */
 @media(max-width:1400px){.view-only .app-header:has(.project-save-state) .stage-badge{display:none}}

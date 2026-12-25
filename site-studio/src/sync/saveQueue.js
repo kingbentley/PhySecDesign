@@ -91,6 +91,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
 
   /** Tells the page how the items stand, when that has changed. */
   function tell() {
+    if (!isOpen) return;
     const rows = [];
     for (const key of unsettled) {
       const entry = entries.get(key);

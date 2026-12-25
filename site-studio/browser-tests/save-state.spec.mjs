@@ -3,8 +3,8 @@ import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, heightShown, open, openedBy as openedFor, store, walls } from "./wall-helpers.mjs";
-import { clearMap, clickMap, field, inspector, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, handle, heightShown, lines, open, openedBy as openedFor, store, walls } from "./wall-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
 // properties and on its row, and when a typed value is committed. Against the real built Worker, with real accounts and
@@ -42,7 +42,10 @@ async function sentBy(page, changes) {
   return changes.sent.length;
 }
 /** Stops the page's clock, which only `page.clock.runFor` then moves. */
-const stopClock = async (page) => page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+async function stopClock(page) {
+  // The clock runs on until it is stopped, so on a busy computer the moment may be past by then: another one is taken.
+  await expect(async () => page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))).toPass();
+}
 /** Every text the header's status shows from now on, one after the other. */
 async function historyOf(page) {
   await page.evaluate(() => {
@@ -219,9 +222,12 @@ test("Held back: the wall, its row and the header say Saving until the server ha
   const { origin, project, member, changes } = await withWall(page, playwright, testInfo, "waiting");
   const statuses = await historyOf(page);
   changes.hold = true;
-  await heightShown(page).fill("4");
+  // A text that is no height stays as it is however long the checks take.
+  await heightShown(page).fill("");
   await expectState(page, "Unsaved 1", "Unsaved");
   await expectAccessible(page, ".app-header .save-state");
+  await expectAccessible(page, ".barrier-sidebar-list .save-state");
+  await heightShown(page).fill("4");
   await heightShown(page).press("Enter");
   await expect.poll(() => changes.held.length).toBe(1);
   await expectState(page, "Saving 1", "Saving");
@@ -313,6 +319,52 @@ test("Two edits, the first refused as stale: the wall stays Unsaved with the las
   expect((await store(playwright, origin, project)).map(({ values }) => values.height)).toEqual([9]);
 });
 
+test("A press on the map while a value is typed: the value is saved, and the press still drags a corner or chooses another wall (E01-REQ-02)", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "on a phone the properties lie over the map");
+  const { origin, project, changes } = await withWall(page, playwright, testInfo, "presser");
+  await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
+  await chooseWall(page, "Wall 1");
+  await mapStill(page);
+  const [, before] = (await store(playwright, origin, project))[0].values.points;
+  const [x, y] = await centreOf(handle(page, 2));
+  await heightShown(page).fill("5");
+  await drag(page, [x, y], [-30, 24]);
+  await expect(status(page)).toHaveText("Saved");
+  const [first] = (await store(playwright, origin, project)).map(({ values }) => values);
+  expect(first.height).toBe(5);
+  expect(first.points[1], "the corner was dragged").not.toEqual(before);
+  await heightShown(page).fill("6");
+  const box = await lines(page).nth(1).boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(nameShown(page)).toHaveValue("Wall 2");
+  await expect(status(page)).toHaveText("Saved");
+  expect((await store(playwright, origin, project)).map(({ values }) => values.height)).toEqual([6, 3]);
+  expect(await sentBy(page, changes)).toBeLessThanOrEqual(5);
+});
+
+test("The header at each width: whole on screen with the status in it, and so is the account menu when it is open (E01-REQ-20)", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "the widths are set here; the phone's own is one of them");
+  await withWall(page, playwright, testInfo, "widths");
+  const onScreen = async (part, what) => {
+    const { x, width } = await part.boundingBox();
+    expect(x >= 0 && x + width <= page.viewportSize().width, what).toBe(true);
+  };
+  for (const width of [360, 375, 430, 501, 600, 700, 850, 1024, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    if (!(await heightShown(page).isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
+    for (const [text, says] of [["3", "Saved"], ["", "Unsaved 1"]]) {
+      await heightShown(page).fill(text);
+      if (text) await heightShown(page).press("Enter");
+      await expect(status(page)).toHaveText(says);
+      await onScreen(status(page), `${width}: the status, ${says}`);
+      await onScreen(page.locator(".account-trigger"), `${width}: the account button, ${says}`);
+    }
+    await page.locator(".account-trigger").click();
+    await onScreen(page.locator(".account-panel"), `${width}: the account menu`);
+    await page.locator(".account-trigger").click();
+  }
+});
+
 test("Half typed: a wall's name and its height count as one unsaved item, and no key sends a request (E01-REQ-20)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWall(page, playwright, testInfo, "halftyped", { clock: true });
   await stopClock(page);
@@ -350,7 +402,7 @@ test("A wall not finished: the header still says Saved, with a height typed into
 });
 
 test("The session ends, and the role goes: what waits is Unsaved, a text half typed too, on a page that is then view-only; once they may edit again it is saved (E01-REQ-20, 63; INV-2, INV-4)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWall(page, playwright, testInfo, "sessionend");
+  const { origin, project, member, changes } = await withWall(page, playwright, testInfo, "sessionend", { clock: true });
   await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
   await chooseWall(page, "Wall 1");
   changes.hold = true;
@@ -371,12 +423,14 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
 
   // The role goes while a height is half typed on the other wall.
   await chooseWall(page, "Wall 2");
+  await stopClock(page);
   await heightShown(page).fill("6");
   await changes.held[1](refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await expect(status(page)).toHaveText("Unsaved 2");
   await expect(markOf(page)).toHaveText("Unsaved");
   for (const name of ["Wall 1", "Wall 2"]) await expect(rowOf(page, name)).toHaveText("Unsaved");
+  await page.clock.resume();
   await expectAccessible(page, ".app-header .save-state");
   expect(await sentBy(page, changes)).toBe(4);
   const heights = async () => (await store(playwright, origin, project)).map(({ values }) => values.height);
