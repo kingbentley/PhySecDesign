@@ -422,7 +422,7 @@ describe("POST /api/v1/setup", () => {
       console.error = log;
     }
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, [code, "correct horse battery"])).code).toBe("internal_error");
+    expect((await refusalOf(response, [code, "correct horse battery"])).code).toBe("may_have_been_saved");
     expect(calls.get("createFirstAdministrator")).toBe(1);
     expect(calls.get("setupAttempt")).toBe(1);
     expect((await readStored(stub)).users).toHaveLength(1);

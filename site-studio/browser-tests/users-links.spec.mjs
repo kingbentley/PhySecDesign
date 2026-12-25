@@ -44,7 +44,7 @@ const CANCELLED_DETAIL = "Ask an administrator for a new one.";
 const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Cancel it in Users first. Nothing was changed.";
 const EMAIL_CHANGED = "Email changed. Their sessions have ended.";
 // The orchestrator's ruling of 2026-12-05 (not in wording.md).
-const NO_ANSWER = "Not saved: there was no answer from the server. Check the list before trying once more.";
+const NO_ANSWER = "Not known whether this was saved: there was no answer from the server. Check the list before trying once more.";
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "userslinks");
@@ -575,7 +575,7 @@ test("Emailed link while an Issue's reply is lost (D-28): the read after no answ
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("emailedadmin", testInfo), name: "Ema Admin", role: "administrator" });
   const person = await accountThroughApi(playwright, origin, { email: emailFor("emailedperson", testInfo), name: "Emo Person", role: "standard" });
   const DETAIL_PATH = "/api/v1/accounts/detail";
-  const DETAIL_NO_ANSWER = "Not saved: there was no answer from the server. Read this person again before trying once more.";
+  const DETAIL_NO_ANSWER = "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.";
   await signInThroughApi(page.context(), origin, admin);
   await page.goto(`${origin}${USERS_PATH}/${encodeURIComponent(person.id)}`);
   await expect(page.getByRole("heading", { name: person.name, exact: true, level: 2 })).toBeVisible();

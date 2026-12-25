@@ -37,9 +37,10 @@ function Bare({ children }) {
  * the set-up-only dialog over the offer, so recovery codes made just as the requirement was turned on
  * stay on screen. `onDone()` is the closing button (default `onContinue`): the page reads the session
  * and releases the hold when that read answers. `runSetupConfirm(request)`, when given, runs the
- * set-up's confirm through the page's hold (the confirm may give the session a new cookie).
+ * set-up's confirm through the page's hold (the confirm may give the session a new cookie). `onMayBeOn`, when given, is
+ * the set-up's (story 12.1).
  */
-export default function TwoStepOffer({ state, onContinue, onDone = onContinue, onHold, onSessionLost, runSetupConfirm, Frame = Bare, headingLevel = 1, headingRef }) {
+export default function TwoStepOffer({ state, onContinue, onDone = onContinue, onHold, onMayBeOn, onSessionLost, runSetupConfirm, Frame = Bare, headingLevel = 1, headingRef }) {
   const ownHeading = useRef(null);
   const heading = headingRef ?? ownHeading;
   const [settingUp, setSettingUp] = useState(false);
@@ -67,7 +68,7 @@ export default function TwoStepOffer({ state, onContinue, onDone = onContinue, o
         <TwoStepSetup
           email={state.email} headingLevel={headingLevel} doneLabel="Continue to Site Survey Design"
           onDone={onDone} onCancel={() => { onHold?.(false); setSettingUp(false); }} onSignedOut={onContinue} onSessionLost={onSessionLost}
-          runConfirm={runSetupConfirm}
+          onMayBeOn={onMayBeOn} runConfirm={runSetupConfirm}
         />
       </Frame>
     );

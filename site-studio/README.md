@@ -57,6 +57,7 @@ Commands:
     npm run smoke:selfhost    # after a build: runs dist/worker under workerd, lists the projects with an access token, restarts it, and checks the saved value
     npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
     npm run smoke:selfhost-address    # after a build: the client's address under workerd, directly and through a proxy on this machine
+    npm run smoke:selfhost-jobs    # background jobs under workerd: a job that always fails, tried again after 1 and 2 minutes, and one due just after it (over 3 minutes; not in CI)
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
     npm run test:browser:built    # the same on the build already in dist/, for example: npm run test:browser:built -- view-only
 

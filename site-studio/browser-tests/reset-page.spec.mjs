@@ -11,6 +11,7 @@ import {
   signInWithPassword,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { NO_ANSWER as CONNECTION_LOST, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The reset page (S-27 at /reset, story 1.11, spec 4; D-4, D-6, D-7, D-8) and the notice shown once
 // at the next sign-in after a reset link's use, against the real built Worker. Real accounts on the
@@ -495,6 +496,77 @@ test("No answer: when the use request is aborted the page shows the no-answer li
   await expect(page.getByRole("alert")).toHaveText(NO_ANSWER);
   await expect(newPassword(page)).toBeVisible();
   await expect(setButton(page)).toBeVisible();
+});
+
+test("May have been changed: a use that was made and answered so says it; the used link sent again says it still, with a way to sign in; the new password signs in (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "maybe", "Mona Maybe");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  // The use is made on the server and its reply is lost there: the page is told what the server then answers.
+  const sent = await answerInTurn(page, USE_PATH, [async (route) => {
+    await useThroughApi(playwright, server.origin, link.secret);
+    return route.fulfill(refusalFor("may_have_been_saved"));
+  }]);
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText(NO_ANSWER);
+  await expect(alert).toBeFocused();
+  await expect(newPassword(page)).toBeVisible();
+  await expectNoneSentByItself(page, sent, 1);
+  // Sent again: the server itself now answers that the link was used.
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === USE_PATH);
+  await setButton(page).click();
+  expect((await (await answered).json()).error.code).toBe("reset_link_unusable");
+  await expect(alert).toContainText(NO_ANSWER);
+  await expect(alert).toBeFocused();
+  await expect(page.getByText(UNUSABLE_TITLE)).toHaveCount(0);
+  await expectNoneSentByItself(page, sent, 2);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await alert.getByRole("link", { name: "Go to sign in", exact: true }).click();
+  await passwordStep(page, account.email, NEW_PASSWORD);
+  await skipOffer(page);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+});
+
+test("After a use that was not settled: updating and busy leave it so, and a cancelled link is still told as cancelled (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "maybecancelled", "Cass Maybecancelled");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await answerInTurn(page, USE_PATH, [CONNECTION_LOST, refusalFor("updating"), refusalFor("signin_busy"), refusalFor("reset_link_unusable"), refusalFor("reset_link_cancelled")]);
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  for (const line of [NO_ANSWER, UPDATING, BUSY]) {
+    await setButton(page).click();
+    await expect(page.getByRole("alert")).toHaveText(line);
+  }
+  await setButton(page).click();
+  await expect(page.getByRole("alert")).toContainText(NO_ANSWER);
+  await setButton(page).click();
+  await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeFocused();
+});
+
+test("After uses that were settled (updating, busy, a refused password), a link that no longer works says so: nothing may have been changed (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "settled", "Seth Settled");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const sent = await answerInTurn(page, USE_PATH, [
+    refusalFor("updating"), refusalFor("signin_busy"), refusalFor("invalid_input", { field: "password" }), refusalFor("reset_link_unusable"),
+  ]);
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  for (let asked = 1; asked <= 4; asked += 1) {
+    await page.getByRole("button", { name: /^(Set password|Setting…)$/ }).click();
+    await expect.poll(sent.count).toBe(asked);
+    if (asked < 4) await expect(setButton(page)).not.toHaveAttribute("aria-disabled", /.*/);
+  }
+  await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeFocused();
+  await expect(page.getByText(NO_ANSWER)).toHaveCount(0);
 });
 
 test("Busy: a use answered signin_busy shows the busy text by the form and the form stays", async ({ page, playwright }, testInfo) => {

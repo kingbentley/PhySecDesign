@@ -81,7 +81,7 @@ import { canonicalAddress, clientAddress, clientAddressKey, sessionPlace, type A
  * A handler's answer: a value or a refusal, with any cookies it sets or clears as whole
  * `Set-Cookie` lines, which the router appends one by one (story 1.3, A-9).
  */
-export type HandlerResult<T> = ({ ok: true; value: T } | { ok: false; status: number; body: RefusalBody }) & {
+export type HandlerResult<T> = ({ ok: true; value: T } | { ok: false; status: number; body: RefusalBody; cause?: string }) & {
   cookies?: readonly string[];
 };
 
@@ -146,7 +146,7 @@ function projectRoom(env: Env, admission: ProjectAdmission) {
 async function noteActivity(env: Env, projectId: string, at: number): Promise<void> {
   const { namespace, id } = installation(env);
   try {
-    const noted = await callObject(namespace, id, "recordProjectActivity", { projectId, at }, { idempotent: true });
+    const noted = await callObject(namespace, id, "recordProjectActivity", { projectId, at });
     if (noted.ok) return;
   } catch {
     // Logged below, without the error's own text.
@@ -154,7 +154,7 @@ async function noteActivity(env: Env, projectId: string, at: number): Promise<vo
   console.error(JSON.stringify({ event: "project_activity_not_recorded", project: projectId }));
 }
 
-type Refusal = { ok: false; status: number; body: RefusalBody };
+type Refusal = { ok: false; status: number; body: RefusalBody; cause?: string };
 
 function invalidField(field: string): Refusal {
   return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field }) };
@@ -198,7 +198,7 @@ interface AdminRecoveryMatched {
  * live code (D-8). Once the code has matched, every password makes the same one attempt call, so a
  * spent code's answer does not depend on the password; the cost, accepted, is that a weak password
  * with a live code, answered before round 2 with no object call, now makes that one call, which is
- * never retried, so a bare reset there gives a transient error instead of the password's refusal.
+ * never retried, so a stop there answers "updating" instead of the password's refusal.
  * The attempt answers a ticket before it knows whether the code matched, so
  * nothing after it may run for an unmatched code: the info and the use are reached only through this
  * function's matched answer. The code, its hash, the password and the secret are never logged or
@@ -229,7 +229,7 @@ async function adminRecoveryMatched(code: string, password: string | null, env: 
   if (passwordRefused) return invalidField("password");
   if (!matched) return refused("admin_recovery_code_wrong");
 
-  const info = await callObject<AdminRecoveryInfo>(namespace, id, "adminRecoveryInfo", presented, { idempotent: true });
+  const info = await callObject<AdminRecoveryInfo>(namespace, id, "adminRecoveryInfo", presented);
   if (!info.ok) return info;
   return { ok: true, secret, ticket: attempt.value.ticket, info: info.value };
 }
@@ -347,7 +347,7 @@ type UseRecorded = { identifier: string; live: boolean };
  */
 function recordUse(env: Env, context: RequestContext): Promise<ObjectCallResult<UseRecorded>> {
   const { namespace, id } = installation(env);
-  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request, env) }, { idempotent: true });
+  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request, env) });
 }
 
 /**
@@ -385,7 +385,7 @@ async function pendingClearLines(env: Env, context: RequestContext, identifier?:
   let own = identifier;
   if (own === undefined) {
     const { namespace, id } = installation(env);
-    const info = await callObject<SessionInfo>(namespace, id, "sessionInfo", { cookies: {} }, { idempotent: true });
+    const info = await callObject<SessionInfo>(namespace, id, "sessionInfo", { cookies: {} });
     if (!info.ok) return [];
     own = info.value.identifier;
   }
@@ -397,9 +397,9 @@ async function pendingClearLines(env: Env, context: RequestContext, identifier?:
  * presents, as every new sign-in attempt does (D-3; CodeRabbit review of pull request 13), and
  * answers the line clearing this installation's pending cookie. Only when the request presented some
  * pending cookie; the discard's answer gives the identifier, so no session read is needed. A write,
- * never retried after a bare reset. If it is refused or its call fails (a bare reset reaches the
- * caller of a write), the busy reply stands and the cookie is still cleared through the read-only
- * session read, as every sign-in refusal clears it (spec 4, finding 23); the row then expires.
+ * never retried after a bare reset. If it is refused or its call fails, the busy reply stands and the
+ * cookie is still cleared through the read-only session read, as every sign-in refusal clears it
+ * (spec 4, finding 23); the row then expires.
  */
 async function discardPendingLines(env: Env, context: RequestContext): Promise<string[]> {
   if (!Object.keys(context.cookies).some((name) => name.startsWith(PENDING_COOKIE_PREFIX))) return [];
@@ -471,14 +471,14 @@ async function checkAccountPassword(
 export const HANDLERS: RouteHandlers = {
   async status(_input, env) {
     const { namespace, id } = installation(env);
-    const result = await callObject<InstallationStatus>(namespace, id, "status", null, { idempotent: true });
+    const result = await callObject<InstallationStatus>(namespace, id, "status");
     if (!result.ok) return result;
     return { ok: true, value: { release: RELEASE, installation: result.value } };
   },
 
   async setupState(_input, env) {
     const { namespace, id } = installation(env);
-    const result = await callObject<{ state: SetupState }>(namespace, id, "setupState", null, { idempotent: true });
+    const result = await callObject<{ state: SetupState }>(namespace, id, "setupState");
     if (!result.ok) return result;
     return { ok: true, value: { state: result.value.state } };
   },
@@ -493,7 +493,7 @@ export const HANDLERS: RouteHandlers = {
     const configured = env.SETUP_CODE ?? "";
     if (normaliseSetupCode(configured).length === 0) {
       // Without a code nobody can complete set-up; say "closed" rather than "not issued" once a user exists.
-      const state = await callObject<{ state: SetupState }>(namespace, id, "setupState", null, { idempotent: true });
+      const state = await callObject<{ state: SetupState }>(namespace, id, "setupState");
       if (!state.ok) return state;
       return refused(state.value.state === "closed" ? "setup_closed" : "setup_code_not_configured");
     }
@@ -547,7 +547,7 @@ export const HANDLERS: RouteHandlers = {
   // identifier is ignored and never cleared (criterion 17, CAP-10).
   async session(_input, env, context) {
     const { namespace, id } = installation(env);
-    const result = await callObject<SessionInfo>(namespace, id, "sessionInfo", { cookies: context.cookies }, { idempotent: true });
+    const result = await callObject<SessionInfo>(namespace, id, "sessionInfo", { cookies: context.cookies });
     if (!result.ok) return result;
     const info = result.value;
     if (info.signedIn) {
@@ -579,7 +579,8 @@ export const HANDLERS: RouteHandlers = {
   // with a wait, and answers the stored hash or the stand-in signal with a ticket; the password is
   // checked here, through the queue, against the stored hash or the stand-in, so both take the same
   // steps (CAP-6); the object completes with the ticket and the outcome only, refusing a stand-in
-  // ticket whatever the outcome. Neither call is retried after a bare reset (V-16).
+  // ticket whatever the outcome. Neither call is retried after a bare reset (V-16). The completion is a
+  // change whatever the password was: after a stop, a reply that differed would tell whether it was right.
   //
   // Story 1.5 (D-3, D-12, finding 23): for an account with two-step verification on, a correct
   // password answers `{ secondStep: true }` and sets only the pending sign-in cookie. Every other
@@ -684,7 +685,7 @@ export const HANDLERS: RouteHandlers = {
   // spec 5; deferred-intake row 21).
   async sessionUse(_input, env, context) {
     const { namespace, id } = installation(env);
-    const admitted = await callObject<Admitted>(namespace, id, "admit", { gate: context.gate }, { idempotent: true });
+    const admitted = await callObject<Admitted>(namespace, id, "admit", { gate: context.gate });
     if (!admitted.ok) return admitted;
     const recorded = await recordUse(env, context);
     if (!recorded.ok) return recorded;
@@ -697,7 +698,7 @@ export const HANDLERS: RouteHandlers = {
   // reset (E-6). The marker is kept: no marker cookie is sent (D-3).
   async signOut(_input, env, context) {
     const { namespace, id } = installation(env);
-    const result = await callObject<SessionEnded>(namespace, id, "endSession", { cookies: context.cookies }, { idempotent: true });
+    const result = await callObject<SessionEnded>(namespace, id, "endSession", { cookies: context.cookies });
     if (!result.ok) return result;
     return { ok: true, value: { signedIn: false }, cookies: [clearSessionCookieLine(result.value.identifier)] };
   },
@@ -754,7 +755,7 @@ export const HANDLERS: RouteHandlers = {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await invitationSecretHash(input.secret);
-    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash }, { idempotent: true });
+    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash });
     if (!info.ok) return info;
     const { inviterName, installationName, email, name, role } = info.value;
     return { ok: true, value: { inviterName, installationName, email, name, role } };
@@ -772,7 +773,7 @@ export const HANDLERS: RouteHandlers = {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await invitationSecretHash(input.secret);
-    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash }, { idempotent: true });
+    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash });
     if (!info.ok) return info;
     if (passwordEqualsEmail(input.password, info.value.email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
@@ -811,7 +812,7 @@ export const HANDLERS: RouteHandlers = {
   async resetLinkRead(input, env) {
     if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
     const { namespace, id } = installation(env);
-    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash: await sha256Hex(input.secret) }, { idempotent: true });
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash: await sha256Hex(input.secret) });
     if (!info.ok) return info;
     const { issuerName, installationName, email, name } = info.value;
     return { ok: true, value: { issuerName, installationName, email, name } };
@@ -829,7 +830,7 @@ export const HANDLERS: RouteHandlers = {
     if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await sha256Hex(input.secret);
-    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash }, { idempotent: true });
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash });
     if (!info.ok) return info;
     if (!passwordRules(input.password, info.value.email).every((rule) => rule.met)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
@@ -927,9 +928,9 @@ export const HANDLERS: RouteHandlers = {
   // Nothing else is answered: no session hash, token or raw `User-Agent`.
   async account(_input, env, context) {
     const { namespace, id } = installation(env);
-    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { gate: context.gate }, { idempotent: true });
+    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { gate: context.gate });
     if (!profile.ok) return profile;
-    const listed = await callObject<AccountSessionsListed>(namespace, id, "accountSessions", { gate: context.gate }, { idempotent: true });
+    const listed = await callObject<AccountSessionsListed>(namespace, id, "accountSessions", { gate: context.gate });
     if (!listed.ok) return listed;
     if (listed.value.accountId !== profile.value.accountId) return refused("not_signed_in");
     const { accountId, name, email } = profile.value;
@@ -974,7 +975,7 @@ export const HANDLERS: RouteHandlers = {
   async accountPassword(input, env, context) {
     if (!hashQueue.hasRoom()) return refused("signin_busy");
     const { namespace, id } = installation(env);
-    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { gate: context.gate }, { idempotent: true });
+    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { gate: context.gate });
     if (!profile.ok) return profile;
     const email = profile.value.email;
     if (passwordEqualsEmail(input.newPassword, email)) {
@@ -991,7 +992,7 @@ export const HANDLERS: RouteHandlers = {
         outcome,
         email,
         newPasswordHash,
-      });
+      }, { wrongPassword: outcome === "failure" });
     // A failure completion stores no hash; the stand-in (made from no password) fills the field.
     const failed = async (): Promise<Refusal> => {
       const result = await complete("failure", standInPasswordHash());
@@ -1045,7 +1046,7 @@ export const HANDLERS: RouteHandlers = {
   // after a bare reset; a GET, so no use is recorded.
   async accessTokens(_input, env, context) {
     const { namespace, id } = installation(env);
-    const read = await callObject<AccessTokensReply>(namespace, id, "accessTokens", { gate: context.gate }, { idempotent: true });
+    const read = await callObject<AccessTokensReply>(namespace, id, "accessTokens", { gate: context.gate });
     if (!read.ok) return read;
     const { accountId, enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens } = read.value;
     return { ok: true, value: { accountId, enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens: tokens.map(accessTokenEntryReply) } };
@@ -1060,7 +1061,9 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const complete = (completion: Record<string, unknown>) =>
-      callObject<AccessTokenAnswered | TokenExpiryRefused>(namespace, id, "createAccessToken", { gate: context.gate, ticket: checked.ticket, ...completion });
+      callObject<AccessTokenAnswered | TokenExpiryRefused>(namespace, id, "createAccessToken", { gate: context.gate, ticket: checked.ticket, ...completion }, {
+        wrongPassword: completion.outcome === "failure",
+      });
     if (checked.outcome === "failure") {
       const failed = await complete({ outcome: "failure" });
       return failed.ok ? refused("account_password_wrong") : failed;
@@ -1089,13 +1092,7 @@ export const HANDLERS: RouteHandlers = {
   // The state read: writes nothing, so retried once after a bare reset.
   async twoStepState(_input, env, context) {
     const { namespace, id } = installation(env);
-    const result = await callObject<TwoStepState>(
-      namespace,
-      id,
-      "twoStepState",
-      { gate: context.gate, ...deploymentKeyInput(env) },
-      { idempotent: true },
-    );
+    const result = await callObject<TwoStepState>(namespace, id, "twoStepState", { gate: context.gate, ...deploymentKeyInput(env) });
     if (!result.ok) return result;
     const { enabled, recoveryCodesRemaining, availability, email, required } = result.value;
     return { ok: true, value: { enabled, recoveryCodesRemaining, availability, email, required } };
@@ -1112,7 +1109,7 @@ export const HANDLERS: RouteHandlers = {
       ticket: checked.ticket,
       outcome: checked.outcome,
       ...deploymentKeyInput(env),
-    });
+    }, { wrongPassword: checked.outcome === "failure" });
     if (!started.ok) return started;
     const { setupId, secret, otpauthUri, installationName, email } = started.value;
     return { ok: true, value: { setupId, secret, otpauthUri, installationName, email } };
@@ -1147,7 +1144,7 @@ export const HANDLERS: RouteHandlers = {
       gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
-    });
+    }, { wrongPassword: checked.outcome === "failure" });
     if (!done.ok) return done;
     return { ok: true, value: { enabled: false } };
   },
@@ -1164,7 +1161,7 @@ export const HANDLERS: RouteHandlers = {
       outcome: checked.outcome,
       code: input.code,
       ...deploymentKeyInput(env),
-    });
+    }, { wrongPassword: checked.outcome === "failure" });
     if (!made.ok) return made;
     return { ok: true, value: { recoveryCodes: made.value.recoveryCodes, email: made.value.email } };
   },
@@ -1176,7 +1173,7 @@ export const HANDLERS: RouteHandlers = {
   // object answers each project with the caller's role, which the reply carries (story 1.8, D-11).
   async projects(_input, env, context) {
     const { namespace, id } = installation(env);
-    const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate }, { idempotent: true });
+    const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate });
     if (!listed.ok) return listed;
     const { canCreate, projects, projectsTruncated } = listed.value;
     return {
@@ -1216,11 +1213,11 @@ export const HANDLERS: RouteHandlers = {
   async project(_input, env, context) {
     const { namespace, id } = installation(env);
     // The project is the gate input's (the route's `id`).
-    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
+    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate });
     if (!admitted.ok) return admitted;
     const admission = admitted.value;
     const room = projectRoom(env, admission);
-    const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission }, { idempotent: true });
+    const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission });
     if (!contents.ok) return contents;
     const { scope, buildings, floors, lastChangeAt } = contents.value;
     if (lastChangeAt !== null && lastChangeAt > admission.lastActivityAt) await noteActivity(env, admission.project.id, lastChangeAt);
@@ -1235,12 +1232,12 @@ export const HANDLERS: RouteHandlers = {
   async projectChange(input, env, context) {
     const { namespace, id } = installation(env);
     const { operationId, changes } = input;
-    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate, operationId }, { idempotent: true });
+    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate, operationId });
     if (!admitted.ok) return admitted;
     const admission = admitted.value;
     const requestHash = await operationRequestHash(ROUTES.projectChange.id, input);
     const room = projectRoom(env, admission);
-    const changed = await callObject<ItemsChanged>(room.namespace, room.id, "changeItems", { admission, operationId, requestHash, changes }, { idempotent: true });
+    const changed = await callObject<ItemsChanged>(room.namespace, room.id, "changeItems", { admission, operationId, requestHash, changes });
     if (!changed.ok) return changed;
     const { at, buildings, floors } = changed.value;
     await noteActivity(env, admission.project.id, at);
@@ -1251,7 +1248,7 @@ export const HANDLERS: RouteHandlers = {
   // reset; a GET, so no use is recorded. The object's gate refuses a standard account.
   async allProjects(_input, env, context) {
     const { namespace, id } = installation(env);
-    const listed = await callObject<AllProjectsReply>(namespace, id, "listAllProjects", { gate: context.gate }, { idempotent: true });
+    const listed = await callObject<AllProjectsReply>(namespace, id, "listAllProjects", { gate: context.gate });
     if (!listed.ok) return listed;
     return {
       ok: true,
@@ -1277,7 +1274,7 @@ export const HANDLERS: RouteHandlers = {
   // The members read: read-only, so retried once after a bare reset; a GET, so no use is recorded.
   async projectMembers(_input, env, context) {
     const { namespace, id } = installation(env);
-    const listed = await callObject<ProjectMembersReply>(namespace, id, "projectMembers", { gate: context.gate }, { idempotent: true });
+    const listed = await callObject<ProjectMembersReply>(namespace, id, "projectMembers", { gate: context.gate });
     if (!listed.ok) return listed;
     return {
       ok: true,
@@ -1324,7 +1321,7 @@ export const HANDLERS: RouteHandlers = {
   // bare reset; a GET, so no use is recorded.
   async accounts(_input, env, context) {
     const { namespace, id } = installation(env);
-    const listed = await callObject<AccountsReply>(namespace, id, "listAccounts", { gate: context.gate }, { idempotent: true });
+    const listed = await callObject<AccountsReply>(namespace, id, "listAccounts", { gate: context.gate });
     if (!listed.ok) return listed;
     return {
       ok: true,
@@ -1345,7 +1342,7 @@ export const HANDLERS: RouteHandlers = {
   // reset; a GET, so no use is recorded.
   async accountDetail(input, env, context) {
     const { namespace, id } = installation(env);
-    const read = await callObject<AccountDetailReply>(namespace, id, "accountDetail", { gate: context.gate, userId: input.userId }, { idempotent: true });
+    const read = await callObject<AccountDetailReply>(namespace, id, "accountDetail", { gate: context.gate, userId: input.userId });
     if (!read.ok) return read;
     return { ok: true, value: accountDetailValue(read.value) };
   },
@@ -1480,22 +1477,16 @@ export const HANDLERS: RouteHandlers = {
   // milliseconds, and the object answers the entries and the cursor as the reply declares them.
   async activity(input, env, context) {
     const { namespace, id } = installation(env);
-    const read = await callObject<ActivityReadReply>(
-      namespace,
-      id,
-      "activityRead",
-      {
-        gate: context.gate,
-        person: input.person,
-        group: input.group,
-        agents: input.agents,
-        from: input.from === undefined ? undefined : Date.parse(input.from),
-        to: input.to === undefined ? undefined : Date.parse(input.to),
-        before: input.before,
-        limit: input.limit,
-      },
-      { idempotent: true },
-    );
+    const read = await callObject<ActivityReadReply>(namespace, id, "activityRead", {
+      gate: context.gate,
+      person: input.person,
+      group: input.group,
+      agents: input.agents,
+      from: input.from === undefined ? undefined : Date.parse(input.from),
+      to: input.to === undefined ? undefined : Date.parse(input.to),
+      before: input.before,
+      limit: input.limit,
+    });
     if (!read.ok) return read;
     return { ok: true, value: { entries: read.value.entries, next: read.value.next } };
   },
@@ -1505,7 +1496,7 @@ export const HANDLERS: RouteHandlers = {
   // read here, from the Worker's `env` (story 1.18, D-15).
   async settings(_input, env, context) {
     const { namespace, id } = installation(env);
-    const read = await callObject<StoredSettings>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
+    const read = await callObject<StoredSettings>(namespace, id, "settingsRead", { gate: context.gate });
     if (!read.ok) return read;
     const { installation: installationGroup, signIn, maps, email, agentAccess } = read.value;
     return { ok: true, value: { installation: installationGroup, signIn, maps, email, agentAccess, host: hostKind(env) } };
@@ -1632,7 +1623,7 @@ export const HANDLERS: RouteHandlers = {
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.
   async deploymentKeyState(_input, env) {
     const { namespace, id } = installation(env);
-    const result = await callObject<DeploymentKeyState>(namespace, id, "deploymentKeyState", deploymentKeyInput(env), { idempotent: true });
+    const result = await callObject<DeploymentKeyState>(namespace, id, "deploymentKeyState", deploymentKeyInput(env));
     if (!result.ok) return result;
     return { ok: true, value: { fingerprint: result.value.fingerprint, key: result.value.key } };
   },

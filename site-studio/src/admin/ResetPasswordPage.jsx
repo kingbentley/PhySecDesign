@@ -44,7 +44,7 @@ function Refused({ message }) {
       <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title" className="ui-focus-target">{title}</h1>
       <p className="invitation-lead" data-testid="reset-refused-detail">{detail}</p>
       {/* Story 1.17, spec 8 (D-22): the next step from a refused link, a text link and not a button. */}
-      <p><a href="/" className="ui-focus-ring">Go to sign in</a></p>
+      <p><a href="/" className="ui-focus-ring">{RESET_MESSAGES.goToSignIn}</a></p>
     </Frame>
   );
 }
@@ -78,26 +78,26 @@ function Done() {
 }
 
 function ResetForm({ secret, link, onRefused, onDone }) {
-  // A failure that belongs to no field (no answer, busy, updating), shown by the form.
-  const [general, setGeneral] = useState('');
+  // A failure that belongs to no field (no answer, busy, updating), shown by the form: `{ message,
+  // signIn? }`, a new object each time, so the same message again moves focus again.
+  const [general, setGeneral] = useState(null);
   const generalRef = useRef(null);
-  // Bumped on each new message, so the same message again moves focus again.
-  const [generalShown, setGeneralShown] = useState(0);
-  useLayoutEffect(() => { if (general) generalRef.current?.focus(); }, [general, generalShown]);
-
-  function showGeneral(message) {
-    setGeneral(message);
-    setGeneralShown((count) => count + 1);
-  }
+  useLayoutEffect(() => { if (general) generalRef.current?.focus(); }, [general]);
+  // A use may have changed the password without this page being told: a later "no longer works" then
+  // still says so (story 12.1). Busy, updating and a refused password settle nothing, so it holds
+  // across them, as on the recovery page.
+  const afterNoAnswer = useRef(false);
 
   // The fields, their checks and the server's refusal of the password are the shared form's
   // (`NewPasswordForm.jsx`, story 1.13 spec 4: taken out of this page unchanged).
   function outcome(result) {
     if (result.kind === 'done') return onDone();
     if (result.kind === 'refused') return onRefused(result.message);
-    if (result.kind === 'busy') return showGeneral(RESET_MESSAGES.busy);
-    if (result.kind === 'updating') return showGeneral(RESET_MESSAGES.updating);
-    showGeneral(RESET_MESSAGES.noAnswer);
+    if (result.kind === 'busy') return setGeneral({ message: RESET_MESSAGES.busy });
+    if (result.kind === 'updating') return setGeneral({ message: RESET_MESSAGES.updating });
+    afterNoAnswer.current = true;
+    // The link no longer works after such a use: the same words, with the refused view's way to sign in.
+    setGeneral({ message: RESET_MESSAGES.noAnswer, signIn: result.kind === 'mayHaveChanged' });
   }
 
   return (
@@ -113,12 +113,13 @@ function ResetForm({ secret, link, onRefused, onDone }) {
         <p className="invitation-lead" data-testid="reset-tokens">{RESET_MESSAGES.revokesTokens}</p>
       </div>
       <Message messageRef={generalRef} className="invitation-alert" empty={!general}>
-        {general && <span>{general}</span>}
+        {general && <span>{general.message}</span>}
+        {general?.signIn && <a href="/" className="ui-focus-ring">{RESET_MESSAGES.goToSignIn}</a>}
       </Message>
       <NewPasswordForm
         email={link.email} idPrefix="reset"
-        onAttempt={() => setGeneral('')}
-        onSubmit={(password) => submitResetUse({ secret, password })}
+        onAttempt={() => setGeneral(null)}
+        onSubmit={(password) => submitResetUse({ secret, password, afterNoAnswer: afterNoAnswer.current })}
         onOutcome={outcome}
       />
     </Frame>

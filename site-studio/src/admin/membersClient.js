@@ -31,6 +31,7 @@ export const MEMBERS_TIMEOUT_MS = 10000;
 export const MEMBER_CHANGE_TIMEOUT_MS = 15000;
 
 const NOT_SAVED = 'Not saved: ';
+const NOT_KNOWN = 'Not known whether this was saved: ';
 const notSaved = (reason) => `${NOT_SAVED}${reason}`;
 
 const ROLE_WORDS = { editor: 'Editor', viewer: 'Viewer' };
@@ -95,8 +96,8 @@ export const MEMBERS_MESSAGES = {
   readAgain: 'Read again',
   // Story 1.10's, reused (D-17).
   accessChanged: `${NOT_SAVED}access changed.`,
-  noAnswer: `${NOT_SAVED}there was no answer from the server. The members were read again: check them before trying once more.`,
-  noAnswerUnread: `${NOT_SAVED}there was no answer from the server. Read the members again before trying once more.`,
+  noAnswer: `${NOT_KNOWN}there was no answer from the server. The members were read again: check them before trying once more.`,
+  noAnswerUnread: `${NOT_KNOWN}there was no answer from the server. Read the members again before trying once more.`,
 };
 
 /** A member's role as the table writes it (D-5): text, not a chip (story 1.8's D-11). */
@@ -171,7 +172,8 @@ const STALE_CODES = new Set(['member_exists', 'membership_changed', 'account_dea
  * `{ kind: 'adminOnly', message }` ("Not saved: access changed.", then the session read; the page
  * stays); `{ kind: 'accountChanged', message }` (shown, then the session read); `{ kind: 'signedOut',
  * message }` (`not_signed_in`, `access_changed`: the session read and story 1.6's dialog, the
- * refusal's own message shown if that read cannot be checked); `{ kind: 'refused', message }` ("Not
+ * refusal's own message shown if that read cannot be checked); `{ kind: 'noAnswer', message }`
+ * (`may_have_been_saved`, story 12.1: as when no answer came); `{ kind: 'refused', message }` ("Not
  * saved: " and the message: `two_step_setup_required`, `invalid_input`, `updating`, `internal_error`
  * and any other known code; `internal_error`'s for a success that is not the declared reply or a
  * reply with no known code, a 5xx included).
@@ -196,6 +198,8 @@ export function memberChangeOutcome(change, status, body, schema) {
     case 'not_signed_in':
     case 'access_changed':
       return { kind: 'signedOut', message: REFUSALS[code].message };
+    case 'may_have_been_saved':
+      return { kind: 'noAnswer', message: MEMBERS_MESSAGES.noAnswer };
     default:
       return { kind: 'refused', message: notSaved(REFUSALS[code].message) };
   }
@@ -282,7 +286,7 @@ const CHANGE_REPLIES = { add: 'projectMemberReply', role: 'projectMemberReply', 
 /**
  * Sends one change (`change` a key of MEMBER_CHANGE_URLS) as JSON with the app's header, under
  * `postJson`'s one deadline; never sent again. Resolves as `memberChangeOutcome` does, or
- * `{ kind: 'noAnswer', message }` only when there was no reply, the body was cut off, or the reply's
+ * `{ kind: 'noAnswer', message }` too when there was no reply, the body was cut off, or the reply's
  * rules could not be loaded (the change may have landed: the page reads the members again, D-12).
  * `postJson` raises the set-up-only event on every reply (`noteTwoStepSetupRequired`).
  */

@@ -290,7 +290,7 @@ describe("The matrix", { timeout: 120_000 }, () => {
     const world = await worldOf("lost", loseFirst);
     const made = await tokenOf(world.sam);
     const identifier = operationIdAt();
-    expect(await codeOf(changed(world, made, world.p, identifier))).toBe("internal_error");
+    expect(await codeOf(changed(world, made, world.p, identifier))).toBe("may_have_been_saved");
     expect(await changes(world.installed)).toBe(1);
     await evictDurableObject(world.installed.stub);
     expect(await codeOf(changed(world, made, world.p, identifier))).toBe("ok");
@@ -373,7 +373,7 @@ describe("The matrix", { timeout: 120_000 }, () => {
       throw Object.assign(new Error("Durable Object reset because its code was updated."), { durableObjectReset: true });
     };
     const { installed, sam, p } = await worldOf("cut", cut);
-    expect(await codeOf(post(installed.env, CHANGE.path, { accountId: sam.accountId, projectId: p, operationId: operationIdAt() }, { cookies: sam.cookies }))).toBe("internal_error");
+    expect(await codeOf(post(installed.env, CHANGE.path, { accountId: sam.accountId, projectId: p, operationId: operationIdAt() }, { cookies: sam.cookies }))).toBe("may_have_been_saved");
     expect([installed.calls.get("testChange"), await changes(installed)]).toEqual([1, 1]);
   });
 
@@ -617,7 +617,7 @@ describe("The step itself", { timeout: 60_000 }, () => {
     const made = await tokenOf(world.sam);
     const identifier = operationIdAt();
     await query(installed, `CREATE TRIGGER planted BEFORE INSERT ON ${ACCESS_TOKEN_OPERATIONS_TABLE} BEGIN SELECT RAISE(ABORT, 'refused for the test'); END`);
-    await logged([], async () => expect(await codeOf(changed(world, made, p, identifier))).toBe("internal_error"));
+    await logged([], async () => expect(await codeOf(changed(world, made, p, identifier))).toBe("may_have_been_saved"));
     expect([await changes(installed), (await storedRows(installed)).length]).toEqual([0, 0]);
     await query(installed, "DROP TRIGGER planted");
     expect(await codeOf(changed(world, made, p, identifier))).toBe("ok");

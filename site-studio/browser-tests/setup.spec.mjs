@@ -4,6 +4,7 @@ import { setupCodeVariable } from "./playwright.config.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
 // installation, so these tests run in order: refusals first, then the set-up that closes it.
@@ -236,6 +237,29 @@ test("other refusals each show their own message", async ({ page }) => {
     if (next === 0) await expectAccessible(page);
     next += 1;
   }
+});
+
+test("a set-up that may have been completed says that the password may have been set, with a way to sign in; sent again and closed by then, that set-up is complete (story 12.1, E01-REQ-12)", async ({ page }) => {
+  const sent = await answerInTurn(page, "/api/v1/setup", [refusalFor("may_have_been_saved"), refusalFor("setup_closed")]);
+  await openSetup(page);
+  await fill(page, {});
+  const line = "Your password may have been set. Try signing in with it.";
+  await watchFocusOnAppear(page, "alert", line, { match: "contains" });
+  await send(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText(line);
+  await expect(alert).toBeFocused();
+  expect(await focusedOnAppear(page, line), "the alert has focus as its message appears").toBe(true);
+  await expect(alert.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/");
+  await expect(page.locator('.setup-form [aria-invalid="true"]')).toHaveCount(0);
+  await expect(page.getByLabel("Name of this installation")).toHaveValue(ADMIN.installationName);
+  await expectNoneSentByItself(page, sent, 1);
+  await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  await send(page);
+  await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeVisible();
+  expect(sent.count()).toBe(2);
 });
 
 test("a request that reached a copy with the earlier code says a new code was issued, on the code field (D-7)", async ({ page }) => {

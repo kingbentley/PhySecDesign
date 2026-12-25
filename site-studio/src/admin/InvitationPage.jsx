@@ -99,8 +99,13 @@ function Offer({ state, runSetupConfirm }) {
 function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   const [values, setValues] = useState({ name: invitation.name, password: '', passwordAgain: '' });
   const [errors, setErrors] = useState({});
-  // A failure that belongs to no field; `retry` adds Try again (review finding 7).
+  // A failure that belongs to no field; `retry` adds Try again (review finding 7), `signIn` the link
+  // to sign in (story 12.1).
   const [general, setGeneral] = useState({ message: '', retry: false });
+  // An accept may have made the account without this page being told: a later "no longer works" then
+  // says that the account may exist (story 12.1). Busy, updating and a refused field settle nothing,
+  // so it holds across them, as on the recovery page.
+  const afterNoAnswer = useRef(false);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
   const refs = useRef({});
@@ -132,7 +137,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
     let result;
     try {
       // The values as typed: the server trims the name and normalises the password.
-      result = await submitAccept({ secret, name: values.name, password: values.password });
+      result = await submitAccept({ secret, name: values.name, password: values.password, afterNoAnswer: afterNoAnswer.current });
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -152,6 +157,9 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       return;
     }
     if (result.kind === 'busy') return setGeneral({ message: INVITATION_MESSAGES.busy, retry: false });
+    if (result.kind === 'updating') return setGeneral({ message: INVITATION_MESSAGES.updating, retry: false });
+    afterNoAnswer.current = true;
+    if (result.kind === 'mayExist') return setGeneral({ message: INVITATION_MESSAGES.mayExist, retry: false, signIn: true });
     setGeneral({ message: INVITATION_MESSAGES.acceptFailed, retry: true });
   }
 
@@ -185,6 +193,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
         {general.retry && (
           <button type="button" className="ui-button ui-button-danger-outline invitation-retry" onClick={send} aria-disabled={sending ? true : undefined}>Try again</button>
         )}
+        {general.signIn && <a href="/" className="ui-focus-ring">{INVITATION_MESSAGES.signIn}</a>}
       </Message>
       <form className="invitation-form" noValidate onSubmit={submit}>
         {/* The email beside the new password, so a password manager saves the pair. */}

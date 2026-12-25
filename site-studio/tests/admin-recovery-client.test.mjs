@@ -168,7 +168,7 @@ describe("using an administrator recovery code", () => {
   test("busy and updating are general lines; anything else is the use's no answer", () => {
     assert.deepEqual(adminRecoveryUseOutcome(503, refusal("signin_busy")), { kind: "general", message: ADMIN_RECOVERY_MESSAGES.busy });
     assert.deepEqual(adminRecoveryUseOutcome(503, refusal("updating")), { kind: "general", message: ADMIN_RECOVERY_MESSAGES.updating });
-    for (const [status, body] of [[403, refusal("https_required")], [403, refusal("origin_refused")], [500, refusal("internal_error")], [400, refusal("invalid_input", { field: "other" })], [502, null]]) {
+    for (const [status, body] of [[403, refusal("https_required")], [403, refusal("origin_refused")], [500, refusal("may_have_been_saved")], [500, refusal("internal_error")], [400, refusal("invalid_input", { field: "other" })], [502, null]]) {
       assert.deepEqual(adminRecoveryUseOutcome(status, body), { kind: "noAnswer", message: ADMIN_RECOVERY_MESSAGES.noAnswerUse });
     }
   });

@@ -113,7 +113,7 @@ function SetupForm({ onDone, onClosed }) {
       setErrors({ [result.focus]: result.message });
       focusField(result.focus);
     } else {
-      setGeneral({ message: result.message });
+      setGeneral({ message: result.message, signIn: result.signIn });
     }
   }
 
@@ -132,7 +132,8 @@ function SetupForm({ onDone, onClosed }) {
         This page appears because no one has an account yet. It disappears once an administrator exists.
       </p>
       <Message messageRef={generalRef} className="setup-alert" empty={!general.message}>
-        {general.message}
+        {general.message && <span>{general.message}</span>}
+        {general.signIn && <a href="/" className="ui-focus-ring">Sign in</a>}
       </Message>
       <form className="setup-form" noValidate onSubmit={submit} aria-describedby="setup-statement">
         <Field {...field('code')} type="text" label="Set-up code" hint={FIELD_HINTS.code} autoComplete="off" spellCheck={false} autoCapitalize="characters"/>

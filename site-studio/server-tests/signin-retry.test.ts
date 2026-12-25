@@ -8,8 +8,9 @@ import { installationFor, readSession, refusalOf, seedAccount, signedIn, signIn,
 
 // Retrying the sign-in routes' object calls (story 1.2's D-2 as amended, V-16, E-6). Counting an
 // attempt and completing it write, so after a bare reset (`durableObjectReset` without the
-// version-stop reason) neither is sent again and the error reaches the client. The session read
-// writes nothing and ending a session is safe to repeat, so each is sent once more after a bare reset.
+// version-stop reason) neither is sent again. Counting makes no session, so the reply is that the
+// installation is updating; completing may have made one, whether the password was right or wrong, and the
+// reply says so for both (story 12.1, E01-REQ-10). The session read writes nothing and ending a session is safe to repeat, so each is sent once more after a bare reset.
 
 const PASSWORD = "correct horse battery staple";
 const EMAIL = "dana@acme.test";
@@ -44,13 +45,16 @@ async function quietly<T>(work: () => Promise<T>): Promise<T> {
 }
 
 describe("a bare reset", { timeout: 60_000 }, () => {
-  for (const operation of ["signInAttempt", "completeSignIn"]) {
-    it(`on ${operation} is not retried: one call, and the error reaches the client`, async () => {
+  for (const [operation, status, code] of [
+    ["signInAttempt", 503, "updating"],
+    ["completeSignIn", 500, "may_have_been_saved"],
+  ] as const) {
+    it(`on ${operation} is not retried: one call, answered ${code}`, async () => {
       const installed = installationFor(`retry-${operation}`, resetOnce(operation));
       await seedAccount(installed.stub, { email: EMAIL, hash });
       const response = await quietly(() => signIn(installed.env, EMAIL, PASSWORD));
-      expect(response.status).toBe(500);
-      expect((await refusalOf(response, [EMAIL, PASSWORD])).code).toBe("internal_error");
+      expect(response.status).toBe(status);
+      expect((await refusalOf(response, [EMAIL, PASSWORD])).code).toBe(code);
       expect(response.headers.getSetCookie()).toEqual([]);
       expect(installed.calls.get(operation)).toBe(1);
       expect(installed.calls.get("signInAttempt")).toBe(1);

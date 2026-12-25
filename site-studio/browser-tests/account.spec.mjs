@@ -14,6 +14,7 @@ import {
   watchFocusOnAppear,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // My account's Profile, Password and "Where you're signed in" beside two-step verification (story
 // 1.6, spec 6; criteria 1, 2 and 5, supporting 3, 4 and 7; D-4, D-5, D-7, D-8, D-9, D-17, D-18; C1
@@ -753,6 +754,27 @@ test("Password, pending: Change password pressed twice quickly sends one request
   change.release();
   await expect(panel.getByRole("status").filter({ hasText: "Password changed." })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Change password" })).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("Password, may have been saved: the server's own reply says the change may have been made and to sign in with the new password; one request, and the account is read again (story 12.1, E01-REQ-12)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "maybesaved", "May Besaved");
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const panel = dialog(page);
+  const sent = await answerInTurn(page, "/api/v1/account/password", [refusalFor("may_have_been_saved")]);
+  await fillPasswordForm(panel);
+  const line = "The change may have been made. If your current password no longer works, sign in with the new one.";
+  await watchFocusOnAppear(page, "alert", line);
+  const read = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === ACCOUNT_PATH);
+  await panel.getByRole("button", { name: "Change password" }).click();
+  await expect(panel.getByTestId("account-password").getByRole("alert")).toHaveText(line);
+  expect(await focusedOnAppear(page, line), "the line has focus as it appears").toBe(true);
+  await read;
+  await expect(panel.getByLabel("Current password")).not.toHaveAttribute("aria-invalid", "true");
+  await expectNoneSentByItself(page, sent, 1);
+  await expect(panel.getByTestId("account-password").getByRole("alert")).toHaveText(line);
+  await expectAccessible(page, '[data-testid="account-password"]');
 });
 
 test("Password, no answer: a reply held past the time limit says the change may have been made, never the generic refusal", async ({ page, playwright }, testInfo) => {

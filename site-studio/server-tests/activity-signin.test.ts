@@ -511,7 +511,7 @@ describe("sign-in events through the routes (D-3, D-5; criteria 2, 7)", { timeou
     expect(await entriesOf(installed.stub)).toEqual([]);
   });
 
-  it("Rollback through the route: an append that throws in the completion's session step answers internal_error, with no session and no entry", async () => {
+  it("Rollback through the route: an append that throws in the completion's session step answers may_have_been_saved, with no session and no entry", async () => {
     const { installed } = await seeded("route-rollback");
     await runInDurableObject(installed.stub, (instance: Installation) => {
       const original = instance.activityLog.append.bind(instance.activityLog);
@@ -523,7 +523,7 @@ describe("sign-in events through the routes (D-3, D-5; criteria 2, 7)", { timeou
     try {
       const response = await signIn(installed.env, ANA.email, PASSWORD, { address: ADDRESS });
       expect(response.status).toBe(500);
-      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("may_have_been_saved");
     } finally {
       await runInDurableObject(installed.stub, (instance: Installation) => (instance as unknown as { restoreAppend: () => void }).restoreAppend());
     }

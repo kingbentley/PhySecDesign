@@ -352,11 +352,11 @@ async function quietly<T>(work: () => Promise<T>): Promise<T> {
 }
 
 describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 120_000 }, () => {
-  it("on createProject is not retried: one call, the error reaches the client, and one project exists", async () => {
+  it("on createProject is not retried: one call, the reply says it may have been saved, and one project exists", async () => {
     const admin = await administrator("reset-create", resetOnce("createProject"));
     const response = await quietly(() => create(admin, "Head office"));
     expect(response.status).toBe(500);
-    expect((await refusalOf(response, ["Head office"])).code).toBe("internal_error");
+    expect((await refusalOf(response, ["Head office"])).code).toBe("may_have_been_saved");
     expect(admin.installed.calls.get("createProject")).toBe(1);
     // The write had committed before the reset; it is not repeated.
     expect(await projectCount(admin.installed)).toBe(1);

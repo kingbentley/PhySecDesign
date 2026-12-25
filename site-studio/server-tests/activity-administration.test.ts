@@ -706,7 +706,7 @@ describe("the actor and the step (D-1, D-6)", { timeout: 120_000 }, () => {
     for (const entry of written) expectAdministrative(entry, pat);
   });
 
-  it("Rollback (D-1): a role change, a deactivation, an invitation and a member's addition whose append throws answer internal_error and change nothing", async () => {
+  it("Rollback (D-1): a role change, a deactivation, an invitation and a member's addition whose append throws answer may_have_been_saved and change nothing", async () => {
     const dana = await gateAdministrator("activity-admin:rollback");
     const robin = await gateAccountOn(dana.installed, ROBIN);
     const projectId = await projectCreatedBy(dana, "Plant P");
@@ -715,7 +715,7 @@ describe("the actor and the step (D-1, D-6)", { timeout: 120_000 }, () => {
     const version = await versionOf(robin);
     const internal = async (response: Response) => {
       expect(response.status).toBe(500);
-      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("may_have_been_saved");
     };
     await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.accountRole.path, { userId: robin.accountId, role: "administrator", version })));
     await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.accountDeactivate.path, { userId: robin.accountId, version })));
@@ -736,7 +736,7 @@ describe("the actor and the step (D-1, D-6)", { timeout: 120_000 }, () => {
     expect((await get(dana.installed.env, ROUTES.account.path, { cookies: robin.cookies })).status).toBe(200);
   });
 
-  it("Rollback (D-1): a reset link's cancellation and a project's creation whose append throws answer internal_error and change nothing", async () => {
+  it("Rollback (D-1): a reset link's cancellation and a project's creation whose append throws answer may_have_been_saved and change nothing", async () => {
     const dana = await gateAdministrator("activity-admin:rollback-link-project");
     const robin = await gateAccountOn(dana.installed, ROBIN);
     const link = await issueLink(dana, robin.accountId);
@@ -744,7 +744,7 @@ describe("the actor and the step (D-1, D-6)", { timeout: 120_000 }, () => {
     const before = await entriesOf(stub);
     const internal = async (response: Response) => {
       expect(response.status).toBe(500);
-      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("may_have_been_saved");
     };
     await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.accountResetLinkCancel.path, { linkId: link.linkId })));
     await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.projectCreate.path, { name: "Plant P", scopeName: "Initial design" })));
@@ -758,14 +758,14 @@ describe("the actor and the step (D-1, D-6)", { timeout: 120_000 }, () => {
     await ok(await send(dana, ROUTES.accountResetLinkCancel.path, { linkId: link.linkId }));
   });
 
-  it("Rollback (D-1): an email change and a sign out everywhere whose append throws answer internal_error; the email is unchanged and the session still works", async () => {
+  it("Rollback (D-1): an email change and a sign out everywhere whose append throws answer may_have_been_saved; the email is unchanged and the session still works", async () => {
     const dana = await gateAdministrator("activity-admin:rollback-email-sign-out");
     const robin = await gateAccountOn(dana.installed, ROBIN);
     const stub = dana.installed.stub;
     const before = await entriesOf(stub);
     const internal = async (response: Response) => {
       expect(response.status).toBe(500);
-      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("may_have_been_saved");
     };
     const version = await versionOf(robin);
     await internal(await withAppendThrowing(stub, () => send(dana, ROUTES.accountEmail.path, { userId: robin.accountId, email: "robin.field@acme.test", version })));

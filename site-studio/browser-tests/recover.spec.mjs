@@ -5,6 +5,7 @@ import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import { SECOND, setUpSecondServer } from "./project-test-helpers.mjs";
 import { expectAccessible, signInWithPassword, turnOnThroughApi } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The recovery page (story 1.13, spec 4; D-9, D-10, D-13; wording.md) at /recover, on the second
 // sign-in server of each project (set up as the other files that use it set it up, with SECOND as its
@@ -538,6 +539,24 @@ test.describe("mocked replies", () => {
     await expect(general(page).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/");
     await expect(accountLead(page)).toBeVisible();
     await expect(page.locator("#recover-code-error")).toHaveCount(0);
+  });
+
+  test("May have been changed: a use answered so says it and to try the new password; sent again and used by then, the may-have-changed line with a way to sign in; one request each (story 12.1, E01-REQ-12)", async ({ page }, testInfo) => {
+    await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
+    const sent = await answerInTurn(page, USE_PATH, [refusalFor("may_have_been_saved"), refusalFor("admin_recovery_not_issued")]);
+    await openRecover(page, testInfo);
+    await enterCode(page, madeUpCode());
+    await expect(accountLead(page)).toBeVisible();
+    await setPassword(page, madePassword());
+    await expect(general(page)).toHaveText(NO_ANSWER_USE);
+    await expect(general(page)).toBeFocused();
+    await expectNoneSentByItself(page, sent, 1);
+    await setButton(page).click();
+    await expect(general(page)).toContainText(MAY_HAVE_CHANGED);
+    await expect(general(page).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/");
+    await expect(accountLead(page)).toBeVisible();
+    await expectNoneSentByItself(page, sent, 2);
+    await expectAccessible(page);
   });
 
   test("No answer, then 'not issued' (the server's answer to a used code, D-4): the may-have-changed line, on step two (ruling of 2026-12-08)", async ({ page }, testInfo) => {

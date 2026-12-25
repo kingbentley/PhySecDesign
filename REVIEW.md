@@ -19,3 +19,15 @@ A test that passes over known faults (axe rules, listed stylesheets, selectors) 
 Search results, error states, busy states and windows opened from other windows are easy to miss. Look for conditional parts the test never opens, and for a way it could pass with one missing.
 
 *Found in story 2.1: story 4, finding 2.*
+
+## Does something late reach the wrong person, or stay after it stopped being true?
+
+An answer can come after its person has signed out, and a read that began earlier can end later. Check whose answer it is after every wait. For each line that stays on the page, ask what makes it untrue and whether that takes it away.
+
+*Found in story 12.1: story 3, F1, F3 and F4.*
+
+## Does a test depend on the speed of the machine?
+
+A lead or a limit of a second or two runs out when the computer is busy, and the test then fails though the code is right. Wait for what must happen, or have the test see that it came too early and set it up again.
+
+*Found in story 12.1: story 4, separate review, finding 2.*

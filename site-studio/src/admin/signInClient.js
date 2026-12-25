@@ -32,6 +32,8 @@ export const SIGN_IN_MESSAGES = {
   invalid_input: 'Some of the details were not accepted. Check each field and try again.',
   network: 'The server could not be reached. Check the connection and try again.',
   other: 'Sign-in could not be completed. Try again.',
+  // Story 12.1 (E01-REQ-10): the server stopped before it could answer, whether the password was right or wrong.
+  mayHaveBeenSaved: 'The server was updating. Sign in again.',
 };
 
 /** D-8's sentence, composed on the page from the refusal's seconds (A-19). */
@@ -116,6 +118,8 @@ export function signInOutcome(status, body, retryAfter = null) {
     case 'method_not_allowed':
     case 'not_available':
       return { kind: 'refused', message: SIGN_IN_MESSAGES.not_found };
+    case 'may_have_been_saved':
+      return { kind: 'refused', message: SIGN_IN_MESSAGES.mayHaveBeenSaved };
     default:
       return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
   }
@@ -129,7 +133,8 @@ export function signInOutcome(status, body, retryAfter = null) {
  * - `{ kind: 'refused', message }`: a wrong or used code or recovery code, or any other failure;
  *   the page stays on the second step and keeps the field's value;
  * - `{ kind: 'restart', message }`: the pending sign-in has ended (`second_step_expired`, or a wait
- *   began, `signin_wait`); the page returns to the password form with the message;
+ *   began, `signin_wait`) or may have been used up (`may_have_been_saved`, story 12.1); the page
+ *   returns to the password form with the message;
  * - `{ kind: 'keyMismatch', message }`: codes cannot be checked on this installation; the page
  *   offers the recovery code (finding 26);
  * - `{ kind: 'field', field: 'code' }`: the server did not accept the field's form.
@@ -149,6 +154,8 @@ export function secondStepOutcome(status, body, retryAfter = null) {
       return { kind: 'restart', message: refusalMessage(error, error.code) };
     case 'signin_wait':
       return { kind: 'restart', message: waitMessage(waitSeconds(error, retryAfter)) };
+    case 'may_have_been_saved':
+      return { kind: 'restart', message: SIGN_IN_MESSAGES.mayHaveBeenSaved };
     case 'deployment_key_mismatch':
       return { kind: 'keyMismatch', message: refusalMessage(error, error.code) };
     case 'invalid_input':
@@ -261,40 +268,49 @@ export const FORGOT_MESSAGES = {
   sending: 'Sending…',
   reply: 'If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.',
   failed: 'We could not send that request. Check the connection and try again.',
+  // Story 12.1 (E01-REQ-22): the same for every email, as `reply` is.
+  mayBeReceived: 'Your request may have been received. If no message arrives in a few minutes, try again.',
   back: 'Back to sign in',
 };
+
+/** The refusals with a status of 500 or more that are answered before a request is received. */
+const FORGOT_NOT_RECEIVED = new Set(['updating', 'data_newer_than_build', 'update_not_completed']);
 
 /**
  * Maps the "Forgot password" reply to what the page shows (D-5, D-16): `{ kind: 'sent' }` for the one
  * reply `{}`, whatever the email; `{ kind: 'off' }` when email is not working
  * (`password_reset_email_off`); `{ kind: 'field', field: 'email' }` when the email was not accepted;
- * and `{ kind: 'failed' }` for anything else, so nothing tells a limit, a fault or an update apart.
+ * `{ kind: 'failed' }` for any other refusal that says the request was not received; and
+ * `{ kind: 'mayBeReceived' }` for a reply that leaves it unknown (story 12.1, E01-REQ-22):
+ * `may_have_been_saved`, a fault, or a reply of no known shape. None of them depends on the email.
  */
 export function passwordForgotOutcome(status, body) {
   if (status >= 200 && status < 300) {
     const isEmpty = body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0;
-    return isEmpty ? { kind: 'sent' } : { kind: 'failed' };
+    return isEmpty ? { kind: 'sent' } : { kind: 'mayBeReceived' };
   }
   const error = body?.error ?? {};
   if (error.code === 'password_reset_email_off') return { kind: 'off' };
   if (error.code === 'invalid_input' && error.field === 'email') return { kind: 'field', field: 'email' };
+  if (status >= 500 && !FORGOT_NOT_RECEIVED.has(error.code)) return { kind: 'mayBeReceived' };
   return { kind: 'failed' };
 }
 
 /**
  * Sends the "Forgot password" request `{ email }`; resolves as `passwordForgotOutcome` does, or to
- * `{ kind: 'failed' }` when there is no answer within the deadline. It changes no session, so the page
- * does not count it as a sign-in in flight.
+ * `{ kind: 'mayBeReceived' }` when there is no answer within the deadline: the request may have
+ * arrived. It changes no session, so the page does not count it as a sign-in in flight.
  */
 export async function requestPasswordReset(input, fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, FORGOT_URL, JSON.stringify({ email: input.email }), { timeoutMs, loadHeaders });
-  if (reply === NO_ANSWER) return { kind: 'failed' };
+  if (reply === NO_ANSWER) return { kind: 'mayBeReceived' };
   return passwordForgotOutcome(reply.status, reply.body);
 }
 
 /**
  * Sends the sign-out request; resolves to true only when the server confirmed it, and to false
- * when there is no answer within the deadline (the page then stays signed in and says so).
+ * for any other reply and when there is no answer within the deadline (the page then says that the
+ * person may still be signed in).
  */
 export async function requestSignOut(fetcher = fetch, { timeoutMs = SIGN_OUT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, SIGN_OUT_URL, '{}', { timeoutMs, loadHeaders });

@@ -251,8 +251,8 @@ describe("the detail's wording", () => {
     assert.equal(DETAIL_MESSAGES.selfDeactivate, "This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.");
     assert.equal(DETAIL_MESSAGES.lastAdministrator, "This is the only active administrator. Make another person an administrator first.");
     assert.equal(DETAIL_MESSAGES.accessChanged, "Not saved: access changed.");
-    assert.equal(DETAIL_MESSAGES.noAnswer, "Not saved: there was no answer from the server. Read this person again before trying once more.");
-    assert.equal(DETAIL_MESSAGES.readFirst, "Not saved: this person was read again first. Check what is shown, then try once more.");
+    assert.equal(DETAIL_MESSAGES.noAnswer, "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.");
+    assert.equal(DETAIL_MESSAGES.readFirst, "Not sent: this person was read again first. Check what is shown, then try once more.");
     assert.equal(DETAIL_MESSAGES.readAgain, "Read again");
   });
 
@@ -741,7 +741,7 @@ describe("spec 6: Unused links", () => {
     assert.equal(T.cancelled, "Cancelled. The link no longer works.");
     assert.equal(T.cancelled, SECURITY_MESSAGES.status.cancelled);
     // The orchestrator's ruling of 2026-12-05 (not in wording.md).
-    assert.equal(T.noAnswer, "Not saved: there was no answer from the server. Check the list before trying once more.");
+    assert.equal(T.noAnswer, "Not known whether this was saved: there was no answer from the server. Check the list before trying once more.");
   });
 
   test("each Cancel button's accessible name says which link and whose (D-10)", () => {

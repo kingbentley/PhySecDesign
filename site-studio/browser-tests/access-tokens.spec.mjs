@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { answerInTurn, expectNoneSentByItself, madeButNotKnown } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
@@ -980,6 +981,19 @@ tokenTest("No answer to Create: the line, the list read again, nothing sent twic
   await submit(page);
   await expect.poll(() => stub.created.length).toBe(2);
   await expect(alert).toHaveText(CREATE_UNKNOWN);
+});
+
+tokenTest("Create, may have been saved: the token was really made and its reply lost; the line, the list read again with the token, and nothing sent again (story 12.1, E01-REQ-13)", async ({ page, playwright, origin }, testInfo) => {
+  const maker = await newAccount(playwright, origin, testInfo, "maybe", "May Maker");
+  await openMyAccount(page, origin, maker);
+  await openPanel(page);
+  const sent = await answerInTurn(page, TOKENS_PATH, [madeButNotKnown()]);
+  await submit(page);
+  await expect(panel(page).getByRole("alert")).toHaveText(CREATE_UNKNOWN);
+  await expect(section(page).locator("tbody tr")).toHaveCount(1);
+  await expect(section(page).locator("tbody tr")).toContainText(NAME);
+  await expectNoneSentByItself(page, sent, 1);
+  await expect(panel(page).getByRole("alert")).toHaveText(CREATE_UNKNOWN);
 });
 
 tokenTest("A failed read has its own line and Try again, and leaves the rest of My account usable; the password change and Sign out everywhere else each say that tokens keep working", async ({ page, playwright, origin }) => {

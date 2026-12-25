@@ -863,8 +863,8 @@ test("Cap and no one left (people read modified): truncated with no one left sho
 const REMOVE_DETAIL = "They can no longer open this project. Everything they entered in it stays, with their name on it.";
 const REMOVE_SELF = "This is your account: you still open every project as an administrator.";
 const REMOVE_OTHER_ADMINISTRATOR = "They are an administrator, so they can still open this project as an Editor.";
-const NO_ANSWER = "Not saved: there was no answer from the server. The members were read again: check them before trying once more.";
-const NO_ANSWER_UNREAD = "Not saved: there was no answer from the server. Read the members again before trying once more.";
+const NO_ANSWER = "Not known whether this was saved: there was no answer from the server. The members were read again: check them before trying once more.";
+const NO_ANSWER_UNREAD = "Not known whether this was saved: there was no answer from the server. Read the members again before trying once more.";
 const ACCOUNT_CHANGED = "This page was showing a different account from the one now signed in. Nothing was changed.";
 const NOT_SIGNED_IN = "Sign in to do this.";
 const ENDED_HEADING = "Your session has ended";

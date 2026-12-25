@@ -93,8 +93,8 @@ describe("the wording", () => {
     assert.equal(text.peopleFailed, "People could not be loaded, so no one can be added now.");
     assert.equal(text.readAgain, "Read again");
     assert.equal(text.accessChanged, "Not saved: access changed.");
-    assert.equal(text.noAnswer, "Not saved: there was no answer from the server. The members were read again: check them before trying once more.");
-    assert.equal(text.noAnswerUnread, "Not saved: there was no answer from the server. Read the members again before trying once more.");
+    assert.equal(text.noAnswer, "Not known whether this was saved: there was no answer from the server. The members were read again: check them before trying once more.");
+    assert.equal(text.noAnswerUnread, "Not known whether this was saved: there was no answer from the server. Read the members again before trying once more.");
   });
 
   test("the row buttons' accessible names begin with the visible label and carry name and email (D-7)", () => {

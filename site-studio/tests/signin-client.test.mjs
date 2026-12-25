@@ -60,7 +60,15 @@ describe("sign-in refusals", () => {
     assert.equal(signInOutcome(502, null).message, SIGN_IN_MESSAGES.other);
   });
 
+  test("a sign-in that may have been completed asks to sign in again, and says nothing of the email or password (story 12.1, E01-REQ-10)", () => {
+    const outcome = signInOutcome(500, refusal("may_have_been_saved"));
+    assert.deepEqual(outcome, { kind: "refused", message: "The server was updating. Sign in again." });
+    assert.doesNotMatch(outcome.message, /email|password|code|match|wrong/i);
+  });
+
   test("sign-out counts only a confirmed reply (E-6)", () => {
+    assert.equal(signOutConfirmed(500, refusal("may_have_been_saved")), false);
+    assert.equal(signOutConfirmed(503, refusal("updating")), false);
     assert.equal(signOutConfirmed(200, { signedIn: false }), true);
     assert.equal(signOutConfirmed(500, null), false);
     assert.equal(signOutConfirmed(200, null), false);
@@ -140,6 +148,17 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
       { kind: "restart", message: "Too many attempts. Wait 1 minute before trying again." });
     assert.equal(secondStepOutcome(429, refusal("signin_wait"), "150").message, "Too many attempts. Wait 2 minutes 30 seconds before trying again.");
     assert.equal(secondStepOutcome(429, refusal("signin_wait")).message, "Too many attempts. Wait a few minutes before trying again.");
+  });
+
+  test("a second step that may have been completed returns to the password form: its pending sign-in may be used up (story 12.1, E01-REQ-10)", async () => {
+    const expected = { kind: "restart", message: "The server was updating. Sign in again." };
+    assert.deepEqual(secondStepOutcome(500, refusal("may_have_been_saved")), expected);
+    // The page's own run: one request, no session read, nothing to sign out.
+    let requests = 0;
+    const fetcher = async () => { requests += 1; return new Response(JSON.stringify(refusal("may_have_been_saved")), { status: 500 }); };
+    const run = createSecondStepRun(fetcher, { loadHeaders: async () => ({}) });
+    assert.deepEqual(await run.send({ method: "code", code: "123456" }), expected);
+    assert.equal(requests, 1);
   });
 
   test("a deployment key mismatch is its own kind with its message (finding 26)", () => {
@@ -516,23 +535,28 @@ describe("Forgot password: the session read and the request", () => {
       sending: "Sending…",
       reply: "If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.",
       failed: "We could not send that request. Check the connection and try again.",
+      mayBeReceived: "Your request may have been received. If no message arrives in a few minutes, try again.",
       back: "Back to sign in",
     });
     assert.equal(FORGOT_MESSAGES.withoutEmail, REFUSALS.password_reset_email_off.message);
   });
 
-  test("the reply maps to one of sent, off, field or failed, whatever the email", () => {
+  test("the reply maps to one of sent, off, field, failed or may have been received, whatever the email", () => {
     const outcome = passwordForgotOutcome;
     assert.deepEqual(outcome(200, {}), { kind: "sent" });
     assert.deepEqual(outcome(409, refusal("password_reset_email_off")), { kind: "off" });
     assert.deepEqual(outcome(400, refusal("invalid_input", { field: "email" })), { kind: "field", field: "email" });
-    // Anything else is the one failure: a 200 with something in it, a limit, a refusal of the origin, a fault.
-    for (const [status, body] of [[200, { sent: true }], [200, null], [429, refusal("signin_wait")], [403, refusal("origin_refused")], [503, refusal("updating")], [500, refusal("internal_error")], [400, refusal("invalid_input", { field: "password" })], [404, ""]]) {
-      assert.deepEqual(outcome(status, body), { kind: "failed" }, `${status}`);
+    // A refusal that says the request was not received is the one failure: a limit, a refusal of the origin, an update.
+    for (const [status, body] of [[429, refusal("signin_wait")], [403, refusal("origin_refused")], [503, refusal("updating")], [503, refusal("data_newer_than_build")], [503, refusal("update_not_completed")], [400, refusal("invalid_input", { field: "password" })], [404, ""]]) {
+      assert.deepEqual(outcome(status, body), { kind: "failed" }, `${status} ${body?.error?.code}`);
+    }
+    // Not known: the one line that says it may have been received (story 12.1, E01-REQ-22).
+    for (const [status, body] of [[500, refusal("may_have_been_saved")], [500, refusal("internal_error")], [502, null], [200, { sent: true }], [200, null]]) {
+      assert.deepEqual(outcome(status, body), { kind: "mayBeReceived" }, `${status} ${body?.error?.code}`);
     }
   });
 
-  test("it posts the typed email to the forgot route and maps the answer; no answer is the failure", async () => {
+  test("it posts the typed email to the forgot route and maps the answer; no answer may have been received", async () => {
     const answered = replying(200, {});
     assert.deepEqual(await requestPasswordReset({ email: "Robin@Harbourside.example" }, answered.fetcher, loaded), { kind: "sent" });
     assert.equal(answered.sent.length, 1);
@@ -541,7 +565,7 @@ describe("Forgot password: the session read and the request", () => {
     assert.deepEqual(answered.sent[0].init.headers, headers);
     assert.deepEqual(JSON.parse(answered.sent[0].init.body), { email: "Robin@Harbourside.example" });
     assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, replying(409, refusal("password_reset_email_off")).fetcher, loaded), { kind: "off" });
-    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, never, { ...loaded, timeoutMs: 20 }), { kind: "failed" });
-    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, async () => { throw new TypeError("network"); }, loaded), { kind: "failed" });
+    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, never, { ...loaded, timeoutMs: 20 }), { kind: "mayBeReceived" });
+    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, async () => { throw new TypeError("network"); }, loaded), { kind: "mayBeReceived" });
   });
 });

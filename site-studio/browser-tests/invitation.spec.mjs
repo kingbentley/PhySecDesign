@@ -4,6 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { USERS_PATH, inviteButton, openInvitePanel } from "./invite-helpers.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The invite panel (S-30), the invitation page (S-27) and the account's identity in the page
 // (story 1.4, CAP-1, CAP-3, CAP-4, CAP-5, CAP-9, CAP-10) against the real built Worker. The tests
@@ -596,6 +597,116 @@ test("when accepting fails the page says the password may not have been set, and
   await alert.getByRole("button", { name: "Try again" }).click();
   await skipTwoStepOffer(page);
   await expect(page.getByTestId("account-name")).toHaveText("Ari Fail");
+});
+
+const MAY_EXIST = "Your account may already exist. Try signing in with the password you chose.";
+
+test("an accept that was made and answered that it may have been says that the account may exist, with a way to sign in; the used link sent again says it still; the chosen password signs in (story 12.1, E01-REQ-11)", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const invitee = { email: emailFor("mayexist", testInfo), name: "Max Mayexist" };
+  const link = await createInvitation(playwright, server.origin, invitee);
+  // The account is made on the server and its reply is lost there: the page is told what the server then answers.
+  const sent = await answerInTurn(page, "/api/v1/invitations/accept", [async (route) => {
+    await acceptThroughApi(playwright, server.origin, link, invitee.name);
+    return route.fulfill(refusalFor("may_have_been_saved"));
+  }]);
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  await watchFocusOnAppear(page, "alert", MAY_EXIST, { match: "contains" });
+  const submit = page.getByRole("button", { name: "Set password and sign in" });
+  await submit.click();
+  const alert = page.getByRole("alert");
+  const signInLink = alert.getByRole("link", { name: "Sign in", exact: true });
+  await expect(alert).toContainText(MAY_EXIST);
+  expect(await focusedOnAppear(page, MAY_EXIST), "the alert has focus as its message appears").toBe(true);
+  await expect(signInLink).toHaveAttribute("href", "/");
+  await expect(alert.getByRole("button")).toHaveCount(0);
+  await expectNoneSentByItself(page, sent, 1);
+  expect((await context.cookies()).filter((cookie) => /^__Host-ssd-[0-9a-f]{32}$/.test(cookie.name))).toEqual([]);
+  // Sent again: the server itself now answers that the link was used.
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/invitations/accept");
+  await submit.click();
+  expect((await (await answered).json()).error.code).toBe("invitation_unusable");
+  await expect(alert).toContainText(MAY_EXIST);
+  await expect(alert).toBeFocused();
+  await expect(page.getByText(UNUSABLE_TITLE)).toHaveCount(0);
+  await expectNoneSentByItself(page, sent, 2);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  await signInLink.click();
+  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toBeVisible();
+  await page.getByLabel("Email").fill(invitee.email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByTestId("account-name")).toHaveText(invitee.name);
+});
+
+test("an accept answered updating says so and keeps the form and what was typed, with nothing about the password; one request (story 12.1, E01-REQ-23)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("acceptupdating", testInfo), name: "Uma Updating" });
+  const sent = await answerInTurn(page, "/api/v1/invitations/accept", [refusalFor("updating")]);
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("Uma Edited");
+  const password = page.getByLabel("Password", { exact: true });
+  await password.fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Site Survey Design is updating. Try again in a moment.");
+  await expect(page.getByRole("alert")).toBeFocused();
+  await expect(page.getByText(/password may/)).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Uma Edited");
+  // Compared in the page, so a failure prints no password.
+  for (const field of [password, page.getByLabel("Password again")]) {
+    expect(await field.evaluate((element, typed) => element.value === typed, PASSWORD), "the typed password is kept").toBe(true);
+  }
+  await expectNoneSentByItself(page, sent, 1);
+  await expectAccessible(page);
+  // Sent again, as asked: the account is made.
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await skipTwoStepOffer(page);
+  await expect(page.getByTestId("account-name")).toHaveText("Uma Edited");
+  expect(sent.count()).toBe(2);
+});
+
+test("after an accept that was not settled, updating and busy leave it so, a used link says that the account may exist, and a cancelled one is still told as cancelled (story 12.1, E01-REQ-11)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("maybecancelled", testInfo), name: "Cal Maybecancelled" });
+  await answerInTurn(page, "/api/v1/invitations/accept", [
+    NO_ANSWER, refusalFor("updating"), refusalFor("signin_busy"), refusalFor("invitation_unusable"), refusalFor("invitation_cancelled"),
+  ]);
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  for (const line of [ACCEPT_FAILED, "Site Survey Design is updating. Try again in a moment.", "Site Survey Design is busy. Try again in a moment.", MAY_EXIST]) {
+    await page.getByRole("button", { name: "Set password and sign in" }).click();
+    await expect(page.getByRole("alert")).toContainText(line);
+  }
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect(page.getByRole("heading", { name: "This invitation was cancelled and is no longer valid." })).toBeFocused();
+});
+
+test("after accepts that were settled (updating, busy, a refused password), a link that no longer works says so: nothing may have been made (story 12.1, E01-REQ-11)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("settledaccept", testInfo), name: "Sol Settled" });
+  const sent = await answerInTurn(page, "/api/v1/invitations/accept", [
+    refusalFor("updating"), refusalFor("signin_busy"), refusalFor("invalid_input", { field: "password" }), refusalFor("invitation_unusable"),
+  ]);
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  for (let asked = 1; asked <= 4; asked += 1) {
+    await page.getByRole("button", { name: "Set password and sign in" }).click();
+    await expect.poll(sent.count).toBe(asked);
+    if (asked < 4) await expect(page.getByRole("button", { name: "Set password and sign in" })).not.toHaveAttribute("aria-disabled", /.*/);
+  }
+  await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeFocused();
+  await expect(page.getByText(MAY_EXIST)).toHaveCount(0);
 });
 
 test("when the hash queue is full the page asks to try again in a moment", async ({ page, playwright }, testInfo) => {

@@ -180,12 +180,15 @@ describe("POST /api/v1/session/use (story 1.6, D-1, D-8)", { timeout: 60_000 }, 
     }
   });
 
-  it("passes on the object's refusal: reset twice, or updating, it answers 503 updating, not signed out (review round 1)", async () => {
-    for (const wrap of [resetFirst("recordUse", 2), updating("recordUse")]) {
+  it("is not signed out when the use is not recorded: updating, or reset twice, when it may have been (review round 1; story 12.1)", async () => {
+    for (const [wrap, status, code] of [
+      [updating("recordUse"), 503, "updating"],
+      [resetFirst("recordUse", 2), 500, "may_have_been_saved"],
+    ] as const) {
       const browser = await signedInBrowser(`use-updating-${crypto.randomUUID()}`, wrap);
-      const response = await use(browser);
-      expect(response.status).toBe(503);
-      expect((await refusalOf(response, [])).code).toBe("updating");
+      const { value: response } = await errorLines(() => use(browser));
+      expect(response.status).toBe(status);
+      expect((await refusalOf(response, [])).code).toBe(code);
     }
   });
 
@@ -349,7 +352,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     for (const line of lines) {
       for (const secret of [...cookieValues, ADDRESS, USER_AGENT, "Firefox", WRONG]) expect(line).not.toContain(secret);
     }
-    expect(JSON.parse(useLines[0]!)).toEqual({ event: "record_use_failed", route: "twoStepStart" });
+    expect(JSON.parse(useLines[0]!)).toEqual({ event: "record_use_failed", route: "twoStepStart", code: "may_have_been_saved" });
     expect(browser.installed.calls.get("recordUse")).toBe(1);
     expect(await lastUsed(browser)).toBe(before);
   });

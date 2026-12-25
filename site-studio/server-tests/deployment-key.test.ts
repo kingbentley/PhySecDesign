@@ -302,9 +302,7 @@ describe("deployment-key state read", () => {
         env.INSTALLATION,
         env.INSTALLATION.idFromName(name),
         "deploymentKeyState",
-        deploymentKey === undefined ? {} : { deploymentKey },
-        { idempotent: true },
-      );
+        deploymentKey === undefined ? {} : { deploymentKey });
       expect(await storedRows(name)).toEqual(before);
       if (!result.ok) throw new Error(result.body.error.code);
       return result.value;

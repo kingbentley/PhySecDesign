@@ -58,6 +58,12 @@ describe("submitSetup", () => {
     expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "refused", message: "Site Survey Design is updating. Try again in a moment.", focus: null });
   });
 
+  it("says the password may have been set, with sign-in, when set-up may have been completed (story 12.1, E01-REQ-12)", async () => {
+    const { fetcher, sent } = stubFetcher({ status: 500, body: { error: { code: "may_have_been_saved", message: "x" } } });
+    expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "refused", message: "Your password may have been set. Try signing in with it.", focus: null, signIn: true });
+    expect(sent).toHaveLength(1);
+  });
+
   it("says the server is busy when the password hash queue is full (story 1.3, D-5 amended)", async () => {
     const { fetcher } = stubFetcher({ status: 503, body: { error: { code: "signin_busy", message: "x" } }, headers: { "retry-after": "5" } });
     // The same words as the sign-in page's busy message (tests/signin-client.test.mjs pins those).

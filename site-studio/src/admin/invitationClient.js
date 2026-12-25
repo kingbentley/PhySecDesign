@@ -40,9 +40,14 @@ export const INVITATION_MESSAGES = {
   busy: 'Site Survey Design is busy. Try again in a moment.',
   updating: 'Site Survey Design is updating. Try again in a moment.',
   inviteOther: 'The invitation could not be created. Try again.',
+  // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
+  mayBeInvited: 'The invitation may have been made, but its link cannot be shown. Make a new one.',
   invalidInput: 'Some of the details were not accepted. Check each field and try again.',
   acceptFailed:
     'Your password may not have been set. Try again; if the link then no longer works, try signing in with your email and this password.',
+  // Story 12.1 (E01-REQ-11): the server stopped before it could answer, or an earlier send may have used the link.
+  mayExist: 'Your account may already exist. Try signing in with the password you chose.',
+  signIn: 'Sign in',
   reopen: 'Open the invitation link again to continue.',
   // Story 1.10 (wording.md; D-6, D-17, D-18): the panel in Users. A refused send says "Not saved: "
   // and why, except the Email field's errors, which keep story 1.4's field-error form.
@@ -119,7 +124,8 @@ const isProjectsField = (field) => field === 'projects' || (typeof field === 'st
  * `message` is the refusal's own, shown when that read cannot be checked), `{ kind: 'adminOnly',
  * message }` (`administrator_only`: "Not saved: access changed." is shown, then the session is read,
  * D-17), `{ kind: 'accountChanged', message }` (`account_changed`: shown, then the session is read,
- * D-18) or `{ kind: 'refused', message }` (shown above the panel's button). Every refusal keeps what
+ * D-18), `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: shown there too, and Users is
+ * read again) or `{ kind: 'refused', message }` (shown above the panel's button). Every refusal keeps what
  * was entered (D-18).
  */
 export function inviteOutcome(status, body) {
@@ -160,6 +166,8 @@ export function inviteOutcome(status, body) {
       return { kind: 'accountChanged', message: `Not saved: ${REFUSALS.account_changed.message}` };
     case 'updating':
       return { kind: 'refused', message: INVITATION_MESSAGES.updating };
+    case 'may_have_been_saved':
+      return { kind: 'noAnswer', message: INVITATION_MESSAGES.mayBeInvited };
     default:
       // A refusal that names no field shows its server message; anything else is a failure.
       if (typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code)) {
@@ -197,11 +205,15 @@ export function readOutcome(status, body) {
 
 /**
  * Maps an accept reply to what the page shows. Returns one of `{ kind: 'accepted', name }`,
- * `{ kind: 'unusable' }` (with `message` for a cancelled invitation, story 1.11's D-8), `{ kind: 'busy' }`, `{ kind: 'field', field }` (`name` or `password`),
- * or `{ kind: 'failed' }` (no answer, a timeout, `internal_error`, `updating`, or any other
- * refusal: the password may have been set; review finding 7).
+ * `{ kind: 'unusable' }` (with `message` for a cancelled invitation, story 1.11's D-8),
+ * `{ kind: 'busy' }`, `{ kind: 'updating' }` (nothing was saved: the form stays; story 12.1,
+ * E01-REQ-23), `{ kind: 'field', field }` (`name` or `password`), `{ kind: 'mayExist' }`
+ * (`may_have_been_saved`: the account may have been made; E01-REQ-11) or `{ kind: 'failed' }` (no
+ * answer, a timeout, `internal_error`, or any other refusal: the password may have been set; review
+ * finding 7). With `afterNoAnswer` (an earlier accept of this link ended as one of the last two), a
+ * link that no longer works is `mayExist`: that accept may be what used it up.
  */
-export function acceptOutcome(status, body) {
+export function acceptOutcome(status, body, { afterNoAnswer = false } = {}) {
   if (status >= 200 && status < 300) {
     if (isObject(body) && typeof body.name === 'string') return { kind: 'accepted', name: body.name };
     return { kind: 'failed' };
@@ -209,11 +221,15 @@ export function acceptOutcome(status, body) {
   const error = refusalOf(body);
   switch (error.code) {
     case 'invitation_unusable':
-      return { kind: 'unusable' };
+      return { kind: afterNoAnswer ? 'mayExist' : 'unusable' };
     case 'invitation_cancelled':
       return { kind: 'unusable', message: INVITATION_MESSAGES.cancelled };
+    case 'may_have_been_saved':
+      return { kind: 'mayExist' };
     case 'signin_busy':
       return { kind: 'busy' };
+    case 'updating':
+      return { kind: 'updating' };
     case 'invalid_input':
       if (error.field === 'password' || error.field === 'name') return { kind: 'field', field: error.field };
       return { kind: 'failed' };
@@ -346,9 +362,12 @@ export async function readInvitation(secret, fetcher = fetch, { timeoutMs = READ
   return readOutcome(reply.status, reply.body);
 }
 
-/** Sends the accept request (`{ secret, name, password }`); resolves as `acceptOutcome` does. */
-export async function submitAccept(input, fetcher = fetch, { timeoutMs = ACCEPT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+/**
+ * Sends the accept request (`{ secret, name, password }`); resolves as `acceptOutcome` does.
+ * `afterNoAnswer` says that an earlier accept of this link may have made the account.
+ */
+export async function submitAccept({ afterNoAnswer = false, ...input }, fetcher = fetch, { timeoutMs = ACCEPT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await post(fetcher, ACCEPT_URL, input, timeoutMs, loadHeaders);
   if (reply === NO_ANSWER) return { kind: 'failed' };
-  return acceptOutcome(reply.status, reply.body);
+  return acceptOutcome(reply.status, reply.body, { afterNoAnswer });
 }
