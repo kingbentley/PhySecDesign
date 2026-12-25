@@ -1,48 +1,46 @@
-// No store or handler keeps an access check of its own (story 1.8, D-13, criterion 2; deferred-intake
-// rows 21 and 72), and none keeps a copy of the two-step rule (story 1.16; the second sweep, below).
-// Every source file under server/ is read, except the access gate's two halves
+// No store, handler or shared rule keeps an access check of its own (story 1.8, D-13, criterion 2;
+// deferred-intake rows 21 and 72), and none keeps a copy of the two-step rule (story 1.16; the second
+// sweep, below). Every source file under server/ and shared/ is read, except the access gate's two halves
 // (server/installation/gate.ts and server/api/gate.ts), and the sweep fails on:
 // - a gate code (`not_signed_in`, `administrator_only`, `account_changed`, `access_changed`, and from
 //   story 1.11's D-16 `two_step_setup_required`, and from story 1.19's D-7 an access token's
-//   `token_not_accepted`, `needs_a_person`, `token_read_only` and, from its build 7, `too_many_requests`) written as a
-//   string in code or read as a property (`REFUSALS.not_signed_in`), which covers every way of refusing with one
-//   (`new OperationRefusal(…)`, `refused(…)`, `refusalResponse(…)`, or a code kept in a variable first).
+//   `token_not_accepted`, `needs_a_person`, `token_read_only` and, from its build 7, `too_many_requests`) as a value,
+//   as a member's name (`REFUSALS.not_signed_in`, or a key), or picked out by a regular expression, which covers
+//   every way of refusing with one (`new OperationRefusal(…)`, `refused(…)`, `refusalResponse(…)`, or a code kept
+//   in a variable first: the variable's value and each use of it count).
 //   `agent_access_off` is left out: server/installation/tokenStore.ts also refuses with it as a rule of making a token;
-// - a test of an installation role (`=== "administrator"`, `!== "standard"`, `case "administrator"`):
-//   stores scope by the gate's `seesAllProjects` (D-2);
-// - a `liveSessionAccount(` call: only the sign-in store's own session functions find a session
+// - a test of an installation role: a comparison or a `case` with "administrator" or "standard", a list or set asked
+//   whether it has one, or a regular expression that picks one out. Stores scope by the gate's
+//   `seesAllProjects` (D-2);
+// - `liveSessionAccount` by any name: only the sign-in store's own session functions find a session
 //   themselves (D-7, D-13).
 // What remains is named below in `ALLOWED`, each with its reason and the exact number of uses in its
 // function, so a new check in a listed function fails as surely as one in an unlisted file, and a
-// listed use that is gone fails too (the list never outlives the code). Comments are not read:
-// block comments, also inside a line, and lines starting with `//`. A `//` comment after code on the
-// same line is read, so it may fail the sweep, never pass it. A line is read left to right, so a
-// quoted string or a `//` comment is recognised before a block comment's delimiters: a `/*` written
-// in either opens no block comment (PR 19 review round 1).
+// listed use that is gone fails too (the list never outlives the code).
 //
-// Limits (review of spec 6): the sweep reads text, not a parse tree. A regular expression literal is
-// not recognised as one: a quote in it is taken to open a string, and a `/*` or `//` in it to start a
-// comment; a string taken wrongly only makes the sweep read more, but a `/*` so taken hides the code
-// up to the next `*/` (review round 1). Nor is a template literal nested inside another's `${…}`: its
-// opening backtick is taken to close the outer one, so a `/*` later in the outer literal's text would
-// hide code the same way. A code built by concatenation,
-// or taken from a constant whose name is not the code, is not seen; nor is a role named through a
-// constant. `within` is the nearest function, method or handler declared above the line, which fits
-// this code base's layout (methods and handlers at two spaces, functions at the top level); two
-// functions of one name in one file share an entry. Only server/ is read by this sweep (D-13): shared/
-// declares the codes and their wording and decides nothing.
+// From SCRUM-285 (2026-12-25) this sweep reads the code's structure through the TypeScript compiler
+// (access-sweep.mjs), not its text: joined strings, constants under another name or from another file, regular
+// expressions and nested templates are followed, and shared/ is read too.
+//
+// Limits: a value the source does not fix is not known (one part of a joined text that is a parameter, or read
+// from storage; a text a function returns; a list filled or an object changed after it is made; other string
+// methods than `concat`, `join` and `toLowerCase`), nor is a role used as a key to look something up. A role compared
+// with a single `=` inside an SQL statement is not a use: the stores' own rules on the last administrator and the
+// recovered account are written so. `within` is the outermost function, method or handler; two
+// functions of one name in one file share an entry.
 //
 // A second sweep, further down (story 1.16, D-1; whole-story review finding 7), holds the two-step rule
 // to one place, `server/installation/twoStepRule.ts`: it reads server/ and shared/ except that file and
 // fails on the two column names of the stored flags (`two_step_required`, `require_two_step`) and on the
 // camel-case names that carry them (`twoStepRequired`, `requireTwoStep`) beside a comparison operator,
-// each use allowed only by an entry of `TWO_STEP_ALLOWED` in the same form as `ALLOWED`. It reads text
-// too, with the same limits; its own are listed above its tests.
+// each use allowed only by an entry of `TWO_STEP_ALLOWED` in the same form as `ALLOWED`. It reads text,
+// line by line; its limits are listed above its tests.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { accessUses, GATE_CODES } from "./access-sweep.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -90,22 +88,9 @@ export const TWO_STEP_RULES = [
   },
 ];
 
-const RULES = [
-  {
-    rule: "gate code",
-    pattern:
-      /["'`](?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required|token_not_accepted|needs_a_person|token_read_only|too_many_requests)["'`]|\.(?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required|token_not_accepted|needs_a_person|token_read_only|too_many_requests)\b/g,
-  },
-  {
-    rule: "role test",
-    pattern: /[!=]==?\s*["'`](?:administrator|standard)["'`]|["'`](?:administrator|standard)["'`]\s*[!=]==?|\bcase\s+["'`](?:administrator|standard)["'`]/g,
-  },
-  { rule: "live session read", pattern: /\bliveSessionAccount\s*\(/g },
-];
-
 /**
- * The uses left outside the gate, each an integrity check or a session function, not an access
- * check (story 1.8, D-7, D-13; orchestrator ruling on spec 5, 2026-12-02). `within` is the function,
+ * The uses left outside the gate, each an integrity check, a session function or a declaration, not an
+ * access check (story 1.8, D-7, D-13; orchestrator ruling on spec 5, 2026-12-02). `within` is the function,
  * method or handler the use is written in; `count` the exact number of uses there.
  */
 export const ALLOWED = [
@@ -146,6 +131,14 @@ export const ALLOWED = [
     count: 2,
     reason:
       "Integrity checks after the gate's decision, as changePassword's: a new access token's ticket is bound to the session that made it, and the account's email is still the one the check was counted for (story 1.19, D-2).",
+  },
+  {
+    file: "server/installation/tokenStore.ts",
+    within: "end",
+    rule: "role test",
+    count: 1,
+    reason:
+      "Not a role: `administrator` here is one of the reasons a token was ended for, asked so that its activity entry says it was ended through Administration (story 1.19, D-18).",
   },
   {
     file: "server/installation/twoStepStore.ts",
@@ -197,6 +190,13 @@ export const ALLOWED = [
     count: 1,
     reason:
       "The sign-out (story 1.3, D-13), the session's own ungated function (D-7): it refuses nothing and always succeeds; the read only tells whether a live session was ended, so one signed_out entry names its account and a repeat writes none (story 1.14, spec 2, D-2).",
+  },
+  {
+    file: "shared/refusal.ts",
+    within: "REFUSALS",
+    rule: "gate code",
+    count: GATE_CODES.length,
+    reason: "The table of every refusal's status and message: each gate code once, as its key. It declares the codes and refuses nothing.",
   },
 ];
 
@@ -369,13 +369,8 @@ function sourcesUnder(directories) {
   return found.sort((a, b) => a.file.localeCompare(b.file));
 }
 
-/** Every source file under server/, as `{ file, text }`, `file` relative to site-studio/ with slashes. */
-export function serverSources() {
-  return sourcesUnder(["server"]);
-}
-
-/** Every source file under server/ and shared/, which the two-step sweep reads. */
-export function twoStepSources() {
+/** Every source file under server/ and shared/, which both sweeps read. */
+export function sweptSources() {
   return sourcesUnder(["server", "shared"]);
 }
 
@@ -443,13 +438,13 @@ function codeLines(lines) {
   });
 }
 
-/** The uses of each of `rules` in one file's code, comments left out; a rule's `ignore` text is blanked first. */
-export function scanFile({ file, text }, rules = RULES) {
+/** The uses of each of the two-step sweep's rules in one file's text, comments left out; a rule's `ignore` text is blanked first. */
+export function scanFile({ file, text }) {
   const lines = codeLines(text.split(/\r?\n/));
   const hits = [];
   lines.forEach((line, index) => {
     const trimmed = line.trim();
-    for (const { rule, pattern, ignore } of rules) {
+    for (const { rule, pattern, ignore } of TWO_STEP_RULES) {
       const read = ignore ? line.replace(ignore, (found) => " ".repeat(found.length)) : line;
       for (const _match of read.matchAll(pattern)) hits.push({ file, line: index + 1, within: enclosingName(lines, index), rule, text: trimmed });
     }
@@ -458,12 +453,10 @@ export function scanFile({ file, text }, rules = RULES) {
 }
 
 /**
- * Sweeps the sources: answers every use not in `allowed` (`unlisted`) and every allowed entry whose
- * number of uses differs (`miscounted`, including an entry with none left). `rules` and the files
- * `skipped` are the access sweep's by default.
+ * Holds the uses found against `allowed`: answers every use not in it (`unlisted`) and every entry whose
+ * number of uses differs (`miscounted`, including an entry with none left).
  */
-export function sweep(sources, allowed = ALLOWED, { rules = RULES, skipped = GATE_FILES } = {}) {
-  const hits = sources.filter(({ file }) => !skipped.includes(file)).flatMap((source) => scanFile(source, rules));
+function checked(hits, allowed) {
   const key = (entry) => `${entry.file}|${entry.within}|${entry.rule}`;
   const listed = new Map(allowed.map((entry) => [key(entry), entry]));
   const unlisted = hits.filter((hit) => !listed.has(key(hit)));
@@ -474,35 +467,45 @@ export function sweep(sources, allowed = ALLOWED, { rules = RULES, skipped = GAT
   return { hits, unlisted, miscounted };
 }
 
+/** The access sweep: `server/` and `shared/`, all but the gate's two files, whose constants are still followed. */
+export function sweep(sources, allowed = ALLOWED) {
+  return checked(accessUses(sources, GATE_FILES), allowed);
+}
+
 /** The two-step sweep: `server/` and `shared/`, all but the rule's own file, by the two-step rules. */
 export function twoStepSweep(sources, allowed = TWO_STEP_ALLOWED) {
-  return sweep(sources, allowed, { rules: TWO_STEP_RULES, skipped: [TWO_STEP_RULE_FILE] });
+  return checked(sources.filter(({ file }) => file !== TWO_STEP_RULE_FILE).flatMap(scanFile), allowed);
 }
 
 const describeUnlisted = (unlisted) => unlisted.map((hit) => `${hit.file}:${hit.line} (${hit.within}, ${hit.rule}): ${hit.text}`).join("\n");
 
-/** The sources with `line` inserted into `file` after the first line containing `after` (or before the file's last `}`). */
+/**
+ * The sources with `line` planted in `file`, where it parses: in a function of its own at the end, or first in
+ * the body of the function whose declaration has the text `after`.
+ */
 function planted(sources, file, line, after) {
   return sources.map((source) => {
     if (source.file !== file) return source;
+    if (after === undefined) return { file, text: `${source.text}\nfunction planted() {\n${line}\n}\n` };
     const lines = source.text.split("\n");
-    let at = after === undefined ? lines.map((text) => text.trim()).lastIndexOf("}") : lines.findIndex((text) => text.includes(after)) + 1;
-    assert.ok(at > 0, `${file}: nowhere to plant after ${after ?? "the last }"}`);
-    lines.splice(at, 0, line);
+    const declared = lines.findIndex((text) => text.includes(after));
+    const body = lines.findIndex((text, index) => index >= declared && text.endsWith("{"));
+    assert.ok(declared >= 0 && body >= 0, `${file}: nowhere to plant after ${after}`);
+    lines.splice(body + 1, 0, line);
     return { file, text: lines.join("\n") };
   });
 }
 
 describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferred-intake rows 21 and 72)", () => {
-  const sources = serverSources();
+  const sources = sweptSources();
 
-  it("reads every source file under server/, the two gate files among them, and sweeps all but those two", () => {
+  it("reads every source file under server/ and shared/, the two gate files among them, and sweeps all but those two", () => {
     const files = sources.map(({ file }) => file);
     for (const gate of GATE_FILES) assert.ok(files.includes(gate), `${gate} exists`);
-    for (const expected of ["server/api/handlers.ts", "server/installation/twoStepStore.ts", "server/project-room/ProjectRoom.ts", "server/update/UpdateHost.ts"]) {
+    for (const expected of ["server/api/handlers.ts", "server/installation/twoStepStore.ts", "server/project-room/ProjectRoom.ts", "server/update/UpdateHost.ts", "shared/refusal.ts", "shared/routes.ts"]) {
       assert.ok(files.includes(expected), expected);
     }
-    assert.ok(files.length > 30, `${files.length} files`);
+    assert.ok(files.length > 60, `${files.length} files`);
   });
 
   it("finds no access check outside the gate but the allowed ones, each named with its reason and its exact number of uses", () => {
@@ -558,13 +561,14 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
 
   it("catches a refusal kept in a variable, refused(…) and refusalResponse(…), and a new folder's file", () => {
     const extra = [
-      { file: "server/project-room/planted.ts", text: `export function x() {\n  const code = "access_changed";\n  return code;\n}\n` },
+      { file: "server/project-room/planted.ts", text: `export function x() {\n  const code = "access_changed";\n  return code;\n}\n` }, // the value and its use
       { file: "server/api/planted.ts", text: `export function y() {\n  return refused('not_signed_in');\n}\nexport const z = () => refusalResponse(\`account_changed\`);\n` },
     ];
     const { unlisted } = sweep([...sources, ...extra]);
     assert.deepEqual(
       unlisted.map((hit) => [hit.file, hit.within, hit.rule]),
       [
+        ["server/project-room/planted.ts", "x", "gate code"],
         ["server/project-room/planted.ts", "x", "gate code"],
         ["server/api/planted.ts", "y", "gate code"],
         ["server/api/planted.ts", "z", "gate code"],
@@ -668,6 +672,97 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       [["outer", "gate code"]],
     );
   });
+
+  // SCRUM-285: what the reading of the text missed. Each sample is one file beside the real sources, so its
+  // imports are followed to them; the check must find exactly the uses named.
+  const EVASIONS = {
+    "a joined string": [
+      ["with +", `export const f = () => refused("not_" + "signed" + "_in");`, ["gate code"]],
+      ["with + in a role test", `export const f = (role) => role !== "adm" + "inistrator";`, ["role test"]],
+      ["with join", `export const f = () => refused(["token", "read", "only"].join("_"));`, ["gate code"]],
+      ["with concat", `export const f = () => refused("needs_".concat("a_person"));`, ["gate code"]],
+      ["with a template", "const who = 'administrator';\nexport const f = () => refused(`${who}_only`);", ["gate code"]],
+      ["one part of it one of two", `export const f = (x) => refused((x ? "access" : "project") + "_changed");`, ["gate code"]],
+      ["the session read's name", `export const f = (s) => s["liveSession" + "Account"](null, 0);`, ["live session read"]],
+    ],
+    "a renamed constant": [
+      ["compared", `const TOP = "administrator";\nexport const f = (role) => role === TOP;`, ["role test"]],
+      ["of another file, renamed as it is imported", `import { INSTALLATION_ROLES as R } from "../../shared/accounts";\nexport const f = (role) => role === R[0];`, ["role test"]],
+      ["in an object", `const N = { top: "administrator" } as const;\nexport function f(role) {\n  switch (role) {\n    case N.top:\n      return 1;\n  }\n}`, ["role test"]],
+      ["taken out of an object", `const N = { top: "standard" };\nconst { top: kind } = N;\nexport const f = (role) => kind === role;`, ["role test"]],
+      ["of an enum", `enum N {\n  Top = "administrator",\n}\nexport const f = (role) => role === N.Top;`, ["role test"]],
+      ["of a class", `class N {\n  static readonly TOP = "administrator";\n}\nexport const f = (role) => role === N.TOP;`, ["role test"]],
+      ["given its value later", `let top = "";\ntop = "administrator";\nexport const f = (role) => role === top;`, ["role test"]],
+      ["in a list or a set", `const TOP = new Set(["administrator"]);\nexport const f = (role) => TOP.has(role) || ["standard"].includes(role);`, ["role test", "role test"]],
+      ["holding a code: its value and its use", `const GONE = "access_changed";\nexport const f = () => refused(GONE);`, ["gate code", "gate code"]],
+      ["of the refusals' table", `import { REFUSALS as T } from "../../shared/refusal";\nexport const f = () => T["not_signed_in"];`, ["gate code"]],
+      ["of the session read", `export function f(s) {\n  const read = s.liveSessionAccount;\n  return read(null, 0);\n}`, ["live session read"]],
+      ["of the session read, taken out of its store", `export function f(s) {\n  const { liveSessionAccount: read } = s;\n  return read(null, 0);\n}`, ["live session read"]],
+    ],
+    "a regular expression": [
+      ["testing a role", `export const f = (role) => /^administrator$/.test(role);`, ["role test"]],
+      ["testing a part of a code", `export const f = (code) => /^(?:x|not_signed_in)$/i.test(code);`, ["gate code"]],
+      ["made from a joined string", `export const f = (role) => new RegExp("^stand" + "ard$").test(role);`, ["role test"]],
+      ["kept in a constant", `const TOP = /^admin(?!istrator_)/;\nexport const f = (role) => role.match(TOP);`, ["role test"]],
+      ["with a comment's start in it, before a refusal", `export function f(a) {\n  a.replace(/[/*]/g, "");\n  return refused("not_signed_in");\n}`, ["gate code"]],
+    ],
+    "a nested template": [
+      ["that is the code", "export const f = () => refused(`${`${\"access\"}_`}changed`);", ["gate code"]],
+      ["with a comment's start in it, before a refusal", "export const a = `${`/* x`}`;\nexport const f = () => refused(\"not_signed_in\"); /* */", ["gate code"]],
+    ],
+  };
+  for (const [evasion, samples] of Object.entries(EVASIONS)) {
+    it(`catches ${evasion} (SCRUM-285)`, () => {
+      // One program for all of a kind's samples, each in a file of its own.
+      const files = samples.map(([, text], index) => ({ file: `server/api/evasion-${index}.ts`, text }));
+      const { unlisted, miscounted } = sweep([...sources, ...files]);
+      assert.deepEqual(miscounted, []);
+      for (const [index, [name, , rules]] of samples.entries()) {
+        assert.deepEqual(
+          unlisted.filter((hit) => hit.file === files[index].file).map((hit) => hit.rule),
+          rules,
+          name,
+        );
+      }
+    });
+  }
+
+  it("catches a check in shared/, and a constant of the gate's own files used outside them (SCRUM-285)", () => {
+    const gate = sources.map((source) =>
+      source.file === "server/installation/gate.ts" ? { ...source, text: `${source.text}\nexport const GONE = "access_changed";\n` } : source,
+    );
+    const { unlisted } = sweep([
+      ...gate,
+      { file: "shared/planted.ts", text: `export const mayDo = (account) => account.role === "administrator";\n` },
+      { file: "server/project-room/planted.ts", text: `import { GONE as code } from "../installation/gate";\nexport function f() {\n  return refused(code);\n}\n` },
+    ]);
+    assert.deepEqual(
+      unlisted.map((hit) => [hit.file, hit.line, hit.within, hit.rule]),
+      [
+        ["shared/planted.ts", 1, "mayDo", "role test"],
+        ["server/project-room/planted.ts", 3, "f", "gate code"],
+      ],
+    );
+  });
+
+  it("does not take a type, a role stored or passed on, or a general expression for a check, and refuses a file that does not parse", () => {
+    const { hits } = sweep([
+      {
+        file: "server/api/plain.ts",
+        text: [
+          'type Role = "administrator" | "standard";',
+          'interface Refused { code: "not_signed_in" }',
+          'export function f(sql, role: "standard", a) {',
+          '  insert(sql, { role: "administrator" }, role);',
+          '  if (/^[a-z_]+$/.test(a) || /_/.test(a) || a === "other") return `${a}_only`;',
+          '  return ["x", a].join("_") + a;',
+          "}",
+        ].join("\n"),
+      },
+    ]);
+    assert.deepEqual(hits, []);
+    assert.throws(() => sweep([{ file: "server/api/broken.ts", text: 'export function f() { return refused("not_signed_in"; }' }]), /broken\.ts does not parse/);
+  });
 });
 
 // The two-step rule is written in one place (story 1.16, D-1; whole-story review finding 7). Limits of
@@ -683,7 +778,7 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
 // above, which a type or an object key leaves to the one before it. Only `server/` and `shared/` are
 // read: the page decides nothing and the rule is the server's.
 describe("one copy of the two-step rule (story 1.16, D-1; whole-story review finding 7)", () => {
-  const sources = twoStepSources();
+  const sources = sweptSources();
 
   it("reads server/ and shared/, the rule's own file among them, and sweeps all but that file", () => {
     const files = sources.map(({ file }) => file);
@@ -693,7 +788,7 @@ describe("one copy of the two-step rule (story 1.16, D-1; whole-story review fin
     assert.ok(files.every((file) => file.startsWith("server/") || file.startsWith("shared/")));
     assert.equal(twoStepSweep(sources).hits.some((hit) => hit.file === TWO_STEP_RULE_FILE), false);
     // The rule's file does write the columns: it is the one place.
-    assert.ok(scanFile(sources.find(({ file }) => file === TWO_STEP_RULE_FILE), TWO_STEP_RULES).length > 0);
+    assert.ok(scanFile(sources.find(({ file }) => file === TWO_STEP_RULE_FILE)).length > 0);
   });
 
   it("finds no copy of the rule outside its file but the allowed uses, each with its reason and its exact number of uses", () => {

@@ -1,0 +1,361 @@
+// The reader behind tests/access-checks.test.mjs (story 1.8, D-13; SCRUM-285): finds the uses of the access
+// gate's codes, tests of an installation role and reads of a live session in the parsed code, with the
+// TypeScript compiler, so a comment, a quote in a regular expression or a nested template cannot hide one.
+// A value is worked out where the source fixes it: joined strings (`+`, templates, `join`, `concat`), a
+// constant under any name, one from another file too, an object's or an array's member, an enum's, and each
+// arm of a condition. Types are not read: they decide nothing at run time.
+import path from "node:path";
+import ts from "typescript";
+
+export const GATE_CODES = [
+  "not_signed_in",
+  "administrator_only",
+  "account_changed",
+  "access_changed",
+  "two_step_setup_required",
+  "token_not_accepted",
+  "needs_a_person",
+  "token_read_only",
+  "too_many_requests",
+];
+export const ROLES = ["administrator", "standard"];
+const SESSION_READ = "liveSessionAccount";
+
+const isGateCode = (value) => GATE_CODES.includes(value);
+const isRole = (value) => ROLES.includes(value);
+/** A code or a role test written inside a longer text, such as an SQL statement. */
+const CODE_IN_TEXT = new RegExp(`["'\`](?:${GATE_CODES.join("|")})["'\`]`);
+const ROLE_IN_TEXT = new RegExp(`(?:[!=]=|<>)\\s*["'\`](?:${ROLES.join("|")})["'\`]|["'\`](?:${ROLES.join("|")})["'\`]\\s*(?:[!=]=|<>)`);
+
+/** Words no rule is about: an expression that also accepts one of them is a general one, not a test for a code or a role. */
+const NEUTRAL = ["", "a", "other", "something", "another_word", "one_more_word_here", "Some words, 12.", "0123456789abcdef"];
+
+const OPTIONS = {
+  allowJs: true,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Bundler,
+  noLib: true,
+  noEmit: true,
+  target: ts.ScriptTarget.ESNext,
+  types: [],
+};
+
+const parsed = new Map();
+/** One file's tree, kept for the next sweep while its text is the same. */
+function parse(file, text) {
+  const kept = parsed.get(file);
+  if (kept?.text === text) return kept;
+  const source = ts.createSourceFile(file, text, { languageVersion: ts.ScriptTarget.ESNext }, true);
+  parsed.set(file, source);
+  return source;
+}
+
+const EXTENSIONS = ["", ".ts", ".mts", ".mjs", ".js", "/index.ts"];
+
+/** The sources as one program, so a name is followed to its declaration through scopes, imports and re-exports. */
+function programOf(sources) {
+  const files = new Map(sources.map(({ file, text }) => [`/${file}`, text]));
+  const resolve = (name, from) => {
+    if (!name.startsWith(".")) return undefined;
+    const base = path.posix.join(path.posix.dirname(from), name);
+    const found = [...EXTENSIONS.map((extension) => base + extension), base.replace(/\.js$/, ".ts")].find((candidate) => files.has(candidate));
+    return found && { resolvedFileName: found, extension: path.posix.extname(found) };
+  };
+  const host = {
+    fileExists: (file) => files.has(file),
+    readFile: (file) => files.get(file),
+    getSourceFile: (file) => (files.has(file) ? parse(file, files.get(file)) : undefined),
+    resolveModuleNameLiterals: (literals, from) => literals.map(({ text }) => ({ resolvedModule: resolve(text, from) })),
+    getDefaultLibFileName: () => "/lib.d.ts",
+    getCurrentDirectory: () => "/",
+    getCanonicalFileName: (file) => file,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => "\n",
+    writeFile: () => {},
+  };
+  return ts.createProgram({ rootNames: [...files.keys()], options: OPTIONS, host });
+}
+
+const MOST_VALUES = 64;
+const EQUALITY = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+]);
+const EITHER = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken]);
+/** Methods that ask whether a text is, begins or ends with another, or whether a list or a set has it. */
+const ASKING = new Set(["includes", "indexOf", "lastIndexOf", "has", "startsWith", "endsWith", "localeCompare", "is", "search", "match"]);
+
+/** Works out the texts an expression can have, from the program's constants. */
+class Values {
+  constructor(checker) {
+    this.checker = checker;
+    this.open = new Set();
+  }
+
+  /** The texts `node` can be, as far as the source fixes them; none when it does not. */
+  of(node) {
+    if (!node || this.open.has(node)) return [];
+    this.open.add(node);
+    try {
+      return [...new Set(this.read(node))].slice(0, MOST_VALUES);
+    } finally {
+      this.open.delete(node);
+    }
+  }
+
+  read(node) {
+    if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) return [node.text];
+    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) {
+      return this.of(node.expression);
+    }
+    if (ts.isConditionalExpression(node)) return [...this.of(node.whenTrue), ...this.of(node.whenFalse)];
+    if (ts.isTemplateExpression(node)) {
+      return this.joined([[node.head.text], ...node.templateSpans.flatMap((span) => [this.of(span.expression), [span.literal.text]])]);
+    }
+    if (ts.isBinaryExpression(node)) {
+      if (node.operatorToken.kind === ts.SyntaxKind.PlusToken) return this.joined([this.of(node.left), this.of(node.right)]);
+      if (EITHER.has(node.operatorToken.kind)) return [...this.of(node.left), ...this.of(node.right)];
+      return [];
+    }
+    if (ts.isCallExpression(node)) return this.call(node);
+    if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) return this.declared(this.symbolOf(ts.isIdentifier(node) ? node : node.name));
+    if (ts.isElementAccessExpression(node)) return this.of(node.argumentExpression).flatMap((key) => this.member(node.expression, key));
+    return [];
+  }
+
+  /** Every way to join one text of each part; none when a part is not known. */
+  joined(parts) {
+    return parts.reduce((texts, part) => texts.flatMap((text) => part.map((next) => text + next)).slice(0, MOST_VALUES), [""]);
+  }
+
+  call(node) {
+    if (!ts.isPropertyAccessExpression(node.expression)) return [];
+    const { expression: target, name } = node.expression;
+    if (name.text === "concat") return this.joined([this.of(target), ...node.arguments.map((argument) => this.of(argument))]);
+    if (name.text === "toLowerCase") return this.of(target).map((text) => text.toLowerCase());
+    if (name.text === "join") {
+      const items = this.items(target);
+      const between = node.arguments.length === 0 ? [","] : this.of(node.arguments[0]);
+      if (!items) return [];
+      return between.flatMap((text) => this.joined(items.flatMap((item, index) => (index === 0 ? [this.of(item)] : [[text], this.of(item)]))));
+    }
+    return [];
+  }
+
+  symbolOf(name) {
+    const symbol = ts.isShorthandPropertyAssignment(name.parent) ? this.checker.getShorthandAssignmentValueSymbol(name.parent) : this.checker.getSymbolAtLocation(name);
+    return symbol && symbol.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(symbol) : symbol;
+  }
+
+  /** The texts a declared name can have: its first value, and for a `let` each one assigned to it in its file. */
+  declared(symbol) {
+    const declaration = symbol?.valueDeclaration;
+    if (!declaration) return [];
+    if (ts.isBindingElement(declaration)) {
+      const key = declaration.propertyName ?? declaration.name;
+      const holder = this.initializerOf(declaration.parent.parent);
+      const byDefault = this.of(declaration.initializer);
+      if (!holder) return byDefault;
+      const keys = ts.isObjectBindingPattern(declaration.parent) ? this.keyTexts(key) : [String(declaration.parent.elements.indexOf(declaration))];
+      return [...keys.flatMap((text) => this.member(holder, text)), ...byDefault];
+    }
+    if (ts.isShorthandPropertyAssignment(declaration)) return this.declared(this.checker.getShorthandAssignmentValueSymbol(declaration));
+    const first = this.of(this.initializerOf(declaration));
+    if (!ts.isVariableDeclaration(declaration) || declaration.parent.flags & ts.NodeFlags.Const) return first;
+    return [...first, ...this.assigned(symbol, declaration.getSourceFile())];
+  }
+
+  initializerOf(declaration) {
+    const holds =
+      ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration) || ts.isPropertyDeclaration(declaration) || ts.isEnumMember(declaration) || ts.isParameter(declaration);
+    return holds ? declaration.initializer : undefined;
+  }
+
+  assigned(symbol, source) {
+    const texts = [];
+    const visit = (node) => {
+      if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left) && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+        if (this.symbolOf(node.left) === symbol) {
+          const added = node.operatorToken.kind === ts.SyntaxKind.PlusEqualsToken;
+          texts.push(...(added ? this.joined([this.of(this.initializerOf(symbol.valueDeclaration)), this.of(node.right)]) : this.of(node.right)));
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return texts;
+  }
+
+  /** The literal, array or object an expression is, followed through names and wrappers. */
+  literal(node) {
+    if (!node || this.open.has(node)) return undefined;
+    this.open.add(node);
+    try {
+      if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) return this.literal(node.expression);
+      if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
+        const declaration = this.symbolOf(ts.isIdentifier(node) ? node : node.name)?.valueDeclaration;
+        return declaration && this.literal(this.initializerOf(declaration));
+      }
+      // `Object.freeze(x)` and `new Set(x)` hold what `x` holds.
+      if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && /^(?:Object\.freeze|Set|RegExp)$/.test(node.expression.getText())) {
+        return node.expression.getText() === "RegExp" ? node : this.literal(node.arguments?.[0]);
+      }
+      return node;
+    } finally {
+      this.open.delete(node);
+    }
+  }
+
+  /** An array's items, a spread one's among them; undefined for anything else. */
+  items(node) {
+    const array = this.literal(node);
+    if (!array || !ts.isArrayLiteralExpression(array)) return undefined;
+    return array.elements.flatMap((element) => (ts.isSpreadElement(element) ? (this.items(element.expression) ?? [element]) : [element]));
+  }
+
+  member(node, key) {
+    const items = this.items(node);
+    if (items) return this.of(items[Number(key)]);
+    const object = this.literal(node);
+    if (object && ts.isObjectLiteralExpression(object)) {
+      const property = object.properties.find((candidate) => candidate.name && this.keyTexts(candidate.name).includes(key));
+      if (!property) return [];
+      return ts.isShorthandPropertyAssignment(property) ? this.declared(this.checker.getShorthandAssignmentValueSymbol(property)) : this.of(this.initializerOf(property));
+    }
+    if (object && ts.isStringLiteralLike(object)) return [];
+    // An enum's member.
+    const symbol = object && ts.isIdentifier(object) ? this.symbolOf(object) : undefined;
+    return this.declared(symbol?.exports?.get(ts.escapeLeadingUnderscores(key)));
+  }
+
+  /** The texts a property's name can be: written, quoted or worked out in brackets. */
+  keyTexts(name) {
+    if (ts.isComputedPropertyName(name)) return this.of(name.expression);
+    return ts.isIdentifier(name) || ts.isStringLiteralLike(name) || ts.isNumericLiteral(name) ? [name.text] : [];
+  }
+
+  /** The regular expression an expression is, from a literal or `RegExp(…)`; undefined for anything else. */
+  pattern(node) {
+    const found = this.literal(node);
+    if (!found) return undefined;
+    try {
+      if (ts.isRegularExpressionLiteral(found)) {
+        const end = found.text.lastIndexOf("/");
+        return new RegExp(found.text.slice(1, end), found.text.slice(end + 1).replace(/[gy]/g, ""));
+      }
+      if ((ts.isNewExpression(found) || ts.isCallExpression(found)) && found.expression.getText() === "RegExp") {
+        const inner = this.pattern(found.arguments?.[0]);
+        if (inner) return inner;
+        const [text] = this.of(found.arguments?.[0]);
+        return text === undefined ? undefined : new RegExp(text, (this.of(found.arguments?.[1])[0] ?? "").replace(/[gy]/g, ""));
+      }
+    } catch {
+      // Not a valid expression: it tests for nothing.
+    }
+    return undefined;
+  }
+}
+
+/** Whether a regular expression picks out one of `words`: it accepts one and none of the neutral words. */
+const picksOut = (pattern, words) => words.some((word) => pattern.test(word)) && !NEUTRAL.some((word) => pattern.test(word));
+
+/** The function, method or handler a node is written in: the outermost one, or the top-level constant. */
+function enclosingName(node) {
+  let name = null;
+  for (let at = node; at; at = at.parent) {
+    const isFunction = (value) => value && (ts.isArrowFunction(value) || ts.isFunctionExpression(value));
+    if (ts.isConstructorDeclaration(at)) name = "constructor";
+    else if (ts.isFunctionDeclaration(at) || ts.isMethodDeclaration(at) || ts.isAccessor(at) || ts.isPropertyDeclaration(at)) name = at.name?.getText() ?? name;
+    else if (ts.isPropertyAssignment(at) && isFunction(at.initializer)) name = at.name.getText();
+    else if (ts.isVariableDeclaration(at) && ts.isSourceFile(at.parent.parent.parent) && (name === null || isFunction(at.initializer))) name = at.name.getText();
+  }
+  return name ?? "(top level)";
+}
+
+/** The uses in one file, in the order they are written. */
+function usesIn(source, values) {
+  const file = source.fileName.slice(1);
+  const lines = source.text.split(/\r?\n/);
+  const hits = [];
+  const add = (node, rule) => {
+    const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
+    hits.push({ file, line: line + 1, within: enclosingName(node), rule, text: lines[line].trim() });
+  };
+  /** A name, or a member's name, that stands for the session read or, by its own text or its value, for a code. */
+  const named = (node, texts, resolved = []) => {
+    if (texts.includes(SESSION_READ) || resolved.includes(SESSION_READ)) add(node, "live session read");
+    if (texts.some(isGateCode) || resolved.some(isGateCode)) add(node, "gate code");
+  };
+  const text = (node, found) => {
+    if (found.some((value) => isGateCode(value) || CODE_IN_TEXT.test(value))) add(node, "gate code");
+    if (found.some((value) => ROLE_IN_TEXT.test(value))) add(node, "role test");
+    if (found.includes(SESSION_READ)) add(node, "live session read");
+  };
+  /** Whether an expression is a role, or a list or set with one in it. */
+  const namesRole = (node) => node !== undefined && (values.of(node).some(isRole) || (values.items(node) ?? []).some((item) => values.of(item).some(isRole)));
+
+  const visit = (node) => {
+    if (ts.isExpressionWithTypeArguments(node)) return visit(node.expression);
+    if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return undefined;
+
+    if (ts.isStringLiteralLike(node)) text(node, [node.text]);
+    else if (ts.isRegularExpressionLiteral(node)) {
+      const pattern = values.pattern(node);
+      if (pattern && picksOut(pattern, GATE_CODES)) add(node, "gate code");
+      if (pattern && picksOut(pattern, ROLES)) add(node, "role test");
+    } else if (ts.isPropertyAccessExpression(node)) {
+      visit(node.expression);
+      return named(node.name, [node.name.text], values.of(node));
+    } else if (ts.isIdentifier(node)) named(node, [node.text], ts.isDeclarationStatement(node.parent) || node.parent.name === node ? [] : values.of(node));
+    else if (ts.isElementAccessExpression(node)) {
+      const before = hits.length;
+      ts.forEachChild(node, visit);
+      if (hits.length === before) named(node, [], values.of(node));
+      return undefined;
+    } else if (ts.isBinaryExpression(node) && EQUALITY.has(node.operatorToken.kind)) {
+      if (values.of(node.left).some(isRole) || values.of(node.right).some(isRole)) add(node, "role test");
+    } else if (ts.isCaseClause(node)) {
+      if (values.of(node.expression).some(isRole)) add(node, "role test");
+    } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ASKING.has(node.expression.name.text)) {
+      if ([node.expression.expression, ...node.arguments].some(namesRole)) add(node, "role test");
+    }
+
+    const joins =
+      ts.isTemplateExpression(node) ||
+      (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
+      (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ["join", "concat", "toLowerCase"].includes(node.expression.name.text));
+    const builds = (ts.isNewExpression(node) || ts.isCallExpression(node)) && node.expression.getText(source) === "RegExp";
+    const before = hits.length;
+    ts.forEachChild(node, visit);
+    // A joined text counts once: as itself, or as the part that already is a use.
+    if (hits.length > before) return undefined;
+    if (joins && !isPartOfJoin(node)) text(node, values.of(node));
+    if (builds) {
+      const pattern = values.pattern(node);
+      if (pattern && picksOut(pattern, GATE_CODES)) add(node, "gate code");
+      if (pattern && picksOut(pattern, ROLES)) add(node, "role test");
+    }
+    return undefined;
+  };
+  visit(source);
+  return hits;
+}
+
+/** Whether a `+` is the inner part of a longer one, which is read whole. */
+const isPartOfJoin = (node) => ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/** Every use in `sources` but the files `skipped`, whose constants are still followed. Throws for a file that does not parse. */
+export function accessUses(sources, skipped = []) {
+  const program = programOf(sources);
+  const values = new Values(program.getTypeChecker());
+  return sources
+    .filter(({ file }) => !skipped.includes(file))
+    .flatMap(({ file }) => {
+      const source = program.getSourceFile(`/${file}`);
+      const [fault] = program.getSyntacticDiagnostics(source);
+      if (fault) throw new Error(`${file} does not parse: ${ts.flattenDiagnosticMessageText(fault.messageText, " ")}`);
+      return usesIn(source, values);
+    });
+}
