@@ -3,7 +3,7 @@ import { REFUSALS } from '../../shared/refusal.ts';
 import { ModalDialog } from '../ui/ModalDialog.jsx';
 import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
 import { requestSignOut } from '../admin/signInClient.js';
-import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
+import { TWO_STEP_DIALOG_OPENED_EVENT, noteTwoStepSettled } from '../twoStepRequired.js';
 import TwoStepSetup from './TwoStepSetup.jsx';
 import TwoStepOffer from './TwoStepOffer.jsx';
 import { readTwoStepState } from './twoStepClient.js';
@@ -129,11 +129,13 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onMayBeOn, onSe
   const onCheckNow = useRef(onCheck);
   onCheckNow.current = onCheck;
   useEffect(() => {
+    const since = performance.now();
     readTwoStepState().then((result) => {
       if (!live.current || result.kind !== 'state') return;
       setEmail(result.state.email);
       // Already on (set up in another tab before this one opened): the session read closes it.
       if (result.state.enabled) onCheckNow.current();
+      else noteTwoStepSettled(since);
     }, () => {});
   }, []);
 

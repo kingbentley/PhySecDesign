@@ -38,7 +38,7 @@ const BY_DEACTIVATION = "The account was deactivated.";
 const DEACTIVATE_TEXT = "They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.";
 const NOT_FOUND = "Not saved: There is no such access token.";
 const NO_ANSWER = "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.";
-const READ_FIRST = "Not saved: this person was read again first. Check what is shown, then try once more.";
+const READ_FIRST = "Not sent: this person was read again first. Check what is shown, then try once more.";
 const LOAD_FAILED = "This person's details could not be loaded. Check the connection and try again.";
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];

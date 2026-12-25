@@ -19,12 +19,12 @@ No page sends the change again until the person asks.
 | Page | It says | It then shows |
 | --- | --- | --- |
 | Projects list, create (code unchanged) | "The project may have been created. Check the list before trying again." | The list, read again |
-| My account, name | The general line | The account, read again. A name found saved is the field's and the menu's, also when a later read is the first to find it. One not saved stays typed, "Not saved yet."; while no read has answered, that label is not shown |
+| My account, name | The general line | The account, read again. A name found saved, compared as the server trims it, is the field's and the menu's. One not saved stays typed, "Not saved yet." Any read that began after the reply settles it, whichever section asked for it; until one has answered, that label is not shown |
 | My account, "Sign out everywhere else" | The general line | The session list, read again. When it was made, this session's new cookie is lost with the reply, so the session-ended dialog asks the person to sign in |
 | My account, turning two-step verification off | The general line | The section as the server holds it, On or Off |
 | Starting to turn it on | The general line | The same step, to start again |
 | Turning it on, in My account | "Two-step verification may be on, but its recovery codes cannot be shown. Sign in with your authenticator app, then make new codes in My account." Found off, the general line | The section as the server holds it |
-| Turning it on, in the set-up-only dialog and in the offer after a sign-in | The same line. Found off, the general line in the dialog | The session and the two-step state are read. The line stays when the dialog closes: in the session-ended dialog, then at the foot of the page until Dismiss |
+| Turning it on, in the set-up-only dialog and in the offer after a sign-in | The same line. Found off, the general line in the dialog | The session and the two-step state are read. When the dialog closes, the page says the line: in the session-ended dialog if the session has ended, then at its foot until Dismiss, or until fresh codes were made or two-step verification is found off. It is shown only to the account whose code was sent |
 | Fresh recovery codes | "New recovery codes may have been made, but they cannot be shown. The old ones may no longer work. Make new ones." | The form, to make new ones |
 | Access tokens, create and revoke | Their words for no answer | The list, read again |
 | A person's detail, every change | "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more." | The person, read again. A change found made clears the line |
@@ -44,22 +44,22 @@ No page sends the change again until the person asks.
 | ID | Implementation | Executed test | Observed result |
 | --- | --- | --- | --- |
 | E01-REQ-08, creating a project | `src/projects/projectsClient.js` (`createOutcome`, unchanged) | Browser `:109`; sweep `createProject` | Pass |
-| E01-REQ-08, name | `src/account/accountClient.js:215`; `src/account/MyAccount.jsx` (`ProfileSection`) | Browser `:127` (made and not), `:162` (the read fails, then My account is opened again); sweep `changeName` | Pass |
-| E01-REQ-08, "Sign out everywhere else" | `src/account/accountClient.js:215` | Browser `:188` (made and not); sweep `endOtherSessions` | Pass |
-| E01-REQ-08, turning two-step verification off | `src/account/twoStepClient.js:190`; `MyAccount.jsx` (`TurnOffForm`) | Browser `:223` (made and not); sweep `turnOffTwoStep` | Pass |
-| E01-REQ-08, starting to turn it on | `src/account/twoStepClient.js:190` | Browser `:223`; sweep `startTwoStep` | Pass |
-| E01-REQ-08, a person's changes | `src/admin/usersClient.js:392` | Browser `:418` (role, made and not), `:442` (requirement, made and not); sweep, one test for each of the 9 changes the row names | Pass |
-| E01-REQ-08, cancelling a link | `src/admin/usersClient.js:392` | Browser `:531` (Unused links, made and not); sweep `cancelInvitation`, `cancelResetLink` | Pass |
-| E01-REQ-08, project members | `src/admin/membersClient.js:201` | Browser `:556` (role, made and not); sweep `addProjectMember`, `changeProjectMemberRole`, `removeProjectMember` | Pass |
-| E01-REQ-08, Settings | `src/admin/settingsClient.js:405` | Browser `:580`; sweep, one for each of the 5 groups | Pass |
+| E01-REQ-08, name | `src/account/accountClient.js:215`; `src/account/MyAccount.jsx` (`ProfileSection`) | Browser `:127` (made and not), `:162` (the read fails, then My account is opened again), `:211`, `:223` (a later read finds it not saved), `:245` (a space at its end); sweep `changeName` | Pass |
+| E01-REQ-08, "Sign out everywhere else" | `src/account/accountClient.js:215` | Browser `:281` (made and not); sweep `endOtherSessions` | Pass |
+| E01-REQ-08, turning two-step verification off | `src/account/twoStepClient.js:190`; `MyAccount.jsx` (`TurnOffForm`) | Browser `:316` (made and not); sweep `turnOffTwoStep` | Pass |
+| E01-REQ-08, starting to turn it on | `src/account/twoStepClient.js:190` | Browser `:316`; sweep `startTwoStep` | Pass |
+| E01-REQ-08, a person's changes | `src/admin/usersClient.js:392` | Browser `:644` (role, made and not), `:668` (requirement, made and not); sweep, one test for each of the 9 changes the row names | Pass |
+| E01-REQ-08, cancelling a link | `src/admin/usersClient.js:392` | Browser `:757` (Unused links, made and not); sweep `cancelInvitation`, `cancelResetLink` | Pass |
+| E01-REQ-08, project members | `src/admin/membersClient.js:201` | Browser `:782` (role, made and not); sweep `addProjectMember`, `changeProjectMemberRole`, `removeProjectMember` | Pass |
+| E01-REQ-08, Settings | `src/admin/settingsClient.js:405` | Browser `:806`; sweep, one for each of the 5 groups | Pass |
 | E01-REQ-08, the test message and "Email it" | `src/admin/settingsClient.js:405`; `src/admin/invitationClient.js` (`emailOutcome`, unchanged) | Sweep `settingsEmailTest`, `emailInvitation` | Pass |
-| E01-REQ-08, one's own account | `src/admin/UserDetail.jsx` (unchanged rule) | Browser `:466` (sign out everywhere, made) | Pass |
-| E01-REQ-13, invitation | `src/admin/invitationClient.js:169`; `src/admin/InvitePanel.jsx:184` | Browser `:501`; sweep `createInvitation` | Pass |
-| E01-REQ-13, reset link | `src/admin/usersClient.js:554`; `src/admin/UserDetail.jsx:751` | Browser `:480`; sweep `issueResetLink` | Pass |
+| E01-REQ-08, one's own account | `src/admin/UserDetail.jsx` (unchanged rule) | Browser `:692` (sign out everywhere, made) | Pass |
+| E01-REQ-13, invitation | `src/admin/invitationClient.js:169`; `src/admin/InvitePanel.jsx:184` | Browser `:727`; sweep `createInvitation` | Pass |
+| E01-REQ-13, reset link | `src/admin/usersClient.js:554`; `src/admin/UserDetail.jsx:751` | Browser `:706`; sweep `issueResetLink` | Pass |
 | E01-REQ-13, access token | `src/account/accessTokensClient.js:111` | `browser-tests/access-tokens.spec.mjs:986` (really made); sweep `createAccessToken`, `revokeAccessToken` | Pass |
-| E01-REQ-13, fresh recovery codes | `src/account/twoStepClient.js` (`freshRecoveryCodes`) | Browser `:255`; sweep `renewRecoveryCodes` | Pass |
-| E01-REQ-13, two-step verification turned on | `src/account/twoStepClient.js:307`; `src/main.jsx` (`setupMayBeOn`); `MyAccount.jsx` | Browser `:255` (My account), `:320`, `:344`, `:355`, `:374` (the dialog that requires it), `:387` (the offer); sweep `confirmTwoStep`. Each reads the session again | Pass |
-| E01-REQ-09 | No page sends by itself | Every browser test above but `:162` counts the requests, again half a second after the tab is shown again | Pass |
+| E01-REQ-13, fresh recovery codes | `src/account/twoStepClient.js` (`freshRecoveryCodes`) | Browser `:348`; sweep `renewRecoveryCodes` | Pass |
+| E01-REQ-13, two-step verification turned on | `src/account/twoStepClient.js:307`; `src/main.jsx` (`setupMayBeOn`); `MyAccount.jsx` | Browser `:348` (My account), `:413`, `:437`, `:448`, `:467` (the dialog that requires it), `:613`, `:543` (the offer), `:491` (its person has signed out), `:557`, `:577` (the page's line goes); sweep `confirmTwoStep`. Each reads the session again | Pass |
+| E01-REQ-09 | No page sends by itself | The browser tests of the changes themselves count the requests, again half a second after the tab is shown again | Pass |
 | INV-2 | As above | Sweep, first test: its table must name every `change` and `sending` operation of `server/objects/operations.ts`, so one added later fails. No line holds "not saved", "not sent" or "could not be reached" | Pass |
 
 ### Faults put in and taken out again
@@ -69,7 +69,9 @@ No page sends the change again until the person asks.
 | A: the seven client files as before the story | 31 of 74 client tests; 15 of the 18 browser tests then written |
 | B: the pages as before the story, the clients kept | The 9 browser tests of what the pages do: name (2), turning off, turning on, the required dialog (3), reset link, invitation |
 | C: a request answered 500 is sent again by itself | 17 of 18 browser tests (all but the one that counts nothing) |
-| D: the source before the review's fixes | The 3 tests written for them: `:162`, `:374`, `:387` |
+| D: the source before the review's fixes | The 3 tests written for them: `:162`, `:467`, `:613` |
+| E: the source as committed first (`d8fb9a4`) | The 9 tests written for the separate review: `:211`, `:223`, `:245`, `:491` (both), `:543`, `:557`, `:577` (both) |
+| F: the source before the check of those fixes | The 2 tests written for it: `:258`, `:598` |
 
 ### Commands
 
@@ -80,10 +82,13 @@ No page sends the change again until the person asks.
 | `npm run build` | Pass |
 | `vitest` on `may-have-been-saved-text`, `account-page-text`, `two-step-page-text` | 74 passed |
 | `npm run test:browser:built -- may-have-been-saved access-tokens account.spec two-step.spec two-step-required two-step-everyone user-detail user-tokens users-links users-invite project-members pending-input session-in-place settings.spec projects.spec --project=chromium` | 471 passed, 0 failed, 54.3 min |
+| After the separate review's fixes, on the final build: `npm run test:browser:built -- may-have-been-saved account.spec two-step.spec two-step-required two-step-everyone user-detail user-tokens pending-input session-in-place invitation.spec --project=chromium` | 337 passed, 0 failed, 39.2m |
 
 The built app was looked at in 26 states at 1280 px and 375 px: every line reads as written and no page scrolls sideways. The offer's state was added afterwards and shows the same notice.
 
-Existing tests changed only where the three ruled lines changed.
+Type check, `npm test`, the build and the 74 client tests were run again on the final source with the same results.
+
+Existing tests changed only where the three ruled lines and `DETAIL_MESSAGES.readFirst` changed.
 
 ## Rulings
 
@@ -101,12 +106,32 @@ Medium, two independent reviewers (source with its callers; tests), both asked f
 | Finding | Outcome |
 | --- | --- |
 | Medium: a name saved but not found so by the read right after it was called "Not saved yet." when My account was opened again | Fixed; `:162` |
-| Low to medium: the "may be on" line was dropped when the session could not be read right after the reply | Fixed; `:374` |
-| Low to medium: the offer after a sign-in did not read the state again | Fixed; `:387` |
+| Low to medium: the "may be on" line was dropped when the session could not be read right after the reply | Fixed; `:467` |
+| Low to medium: the offer after a sign-in did not read the state again | Fixed; `:613` |
 | Medium (test): the "Sign out everywhere else" test would pass with an old session list | Fixed: it checks that the other session's row is gone |
 | Low (test): the invitation test's last count could pass before Users was read again | Fixed: it waits for that read |
 
-No finding was rejected. The fixes were not reviewed again. `npm run typecheck` was reported to the reviewers as passing before the new test file existed; that file then had three type errors, which are fixed.
+No finding was rejected. `npm run typecheck` was reported to the reviewers as passing before the new test file existed; that file then had three type errors, which are fixed.
+
+## Separate review
+
+A separate code review read commit `d8fb9a4`. All four findings were right and are fixed.
+
+| Finding | Outcome |
+| --- | --- |
+| F1, medium: a reply that came after its person had signed out was told to the next person, and could close that person's offer | Fixed: `setupMayBeOn` in `src/main.jsx` is given the account as the code is sent, checks it before it says anything and after each wait, and the line is drawn for that account alone; `:491`, with the sign-in page and with the next person signed in |
+| F2, medium: an offer whose set-up had become required, its reply and cookie lost, ended on the full sign-in page with nothing said | Fixed: such a confirm counts as something done in the app, so the session-ended dialog opens with the line; `:543`. Its one other effect: a session that ends later in that visit also opens the dialog |
+| F3, medium: the page's line stayed when it no longer held | Fixed: My account and the set-up-only dialog tell the page (`TWO_STEP_SETTLED_EVENT`) when fresh codes are shown or two-step verification is found off, and the offer's own read does the same. A read that began before the line was said does not take it away; `:557`, `:577` |
+| F4, medium/low: "Not saved yet." stayed hidden after a later read found the name not saved | Fixed: the account's reads are numbered as they begin, and any that began after the reply settles the name; `:211`, `:223` |
+
+One fresh reviewer (`opus`, asked for at medium effort; it reported Opus 5.6 and could not tell its effort) then read the fix alone:
+
+| Finding | Outcome |
+| --- | --- |
+| High, made by the fix of F1 and F3: with no line and no account at the page, as on the invitation page, clearing the line threw, the page went blank and the new recovery codes were lost | Fixed, and reproduced by `:598` before the fix |
+| Low, made by the fix of the trimmed name: a space typed while a read was out disappeared | Fixed: names are compared trimmed only while a save is not known, and on My account's first read; `:258` |
+
+These last two fixes were not reviewed again.
 
 ## Not verified
 
@@ -114,10 +139,12 @@ No finding was rejected. The fixes were not reviewed again. `npm run typecheck` 
 - A real update stopping a request while a page waits. Story 1 proves when the server sends the reply.
 - "Email it" and the test message in a browser: client tests only, as the ticket asks.
 
-## Leftover notes
+## Leftover notes, with the orchestrator's verdicts (Claude, 2026-12-24)
 
-- When the read after a change also fails, the next press reads the person first and says "Not saved: this person was read again first. ..." (`DETAIL_MESSAGES.readFirst`). That is true of the press, but it can be taken to mean the change before it. It is not one of the three lines ruled on, so it is left.
-- After no answer at all, a reset link that was made still clears the line though nobody saw the link (above).
-- After "Sign out everywhere else" was made and its reply lost, the session whose cookie was lost stays in the list until it ends or the person signs it out. The epic accepts this for sign-in.
-- The offer on the invitation page shows the "may be on" line but does not read the state again: that page is story 2's and must not change.
-- A name typed with a space at its end, saved without its reply, and first found by a later read is still offered as unsaved: only the read right after the reply compares without the space.
+| Note | Verdict |
+| --- | --- |
+| When the read after a change also failed, the next press said "Not saved: this person was read again first. ...", which could be taken to be about the change before it | Fixed: "Not sent: this person was read again first. Check what is shown, then try once more." No other page has such a press |
+| After no answer at all, a reset link that was made still clears the line, though nobody saw the link | Accepted: the waiting link is shown, and another can be issued |
+| After "Sign out everywhere else" was made and its reply lost, the session whose cookie was lost stays in the list until it ends or is signed out | Accepted: the epic accepts such a session |
+| The offer on the invitation page shows the "may be on" line but does not read the state again | Accepted: the line is still true |
+| A name typed with a space at its end, saved without its reply and first found by a later read, was still offered as unsaved | Fixed; `:245` |

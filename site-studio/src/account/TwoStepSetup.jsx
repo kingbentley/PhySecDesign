@@ -202,7 +202,8 @@ const QUIET = { message: '', at: 0 };
  * on screen, pull request 23, review round 1); the host releases held codes itself, from `onDone`.
  * A reply that comes after this set-up unmounted releases nothing (review round 2).
  * `onMayBeOn(message)`, if given, takes a confirm answered `may_have_been_saved` (story 12.1): it reads the state
- * again and resolves to the line this step shows, or null when the host shows its own.
+ * again and resolves to the line this step shows, or null when the host shows its own. It is the one given when the code
+ * was sent: the reply may come after this set-up unmounted, with another account at the page.
  *
  * Story 1.16, spec 4 (rulings 1 to 3 of 2026-12-16): a confirm that completes owed set-up gives the
  * session a new cookie (D-19), so the host's `runConfirm(request)` runs the confirm, and the confirm

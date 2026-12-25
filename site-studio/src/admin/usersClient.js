@@ -318,7 +318,7 @@ export const DETAIL_MESSAGES = {
   noAnswer: `${NOT_KNOWN}there was no answer from the server. Read this person again before trying once more.`,
   // A press after no answer read the person instead of sending (Claude's ruling, 2026-12-04;
   // whole-story review, ruling 1).
-  readFirst: `${NOT_SAVED}this person was read again first. Check what is shown, then try once more.`,
+  readFirst: 'Not sent: this person was read again first. Check what is shown, then try once more.',
   readAgain: 'Read again',
 };
 

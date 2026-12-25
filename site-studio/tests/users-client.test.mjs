@@ -252,7 +252,7 @@ describe("the detail's wording", () => {
     assert.equal(DETAIL_MESSAGES.lastAdministrator, "This is the only active administrator. Make another person an administrator first.");
     assert.equal(DETAIL_MESSAGES.accessChanged, "Not saved: access changed.");
     assert.equal(DETAIL_MESSAGES.noAnswer, "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.");
-    assert.equal(DETAIL_MESSAGES.readFirst, "Not saved: this person was read again first. Check what is shown, then try once more.");
+    assert.equal(DETAIL_MESSAGES.readFirst, "Not sent: this person was read again first. Check what is shown, then try once more.");
     assert.equal(DETAIL_MESSAGES.readAgain, "Read again");
   });
 

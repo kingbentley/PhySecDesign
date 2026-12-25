@@ -185,6 +185,99 @@ test("My account, name: while the account cannot be read again, the field does n
   await expect(page.getByTestId("account-name"), "the menu's name").toHaveText("Uma Changed");
 });
 
+/** My account with a name saved without its reply, or not saved, and the account read right after it answered by `read`. */
+async function nameNotKnown(page, playwright, testInfo, { label, typed, answer, read }) {
+  const { origin } = server(testInfo);
+  const account = await newAccount(playwright, origin, testInfo, label, "Una Name");
+  await openAs(page, origin, account);
+  const dialog = await openMyAccount(page);
+  const profile = dialog.getByTestId("account-profile");
+  await answerInTurn(page, "/api/v1/account/name", [answer]);
+  await answerInTurn(page, "/api/v1/account/sessions/sign-out-others", [NOT_MADE]);
+  const accountRead = (url) => url.pathname === "/api/v1/account";
+  await profile.getByLabel("Name", { exact: true }).fill(typed);
+  // Another session, so that "Sign out everywhere else" shows: another section's change, whose read is a later one.
+  const other = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try { await signInThroughApi({ request: other }, origin, account); } finally { await other.dispose(); }
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await openMyAccount(page);
+  await page.route(accountRead, read);
+  await profile.getByRole("button", { name: "Save name" }).click();
+  await expect(profile.getByRole("alert")).toHaveText(GENERAL);
+  await expect(profile.getByTestId("account-name-unsaved")).toHaveCount(0);
+  return { dialog, profile, unroute: () => page.unroute(accountRead) };
+}
+
+test("My account, name: not saved, and the read right after it failed; a later read of another section finds that, and the field says that the name is not saved (E01-REQ-08)", async ({ page, playwright }, testInfo) => {
+  const { dialog, profile, unroute } = await nameNotKnown(page, playwright, testInfo, {
+    label: "namelater", typed: "Una Later", answer: NOT_MADE, read: (route) => route.abort("connectionreset"),
+  });
+  await expect(profile.getByRole("button", { name: "Save name" })).not.toHaveAttribute("aria-disabled", "true");
+  await expect(profile.getByTestId("account-name-unsaved")).toHaveCount(0);
+  await unroute();
+  await dialog.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await expect(profile.getByTestId("account-name-unsaved")).toBeVisible();
+  await expect(profile.getByLabel("Name", { exact: true })).toHaveValue("Una Later");
+});
+
+test("My account, name: not saved, and another section's read takes the place of the one right after it, which is still out; the field says that the name is not saved (E01-REQ-08)", async ({ page, playwright }, testInfo) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let reads = 0;
+  const { dialog, profile, unroute } = await nameNotKnown(page, playwright, testInfo, {
+    label: "nameovertaken", typed: "Una Overtaken", answer: NOT_MADE,
+    read: async (route) => {
+      reads += 1;
+      if (reads === 1) await held;
+      await route.continue().catch(() => {});
+    },
+  });
+  await expect.poll(() => reads).toBe(1);
+  await dialog.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await expect(profile.getByTestId("account-name-unsaved")).toBeVisible();
+  expect(reads, "the later read answered, the first still out").toBe(2);
+  release();
+  await expect(profile.getByRole("button", { name: "Save name" })).not.toHaveAttribute("aria-disabled", "true");
+  await expect(profile.getByTestId("account-name-unsaved")).toBeVisible();
+  await unroute();
+});
+
+test("My account, name: typed with a space at its end, saved without its reply and first found by a later read, it is no longer unsaved (E01-REQ-08)", async ({ page, playwright }, testInfo) => {
+  const { dialog, profile, unroute } = await nameNotKnown(page, playwright, testInfo, {
+    label: "namespace", typed: "Una Spaced ", answer: madeButNotKnown(), read: (route) => route.abort("connectionreset"),
+  });
+  await expect(profile.getByRole("button", { name: "Save name" })).not.toHaveAttribute("aria-disabled", "true");
+  await unroute();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await openMyAccount(page);
+  await expect(profile.getByLabel("Name", { exact: true })).toHaveValue("Una Spaced");
+  await expect(profile.getByRole("button", { name: "Discard change" })).toHaveCount(0);
+  await expect(page.getByTestId("account-name"), "the menu's name").toHaveText("Una Spaced");
+});
+
+test("My account, name: a space typed at the end while another section's read is out stays when that read answers", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const account = await newAccount(playwright, origin, testInfo, "spacetyped", "Una Typed");
+  const other = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try { await signInThroughApi({ request: other }, origin, account); } finally { await other.dispose(); }
+  await openAs(page, origin, account);
+  const dialog = await openMyAccount(page);
+  const field = dialog.getByTestId("account-profile").getByLabel("Name", { exact: true });
+  await answerInTurn(page, "/api/v1/account/sessions/sign-out-others", [NOT_MADE]);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname === "/api/v1/account", async (route) => { await held; await route.continue(); });
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account");
+  await dialog.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await expect(dialog.getByTestId("account-sessions-section").getByRole("alert")).toHaveText(GENERAL);
+  await field.press("End");
+  await field.pressSequentially(" ");
+  release();
+  await (await read).finished();
+  await page.waitForTimeout(250); // the account just read is shown
+  await expect(field).toHaveValue("Una Typed ");
+});
+
 test("My account, Sign out everywhere else: not made, the list still shows the other session; made, this session's new cookie is lost with the reply, so the person is asked to sign in, and the list is then the server's (E01-REQ-08, 09)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const account = await newAccount(playwright, origin, testInfo, "signout", "Sol Signout");
@@ -382,6 +475,139 @@ test("Required set-up, made, while the session cannot be read: the dialog says t
   await page.unroute(reads);
   await expectNoneSentByItself(page, sent, 1); // it shows the tab again, which reads the session
   await expect(endedDialog(page).getByText(MAY_BE_ON)).toBeVisible();
+});
+
+/** Signs in on the full sign-in page, with `code` at the second step when one is given. */
+async function signInOnPage(page, who, code = null) {
+  await page.getByLabel("Email").fill(who.email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  if (code === null) return;
+  await page.getByLabel("Code", { exact: true }).fill(code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+}
+
+for (const [when, label] of [["the sign-in page shows", "gone"], ["the next person is signed in", "next"]]) {
+  test(`Required set-up, its reply coming when its person has signed out and ${when}: the next person is told nothing of it (E01-REQ-13)`, async ({ page, playwright }, testInfo) => {
+    const { origin } = server(testInfo);
+    // With two-step verification on, so that nothing the page reads would take a wrong line away.
+    const next = await newAccount(playwright, origin, testInfo, `${label}b`, "Ned Next", { twoStep: true });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await answerInTurn(page, "/api/v1/account/two-step/confirm", [async (route) => { await held; await route.fulfill(NOT_MADE); }]);
+    await toCodeStep(page, playwright, origin, testInfo, `${label}a`, "Ava Gone");
+    // Before the code is sent: the page waits 15 seconds for its reply, and a later code may take 30 to come.
+    const { code } = await nextCode(next.secret, next.step);
+    const confirmed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
+    await setupDialog(page).getByRole("button", { name: "Turn on", exact: true }).click();
+    await setupDialog(page).getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("heading", { name: `Sign in to ${SECOND.installationName}` })).toBeVisible();
+    const states = [];
+    const reply = async () => {
+      page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/account/two-step") states.push(request.method()); });
+      release();
+      await (await confirmed).finished();
+      await page.waitForTimeout(500);
+    };
+    if (label === "gone") {
+      // With no read of the session after it, which would find it signed out and drop the line by itself.
+      const reads = (url) => url.pathname === SESSION_PATH;
+      await page.route(reads, (route) => route.abort("connectionreset"));
+      await reply();
+      await page.unroute(reads);
+    }
+    await signInOnPage(page, next, code);
+    await expect(page.getByTestId("account-name")).toHaveText("Ned Next");
+    if (label === "next") await reply();
+    await page.waitForTimeout(500);
+    await expect(page.getByText(MAY_BE_ON)).toHaveCount(0);
+    expect(states, "the next person's two-step verification is not read for it").toEqual([]);
+  });
+}
+
+/** Signs in an account whose two-step verification was reset and takes the offer to its code step, a code typed. */
+async function toOfferCodeStep(page, playwright, origin, testInfo, label, name) {
+  const account = await newAccount(playwright, origin, testInfo, label, name, { twoStep: true });
+  await asSecond(playwright, origin, ({ post }) => post("/api/v1/accounts/two-step/reset", { userId: account.id }));
+  await page.goto(`${origin}/`);
+  await signInOnPage(page, account);
+  const offer = page.getByTestId("two-step-offer");
+  await offer.getByRole("button", { name: "Set up two-step verification" }).click();
+  await offer.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await offer.getByRole("button", { name: "Continue" }).click();
+  const used = currentCode(await offer.getByTestId("two-step-key").textContent());
+  await offer.getByLabel("Code from the app").fill(used.code);
+  return { account, offer };
+}
+
+test("The offer after a sign-in, required meanwhile and made: the session's new cookie is lost with the reply, and the sign-in asked for says that two-step verification may be on (E01-REQ-08, 13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const sent = await answerInTurn(page, "/api/v1/account/two-step/confirm", [madeButNotKnown()]);
+  const { account, offer } = await toOfferCodeStep(page, playwright, origin, testInfo, "offerowed", "Oda Owed");
+  await asSecond(playwright, origin, async ({ post, entry }) => {
+    const { id, version } = await entry(account.email);
+    await post("/api/v1/accounts/two-step/require", { userId: id, required: true, version });
+  });
+  await offer.getByRole("button", { name: "Turn on", exact: true }).click();
+  await expect(endedDialog(page).getByText(MAY_BE_ON)).toBeVisible();
+  await expect(offer).toHaveCount(0);
+  await expectNoneSentByItself(page, sent, 1);
+});
+
+test("The page's line that codes cannot be shown goes once fresh codes were made in My account (E01-REQ-13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await answerInTurn(page, "/api/v1/account/two-step/confirm", [madeButNotKnown({ cookies: true })]);
+  const account = await toCodeStep(page, playwright, origin, testInfo, "settledcodes", "Cal Codes");
+  await setupDialog(page).getByRole("button", { name: "Turn on", exact: true }).click();
+  await expect(notice(page)).toContainText(MAY_BE_ON);
+  const dialog = await openMyAccount(page);
+  const section = dialog.getByTestId("two-step-section");
+  await section.getByRole("button", { name: "Make fresh recovery codes" }).click();
+  await section.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await section.getByLabel("Code from the app").fill((await nextCode(account.secret, account.step)).code);
+  await section.getByRole("button", { name: "Make fresh codes" }).click();
+  await expect(section.getByTestId("two-step-codes")).toBeVisible();
+  await section.getByRole("button", { name: "I have saved my codes" }).click();
+  await expect(section.getByTestId("two-step-chip")).toHaveAttribute("data-state", "on");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(notice(page)).toHaveCount(0);
+});
+
+for (const how of ["turned off there", "found off there"]) {
+  test(`The page's line that two-step verification may be on goes once it is ${how}, in My account (E01-REQ-13)`, async ({ page, playwright }, testInfo) => {
+    const { origin } = server(testInfo);
+    await answerInTurn(page, "/api/v1/account/two-step/confirm", [madeButNotKnown()]);
+    const { account, offer } = await toOfferCodeStep(page, playwright, origin, testInfo, how === "found off there" ? "foundoff" : "turnedoff", "Otis Off");
+    await offer.getByRole("button", { name: "Turn on", exact: true }).click();
+    await expect(notice(page)).toContainText(MAY_BE_ON);
+    if (how === "found off there") await asSecond(playwright, origin, ({ post }) => post("/api/v1/accounts/two-step/reset", { userId: account.id }));
+    const dialog = await openMyAccount(page);
+    const section = dialog.getByTestId("two-step-section");
+    if (how === "turned off there") {
+      await expect(section.getByTestId("two-step-chip")).toHaveAttribute("data-state", "on");
+      await section.getByRole("button", { name: "Turn off two-step verification" }).click();
+      await section.getByLabel("Password", { exact: true }).fill(PASSWORD);
+      await section.getByRole("button", { name: "Turn off", exact: true }).click();
+    }
+    await expect(section.getByTestId("two-step-chip")).toHaveAttribute("data-state", "off");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(notice(page)).toHaveCount(0);
+  });
+}
+
+test("The invitation page's offer, with no session read by the page since the account was made: a set-up that is answered shows its recovery codes (E01-REQ-13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const { link } = await asSecond(playwright, origin, ({ post }) => post("/api/v1/invitations", { email: emailFor("accepted", testInfo), name: "Ina Accepted", role: "standard", projects: [] }));
+  await page.goto(`${origin}/invite${new URL(link).hash}`);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await page.getByRole("button", { name: "Set up two-step verification" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Code from the app").fill(currentCode(await page.getByTestId("two-step-key").textContent()).code);
+  await page.getByRole("button", { name: "Turn on", exact: true }).click();
+  await expect(page.getByTestId("two-step-codes").getByRole("listitem")).toHaveCount(10);
 });
 
 test("The offer after a sign-in: not made, it stays with the general line; made, it closes and the page says that two-step verification may be on and its codes cannot be shown (E01-REQ-08, 09, 13)", async ({ page, playwright }, testInfo) => {
