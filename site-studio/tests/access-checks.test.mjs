@@ -687,6 +687,9 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["beside a part that is not known, in SQL", "export const f = (sql, table) => sql.exec(`DELETE FROM ${table} WHERE role != 'administrator' AND id = ?`);", ["role test"]],
       ["beside a part that is not known, with the role from a constant", "const TOP = 'administrator';\nexport const f = (sql, table) => sql.exec(`DELETE FROM ${table} WHERE role != '${TOP}'`);", ["role test"]],
       ["beside a part that is not known, in a reply", "export const f = (id) => `{\"error\":\"not_signed_in\",\"id\":${id}}`;", ["gate code"]],
+      ["beside another rule's use in it", "export const f = (s) => `{\"error\":\"not_signed_in\",\"account\":${s.liveSessionAccount(null, 0)}}`;", ["gate code", "live session read"]],
+      ["beside another use of the same rule in it", "export const f = (id) => `{\"error\":\"not_signed_in\",\"next\":${next(\"access_changed\")}}`;", ["gate code", "gate code"]],
+      ["made around another use of the same rule", "const TOP = 'administrator';\nexport const f = (sql, r) => sql.exec(`WHERE role != '${TOP}' AND ${r === TOP}`);", ["role test", "role test"]],
       ["the session read's name", `export const f = (s) => s["liveSession" + "Account"](null, 0);`, ["live session read"]],
     ],
     "a renamed constant": [

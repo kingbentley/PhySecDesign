@@ -300,7 +300,10 @@ function usesIn(source, values) {
   const file = source.fileName.slice(1);
   const lines = source.text.split(/\r?\n/);
   const hits = [];
+  /** The node of each hit, in the same order. */
+  const nodes = [];
   const add = (node, rule) => {
+    nodes.push(node);
     const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
     hits.push({ file, line: line + 1, within: enclosingName(node), rule, text: lines[line].trim() });
   };
@@ -321,7 +324,7 @@ function usesIn(source, values) {
     if (ts.isExpressionWithTypeArguments(node)) return visit(node.expression);
     if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return undefined;
 
-    if (ts.isStringLiteralLike(node)) text(node, [node.text]);
+    if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) text(node, [node.text]);
     else if (ts.isRegularExpressionLiteral(node)) {
       const pattern = values.pattern(node);
       if ((pattern && picksOut(pattern, GATE_CODES)) || CODE_IN_TEXT.test(node.text)) add(node, "gate code");
@@ -356,13 +359,21 @@ function usesIn(source, values) {
     const builds = (ts.isNewExpression(node) || ts.isCallExpression(node)) && node.expression.getText(source) === "RegExp";
     const before = hits.length;
     ts.forEachChild(node, visit);
-    // A joined text counts once: as itself, or as the part that already is a use.
-    if (hits.length > before) return undefined;
+    const whole = hits.length;
     if (joins && !isPartOfJoin(node)) text(node, values.roughly(node));
     if (builds) {
       const pattern = values.pattern(node);
       if (pattern && picksOut(pattern, GATE_CODES)) add(node, "gate code");
       if (pattern && picksOut(pattern, ROLES)) add(node, "role test");
+    }
+    // A joined text counts once for a rule: as itself, or as the part of its text that already is a use. A use
+    // elsewhere inside it, such as in a call in a template's `${…}`, is another one and hides nothing.
+    for (let index = hits.length - 1; index >= whole; index -= 1) {
+      const isCounted = hits.slice(before, whole).some((hit, part) => hit.rule === hits[index].rule && isTextOf(nodes[before + part], node));
+      if (isCounted) {
+        hits.splice(index, 1);
+        nodes.splice(index, 1);
+      }
     }
     return undefined;
   };
@@ -372,6 +383,28 @@ function usesIn(source, values) {
 
 /** Whether a `+` is the inner part of a longer one, which is read whole. */
 const isPartOfJoin = (node) => ts.isBinaryExpression(node.parent) && node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/** Whether `part` is a piece of the text `whole` makes, not something worked out inside it. */
+function isTextOf(part, whole) {
+  // A comparison or a question answers yes or no: it is no piece of a text.
+  if (ts.isBinaryExpression(part) && part.operatorToken.kind !== ts.SyntaxKind.PlusToken) return false;
+  if (ts.isCallExpression(part) && ts.isPropertyAccessExpression(part.expression) && ASKING.has(part.expression.name.text)) return false;
+  for (let node = part; node !== whole; node = node.parent) {
+    const { parent } = node;
+    const passesOn =
+      parent === whole ||
+      ts.isTemplateSpan(parent) ||
+      ts.isTemplateExpression(parent) ||
+      ts.isParenthesizedExpression(parent) ||
+      ts.isAsExpression(parent) ||
+      ts.isArrayLiteralExpression(parent) ||
+      (ts.isPropertyAccessExpression(parent) && ts.isCallExpression(parent.parent) && parent.parent === whole) ||
+      (ts.isConditionalExpression(parent) && parent.condition !== node) ||
+      (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.PlusToken);
+    if (!passesOn) return false;
+  }
+  return true;
+}
 
 /** Every use in `sources` but the files `skipped`, whose constants are still followed. Throws for a file that does not parse. */
 export function accessUses(sources, skipped = []) {
