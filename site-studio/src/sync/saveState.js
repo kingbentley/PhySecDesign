@@ -33,7 +33,7 @@ export function notSaved(...lists) {
   return rows;
 }
 
-/** The reasons to show where the item is edited: the field in use says itself that it is. */
+/** The reasons but for a field in use, which says itself that it is: to show where the item is edited, and to be told. */
 export const standingReasons = (row) => row?.reasons.filter(reason => reason !== REASONS.typing) ?? [];
 
 /** The one status of the project, `{ state, count }`: Unsaved before Saving before Saved, with the number of such items. */

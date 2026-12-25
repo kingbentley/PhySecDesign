@@ -48,11 +48,16 @@
 .save-list-place{color:var(--color-text-muted);font-size:var(--text-xs)}
 .save-reason{color:var(--color-warning-text)}
 .barrier-inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
-/* Where the status has a line of its own, the list is as wide as the header, up to its own width. */
-@media(max-width:1050px){
+/* Where the status has a line of its own, the list begins at the header's edge and is as wide as fits. */
+@media(max-width:900px){
  .shared-project .app-header:has(.project-save-state){position:relative}
  .project-save-state{position:static}
- .save-list{left:8px;right:8px;top:calc(100% + 4px);width:auto;max-width:min(420px,calc(100vw - 16px))}
+ .save-list{left:8px;right:auto;top:calc(100% + 4px);width:min(400px,calc(100vw - 16px))}
+}
+@media(max-width:1050px){
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark){position:relative}
+ .view-only-mark~.project-save-state{position:static}
+ .view-only-mark~.project-save-state .save-list{left:8px;right:auto;top:calc(100% + 4px);width:min(400px,calc(100vw - 16px))}
 }
 @media(max-width:850px){
  .save-status,.save-list-close{min-height:var(--target-field)}

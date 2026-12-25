@@ -1,7 +1,7 @@
 // What the list of the save status shows of each item that is not saved (story 2.2, E01-REQ-21; UX section 5.1, S-01),
 // worked out from the rows of `notSaved` (saveState.js), one for one: a row is never left out, as the header counts it.
 import { ITEM_KINDS, itemOf, itemsIn } from './itemKinds.js';
-import { itemKey } from './saveState.js';
+import { itemKey, standingReasons } from './saveState.js';
 
 /**
  * Each of `rows` as the list shows it, in their order: `{ key, row, kind, name, place, state, typed, reasons }`. `kind` and
@@ -24,8 +24,8 @@ export function listed(rows, project) {
 
 /** What is told of the items `news`, as `listed` has them, that have just become Unsaved, or are so for another reason now. */
 export function newsText(news) {
-  if (news.length === 1) return `${news[0].name}: ${news[0].reasons.join(' ')}`;
-  return [...new Set(news.flatMap(({ reasons }) => reasons))].join(' ');
+  if (news.length === 1) return `${news[0].name}: ${standingReasons(news[0].row).join(' ')}`;
+  return [...new Set(news.flatMap(({ row }) => standingReasons(row)))].join(' ');
 }
 
 /**

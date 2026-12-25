@@ -189,6 +189,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   // All import paths share ownership so a late read cannot replace a newer floor or file.
   const importRequest=useRef({controller:null,reader:null,token:0});
   const mapApi=useRef(null), fileInput=useRef(null), projectInput=useRef(null), toastTimer=useRef(null);
+  // What the message shown says of items that are back on the page, for a message that replaces it at once.
+  const putBackLine=useRef('');
   const currentDevice=selected.kind==='device'?devices.find(d=>d.id===selected.id):null;
   const currentRoute=routeDraft||(selected.kind==='route'?routes.find(r=>r.id===selected.id):null);
   const currentBarrier=barrierDraft||(selected.kind==='barrier'?barriers.find(b=>b.id===selected.id):null);
@@ -236,7 +238,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   const allDevices=project.floors.flatMap(f=>f.devices);
   const allRoutes=project.floors.flatMap(f=>f.routes);
   const counts=Object.fromEntries(Object.keys(TYPE_META).map(t=>[t,devices.filter(d=>d.type===t).length]));
-  const toast=message=>{setNotice(message);setNoticeCount(count=>count+1);clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setNotice(''),4500)};
+  const toast=message=>{setNotice(message);setNoticeCount(count=>count+1);putBackLine.current='';clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>{putBackLine.current='';setNotice('')},4500)};
   const changePlan=(partial,field)=>{if(alignment)return;if(['lat','lng','width','height','rotation','url'].some(key=>key in partial))setAlignmentUndo(null);setPlan(p=>({...p,...partial}),field ? 'plan:' + field : null);setChanged(true)};
   const changeDevice=(id,partial,field)=>{setDevices(ds=>ds.map(d=>d.id===id?{...d,...partial}:d),field ? id + ':' + field : null);setChanged(true)};
   function changeCapacityDevice(floorId, deviceId, partial) {
@@ -295,7 +297,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     onRole:role=>working.current.onRole?.(role),
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
-    onPutBack:items=>{takeSaved(p=>withPutBack(p,items));toast(SHARED_PROJECT_MESSAGES.putBack(items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})));},
+    onPutBack:items=>{
+      takeSaved(p=>withPutBack(p,items));
+      const line=SHARED_PROJECT_MESSAGES.putBack(items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;}));
+      // The page may just have said that it is view-only, or be about to.
+      toast(working.current.mayEdit?line:SHARED_PROJECT_MESSAGES.becameViewOnly+' '+line);
+      putBackLine.current=line;
+    },
   }));
   const [typedValues]=useState(()=>shared?createTypedValues({mayEdit:()=>working.current.mayEdit,onRows:setTypedRows}):null);
   async function saveAdded(added,name,hint){
@@ -712,14 +720,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
   // An item is told of once for each reason it has, with the number that the header shows then; the line goes when either
   // is no longer so.
   useEffect(()=>{
-    const reasons=new Map(queueRows.filter(({state})=>state===UNSAVED).map(row=>[itemKey(row),row.reason]));
-    const more=new Map([...unsavedItems].filter(([key])=>reasons.has(key)&&reasons.get(key)!==toldUnsaved.current.get(key)));
+    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
+    const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
+    const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
     toldUnsaved.current=reasons;
     const {count}=projectState(unsavedItems);
     const text=more.size?saveStateText({state:UNSAVED,count})+'. '+newsText(listed(more,project)):'';
     const stands=news=>news.count===count&&[...news.reasons].every(([key,reason])=>reasons.get(key)===reason);
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
-  },[queueRows,unsavedItems]);
+  },[unsavedItems]);
   // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for
   // one that is deleted its floor alone, and the focus stays on the status.
   const [wentTo,setWentTo]=useState(0);
@@ -749,7 +759,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, saving = null
     setNewSurvey(null);clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');
     setAlignment(null);setAlignmentError('');setAlignmentUndo(null);setPlacementItem(null);
     if(tool!=='ruler')setTool('select');
-    toast(SHARED_PROJECT_MESSAGES.becameViewOnly);
+    toast([SHARED_PROJECT_MESSAGES.becameViewOnly,putBackLine.current].filter(Boolean).join(' '));
     setEditingEnded(count=>count+1);
   },[mayEdit]);
   // The focus, when it was on something that is gone: to the open window, or to the mark that says why.

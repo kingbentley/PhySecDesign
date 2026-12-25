@@ -387,6 +387,10 @@ test("Every control: each one an Editor is shown is in the one list of controls,
   const lookAsEditor = async (where) => { for (const control of await controlsOn(page)) if (!editors.has(control)) editors.set(control, where); };
   await visitAll(page, lookAsEditor);
   await visitEditing(page, lookAsEditor);
+  // The list of what is not saved, which holds each such item as one more button (unsaved-list.spec.mjs).
+  await page.locator(".project-save-state > button").evaluate((element) => element.click());
+  await expect(page.locator(".save-list")).toBeVisible();
+  await lookAsEditor("the save status");
   const withPlace = (seen) => (problem) => `${problem} (${seen.get(problem.replace(/^in .+?: /, ""))})`;
   expect(listProblems([...editors.keys()]).map(withPlace(editors)), "put each of these controls in one of the lists of editing-controls.mjs").toEqual([]);
   expect(unseenEditing([...editors.keys()]), "entries of EDITING that no control of an Editor matches").toEqual([]);

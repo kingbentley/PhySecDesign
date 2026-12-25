@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, heightShown, lines, markOf, open, openedBy, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
-import { clickMap, field, inspector, press, pressIn, pressTool, readAgain } from "./workspace-helpers.mjs";
+import { clickMap, inspector, press, pressIn, pressTool, readAgain } from "./workspace-helpers.mjs";
 
 // The list of what is not saved (story 2.2, story 3): what the header's status opens, the reason of each item, going to one,
 // and what comes back or goes with a deletion that is not made. Against the real built Worker, with real accounts and
@@ -31,8 +31,6 @@ const list = (page) => page.getByRole("region", { name: "Not saved yet" });
 const rows = (page) => list(page).getByRole("listitem");
 const close = (page) => list(page).getByRole("button", { name: "Close the list" });
 const heading = (page) => inspector(page).getByRole("heading", { level: 1 });
-const floorShown = (page) => page.locator(".floor-select[aria-current], .floor-select.is-active, .floor-select[aria-pressed=true]");
-const nameShown = (page) => field(inspector(page), "Wall name");
 const toast = (page) => page.locator(".toast");
 
 /** Opens the list and says what it shows: each row's text, piece by piece. */
@@ -75,6 +73,16 @@ async function withWalls(page, playwright, testInfo, label, names, { clock = fal
   return { ...opened, ids, changes, byName, other };
 }
 const showFloor = (page, name) => press(page.locator(".floor-select", { hasText: name }));
+/** Whether the `n`th line of the map is drawn on the part of it that is shown: one that is far away has no extent. */
+const drawn = (page, n) => lines(page).nth(n).evaluate((line) => { const box = line.getBoundingClientRect(); return box.width > 20 && box.right > 0 && box.left < innerWidth; });
+/** Every line that a screen reader is told from now on. */
+async function toldFromNow(page) {
+  await page.evaluate(() => {
+    window.said = [];
+    new MutationObserver((records) => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.textContent && node.parentElement?.closest("[role=status]")) window.said.push(node.textContent); }).observe(document.body, { childList: true, subtree: true });
+  });
+  return () => page.evaluate(() => window.said);
+}
 /** The next change is held back; answers a function that lets it be answered. */
 async function heldBack(changes, edit) {
   const before = changes.held.length;
@@ -138,7 +146,7 @@ test("The list: a wall being saved, one refused, one half typed and a deletion t
   await expect(heightShown(page)).toHaveValue("4");
   await expect(inspector(page).locator(".save-reason")).toHaveText([LINE.refused]);
   await expect(walls(page)).toHaveText(["North", "South"]);
-  await expect(lines(page).first()).toBeInViewport();
+  await expect.poll(() => drawn(page, 0), "the map has gone to it, far from where the floor opens").toBe(true);
   await expectAccessible(page, ".inspector .save-reason");
 
   // The deletion, on the first: its floor alone, and the focus stays on the status.
@@ -168,12 +176,15 @@ test("Nothing unsaved: the list says so, also while a wall is half drawn; Escape
   await clickMap(page, [0.35, 0.3]);
   await openList(page);
   await expect(list(page).locator("p")).toHaveText(LINE.empty);
-  await page.keyboard.press("Tab");
-  await expect(close(page)).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(list(page)).toHaveCount(0);
-  await expect(statusButton(page)).toBeFocused();
-  await expect(page.locator(".barrier-status")).toHaveText("Draft");
+  // At once, and after a click on its text, which has no control in it.
+  for (const first of [async () => {}, () => list(page).locator("p").click()]) {
+    if (!(await list(page).isVisible())) await openList(page);
+    await first();
+    await page.keyboard.press("Escape");
+    await expect(list(page)).toHaveCount(0);
+    await expect(statusButton(page)).toBeFocused();
+    await expect(page.locator(".barrier-status")).toHaveText("Draft");
+  }
   await expect(status(page)).toHaveText("Saved");
   expect(await sentBy(page, changes)).toBe(0);
 });
@@ -183,15 +194,14 @@ test("The server is updating: Unsaved with that line, the same request again by 
   await chooseWall(page, "North");
   await stopClock(page);
   await openList(page);
-  await page.evaluate(() => {
-    window.said = [];
-    new MutationObserver((records) => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.textContent && node.parentElement?.closest("[role=status]")) window.said.push(node.textContent); }).observe(document.body, { childList: true, subtree: true });
-  });
+  const said = await toldFromNow(page);
   changes.hold = true;
   await setHeight(page, "4");
   await expect.poll(() => changes.held.length).toBe(1);
   for (const [n, wait] of [[0, 2000], [1, 5000]]) {
     await changes.held[n](refusalFor("updating"));
+    // The page has read the answer, and so begun to wait, before its clock goes on.
+    expect(await sentBy(page, changes)).toBe(n + 1);
     await expectList(page, "Unsaved 1", [["North", "Unsaved", "Wall · Building A · Ground floor", LINE.updating]]);
     await page.clock.runFor(wait - 100);
     expect(await sentBy(page, changes), "not before").toBe(n + 1);
@@ -204,7 +214,7 @@ test("The server is updating: Unsaved with that line, the same request again by 
   expect(changes.sent[1]).toEqual(changes.sent[0]);
   expect(changes.sent[2]).toEqual(changes.sent[0]);
   expect(await byName()).toEqual({ North: 4 });
-  expect(await page.evaluate(() => window.said)).toEqual([`Unsaved 1. North: ${LINE.updating}`]);
+  expect(await said()).toEqual([`Unsaved 1. North: ${LINE.updating}`]);
 });
 
 test("Refused: the value stays with its reason, on the wall and in the list, and is not sent again until it is changed; other walls are saved (E01-REQ-26)", async ({ page, playwright }, testInfo) => {
@@ -218,6 +228,7 @@ test("Refused: the value stays with its reason, on the wall and in the list, and
     changes.sent.push(body);
     return route.continue({ postData: JSON.stringify(body) });
   });
+  const said = await toldFromNow(page);
   await setHeight(page, "4");
   await expectState(page, "Unsaved 1", "Unsaved", "North");
   await expect(heightShown(page)).toHaveValue("4");
@@ -227,7 +238,9 @@ test("Refused: the value stays with its reason, on the wall and in the list, and
   await expect(told(page)).toHaveText(`Unsaved 1. North: ${reason}`);
   await chooseWall(page, "South");
   await answered(page, () => setHeight(page, "6"));
+  await expect(rowOf(page, "South")).toHaveText("Saved");
   await expect(status(page)).toHaveText("Unsaved 1");
+  expect(await said(), "told once, though another wall was saved since").toEqual([`Unsaved 1. North: ${reason}`]);
   await chooseWall(page, "North");
   await setHeight(page, "4");
   expect(await sentBy(page, changes)).toBe(2);
@@ -335,6 +348,7 @@ for (const [what, role] of [["made a Viewer", "viewer"], ["removed from the proj
     await expect(walls(page)).toHaveText(["North", "South", "East", "West"]);
     for (const name of ["North", "South", "East", "West"]) await expect(rowOf(page, name)).toHaveText("Unsaved");
     await expect(told(page)).toHaveText(`Unsaved 4. ${LINE.access}`);
+    await expect(toast(page)).toHaveText("You can no longer edit this project. West is back: its deletion is not saved.");
     await expectAccessible(page, ".project-save-state");
     // The value is on the view-only page too.
     await rows(page).nth(1).getByRole("button").click();
@@ -347,39 +361,91 @@ for (const [what, role] of [["made a Viewer", "viewer"], ["removed from the proj
   });
 }
 
+test("A row is chosen while a height is typed: the press opens it, though the rows above it change and move as the field is left, or its own row goes", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "on a phone the properties lie under the list");
+  const { changes } = await withWalls(page, playwright, testInfo, "presses", [{ name: "North" }, { name: "South" }]);
+  for (const name of ["North", "South"]) {
+    await chooseWall(page, name);
+    const refuse = await heldBack(changes, () => setHeight(page, "4"));
+    await refuse(refusalFor("invalid_input", { field: "changes.0.values.height" }));
+    await expect(rowOf(page, name)).toHaveText("Unsaved");
+  }
+  await openList(page);
+  await chooseWall(page, "North");
+  await heightShown(page).fill("5");
+  await expect(rows(page).first()).toContainText(LINE.typing);
+  const box = await rows(page).nth(1).boundingBox();
+  await answered(page, () => page.mouse.click(box.x + box.width / 2, box.y + box.height - 6, { delay: 100 }));
+  await expect(heading(page)).toHaveText("South");
+  await expect(list(page)).toHaveCount(0);
+  await chooseWall(page, "North");
+  await openList(page);
+  await heightShown(page).fill("");
+  await rows(page).filter({ hasText: "North" }).getByRole("button").click({ delay: 100 });
+  await expect(list(page)).toHaveCount(0);
+  await expect(heading(page)).toBeFocused();
+  await expect(heightShown(page)).toHaveValue("5");
+  await expect(status(page)).toHaveText("Unsaved 1");
+});
+
+test("The role goes while a height alone is half typed: that is told too, once", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "typedalone", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  // It is a floor's new name that is refused, which has its own form and line: no wall has an edit but the typed one.
+  await showBuildings(page);
+  await pressIn(buildings(page), "Manage");
+  await pressIn(buildings(page), "Rename floor Level 2");
+  const refuse = await heldBack(changes, async () => { await buildings(page).getByLabel("Floor name").fill("Level 3"); await buildings(page).getByLabel("Floor name").press("Enter"); });
+  // A phone shows one of the two panels at a time.
+  if (!(await heightShown(page).isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
+  await heightShown(page).fill("0");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(told(page)).toHaveText("");
+  await refuse(refusalFor("access_changed"));
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  await openList(page);
+  await expect(rows(page)).toContainText(["Height above floor: “0”"]);
+  await expect(told(page)).toHaveText(`Unsaved 1. North: ${LINE.access}`);
+});
+
 test("Focus: the list comes after the status in the Tab order; when the row with the focus goes, the next one has it, then the one before, then the status (E01-REQ-21)", async ({ page, playwright }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "a keyboard's Tab");
-  const { changes } = await withWalls(page, playwright, testInfo, "focus", [{ name: "North" }, { name: "South" }, { name: "East" }]);
+  const { changes } = await withWalls(page, playwright, testInfo, "focus", [{ name: "North" }, { name: "South" }, { name: "East" }, { name: "West" }, { name: "Mid" }]);
   changes.hold = true;
-  for (const name of ["North", "South", "East"]) { await chooseWall(page, name); await setHeight(page, "4"); }
+  for (const name of ["North", "South", "East", "West", "Mid"]) { await chooseWall(page, name); await setHeight(page, "4"); }
   await expect.poll(() => changes.held.length).toBe(1);
   await statusButton(page).focus();
   await page.keyboard.press("Enter");
-  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page)).toHaveCount(5);
   await expect(statusButton(page)).toBeFocused();
   const row = (name) => rows(page).getByRole("button", { name });
-  const stops = [close(page), row("North"), row("South"), row("East"), page.getByRole("button", { name: "Export", exact: true })];
+  const stops = [close(page), row("North"), row("South"), row("East"), row("West"), row("Mid"), page.getByRole("button", { name: "Export", exact: true })];
   for (const stop of stops) { await page.keyboard.press("Tab"); await expect(stop).toBeFocused(); }
   for (const stop of stops.slice(0, -1).reverse()) { await page.keyboard.press("Shift+Tab"); await expect(stop).toBeFocused(); }
-  await row("North").focus();
-  await changes.held[0]();
-  await expect(rows(page)).toHaveCount(2);
-  await expect(row("South")).toBeFocused();
+  /** The `n`th change is saved, and its row goes. */
+  const saved = async (n) => {
+    await expect.poll(() => changes.held.length).toBe(n + 1);
+    await changes.held[n]();
+    await expect(rows(page)).toHaveCount(4 - n);
+  };
   await row("East").focus();
-  await expect.poll(() => changes.held.length).toBe(2);
-  await changes.held[1]();
-  await expect(rows(page)).toHaveCount(1);
+  await saved(0);
+  await saved(1);
   await expect(row("East"), "a row that stays keeps the focus").toBeFocused();
-  await expect.poll(() => changes.held.length).toBe(3);
-  await changes.held[2]();
+  await saved(2);
+  await expect(row("West"), "the one after it, though rows before it had gone").toBeFocused();
+  await row("Mid").focus();
+  await saved(3);
+  await expect(row("Mid")).toBeFocused();
+  await saved(4);
   await expectList(page, "Saved", []);
   await expect(statusButton(page)).toBeFocused();
   // With the focus elsewhere, a row that goes takes none.
   await chooseWall(page, "North");
   await setHeight(page, "5");
-  await expect.poll(() => changes.held.length).toBe(4);
+  await expect.poll(() => changes.held.length).toBe(6);
   await heightShown(page).focus();
-  await changes.held[3]();
+  await changes.held[5]();
   await expect(rows(page)).toHaveCount(0);
   await expect(heightShown(page)).toBeFocused();
   // Closing from inside gives the focus back to the status.
@@ -419,10 +485,17 @@ test("At each width, with a name of 100 letters without a space: the list is who
   changes.hold = true;
   for (const { name } of names) { await chooseWall(page, name); await setHeight(page, "4"); }
   await expect.poll(() => changes.held.length).toBe(1);
+  // An Editor's header first: where the status is in its one line, the list hangs under it.
+  await openList(page);
+  for (const width of [320, 900, 901, 1050, 1051, 1280]) {
+    await page.setViewportSize({ width, height: 700 });
+    const [button, panel] = [await statusButton(page).boundingBox(), await list(page).boundingBox()];
+    expect([panel.x >= 0, panel.x + panel.width <= width, panel.y >= button.y + button.height, button.x < panel.x + panel.width], `${width}, an Editor: ${JSON.stringify(panel)}`).toEqual([true, true, true, true]);
+    if (width > 900) expect(Math.abs(panel.x + panel.width - button.x - button.width), `${width}: under the status`).toBeLessThan(2);
+  }
   changes.hold = false;
   await changes.held[0](refusalFor("access_changed"));
   await expect(status(page)).toHaveText("Unsaved 12");
-  await openList(page);
   for (const width of [320, 375, 620, 850, 900, 901, 1050, 1051, 1280, 1500]) {
     await page.setViewportSize({ width, height: 700 });
     const seen = await list(page).evaluate((panel) => {

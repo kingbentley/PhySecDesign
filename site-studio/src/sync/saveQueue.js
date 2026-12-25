@@ -56,7 +56,7 @@ function changeOf({ item, id, floorId, wanted, held }) {
 }
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, place: 0, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, kept: null, comingBack: false });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, kept: null, comingBack: false });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -67,14 +67,15 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, place: 0
  * edited first coming first, with `reason`, a line of unsavedReasons.js, when it is Unsaved, and `deleted`, its kind and
  * name, when the page has deleted it. An item that is not in the list is as the store holds it.
  *
- * `onPutBack(items)` hears of the items whose deletion is taken back, as `itemsIn` has them: the page shows them again.
+ * `onPutBack(items)` hears of the items whose deletion is taken back, as `itemsIn` has them, each with `after`, the
+ * identifiers of those that come after it on its floor: the page shows them again.
  * `later(run, ms)` is the clock.
  */
 export function createSaveQueue({ items, requestFor, send, mayEdit = () => true, onStopped, onStates, onPutBack, later = (run, ms) => setTimeout(run, ms) }) {
   /**
    * Each item by its key:
-   * - `object` as the page last had it (null once it is gone, undefined before it was seen), with `place` in its floor's
-   *   list, and `last`, the one before it was gone;
+   * - `object` as the page last had it (null once it is gone, undefined before it was seen), and `last`, the one before it
+   *   was gone;
    * - `wanted`, its values there (null for a deletion), and `held`, what the store holds as this page knows it (null for
    *   nothing);
    * - `refused`, `{ values, reason }` the store refused;
@@ -82,6 +83,8 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
    *   'unanswered', 'updating' or 'data'. `asked` is then the sending that is open: `{ request, change, sent, tries,
    *   mayBeMade }`, `tries` being how often it was to be sent again, and `mayBeMade` whether one sending got no answer;
    * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again.
+   *
+   * They stay in the order of their floors' lists, to which the page adds at the end.
    */
   const entries = new Map(items.map(saved => [itemKey(saved), newEntry(saved, heldOf(saved))]));
   /** The keys of the items edited since they were last sent, the first edited first. */
@@ -127,15 +130,17 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     // Nothing is sent again now. What may have been made is not said to be refused.
     if (asked && (asked.mayBeMade || entry === onItsWay)) return REASONS.unanswered;
     if (stuck && !asked) return REASONS[stuck];
-    if (entry.kept) return entry.kept;
+    // Before the deletion's: this is what the person has to correct.
     if (!asked && isRefused(entry)) return entry.refused.reason;
-    return REASONS[stopped !== 'notSent' && !mayEdit() ? 'access' : stopped ?? 'unanswered'];
+    if (entry.kept) return entry.kept;
+    return REASONS[!mayEdit() ? 'access' : stopped ?? 'unanswered'];
   }
 
   /**
    * Settles the deletions that will not be made, and answers the items to be shown again. One of an item that is not in
-   * the store needs none; one that was refused, or that the person may no longer make, is taken back. While it may have
-   * been made it stays as it is.
+   * the store needs none; one that was refused, or that the person may no longer make, is taken back. One that may have
+   * been made stays as it is. One that waits behind an edit without an answer was never sent: it waits on, and is taken
+   * back when the person may no longer edit; that edit then keeps its line.
    */
   function takeBackDeletions() {
     const back = [];
@@ -144,17 +149,21 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
       const { stuck, asked, refused, last } = entry;
       if (entry.object !== null || entry === onItsWay) continue;
       if (stuck === 'deleted') Object.assign(entry, { held: null, stuck: null });
-      if (stuck === 'unanswered' || asked?.mayBeMade) continue;
-      if (entry.held === null) {
+      const isOpenEdit = Boolean(asked?.mayBeMade) && asked.change.action !== 'delete';
+      if (asked?.mayBeMade && !(isOpenEdit && isBarred())) continue;
+      if (entry.held === null && !isOpenEdit) {
         // Its addition was answered that it was not made, and can no longer be.
         if (asked && isBarred()) Object.assign(entry, { stuck: null, asked: null });
         continue;
       }
       const reason = stuck === 'changed' ? REASONS.changed : refused?.values === null ? refused.reason : isBarred() ? REASONS.access : null;
       if (reason === null) continue;
-      if (asked) Object.assign(entry, { stuck: null, asked: null });
-      Object.assign(entry, { object: last, wanted: ITEM_KINDS[entry.item].values(last), refused: undefined, kept: reason, comingBack: true });
-      back.push({ item: entry.item, id: entry.id, floorId: entry.floorId, place: entry.place, object: last });
+      if (asked && !isOpenEdit) Object.assign(entry, { stuck: null, asked: null });
+      // What the store refused of its values stays refused.
+      Object.assign(entry, { object: last, wanted: ITEM_KINDS[entry.item].values(last), refused: refused?.values === null ? undefined : refused, kept: reason, comingBack: true });
+      const all = [...entries.values()];
+      const after = all.slice(all.indexOf(entry) + 1).filter(({ item, floorId }) => item === entry.item && floorId === entry.floorId).map(({ id }) => id);
+      back.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object: last, after });
     }
     return back;
   }
@@ -238,6 +247,8 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     }
     const held = saved && change.action !== 'delete' ? heldOf(saved) : null;
     Object.assign(entry, { stuck: null, asked: null });
+    // The store's answer to an edit of an item whose deletion was taken back is what counts from then on.
+    if (saved || outcome.settled) entry.kept = null;
     if (saved) {
       Object.assign(entry, { held, refused: undefined });
     } else if (outcome.code === 'item_changed') {
@@ -321,12 +332,12 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
         unsettled.add(itemKey(entry));
         goOn();
       };
-      for (const { item, id, floorId, place, object } of itemsIn(project)) {
+      for (const { item, id, floorId, object } of itemsIn(project)) {
         const key = itemKey({ item, id });
         here.add(key);
         if (!entries.has(key)) entries.set(key, newEntry({ item, id, floorId }, null));
         const entry = entries.get(key);
-        Object.assign(entry, { place, comingBack: false });
+        entry.comingBack = false;
         if (entry.object !== object) want(entry, object, ITEM_KINDS[item].values(object));
       }
       // Only what the page has shown can have been deleted on it, and not what it has yet to show again.

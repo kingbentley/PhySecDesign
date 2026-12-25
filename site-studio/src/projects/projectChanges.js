@@ -71,12 +71,15 @@ export const SHARED_NAME_RULES = {
 };
 
 /**
- * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', code, reason }`, with `signedOut: true` for a
- * session that ended, `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an earlier sending of the same request
- * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one, and `field`
- * when the server named one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
- * a 5xx, or a reply that is not the declared one. Its `again` is there when this sending was not saved and the same request may
- * be sent again: 'updating' while the server updates, 'data' while it cannot open the project's data (standing rule 11).
+ * What a change's reply means:
+ * - `{ kind: 'saved', items }`.
+ * - `{ kind: 'refused', code, reason }`, with `field` when the server named one, `signedOut: true` for a session that ended,
+ *   `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an
+ *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
+ *   which says nothing of an earlier one.
+ * - `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer, a 5xx, or a reply that is
+ *   not the declared one. It has `again` when this sending was not saved and the same request may be sent again: 'updating'
+ *   while the server updates, 'data' while it cannot open the project's data (standing rule 11).
  */
 export function changeOutcome(reply, item) {
   const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
@@ -88,7 +91,8 @@ export function changeOutcome(reply, item) {
   const code = reply.body?.error?.code;
   const known = typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code].message : null;
   if (known === null || code === 'internal_error') return unanswered;
-  // The server tries an update's refusal again itself, so an earlier try of its own may have been saved.
+  // The form counts an update's refusal as no answer. The server says it only when it made nothing (server/objects/call.ts),
+  // so the same request may go again.
   if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);

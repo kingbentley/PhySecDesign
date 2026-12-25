@@ -33,7 +33,10 @@ export function createTypedValues({ mayEdit, onRows }) {
     drop(field) {
       if (fields.delete(field)) tell();
     },
-    /** `field` went away because the person may no longer edit: its item stays unsaved with what was `typed`, `{ field, text }`, and `commit` waits for them. */
+    /**
+     * `field` went away because the person may no longer edit: its item stays unsaved with what was `typed`,
+     * `{ field, text }`, and `commit` waits until they may.
+     */
     keep(field, of, typed, commit) {
       fields.set(field, { of, typed, commit });
       tell();

@@ -386,6 +386,7 @@ describe("when something fails that should not", () => {
     return {
       queue,
       states: () => rows.map(({ id, state }) => [id, state]),
+      reasons: () => rows.map(({ reason }) => reason),
       edit(id: string, part: Partial<Barrier>): Promise<void> {
         project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: floor.barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier)) })) };
         return queue.take(project);
@@ -462,12 +463,16 @@ describe("when something fails that should not", () => {
   });
 
   it("the queue itself fails: nothing more goes by itself, and the wall is Unsaved, not Saving for ever", async () => {
-    let broken = false;
-    const page = queueWith({ mayEdit: () => { if (broken) throw new Error("test"); return true; }, send: async (_request, change) => savedAs(change) });
+    let [broken, may] = [false, true];
+    const page = queueWith({ mayEdit: () => { if (broken) { broken = false; throw new Error("test"); } return may; }, send: async (_request, change) => savedAs(change) });
     broken = true;
     await expect(page.edit(WALL, { height: 4 })).resolves.toBeUndefined();
-    expect(page.states()).toEqual([[WALL, UNSAVED]]);
-    broken = false;
+    expect([page.states(), page.reasons()]).toEqual([[[WALL, UNSAVED]], [REASONS.notSent]]);
+    // A Viewer has no next edit to send it with.
+    may = false;
+    page.queue.tell();
+    expect(page.reasons()).toEqual([REASONS.access]);
+    may = true;
     await page.queue.resume();
     expect(page.states()).toEqual([]);
   });
@@ -922,6 +927,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
       expect([page.sent.length, page.states()], how).toEqual([1, [[WALL, UNSAVED], [OTHER, UNSAVED]]]);
       // The person decides anew: an edit is saved, a deletion made.
       await page.edit(WALL, { height: 4 });
+      expect(page.states(), how).toEqual([[WALL, SAVING], [OTHER, UNSAVED]]);
       await page.save(1);
       await page.remove(OTHER);
       await page.save(2);
@@ -936,6 +942,62 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     page.editing.may = false;
     page.queue.tell();
     expect([page.reasons(), page.restored]).toEqual([[[WALL, REASONS.unanswered, "Wall 1"]], []]);
+  });
+
+  it("taken back with an edit of its own still to save: once the role is back that edit goes, and the line goes with its answer; a value the store refused is not sent again and keeps its own line", async () => {
+    const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(OTHER, { height: 6 });
+    await page.edit(WALL, { height: 4 });
+    await page.remove(WALL);
+    page.editing.may = false;
+    page.queue.tell();
+    expect(page.reasons()).toEqual([[OTHER, undefined], [WALL, REASONS.access]]);
+    page.editing.may = true;
+    void page.queue.resume();
+    await page.save(0);
+    await page.save(1);
+    expect([page.held.get(WALL)!.values.height, page.barrier(WALL)!.height, page.states()]).toEqual([4, 4, []]);
+
+    const line = "not saved: use 100 characters or fewer.";
+    const other = pageWith(wallOf(WALL, 1));
+    await other.edit(WALL, { name: "x".repeat(101) });
+    await other.refuse(0, "invalid_input", { field: "changes.0.values.name" });
+    await other.remove(WALL);
+    await other.refuse(1, "access_changed");
+    other.editing.may = false;
+    other.queue.tell();
+    expect([other.restored, other.reasons()]).toEqual([[WALL], [[WALL, line]]]);
+    other.editing.may = true;
+    void other.queue.resume();
+    await settled();
+    expect([other.sent.length, other.reasons()]).toEqual([2, [[WALL, line]]]);
+  });
+
+  it("a deletion that waits behind an earlier edit without an answer was never sent: back when the role is lost, and the line is that of the edit, also for a wall whose addition got none", async () => {
+    for (const isNew of [false, true]) {
+      const page = isNew ? pageWith() : pageWith(wallOf(WALL, 1));
+      await (isNew ? page.draw(WALL) : page.edit(WALL, { height: 4 }));
+      await page.sent[0]!.answer(NO_ANSWER);
+      await page.remove(WALL);
+      expect([page.sent.length, page.restored], `new: ${isNew}, an Editor`).toEqual([1, []]);
+      page.editing.may = false;
+      page.queue.tell();
+      expect([page.restored, page.reasons(), Boolean(page.barrier(WALL))], `new: ${isNew}`).toEqual([[WALL], [[WALL, REASONS.unanswered]], true]);
+    }
+  });
+
+  it("several taken back are in their places again, in whatever order they were deleted", async () => {
+    const ids = [uuid(), uuid(), uuid(), uuid()];
+    for (const order of [[0, 1], [1, 0], [2, 0, 1], [3, 2, 1, 0]]) {
+      const page = pageWith(...ids.map((id) => wallOf(id, 1)));
+      // Edited first, so that the queue holds them in another order than they are deleted in.
+      for (const n of order.toReversed()) await page.edit(ids[n]!, { height: 4 });
+      for (const n of order) await page.remove(ids[n]!);
+      page.editing.may = false;
+      page.queue.tell();
+      await page.refuse(0, "access_changed");
+      expect(page.project().floors[0]!.barriers.map(({ id }) => id), order.join()).toEqual(ids);
+    }
   });
 
   it("one that waits for a new sign-in stays, says so with its name, and is made then", async () => {
@@ -1100,7 +1162,9 @@ describe("whatever happens (INV-2 to 4, the extra check of story 3)", () => {
           const how = random();
           if (how < 0.15) await page.refuse(n, (["updating", "data_newer_than_build"] as const)[Math.floor(random() * 2)]!);
           else if (how < 0.25) await page.refuse(n, "invalid_input", { field: "changes.0.values.height" });
-          else if (how < 0.32) { await page.refuse(n, "not_signed_in"); check(`${step}: signed out`); void page.queue.resume(); await settled(); }
+          else if (how < 0.28) { const { action, id: lostOne, version } = page.change(n); touched.add(lostOne); if (random() < 0.5 && (action === "add" || page.held.get(lostOne)?.version === version)) page.make(n); await page.sent[n]!.answer(NO_ANSWER); }
+          else if (how < 0.3) { page.editing.may = false; await page.refuse(n, "access_changed"); check(`${step}: a Viewer`); for (const [, reason] of page.reasons()) expect(reason, `seed ${seed}, ${step}: nothing goes by itself now`).not.toContain("again by itself"); expect(page.list().filter(({ row, reasons }) => row.deleted && !reasons[0]?.includes("may have")), `seed ${seed}, ${step}`).toEqual([]); page.editing.may = true; void page.queue.resume(); await settled(); }
+          else if (how < 0.35) { await page.refuse(n, "not_signed_in"); check(`${step}: signed out`); void page.queue.resume(); await settled(); }
           else await answer(n);
         } else if (what < 0.5) await page.pass();
         else if (what < 0.54) {
@@ -1163,6 +1227,6 @@ describe("an edit by the page's rules (editedBarrier)", () => {
   });
 
   it("every item on a floor is found, and a floor without any is no problem", () => {
-    expect(itemsIn({ floors: [{ id: FLOOR, barriers: [theirs] }, { id: uuid() }] })).toEqual([{ item: "obstruction", id: WALL, floorId: FLOOR, place: 0, object: theirs }]);
+    expect(itemsIn({ floors: [{ id: FLOOR, barriers: [theirs] }, { id: uuid() }] })).toEqual([{ item: "obstruction", id: WALL, floorId: FLOOR, object: theirs }]);
   });
 });

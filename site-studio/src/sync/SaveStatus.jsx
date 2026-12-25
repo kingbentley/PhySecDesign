@@ -31,7 +31,12 @@ export default function SaveStatus({ status, list, shown, onGo, onGone }) {
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
   // A row that goes away or moves takes the focus with it: it goes to that row, or the one now in its place, or the status.
   useLayoutEffect(() => {
-    if (!inside.current || document.activeElement !== document.body) return;
+    if (!inside.current) return;
+    if (document.activeElement !== document.body) {
+      // Rows above it may have gone.
+      if (onRow.current) onRow.current.place = rows.findIndex(({ key }) => key === onRow.current.key);
+      return;
+    }
     if (!shown) { inside.current = false; onGone?.(); return; }
     const { key, place } = onRow.current ?? {};
     const buttons = [...root.current.querySelectorAll('[data-row]')];
@@ -58,11 +63,16 @@ export default function SaveStatus({ status, list, shown, onGo, onGone }) {
     }}
     // The window losing the focus is not the row losing it.
     onBlur={event => { if (document.hasFocus() && !root.current?.contains(event.relatedTarget)) { inside.current = false; onRow.current = null; } }}>
-    <button ref={button} type="button" className="ui-button save-status" title={TEXT.open} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}><SaveMark {...status}/></button>
-    {open && <section id={id} className="ui-panel ui-panel-raised save-list" aria-labelledby={id + '-title'}>
+    <button ref={button} type="button" className="ui-button save-status" title={TEXT.open} aria-expanded={open} aria-controls={open ? id : undefined}
+      // Safari gives a button that is clicked no focus, and Escape is heard only from in here.
+      onClick={event => { event.currentTarget.focus(); setOpen(!open); }}><SaveMark {...status}/></button>
+    {/* Its text takes the focus of a click, for Escape too. */}
+    {open && <section id={id} tabIndex={-1} className="ui-panel ui-panel-raised ui-focus-target save-list" aria-labelledby={id + '-title'}>
       <div className="save-list-heading"><h2 id={id + '-title'}>{TEXT.title}</h2><button type="button" className="ui-button ui-button-quiet save-list-close" aria-label={TEXT.close} title={TEXT.close} onClick={close}><X size={16} aria-hidden="true"/></button></div>
       {rows.length === 0 ? <p className="save-list-empty">{TEXT.empty}</p> : <ul>{rows.map(({ key, row, kind, name, place, state, typed, reasons }) => <li key={key}>
-        <button type="button" className="ui-button ui-button-quiet save-list-item" data-row={key} onClick={() => go(row)}>
+        <button type="button" className="ui-button ui-button-quiet save-list-item" data-row={key}
+          // Not until the click: a field that is left as the button goes down is saved or dropped, and the rows move under it.
+          onMouseDown={event => event.preventDefault()} onClick={() => go(row)}>
           <span className="save-list-name"><strong>{name}</strong>{' '}<SaveMark state={state}/></span>{' '}
           <span className="save-list-place">{[kind, place].filter(Boolean).join(' · ')}</span>{' '}
           {typed.map(({ field, text }) => <span key={field}>{field}: {text.trim() === '' ? 'left empty' : `“${text}”`}{' '}</span>)}

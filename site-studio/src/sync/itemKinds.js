@@ -4,7 +4,7 @@
 //
 // - `list` is where a floor keeps them, `shown` makes the page's object of what the server answers, and `values` reads
 //   the values to save back from it.
-// - What the list of unsaved items (UnsavedList.jsx) shows and does: `about` answers the object's kind and name, `select`
+// - What the list of unsaved items (SaveStatus.jsx, unsavedList.js) shows and does: `about` answers the object's kind and name, `select`
 //   what the workspace selects to show where it is edited, and `at` its place on the map.
 // - Why the store refused a value (unsavedReasons.js): `fields` has each value's name and, in `wrong(value, values)`, the
 //   rule it breaks, or undefined when that cannot be told; `perFloor` how many a floor holds and what they are called.
@@ -56,21 +56,26 @@ export function withItems(project, items) {
   };
 }
 
-/** Every item of a saved kind in `project`, as `{ item, id, floorId, place, object }`: its place in its floor's list, and the page's own object. */
+/** Every item of a saved kind in `project`, as `{ item, id, floorId, object }`, `object` being the page's own. */
 export function itemsIn(project) {
   return project.floors.flatMap(floor => Object.entries(ITEM_KINDS).flatMap(([item, { list }]) =>
-    (floor[list] ?? []).map((object, place) => ({ item, id: object.id, floorId: floor.id, place, object }))));
+    (floor[list] ?? []).map(object => ({ item, id: object.id, floorId: floor.id, object }))));
 }
 
-/** `project` with `items`, as `itemsIn` answers them, back where they were. One that is there already stays as it is. */
+/**
+ * `project` with `items`, as `itemsIn` answers them, back where they were: each before the first that is in its `after`, the
+ * identifiers of those that come after it. One that is there already stays as it is.
+ */
 export function withPutBack(project, items) {
-  return items.reduce((before, { item, id, floorId, place, object }) => {
+  return items.reduce((before, { item, id, floorId, after, object }) => {
     const { list } = ITEM_KINDS[item];
     return {
       ...before,
       floors: before.floors.map(floor => {
         const now = floor[list] ?? [];
-        return floor.id !== floorId || now.some(other => other.id === id) ? floor : { ...floor, [list]: now.toSpliced(place, 0, object) };
+        if (floor.id !== floorId || now.some(other => other.id === id)) return floor;
+        const next = now.findIndex(other => after.includes(other.id));
+        return { ...floor, [list]: now.toSpliced(next < 0 ? now.length : next, 0, object) };
       }),
     };
   }, project);
