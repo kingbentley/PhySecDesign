@@ -1,4 +1,5 @@
-import { deviceLabel } from './deviceLabel.js';
+import { bareLabel, unfinishedNumber } from './deviceLabel.js';
+import { CAMERA_LIMITS, DEVICE_LIMITS, DEVICE_TEXT_MAX } from '../shared/deviceRules.ts';
 import { imageWidth } from './dori.js';
 import { ZONE_DORI_LEVELS, ZONE_TYPES } from './securityZones.js';
 import { MEASUREMENT_UNITS, SURVEY_LIMITS, SURVEY_PHOTO_LIMIT_MESSAGE, surveyPhotoSize } from './survey.js';
@@ -20,6 +21,10 @@ const object = (value, label) => {
 };
 const text = (value, fallback = '', max = 240) => typeof value === 'string'
   ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, max)
+  : fallback;
+/** The same of a text of several lines, whose line breaks and tabs stay (story 2.2, E01-REQ-35). */
+const lines = (value, fallback, max) => typeof value === 'string'
+  ? value.replace(/\r\n?/g, '\n').replace(/(?![\n\t])[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, max)
   : fallback;
 const number = (value, label, min, max, fallback) => {
   if (value === undefined && fallback !== undefined) return fallback;
@@ -111,49 +116,51 @@ function normalizePlan(raw, allowLocalAssets) {
   };
 }
 function normalizeCamera(d) {
-  const height = number(d.height, 'Camera mounting height', 0.5, 30, 3.2);
-  const sensorWidth = number(d.sensorWidth, 'Camera sensor width', 1, 36, 6.4);
-  const fov = number(d.fov, 'Camera field of view', 1, 160, 72);
+  const height = number(d.height, 'Camera mounting height', ...CAMERA_LIMITS.height, 3.2);
+  const sensorWidth = number(d.sensorWidth, 'Camera sensor width', ...CAMERA_LIMITS.sensorWidth, 6.4);
+  const fov = number(d.fov, 'Camera field of view', ...CAMERA_LIMITS.fov, 72);
   // The former lens field did not drive coverage. Preserve existing FOV when
   // upgrading older v1/v2 cameras and derive a matching focal length instead.
   const legacy = d.sensorWidth === undefined;
   const lens = legacy ? sensorWidth / (2 * Math.tan(fov * Math.PI / 360))
-    : number(d.lens, 'Camera lens', 0.5, 100);
-  number(lens, 'Camera lens required by the field of view', 0.5, 100);
+    : number(d.lens, 'Camera lens', ...CAMERA_LIMITS.lens);
+  number(lens, 'Camera lens required by the field of view', ...CAMERA_LIMITS.lens);
   const derivedFov = 2 * Math.atan(sensorWidth / (2 * lens)) * 180 / Math.PI;
   if (!legacy && Math.abs(derivedFov - fov) > 0.1) {
     throw new Error('Camera field of view does not match its lens and sensor width.');
   }
-  const targetHeight = number(d.targetHeight, 'Camera target height', 0, 10, 0);
+  const targetHeight = number(d.targetHeight, 'Camera target height', ...CAMERA_LIMITS.targetHeight, 0);
   if (targetHeight >= height) throw new Error('Camera target height must be below its mounting height.');
   return {
     height, fov, lens, sensorWidth,
     imageWidth: imageWidth(d),
-    range: number(d.range, 'Camera range', 1, 150, 28),
-    aspectRatio: number(d.aspectRatio, 'Camera aspect ratio', 0.5, 4, 16 / 9),
-    tilt: number(d.tilt, 'Camera downward tilt', 0, 90, 25),
+    range: number(d.range, 'Camera range', ...CAMERA_LIMITS.range, 28),
+    aspectRatio: number(d.aspectRatio, 'Camera aspect ratio', ...CAMERA_LIMITS.aspectRatio, 16 / 9),
+    tilt: number(d.tilt, 'Camera downward tilt', ...CAMERA_LIMITS.tilt, 25),
     targetHeight,
   };
 }
 
-function normalizeDevice(raw, seen, labels) {
+function normalizeDevice(raw, seen, labels, keepsBreaks) {
   const d = object(raw, 'Device');
+  // A saved value of a shared project is not changed (E01-REQ-35); a project with no server keeps the prototype's rule.
+  const severalLines = keepsBreaks || (labels && d.label !== undefined) ? lines : text;
   if (!DEVICE_TYPES.includes(d.type)) throw new Error('A device has an unsupported type.');
   if (d.status !== undefined && !['proposed', 'existing'].includes(d.status)) throw new Error('A device has an unsupported status.');
   return {
     id: uniqueId(d.id, 'Device', seen), type: d.type, name: text(d.name, 'New ' + d.type),
     ...(labels && d.label !== undefined ? { label: text(d.label, '', 96) } : {}),
     ...coordinate(d, 'Device'),
-    bearing: number(d.bearing, 'Device bearing', 0, 360, 0),
-    height: number(d.height, 'Device mounting height', 0, 1000, 3.2),
-    fov: number(d.fov, 'Camera field of view', 1, 180, 72),
-    range: number(d.range, 'Camera range', 0.1, 10000, 28),
-    lens: number(d.lens, 'Camera lens', 0.1, 1000, 4),
+    bearing: number(d.bearing, 'Device bearing', ...DEVICE_LIMITS.bearing, 0),
+    height: number(d.height, 'Device mounting height', ...DEVICE_LIMITS.height, 3.2),
+    fov: number(d.fov, 'Camera field of view', ...DEVICE_LIMITS.fov, 72),
+    range: number(d.range, 'Camera range', ...DEVICE_LIMITS.range, 28),
+    lens: number(d.lens, 'Camera lens', ...DEVICE_LIMITS.lens, 4),
     ...(d.type === 'camera' ? normalizeCamera(d) : {}),
     capacity: normalizeDeviceCapacity(d),
-    catalogId: text(d.catalogId, DEFAULT_CATALOG[d.type], 96),
-    model: text(d.model, '', 160), mounting: text(d.mounting, '', 160),
-    requirement: text(d.requirement, '', 2000), notes: text(d.notes, '', 4000),
+    catalogId: text(d.catalogId, DEFAULT_CATALOG[d.type], DEVICE_TEXT_MAX.catalogId),
+    model: text(d.model, '', DEVICE_TEXT_MAX.model), mounting: text(d.mounting, '', DEVICE_TEXT_MAX.mounting),
+    requirement: severalLines(d.requirement, '', DEVICE_TEXT_MAX.requirement), notes: severalLines(d.notes, '', DEVICE_TEXT_MAX.notes),
     status: d.status || 'proposed',
   };
 }
@@ -319,7 +326,7 @@ function migrateV1(data) {
     costs: {},
   };
 }
-function normalizeDesign(data, allowLocalAssets, labels = true) {
+function normalizeDesign(data, allowLocalAssets, labels = true, keepsBreaks = false) {
   object(data, 'Project');
   if (data.format !== 'physec-studio' || ![1, 2].includes(data.version)) throw new Error('This is not a supported PhySec project file.');
   const p = data.version === 1 ? migrateV1(data) : data;
@@ -334,7 +341,7 @@ function normalizeDesign(data, allowLocalAssets, labels = true) {
     const f = object(raw, 'Floor');
     const floorId = uniqueId(f.id, 'Floor', floorIds);
     if (!buildingIds.has(f.buildingId)) throw new Error('A floor refers to a missing building.');
-    const devices = list(f.devices ?? [], 'Devices', 5000).map(d => normalizeDevice(d, deviceIds, labels));
+    const devices = list(f.devices ?? [], 'Devices', 5000).map(d => normalizeDevice(d, deviceIds, labels, keepsBreaks));
     const floorDevices = new Set(devices.map(d => d.id));
     const barrierIds = new Set();
     const zoneIds = new Set();
@@ -374,14 +381,14 @@ function normalizeDesign(data, allowLocalAssets, labels = true) {
  * Rebuild known fields only. Revision designs cannot contain their own revision histories. `labels` false is for a
  * project file that is opened: a prototype file names a device by its identifier, so a label written into one is dropped.
  */
-export function normalizeProject(data, { allowLocalAssets = false, labels = true } = {}) {
-  const design = normalizeDesign(data, allowLocalAssets, labels);
+export function normalizeProject(data, { allowLocalAssets = false, labels = true, keepsBreaks = false } = {}) {
+  const design = normalizeDesign(data, allowLocalAssets, labels, keepsBreaks);
   const ids = new Set();
   const revisions = list(data.revisions ?? [], 'Revisions', MAX_PROJECT_REVISIONS).map(raw => {
     const revision = object(raw, 'Revision');
     const name = text(revision.name, '', MAX_REVISION_NAME);
     if (!name) throw new Error('Enter a name for the revision.');
-    const snapshot = normalizeDesign(revision.design, allowLocalAssets, labels);
+    const snapshot = normalizeDesign(revision.design, allowLocalAssets, labels, keepsBreaks);
     if (snapshot.id !== design.id) throw new Error('A revision belongs to a different project.');
     return {
       id: uniqueId(revision.id, 'Revision', ids), name,
@@ -429,7 +436,7 @@ function blobDataUrl(blob) {
 // that name them, take the labels as identifiers. Devices without a label are left as they are.
 function namedByLabels(design) {
   return { ...design, floors: design.floors.map(floor => {
-    const labels = new Map(floor.devices.map(device => [device.id, deviceLabel(device)]));
+    const labels = new Map(floor.devices.map(device => [device.id, bareLabel(device)]));
     return {
       ...floor,
       devices: floor.devices.map(({ label, ...device }) => ({ ...device, id: label ?? device.id })),
@@ -441,6 +448,9 @@ function namedByLabels(design) {
 }
 /** Portable object suitable for JSON.stringify; local demo assets are embedded once. */
 export async function exportPortableProject(project) {
+  // Said before two devices of one label would be, and before the rebuilding drops the mark.
+  const unfinished = unfinishedNumber(project);
+  if (unfinished) throw new Error(unfinished);
   const clean = normalizeProject(project, { allowLocalAssets: true });
   const assets = new Map();
   const floors = [...clean.floors, ...clean.revisions.flatMap(revision => revision.design.floors)];
@@ -454,6 +464,8 @@ export async function exportPortableProject(project) {
     }
     floor.plan.url = assets.get(assetUrl);
   }
-  // Checked once more under the labels: two devices with one label make no file.
-  return normalizeProject({ ...namedByLabels(clean), revisions: clean.revisions.map(revision => ({ ...revision, design: namedByLabels(revision.design) })) });
+  // Checked once more under the labels: two devices with one label make no file. The labels are identifiers by now, so
+  // whether the line breaks of a shared project's texts stay is said here.
+  const keepsBreaks = clean.floors.some(floor => floor.devices.some(device => device.label !== undefined));
+  return normalizeProject({ ...namedByLabels(clean), revisions: clean.revisions.map(revision => ({ ...revision, design: namedByLabels(revision.design) })) }, { keepsBreaks });
 }

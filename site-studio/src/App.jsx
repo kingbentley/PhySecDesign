@@ -9,12 +9,13 @@ import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
 import { createBlankPlan, makeId, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
+import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
-import { ITEM_KINDS, withPutBack, withTakenIn } from './sync/itemKinds.js';
+import { ITEM_KINDS, withNumbers, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
@@ -60,6 +61,8 @@ const EDITING_WINDOWS=['import','pdf','open-file'];
 const EMPTY_BARRIERS=[];
 const EMPTY_ZONES=[];
 const EMPTY_SURVEY_NOTES=[];
+/** A floor without its devices' labels, which the store gives as answers come in: no edit of the person's. */
+const unnumbered=floor=>({...floor,devices:floor.devices.map(({label,provisional,...device})=>device)});
 const TYPE_ICONS={camera:VideoCamera,reader:CreditCard,light:Lightbulb,door:Door,sensor:BellRinging,intercom:Phone,switch:Network,cabinet:HardDrives};
 const TYPE_META=Object.fromEntries(Object.entries(DEVICE_TYPES).map(([type,meta])=>[type,{...meta,Icon:TYPE_ICONS[type]||Cube}]));
 function IconButton({label,children,...props}) {return <button className="icon-button" title={label} aria-label={label} {...props}>{children}</button>}
@@ -146,6 +149,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const formReason=id=>formRows.find(row=>row.id===id)?.reason??lookedFor.get(id);
   const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
   const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
+  const deviceItem=id=>({item:'device',id,floorId:floor.id});
+  // Every label the store has named to this page, of devices it does not show too: no guess takes one of their numbers.
+  const takenLabels=useRef([]);
+  // The device that a pointer holds on the map, to move or to aim it, and nothing on the page says so yet.
+  const draggedDevice=useRef(null);
   // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
   const saveStateOf=item=>shared?unsavedItems.get(itemKey(item))?.state??(mayEdit?SAVED:null):null;
   const saveStatusShown=Boolean(shared)&&(mayEdit||unsavedItems.size>0);
@@ -214,7 +222,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const surveying = tool === 'survey' || Boolean(currentSurvey);
   const zonePoints = activeZone?.points;
   const hasZoneTarget = Boolean(activeZone?.targetLevel);
-  const analysisCamera=devices.find(d=>d.type==='camera'&&d.id===analysisCameraId)||devices.find(d=>d.type==='camera');
+  // Where a saved camera's bearing slider is, while it is not yet passed on: shown, and saved once it is let go.
+  const [aiming,setAiming]=useState(null);
+  const shownDevices=useMemo(()=>aiming?devices.map(d=>d.id===aiming.id?{...d,bearing:aiming.bearing}:d):devices,[devices,aiming]);
+  const analysisCamera=shownDevices.find(d=>d.type==='camera'&&d.id===analysisCameraId)||shownDevices.find(d=>d.type==='camera');
   const effectiveBarriers=useMemo(()=>{
     if(!barrierDraft||barrierDraft.points.length<(barrierDraft.kind==='wall'?2:3))return barriers;
     return [...barriers.filter(b=>b.id!==barrierDraft.id),barrierDraft];
@@ -224,7 +235,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     try{return computeCameraCoverage(analysisCamera,effectiveBarriers,{cellSize:0.75,maxCells:6000,dori,contours:coverageMode==='single'&&showCoverage})}
     catch(error){return {nominalPolygons:[],visiblePolygons:[],blockedPolygons:[],nearBlindPolygons:[],stats:null,warnings:[error?.message||'Coverage could not be calculated. Check the camera settings and barrier outline.']}}
   },[analysisCamera,effectiveBarriers,alignment,dori,coverageMode,showCoverage]);
-  const floorCameras=useMemo(()=>devices.filter(d=>d.type==='camera'),[devices]);
+  const floorCameras=useMemo(()=>shownDevices.filter(d=>d.type==='camera'),[shownDevices]);
   const defaultArea=useMemo(()=>defaultCoverageArea(plan,floorCameras),[plan,floorCameras]);
   const analysisArea=floor.coverageArea||defaultArea;
   const areaSource=floor.coverageArea?'Custom area':defaultArea.source;
@@ -269,11 +280,26 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     setCompactPanel('inspector');setSelected(selection);setTool('select');setInspectorTab('Alignment');
   };
   function resetEditing(){setNewSurvey(null);clearZoneDraft();setActiveZoneId(null);setCoverageAreaDraft(null);setCoverageAreaError('');setBarrierDraft(null);setBarrierError('');setAnalysisCameraId(null);setAlignment(null);setAlignmentError('');setAlignmentUndo(null);setRouteDraft(null);setSelected({kind:'plan'});setTool('select');setMeasurement(null);setPlacementItem(null);}
-  function selectFloor(id){
+  /** With `placed`, the caller takes the map to a place on the floor itself: a fit of its items would come after that. */
+  function selectFloor(id,{placed=false}={}){
     if(id===floor.id)return;
     cancelImport();setModal(null);resetEditing();setCompactPanel(null);
     setActiveFloor(id);
-    const next=project.floors.find(f=>f.id===id);if(next)mapApi.current?.goTo(next.plan.lat,next.plan.lng,19);
+    const next=project.floors.find(f=>f.id===id);if(next&&!placed)openAt(next);
+  }
+  // Where a floor is opened (E01-REQ-41): at its drawing, and in a shared project with none at the items on it. Only when
+  // a floor is shown, never as an answer comes in.
+  function openAt(next){
+    const points=shared&&!next.plan.url?[...next.devices,...(next.barriers??[]).flatMap(barrier=>barrier.points)]:[];
+    if(points.length)mapApi.current?.fitArea(points.map(({lat,lng})=>({lat,lng})),19);
+    else mapApi.current?.goTo(next.plan.lat,next.plan.lng,19);
+  }
+  const hasOpened=useRef(false);
+  function mapReady(api){
+    mapApi.current=api;
+    if(hasOpened.current)return;
+    hasOpened.current=true;
+    if(shared)openAt(floor);
   }
   // A shared project's buildings and floors are saved on the server (story 2.1). What it holds after each save goes
   // into the page at once, outside undo and redo; a save that is refused throws, and the form shows why. The floor
@@ -309,7 +335,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
     onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
-    isInUse:item=>typedValues.holds(item)||working.current.reshapedId===item.id,
+    onNumbered:devices=>{takenLabels.current.push(...devices);const taken=takenLabels.current;takeSaved(p=>withNumbers(p,devices,taken));},
+    isInUse:item=>typedValues.holds(item)||working.current.reshapedId===item.id||draggedDevice.current===item.id,
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
       const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
@@ -326,7 +353,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const now=working.current;
     // A field with the focus may hold a value not taken in yet; the form of the floor itself is not one.
     const typing=document.activeElement?.matches('input, textarea, select')&&!document.activeElement.closest('.floor-manager');
-    if(!now.mayEdit||now.busy||pointerHeld.current||typing||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key])){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));return;}
+    if(!now.mayEdit||now.busy||pointerHeld.current||typing||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key]&&!(key==='floor'&&sameDesignValue(unnumbered(now.work[key]),unnumbered(begun.work[key]))))){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));return;}
     cancelImport();setActiveFloor(id);resetEditing();toast(name+' added. '+hint);
   }
   function addBuilding(name){
@@ -354,16 +381,26 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const place=(type,pos)=>{
     const meta=TYPE_META[type];if(!meta)return;
     const item=placementItem?.type===type?placementItem:EQUIPMENT_CATALOG.find(i=>i.type===type);
-    const label=nextDeviceLabel(allDevices,type,meta.prefix);
-    // In a shared project two people may give one label, so the identity is random and the label a value (story 2.2).
-    const identity=shared?{id:randomUuid(),label}:{id:label},id=identity.id;
+    const label=nextDeviceLabel([...allDevices,...takenLabels.current],type,meta.prefix);
+    // In a shared project two people may give one label, so the identity is random and the label the store's to give
+    // (story 2.2): until it has, the one shown is a guess, marked as provisional.
+    const identity=shared?{id:randomUuid(),label,provisional:true}:{id:label},id=identity.id;
     const defaults={bearing:180,fov:72,range:28,height:3.2,lens:4,mounting:'',...item?.defaults};
     setDevices(ds=>[...ds,{...defaults,...identity,type,name:item?.name||'New '+meta.singular.toLowerCase(),catalogId:item?.id||'',model:item?.model||'Generic',lat:pos.lat,lng:pos.lng,notes:'',requirement:'',status:'proposed'}]);
     if(type==='camera')setAnalysisCameraId(id);
-    setSelected({kind:'device',id});setCompactPanel('inspector');setTool('select');setChanged(true);setVisibleTypes(v=>({...v,[type]:true}));toast(label+' placed on '+floor.name+'.');
+    setSelected({kind:'device',id});setCompactPanel('inspector');setTool('select');setChanged(true);setVisibleTypes(v=>({...v,[type]:true}));toast((shared?meta.singular:label)+' placed on '+floor.name+'.');
   };
+  /** A text field of the chosen device. In a shared project what is typed is held until it is committed (sync/). */
+  function deviceText(key,name,attributes,multiline=false){
+    const {id}=currentDevice,value=currentDevice[key]||'';
+    if(shared)return <SavedText key={id+':'+key} of={deviceItem(id)} name={name} value={value} multiline={multiline} onCommit={next=>changeDevice(id,{[key]:next},key)} {...attributes}/>;
+    const Tag=multiline?'textarea':'input';
+    return <Tag {...attributes} value={value} onChange={event=>changeDevice(id,{[key]:event.target.value},key)}/>;
+  }
   function chooseCatalog(item){clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setBarrierDraft(null);setBarrierError('');setPlacementItem(item);setTool(item.type);setRouteDraft(null);setModal(null);setActiveTab('Design');setCompactPanel(null);toast('Click the map to place '+item.name+'.')}
+  // In a shared project only a device that the store has nothing of may be removed (E01-REQ-36).
   function removeDevice(id){
+    if(shared&&!queue.isUnsent(deviceItem(id)))return;
     const hasSurvey = surveyNotes.some(note => note.anchor.kind === 'device' && note.anchor.deviceId === id);
     updateFloor(floor.id, f => ({
       ...f,
@@ -603,7 +640,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     toast('Survey note removed.');
   }
   function locateDevice(floorId,id){
-    if(floorId!==floor.id)selectFloor(floorId);
+    if(floorId!==floor.id)selectFloor(floorId,{placed:true});
     const d=project.floors.find(f=>f.id===floorId)?.devices.find(d=>d.id===id);
     closeModal();choose({kind:'device',id});if(d?.type==='camera')setAnalysisCameraId(id);if(d)mapApi.current?.goTo(d.lat,d.lng,19);
   }
@@ -754,8 +791,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
     const {floorId,select,at,inList}=placeOf(row,project);
-    if(floorId)selectFloor(floorId);
+    if(floorId)selectFloor(floorId,{placed:Boolean(select)});
     choose(select??{kind:'plan'});
+    // Of another floor, `choose` does not know yet that it is a camera.
+    if(select?.kind==='device')setAnalysisCameraId(select.id);
     if(!select)setCompactPanel(inList?'project':null);
     else mapApi.current?.goTo(at.lat,at.lng,19);
     if(select)setWentTo({});
@@ -957,7 +996,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         <div className="sidebar-bottom">{mayEdit&&<button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button>}<div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{project.floors.length} floors · {allDevices.length} devices</small></div>{mayEdit&&<IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton>}</div></div>
       </aside>
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mayEdit)importImage(e.dataTransfer.files[0])}}>
-        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={devices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={point=>setRouteDraft(d=>d?{...d,via:[...d.via,point]}:d)} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={api=>mapApi.current=api} onError={message=>setMapError(message)}/>
+        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={point=>setRouteDraft(d=>d?{...d,via:[...d.via,point]}:d)} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{draggedDevice.current=id}} onError={message=>setMapError(message)}/>
         {saveStatus==='error'&&<div className="autosave-warning" role="alert">Local save failed. Export your project to keep a copy. {saveError}</div>}<div className="map-topbar">
           <AddressSearch onLocation={locateProperty} onPlacePlan={bringPlanTo} onImportPlan={()=>setModal('import')} planLocked={plan.locked||Boolean(alignment)} disablePlanActions={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="source-wrap"><button className={'map-source '+(sourceMenu?'open':'')} onClick={()=>setSourceMenu(s=>!s)} aria-expanded={sourceMenu} aria-label="Choose map provider"><Stack size={19}/><span>{basemapLabel}</span><CaretDown size={14}/></button>{sourceMenu&&<div className="source-menu"><span className="eyebrow">BASEMAP</span><button onClick={()=>selectProvider('osm')}><MapTrifold size={21}/><span><strong>OpenStreetMap</strong><small>Street map · no key needed</small></span>{provider==='osm'&&mapStyle==='street'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('usgs')}><Buildings size={21}/><span><strong>USGS Imagery</strong><small>Satellite / aerial · U.S. coverage</small></span>{provider==='osm'&&mapStyle==='satellite'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('google')}><MapPin size={21}/><span><strong>Google Maps</strong><small>{googleKey?'Satellite & street':'Connect your Maps API key'}</small></span>{provider==='google'&&<Check size={18}/>}</button></div>}
@@ -1034,7 +1073,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
           onSave={saveZone} onCancel={() => choose(activeZone ? {kind:'zone', id:activeZone.id} : {kind:'plan'})}
           onFit={() => mapApi.current?.fitArea?.(currentZone.points)} onRedraw={() => startZone(currentZone)}
           onRemove={() => removeZone(currentZone)} onClose={closeZoneReview}
-        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} reasons={standingReasons(unsavedItems.get(itemKey(barrierItem(currentBarrier.id))))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1>{deviceLabel(currentDevice)}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span></div><p>{currentDevice.name}</p></div><div className="inspector-body">
+        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} reasons={standingReasons(unsavedItems.get(itemKey(barrierItem(currentBarrier.id))))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header device-inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{deviceLabel(currentDevice)}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span>{saveStateOf(deviceItem(currentDevice.id))&&<SaveMark state={saveStateOf(deviceItem(currentDevice.id))}/>}</div><p>{currentDevice.name}</p>{standingReasons(unsavedItems.get(itemKey(deviceItem(currentDevice.id)))).map(reason=><p key={reason} className="save-reason">{reason}</p>)}</div><div className="inspector-body">
           <div className="device-heading" style={{color:TYPE_META[currentDevice.type].color}}>{React.createElement(TYPE_META[currentDevice.type].Icon,{size:36,weight:'duotone'})}<div><strong>{catalogItem(currentDevice.catalogId)?.name||TYPE_META[currentDevice.type].singular}</strong><small>{currentDevice.model||'Generic design object'}</small></div></div>
           {(mayEdit||deviceNotes.length>0)&&<div className="survey-device-section">
             <SurveyNoteList notes={deviceNotes}
@@ -1045,19 +1084,19 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
           </div>}
           {currentDevice.type==='camera'&&activeZone&&<ZoneCameraSummary mayEdit={mayEdit} zone={activeZone} result={zoneResult} onOpen={() => choose({kind:'zone', id:activeZone.id})}/>}
           {currentDevice.type==='camera'&&!activeZone&&coverageMode==='combined'&&<div className="combined-camera-note">Map: all cameras at {combinedTargetHeight} m target height.<button className="text-button" onClick={openCombinedCoverage}>View combined summary<ArrowRight size={13}/></button></div>}
-          {currentDevice.type==='camera'&&<CameraControls mayEdit={mayEdit} key={'camera:' + currentDevice.id} camera={currentDevice} dori={dori} reviewingZone={Boolean(activeZone)} onOverlayChange={changeCoverageOverlay} analysis={analysisCamera?.id===currentDevice.id?coverageResult:null} onChange={partial=>changeDevice(currentDevice.id,partial,'bearing' in partial ? 'bearing' : null)}/>}
-          <CapacityDeviceSettings mayEdit={mayEdit} key={'capacity:' + currentDevice.id} device={currentDevice} onChange={partial=>changeCapacityDevice(floor.id,currentDevice.id,partial)}/>
-          {mayEdit?<><label className="text-field"><span>Device name</span><input value={currentDevice.name} onChange={e=>changeDevice(currentDevice.id,{name:e.target.value},'name')}/></label>
-          <label className="text-field"><span>Model / specification</span><input value={currentDevice.model||''} onChange={e=>changeDevice(currentDevice.id,{model:e.target.value},'model')}/></label>
+          {currentDevice.type==='camera'&&<CameraControls mayEdit={mayEdit} item={shared?deviceItem(currentDevice.id):undefined} key={'camera:' + currentDevice.id} camera={currentDevice} aimed={aiming?.id===currentDevice.id?aiming.bearing:undefined} onAim={bearing=>setAiming(bearing===null?null:{id:currentDevice.id,bearing})} dori={dori} reviewingZone={Boolean(activeZone)} onOverlayChange={changeCoverageOverlay} analysis={analysisCamera?.id===currentDevice.id?coverageResult:null} onChange={partial=>changeDevice(currentDevice.id,partial,'bearing' in partial ? 'bearing' : null)}/>}
+          <CapacityDeviceSettings mayEdit={mayEdit} item={shared?deviceItem(currentDevice.id):undefined} key={'capacity:' + currentDevice.id} device={currentDevice} onChange={partial=>changeCapacityDevice(floor.id,currentDevice.id,partial)}/>
+          {mayEdit?<><label className="text-field"><span>Device name</span>{deviceText('name','Device name')}</label>
+          <label className="text-field"><span>Model / specification</span>{deviceText('model','Model / specification')}</label>
           <label className="text-field"><span>Installation status</span><select value={currentDevice.status||'proposed'} onChange={e=>changeDevice(currentDevice.id,{status:e.target.value})}><option value="proposed">Proposed · include in materials</option><option value="existing">Existing · retain on plan</option></select></label>
-          <label className="text-field"><span>Mounting / installation</span><input value={currentDevice.mounting||''} placeholder="Wall, ceiling, pole…" onChange={e=>changeDevice(currentDevice.id,{mounting:e.target.value},'mounting')}/></label>
-          <div className="side-divider"/><h3>Design intent</h3><label className="text-field"><span className="sr-only">Design intent</span><textarea rows="3" placeholder="What should this device protect?" value={currentDevice.requirement} onChange={e=>changeDevice(currentDevice.id,{requirement:e.target.value},'requirement')}/></label>
-          <label className="text-field"><span>Installation notes</span><textarea rows="2" value={currentDevice.notes||''} onChange={e=>changeDevice(currentDevice.id,{notes:e.target.value},'notes')}/></label></>:<ItemValues items={[
+          <label className="text-field"><span>Mounting / installation</span>{deviceText('mounting','Mounting / installation',{placeholder:'Wall, ceiling, pole…'})}</label>
+          <div className="side-divider"/><h3>Design intent</h3><label className="text-field"><span className="sr-only">Design intent</span>{deviceText('requirement','Design intent',{rows:'3',placeholder:'What should this device protect?'},true)}</label>
+          <label className="text-field"><span>Installation notes</span>{deviceText('notes','Installation notes',{rows:'2'},true)}</label></>:<ItemValues items={[
             ['Device name',currentDevice.name],['Model / specification',currentDevice.model],
             ['Installation status',currentDevice.status==='existing'?'Existing · retain on plan':'Proposed · include in materials'],
             ['Mounting / installation',currentDevice.mounting],['Design intent',currentDevice.requirement],['Installation notes',currentDevice.notes],
           ]}/>}<div className="note amber"><WarningCircle size={19}/><span>Coverage models geometry and opaque barriers. Verify dimensions, lighting and image detail on site.</span></div>
-          {mayEdit&&<button className="button danger" onClick={()=>removeDevice(currentDevice.id)}><Trash size={17}/>Remove device{routes.some(r=>r.fromDeviceId===currentDevice.id||r.toDeviceId===currentDevice.id)?' & connected routes':''}</button>}
+          {mayEdit&&(!shared||unsavedItems.get(itemKey(deviceItem(currentDevice.id)))?.unsent)&&<button className="button danger" onClick={()=>removeDevice(currentDevice.id)}><Trash size={17}/>Remove device{routes.some(r=>r.fromDeviceId===currentDevice.id||r.toDeviceId===currentDevice.id)?' & connected routes':''}</button>}
         </div></>:!mayEdit?<><div className="inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1>{plan.name}</h1></div><p>{plan.filename}</p></div>
           <div className="inspector-body ui-focus-ring" {...READING_BODY}>{!hasPlan?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3></div>:<ItemValues items={[
             ...(plan.sourcePdf?[['Source PDF',plan.sourcePdf.filename],['Selected page',plan.sourcePdf.pageNumber+' of '+plan.sourcePdf.pageCount]]:[]),
@@ -1105,7 +1144,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     </Modal>}
     {modal==='materials'&&<Modal wide className="workflow-modal" title="Bill of materials" description="Review equipment, routed cable, accessories, and optional installation labor." onClose={closeModal}><MaterialsPanel mayEdit={mayEdit} project={project} onCostsChange={costs=>setProject(p=>({...p,costs}))} onEstimateChange={estimate=>setProject(p=>({...p,estimate}))} onExportCsv={exportMaterials} onClose={closeModal}/></Modal>}
     {modal==='capacity'&&<Modal wide className="workflow-modal" title="Capacity planning" description="Estimate recording storage, camera bandwidth, switch ports and PoE across the property." onClose={closeModal}>
-      <CapacityPanel mayEdit={mayEdit} project={project}
+      <CapacityPanel mayEdit={mayEdit} saved={Boolean(shared)} project={project}
         onRetentionChange={retentionDays=>setProject(current=>({...current,capacity:{retentionDays}}))}
         onChangeDevice={changeCapacityDevice} onLocate={locateDevice}/>
     </Modal>}

@@ -183,6 +183,22 @@ Make a new one for each change, and send the same one again when no answer came.
 - A floor holds at most 100 of them. The identifier of a deleted one is never used again.
 - The project's `items` hold them, and so do the reply's; the reply's `deleted` names what was deleted.
 
+**Devices.** The same request adds and changes them. A device cannot be deleted yet.
+
+    { "action": "add", "item": "device", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "type": "camera", "name": "North door", "lat": 41.8898, "lng": -87.6366, "bearing": 180, "height": 3.2, "fov": 77.31961650818019, "range": 28, "lens": 4,
+                  "catalogId": "camera-dome-4mp", "model": "Generic 4 MP dome", "mounting": "Ceiling", "requirement": "", "notes": "", "status": "proposed",
+                  "sensorWidth": 6.4, "aspectRatio": 1.7777777777777777, "tilt": 25, "targetHeight": 0, "imageWidth": 2688, "poeWatts": 15.4, "bitrateMbps": 4, "recordingPercent": 100 } }
+    { "action": "change", "item": "device", "id": "<a device>", "version": 1, "values": { "bearing": 90 } }
+
+- `type` is `camera`, `reader`, `light`, `door`, `sensor`, `intercom`, `switch` or `cabinet`. It cannot be changed.
+- The server gives each device its label, such as `C-04`: one number above the highest of its type in the project. The reply holds it in `values.label`. A request that sends `label` is refused with that field named.
+- Every device has `name`, `lat`, `lng`, `bearing` (0 to 360), `height`, `fov`, `range`, `lens`, `catalogId`, `model`, `mounting`, `requirement`, `notes` and `status` (`proposed` or `existing`). `height` is 0 to 1000 metres, `fov` 1 to 180, `range` 0.1 to 10000, `lens` 0.1 to 1000.
+- A camera also has `sensorWidth` (1 to 36), `aspectRatio` (0.5 to 4), `tilt` (0 to 90), `targetHeight` (0 to 10, below `height`), `imageWidth` (a whole number from 160 to 16384), `poeWatts` (0 to 100), `bitrateMbps` (0 to 200) and `recordingPercent` (0 to 100). Its `height` is 0.5 to 30, `fov` 1 to 160 and within 0.1 of what its lens and sensor width give, `range` 1 to 150 and `lens` 0.5 to 100.
+- A switch also has `copperPorts` and `poePorts` (whole numbers from 0 to 128, `poePorts` no more than `copperPorts`), `poeBudgetWatts` (0 to 5000) and `poePerPortWatts` (0 to 100). Every other type has `networked` (true or false) and `poeWatts`.
+- `name` has at most 240 characters, `catalogId` 96, `model` and `mounting` 160, `requirement` 2000 and `notes` 4000. `requirement` and `notes` keep their line breaks and tabs; no other text has a control character.
+- A floor holds at most 5,000 devices.
+
 An agent's request does not name an account; a page's names the account it shows, in `accountId`.
 
 **Limits.**
@@ -217,7 +233,7 @@ A minute is always the last 60 seconds. A request over one of the limits by the 
 | `item_name_taken` | 409 | Another building of the project, or another floor of the building, already uses this name. |
 | `item_not_found` | 404 | The project has no such item. |
 | `item_exists` | 409 | The project already uses the identifier given to a new item, or a deleted item had it. |
-| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors, or a floor more than 100 walls and obstructions. `error.message` names the limit. |
+| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors, or a floor more than 100 walls and obstructions or 5,000 devices. `error.message` names the limit. |
 | `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
 
 ## The deployment key on Cloudflare
@@ -262,7 +278,7 @@ Self-hosted installations get their own form of this command in story 2.23; unti
 
 ## Try the workflow
 
-These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project. A wall or solid obstruction is saved for everyone in the same way when it is drawn, changed or deleted. A name or a height that is typed is saved when the field is left, on Enter, or after two seconds without typing. The header, the wall's row and its properties say **Saving**, **Unsaved** or **Saved**, with a count in the header; **Saved** means that the server has the edit. Undo and redo are not available there yet.
+These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project. A wall or solid obstruction is saved for everyone in the same way when it is drawn, changed or deleted, and so is a device when it is placed or changed. A name, a number or a text that is typed is saved when the field is left, on Enter (but in a text of several lines), or after two seconds without typing. The server gives each device its number, so two people can place cameras at once; until it has, the page shows its own guess, such as "C-02 · provisional", and makes no project file and no report. A device can be removed only while the server has refused it or has not been sent it. A floor with no drawing opens at the items on it. The header, the wall's row and the properties of a wall or a device say **Saving**, **Unsaved** or **Saved**, with a count in the header; **Saved** means that the server has the edit. Undo and redo are not available there yet.
 
 Choose the status in the header to list what is not saved, each item with its building and floor and the reason. Choose an item to go to it. A value that the server refuses stays on the page, marked "not saved:", and is sent again once you change it; one refused because the floor is full also goes by itself once you have deleted something of its kind there. While the server is updating, or when it does not answer, the edit is sent again by itself after 2, 5 and 15 seconds and then every 30, and is never saved twice; until it is known, the list says that it may have been saved. One that cannot be sent again, as it is over a day old, is looked for in the project instead. When your session ends, or you have to set up two-step verification first, your edits stay on the page and are sent once you have done so. A building or a floor without an answer is in the list too: save again in its form, or close the form and the page looks for it. When someone else changed the item first, your value stays on your page, theirs on the server, and nothing more of that item is sent until you reload the page. A deletion that is refused brings the item back.
 

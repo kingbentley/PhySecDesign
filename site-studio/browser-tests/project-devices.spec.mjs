@@ -1,0 +1,459 @@
+import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
+import { refusalBody, REFUSALS } from "../shared/refusal.ts";
+import { signInServers } from "./playwright.config.mjs";
+import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
+import {
+  answered, changesOf, expectAccessible, heading, heldRepeats, holdTimers, markOf, open, openList, openedBy, rows,
+  sentBy, setRole, status, stopClock, store,
+} from "./wall-helpers.mjs";
+import { centreOf, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+
+// The devices of a shared project (story 2.2; E01-REQ-32, 33, 35, 36, 41, 59 and 60): every value is saved by itself, the
+// store gives each its label, and until it has, the label on the page is a guess that says so.
+
+test.describe.configure({ mode: "serial", timeout: 180_000 });
+test.use({ actionTimeout: 20_000 });
+
+const SPEC = "projectdevices";
+const markers = (page) => page.locator(".physec-device-marker");
+const openWindow = (page) => page.locator("dialog.modal[open]");
+const nav = (page, name) => page.getByRole("navigation", { name: "Project workflow", includeHidden: true }).getByRole("button", { name, exact: true, includeHidden: true });
+const removeButton = (page) => inspector(page).getByRole("button", { name: /^Remove device/, includeHidden: true });
+const devicesIn = async (playwright, origin, project) => (await store(playwright, origin, project)).filter((item) => item.item === "device");
+
+test.beforeEach(async ({ request, context }, testInfo) => {
+  await stayLocal(context);
+  const [first, second] = signInServers(testInfo.project.name);
+  await completeSetupThroughApi(request, first);
+  await setUpSecondServer(request, second);
+});
+
+/** On a phone the properties lie behind a button. */
+async function openProperties(page) {
+  const panel = page.getByRole("button", { name: "Properties", exact: true });
+  if ((await panel.isVisible()) && (await panel.getAttribute("aria-pressed")) !== "true") await panel.click();
+}
+async function place(page, at) {
+  await pressTool(page, "Camera");
+  await clickMap(page, at);
+}
+async function placeSwitch(page, at) {
+  await press(nav(page, "Equipment"));
+  await press(openWindow(page).getByRole("button", { name: "Place 8-port PoE switch" }));
+  await clickMap(page, at);
+}
+/** Chooses a device by its marker. */
+async function choose(page, label) {
+  await press(markers(page).filter({ hasText: new RegExp(`^${label}$`) }));
+  await openProperties(page);
+  await expect(heading(page)).toHaveText(label);
+}
+/** A change that adds a camera, as someone else would send it. */
+const addCamera = (floor, more = {}) => ({ buildings, floors }) => ({
+  action: "add", item: "device", id: crypto.randomUUID(), floorId: floor ?? floors[0].id,
+  values: {
+    type: "camera", name: "Dome", lat: 41.8898, lng: -87.6366, bearing: 180, height: 3.2, range: 28, catalogId: "camera-dome-4mp",
+    model: "Generic", mounting: "Ceiling", requirement: "", notes: "", status: "proposed", sensorWidth: 6.4, aspectRatio: 16 / 9, tilt: 25,
+    targetHeight: 0, imageWidth: 2688, lens: 4, fov: (2 * Math.atan(6.4 / 8) * 180) / Math.PI, poeWatts: 15.4, bitrateMbps: 4, recordingPercent: 100, ...more,
+  },
+});
+
+/** Watches the page for two devices showing one number, and keeps every short message it shows. */
+const watchNumbers = (page) => page.evaluate(() => {
+  window.twice = [];
+  window.messages = [];
+  const read = () => {
+    const numbers = [...document.querySelectorAll(".physec-device-marker")].map((marker) => marker.textContent.split(" ")[0]);
+    window.twice.push(...numbers.filter((number, at) => numbers.indexOf(number) !== at));
+    for (const toast of document.querySelectorAll(".toast")) window.messages.push(toast.textContent);
+  };
+  new MutationObserver(read).observe(document.body, { subtree: true, childList: true, characterData: true });
+});
+
+test("Two members who each place a camera at once get C-01 and C-02, and after a reload both see each where it was placed (E01-REQ-32, 33)", async ({ browser, page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "both", SPEC);
+  const second = await person(playwright, origin, { email: emailFor("bothtwo", testInfo, SPEC), name: "Walls bothtwo", projects: [{ projectId: project.id, role: "editor" }] });
+  const context = await browser.newContext();
+  try {
+    await stayLocal(context);
+    await signInThroughApi(context, origin, second);
+    const other = await context.newPage();
+    await open(other, origin, project);
+    const [mine, theirs] = [await changesOf(page), await changesOf(other)];
+    mine.hold = theirs.hold = true;
+    await place(page, [0.35, 0.4]);
+    await place(other, [0.65, 0.6]);
+    await expect.poll(() => [mine.held.length, theirs.held.length]).toEqual([1, 1]);
+    await Promise.all([mine.held[0](), theirs.held[0]()]);
+    await expect(status(page)).toHaveText("Saved");
+    await expect(status(other)).toHaveText("Saved");
+    const held = await devicesIn(playwright, origin, project);
+    expect(held.map(({ values }) => values.label).sort()).toEqual(["C-01", "C-02"]);
+    for (const each of [page, other]) {
+      await each.reload();
+      await expect(markers(each)).toHaveCount(2);
+      await expect(markers(each)).toContainText(["C-0", "C-0"]);
+    }
+    const at = new Map(held.map(({ values }) => [values.label, values]));
+    const [first, last] = [at.get(await mineLabel(mine)), at.get(await mineLabel(theirs))];
+    expect(first.lng, "each where it was placed: mine west of theirs").toBeLessThan(last.lng);
+    function mineLabel(changes) {
+      return held.find(({ id }) => id === changes.sent[0].changes[0].id).values.label;
+    }
+  } finally {
+    await context.close();
+  }
+});
+
+test("A number is marked as provisional until the server answers, gives way to a number the server gave, never shows twice, and no message names it (E01-REQ-33, 59)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "guess", SPEC);
+  const changes = await changesOf(page);
+  await watchNumbers(page);
+  changes.hold = true;
+  await place(page, [0.35, 0.4]);
+  await place(page, [0.65, 0.6]);
+  await expect(markers(page)).toHaveText(["C-01 · provisional", "C-02 · provisional"]);
+  await expect(heading(page)).toHaveText("C-02 · provisional");
+  expect(await markers(page).last().getAttribute("title")).toMatch(/^C-02 · provisional — /);
+  // Another member places one meanwhile: it is C-01, as nothing of this page has reached the server.
+  await store(playwright, origin, project, addCamera());
+  await expect.poll(() => changes.held.length).toBe(1);
+  await changes.held[0]();
+  await expect(markers(page)).toHaveText(["C-02", "C-03 · provisional"]);
+  await expect(heading(page), "the chosen camera stays chosen").toHaveText("C-03 · provisional");
+  await expect(status(page)).toHaveText("Saving 1");
+  await expect.poll(() => changes.held.length).toBe(2);
+  // The map stays where the person put it as an answer comes in.
+  await openProperties(page);
+  const before = await centreOf(markers(page).first());
+  await changes.held[1]();
+  await expect(markers(page)).toHaveText(["C-02", "C-03"]);
+  await expect(heading(page)).toHaveText("C-03");
+  await expect(markOf(page)).toHaveText("Saved");
+  expect(await centreOf(markers(page).first())).toEqual(before);
+  expect(await page.evaluate(() => window.twice)).toEqual([]);
+  const messages = await page.evaluate(() => window.messages);
+  expect(messages.some((message) => message.includes("Camera placed on Ground floor."))).toBe(true);
+  expect(messages.filter((message) => /C-\d/.test(message))).toEqual([]);
+  expect((await devicesIn(playwright, origin, project)).map(({ values }) => values.label)).toEqual(["C-01", "C-02", "C-03"]);
+});
+
+test("While a camera's number is provisional neither the project file nor the report is made, with the line that names it; then both are (E01-REQ-60)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "files", SPEC);
+  const changes = await changesOf(page);
+  changes.hold = true;
+  await place(page, [0.4, 0.4]);
+  await press(page.getByRole("button", { name: "Export", exact: true, includeHidden: true }));
+  const line = "C-01 · provisional has no final number yet. Export again once it is saved or removed.";
+  await expect(openWindow(page).locator(".report-error")).toHaveText(line);
+  await expect(openWindow(page).getByRole("button", { name: /Preview PDF/ })).toBeDisabled();
+  await expect(openWindow(page).getByRole("button", { name: /Download editable project/ })).toBeDisabled();
+  await expect.poll(() => changes.held.length).toBe(1);
+  await changes.held[0]();
+  await expect(openWindow(page).locator(".report-error")).toHaveCount(0);
+  await openWindow(page).getByRole("button", { name: /Preview PDF/ }).click();
+  await expect(openWindow(page).getByRole("button", { name: /Download PDF/ })).toBeVisible();
+  const downloading = page.waitForEvent("download");
+  await openWindow(page).getByRole("button", { name: /Download editable project/ }).click();
+  const { floors: [floor] } = JSON.parse(await readFile(await (await downloading).path(), "utf8"));
+  expect(floor.devices.map(({ id }) => id)).toEqual(["C-01"]);
+});
+
+test("A camera whose addition was refused can be removed, and nothing is sent; one without an answer cannot until it is known; a saved one is not offered removal (E01-REQ-36, 58)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "remove", SPEC);
+  const changes = await changesOf(page);
+  const repeats = await heldRepeats(page);
+  changes.hold = true;
+  await place(page, [0.4, 0.4]);
+  await openProperties(page);
+  await expect.poll(() => changes.held.length).toBe(1);
+  await expect(removeButton(page), "on its way").toHaveCount(0);
+  await changes.held[0]((route) => route.abort());
+  await expect(markOf(page)).toHaveText("Unsaved");
+  await expect(removeButton(page), "without an answer").toHaveCount(0);
+  changes.hold = false;
+  await repeats.run();
+  await expect(markOf(page)).toHaveText("Saved");
+  await expect(removeButton(page), "saved").toHaveCount(0);
+  changes.hold = true;
+  await place(page, [0.65, 0.6]);
+  await openProperties(page);
+  await expect.poll(() => changes.held.length).toBe(2);
+  await changes.held[1]({ status: REFUSALS.item_limit.status, contentType: "application/json", body: JSON.stringify(refusalBody("item_limit", { message: "A floor holds at most 5000 devices. Nothing was changed." })) });
+  await expect(heading(page)).toHaveText("C-02 · provisional");
+  await expect(inspector(page).locator(".save-reason")).toHaveText("not saved: this floor already has 5000 devices, the most it can hold.");
+  await expectAccessible(page, ".device-inspector-header .save-reason");
+  const sent = changes.sent.length;
+  await removeButton(page).evaluate((button) => button.click());
+  await expect(markers(page)).toHaveText(["C-01"]);
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(sent);
+});
+
+test("Each number and text of a camera and a switch counts while it is typed, is sent once when its field is left, and waits while it is not valid (E01-REQ-02, 20, 62 to 64)", async ({ page, playwright }, testInfo) => {
+  await page.clock.install({ time: Date.now() });
+  await openedBy(page, playwright, testInfo, "typed", SPEC);
+  const changes = await changesOf(page);
+  await placeSwitch(page, [0.65, 0.6]);
+  await answered(page, () => place(page, [0.35, 0.4]));
+  await expect(status(page)).toHaveText("Saved");
+  await openProperties(page);
+  await stopClock(page);
+  const input = (name) => inspector(page).locator(`[aria-label="${name}"]`);
+  const unfold = async () => inspector(page).locator("details").evaluateAll((all) => all.forEach((one) => { one.open = true; }));
+  await press(inspector(page).getByRole("group", { name: "Coverage overlay", includeHidden: true }).getByRole("button", { name: "DORI", includeHidden: true }));
+
+  /** Types `good`, which is sent when the field is left, then `bad`, which is neither sent nor corrected before that. */
+  async function typed(box, good, bad, shown = good) {
+    await unfold();
+    const sent = changes.sent.length;
+    await box.fill(good);
+    await expect(status(page), `typing ${good}`).toHaveText("Unsaved 1");
+    expect(await sentBy(page, changes)).toBe(sent);
+    // Sent after two seconds without typing, with the field still in use and its text as typed.
+    await answered(page, () => page.clock.runFor(2100));
+    await expect(status(page)).toHaveText("Saved");
+    await expect(box).toHaveValue(good);
+    await expect(box).toBeFocused();
+    await box.blur();
+    await expect(box).toHaveValue(shown);
+    expect(await sentBy(page, changes)).toBe(sent + 1);
+    if (bad === null) return;
+    await box.fill(bad);
+    await page.clock.runFor(5000);
+    await expect(box, "not corrected while in use").toHaveValue(bad);
+    await expect(status(page)).toHaveText("Unsaved 1");
+    await box.blur();
+    await expect(box).toHaveValue(shown);
+    await expect(status(page)).toHaveText("Saved");
+    // Enter leaves a number field: what is not valid is dealt with then, and nothing of it is sent.
+    await box.fill(bad);
+    await box.press("Enter");
+    await expect(box).toHaveValue(shown);
+    await expect(status(page)).toHaveText("Saved");
+    expect(await sentBy(page, changes)).toBe(sent + 1);
+  }
+  await typed(input("Horizontal stream resolution"), "1920", "7");
+  await typed(input("Lens focal length"), "6", "900");
+  await typed(input("Horizontal FOV"), "90", "200");
+  await typed(input("Mounting height"), "4", "60");
+  await typed(input("Tilt downward"), "30", "-1");
+  await typed(input("Target plane height"), "1", "9");
+  await typed(input("Analysis distance"), "30", "0");
+  await typed(input("Aim / bearing"), "45", "400");
+  await typed(input("Sensor width"), "7", "99");
+  /** A value that would change another with it waits until the field is left. */
+  async function waits(box, value, names) {
+    await unfold();
+    const sent = changes.sent.length;
+    await box.fill(value);
+    await page.clock.runFor(5000);
+    expect(await sentBy(page, changes), `${value} waits`).toBe(sent);
+    await answered(page, () => box.blur());
+    expect(Object.keys(changes.sent.at(-1).changes[0].values)).toEqual(expect.arrayContaining(names));
+    await expect(status(page)).toHaveText("Saved");
+  }
+  await waits(input("Mounting height"), "0.9", ["height", "targetHeight"]);
+  // A short lens that fits the sensor there is, and not the widest one.
+  await typed(input("Lens focal length"), "2", "900");
+  await waits(input("Sensor width"), "36", ["sensorWidth", "lens"]);
+  await press(field(inspector(page), "Camera aspect ratio"));
+  await answered(page, () => field(inspector(page), "Camera aspect ratio").selectOption("4:3"));
+  await unfold();
+  await field(inspector(page), "Camera aspect ratio").selectOption("custom");
+  await typed(input("Width / height ratio"), "1.5", "9");
+  await typed(input("C-01 stream bitrate"), "6", "300");
+  await typed(input("C-01 recording time"), "50", "101");
+  await typed(input("C-01 PoE allocation"), "12", "101");
+  for (const [name, text] of [["Device name", "Lobby door"], ["Model / specification", "Model 9"], ["Mounting / installation", "Pole"]]) await typed(field(inspector(page), name), text, null);
+  await typed(inspector(page).getByPlaceholder("What should this device protect?"), "The door", null);
+  await typed(field(inspector(page), "Installation notes"), "One\nTwo", null);
+
+  // A field that goes away with a valid value sends it: here as the switch is chosen.
+  await field(inspector(page), "Device name").fill("Front door");
+  await answered(page, () => press(markers(page).filter({ hasText: /^SW-01$/ })));
+  await openProperties(page);
+  await expect(heading(page)).toHaveText("SW-01");
+  await typed(input("SW-01 copper ports"), "16", "200");
+  await typed(input("SW-01 PoE ports"), "4", "20");
+  await typed(input("SW-01 total PoE budget"), "120", "6000");
+  await typed(input("SW-01 max PoE per port"), "20", "101");
+  // Fewer copper ports than there are powered ones lower both, so the value waits until the field is left.
+  await unfold();
+  const sent = changes.sent.length;
+  await input("SW-01 copper ports").fill("2");
+  await page.clock.runFor(5000);
+  expect(await sentBy(page, changes)).toBe(sent);
+  await answered(page, () => input("SW-01 copper ports").blur());
+  expect(changes.sent.at(-1).changes[0].values).toEqual({ copperPorts: 2, poePorts: 2 });
+  await expect(status(page)).toHaveText("Saved");
+  // The mark beside the label, which this story adds; the check needs the page's timers. The properties' own colours and
+  // headings are the prototype's.
+  await page.clock.resume();
+  await expectAccessible(page, ".device-inspector-header .save-state");
+});
+
+test("A drag, an aim, the slider by pointer and by keys, a lens, a status and a note are one operation each, the lens with its angle; a second member sees them after a reload (E01-REQ-01, 03, 05, 07, 35)", async ({ browser, page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "drags with a mouse");
+  await page.clock.install({ time: Date.now() });
+  const { origin, project } = await openedBy(page, playwright, testInfo, "one", SPEC);
+  const changes = await changesOf(page);
+  await answered(page, () => place(page, [0.4, 0.45]));
+  const id = changes.sent[0].changes[0].id;
+  await stopClock(page);
+  const operations = async (edit, ...values) => {
+    const sent = changes.sent.length;
+    await answered(page, edit);
+    await expect(status(page)).toHaveText("Saved");
+    expect(await sentBy(page, changes)).toBe(sent + 1);
+    expect(Object.keys(changes.sent.at(-1).changes[0].values).sort()).toEqual(values.sort());
+  };
+  const marker = markers(page).first();
+  await operations(async () => drag(page, await centreOf(marker), [60, 40]), "lat", "lng");
+  await page.clock.runFor(1000);
+  const aim = page.locator(".leaflet-marker-icon[title='Drag to aim camera']");
+  await operations(async () => drag(page, await centreOf(aim), [-90, -60]), "bearing");
+  const slider = inspector(page).locator(".coverage-bearing-slider");
+  await slider.scrollIntoViewIfNeeded();
+  const box = await slider.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+  const sent = changes.sent.length;
+  await page.mouse.down();
+  // Let go outside the slider.
+  await page.mouse.move(box.x + box.width + 40, box.y - 30, { steps: 5 });
+  await page.clock.runFor(5000);
+  await expect(field(inspector(page), "Aim / bearing"), "where the slider is, shown at once").toHaveValue("360");
+  expect(await sentBy(page, changes), "nothing while it is held").toBe(sent);
+  await operations(() => page.mouse.up(), "bearing");
+  await slider.focus();
+  for (let n = 0; n < 3; n += 1) await slider.press("ArrowLeft");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  expect(await sentBy(page, changes)).toBe(sent + 1);
+  await operations(() => page.clock.runFor(2100), "bearing");
+  const lens = field(inspector(page), "Lens focal length");
+  await lens.fill("8");
+  await operations(() => lens.press("Enter"), "fov", "lens");
+  await operations(() => field(inspector(page), "Installation status").selectOption("existing"), "status");
+  const notes = field(inspector(page), "Installation notes");
+  await notes.fill("First\nSecond\nThird");
+  await operations(() => notes.blur(), "notes");
+
+  await page.clock.resume();
+  const second = await person(playwright, origin, { email: emailFor("onetwo", testInfo, SPEC), name: "Walls onetwo", projects: [{ projectId: project.id, role: "editor" }] });
+  const context = await browser.newContext();
+  try {
+    await stayLocal(context);
+    await signInThroughApi(context, origin, second);
+    const other = await context.newPage();
+    await open(other, origin, project);
+    await choose(other, "C-01");
+    await expect(field(inspector(other), "Installation notes")).toHaveValue("First\nSecond\nThird");
+    await expect(field(inspector(other), "Installation status")).toHaveValue("existing");
+    await expect(field(inspector(other), "Lens focal length")).toHaveValue("8");
+  } finally {
+    await context.close();
+  }
+  const [held] = await devicesIn(playwright, origin, project);
+  expect([held.id, held.values.notes.value, held.values.lens]).toEqual([id, "First\nSecond\nThird", 8]);
+});
+
+test("The map opens at a floor's devices, also when floors are switched, and a device on another floor is reached from the list (E01-REQ-22, 41)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "far", SPEC);
+  const level = crypto.randomUUID();
+  await store(playwright, origin, project, ({ buildings: [building] }) => ({ action: "add", item: "floor", id: level, buildingId: building.id, name: "Level 2" }));
+  await store(playwright, origin, project, addCamera(undefined, { lat: 41.99, lng: -87.7 }));
+  await store(playwright, origin, project, addCamera(level, { lat: 40.5, lng: -74.2 }));
+  await open(page, origin, project);
+  const inSight = async (label) => {
+    await expect(markers(page)).toHaveText([label]);
+    await expect.poll(async () => {
+      const [x, y] = await centreOf(markers(page).first());
+      const box = await map(page).boundingBox();
+      return x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height;
+    }, label).toBe(true);
+  };
+  await inSight("C-01");
+  await press(page.locator(".floor-select", { hasText: "Level 2" }));
+  await inSight("C-02");
+  await press(page.locator(".floor-select", { hasText: "Ground floor" }));
+  await inSight("C-01");
+
+  // A change that was made from an old version is not sent over someone else's (INV-2 to 4).
+  await choose(page, "C-01");
+  // The project's items are listed floor by floor, in the order of the floors' identifiers.
+  const first = ({ values }) => values.label === "C-01";
+  await store(playwright, origin, project, ({ items }) => { const { id, version } = items.find(first); return { action: "change", item: "device", id, version, values: { bearing: 10 } }; });
+  await field(inspector(page), "Aim / bearing").fill("90");
+  await field(inspector(page), "Aim / bearing").blur();
+  const reason = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
+  await expect(inspector(page).locator(".save-reason")).toHaveText(reason);
+  await expect(markOf(page)).toHaveText("Unsaved");
+  await expect(field(inspector(page), "Aim / bearing")).toHaveValue("90");
+  expect((await devicesIn(playwright, origin, project)).find(first).values.bearing).toBe(10);
+  await press(page.locator(".floor-select", { hasText: "Level 2" }));
+  await openList(page);
+  await expect(rows(page)).toContainText(["Camera · Building A · Ground floor"]);
+  await rows(page).getByRole("button").first().click();
+  await expect(heading(page)).toHaveText("C-01");
+  await expect(heading(page)).toBeFocused();
+  await inSight("C-01");
+});
+
+test("A device of a floor with others far from it is gone to from the list, not the whole floor", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "goto", SPEC);
+  const level = crypto.randomUUID();
+  await store(playwright, origin, project, ({ buildings: [building] }) => ({ action: "add", item: "floor", id: level, buildingId: building.id, name: "Level 2" }));
+  await store(playwright, origin, project, addCamera(undefined));
+  await store(playwright, origin, project, addCamera(level, { lat: 41.8898 }));
+  await store(playwright, origin, project, addCamera(level, { lat: 41.8928 }));
+  await open(page, origin, project);
+  await press(page.locator(".floor-select", { hasText: "Level 2" }));
+  await expect(markers(page)).toHaveCount(2);
+  // Leaflet passes over a request to zoom while it zooms, so the map stands still between the presses, as for a person.
+  await mapStill(page);
+  await press(page.locator(".floor-select", { hasText: "Ground floor" }));
+  await expect(markers(page)).toHaveCount(1);
+  await mapStill(page);
+  await press(nav(page, "Equipment"));
+  await press(openWindow(page).getByRole("tab", { name: /Project schedule/, includeHidden: true }));
+  await press(openWindow(page).getByRole("button", { name: "Locate C-02 on Level 2", includeHidden: true }));
+  await expect(heading(page)).toHaveText("C-02");
+  const centred = async () => {
+    const [x, y] = await centreOf(markers(page).filter({ hasText: /^C-02$/ }));
+    const box = await map(page).boundingBox();
+    return Math.abs(x - box.x - box.width / 2) < 20 && Math.abs(y - box.y - box.height / 2) < 20;
+  };
+  await mapStill(page);
+  await expect.poll(centred, "C-02 is in the middle of the map").toBe(true);
+});
+
+test("A Viewer sees each device by its label and cannot change it; the package with no server removes devices as before (E01-REQ-36)", async ({ browser, page, playwright }, testInfo) => {
+  const { origin, project, member } = await openedBy(page, playwright, testInfo, "viewer", SPEC);
+  await answered(page, () => place(page, [0.4, 0.4]));
+  await holdTimers(page, 4500);
+  await setRole(playwright, origin, project, member, "viewer");
+  await readAgain(page, member);
+  await expect(page.locator(".app-header").getByText("View only", { exact: true })).toHaveCount(1);
+  await openProperties(page);
+  await expect(heading(page)).toHaveText("C-01");
+  await expect(inspector(page)).toContainText("Installation status");
+  await expect(inspector(page).locator("input, textarea")).toHaveCount(0);
+  await expect(removeButton(page)).toHaveCount(0);
+  await expect(status(page)).toHaveCount(0);
+
+  const context = await browser.newContext();
+  try {
+    await stayLocal(context);
+    const other = await context.newPage();
+    await openWithoutServer(other, signInServers(testInfo.project.name)[0].origin);
+    await expect(markers(other).first()).toBeAttached();
+    const count = await markers(other).count();
+    await press(markers(other).first());
+    await press(removeButton(other));
+    await expect(markers(other)).toHaveCount(count - 1);
+  } finally {
+    await context.close();
+  }
+});

@@ -18,8 +18,8 @@ test.describe.configure({ timeout: 240_000 });
 test.use({ actionTimeout: 20_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const VIEW_NOTICE = "This build saves only buildings and floors. Nothing else is kept when a page closes. Do not use it for real project data.";
-const EDIT_NOTICE = "This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.";
+const VIEW_NOTICE = "This build saves only buildings, floors, walls, obstructions and devices. Nothing else is kept when a page closes. Do not use it for real project data.";
+const EDIT_NOTICE = "This build saves only buildings, floors, walls, obstructions and devices. Routes, zones, notes, analysis settings, retention, costs and drawings are lost when you close the page. Do not use it for real project data.";
 const BECAME_VIEWER = "You can no longer edit this project.";
 
 const originOf = (testInfo) => signInServers(testInfo.project.name)[1].origin;
@@ -528,9 +528,9 @@ test("Nothing changes: a Viewer's undo, redo and delete keys, drags of a device,
   // Two handlers of an Editor's controls, kept: as a control that this story missed, or one pressed a moment before.
   await inspector(page).evaluate((element) => {
     const props = (control) => control[Object.keys(control).find((key) => key.startsWith("__reactProps$"))];
-    const remove = [...element.querySelectorAll("button")].find((button) => button.textContent.startsWith("Remove device"));
+    const installed = [...element.querySelectorAll("label")].find((label) => label.textContent.startsWith("Installation status")).querySelector("select");
     const name = [...element.querySelectorAll("label")].find((label) => label.textContent === "Device name").querySelector("input");
-    window.kept = { remove: props(remove).onClick, rename: props(name).onChange };
+    window.kept = { install: props(installed).onChange, rename: props(name).onChange };
   });
   const before = await exported(page);
   expect(before.floors[0].devices).toHaveLength(3);
@@ -603,7 +603,7 @@ test("Nothing changes: a Viewer's undo, redo and delete keys, drags of a device,
   expect(await dropDrawing(page, "Dropped.png"), "the browser does not open the file instead").toBe(true);
   await page.waitForTimeout(500);
   await expect(sidebar(page).locator(".plan-select")).toContainText("Ground.png");
-  await page.evaluate(() => { window.kept.rename({ target: { value: "Renamed by a Viewer" } }); window.kept.remove(); });
+  await page.evaluate(() => { window.kept.rename({ target: { value: "Renamed by a Viewer" } }); window.kept.install({ target: { value: "existing" } }); });
   await page.waitForTimeout(500);
   await expectPlaces(page, places, "controls kept from before");
   await chooseDevice(page, "C-01");

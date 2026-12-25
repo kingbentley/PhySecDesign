@@ -106,6 +106,18 @@ test("the exported file names devices, routes and notes by their labels, and ope
   assert.deepEqual(opened.floors, file.floors);
 });
 
+test("a shared project's design intent and notes keep their line breaks in the file and in the report, and one with no server is exported as before (E01-REQ-35)", async () => {
+  const lines = "First line\nSecond line\nThird line";
+  const project = shared();
+  Object.assign(project.floors[0].devices[0], { requirement: lines, notes: lines + "\n" });
+  const file = await exportPortableProject(project);
+  assert.deepEqual([file.floors[0].devices[0].requirement, file.floors[0].devices[0].notes], [lines, lines]);
+  const texts = await reportTexts(project);
+  assert.ok(texts.includes("Second line"), "a line of its own in the report");
+  const prototype = normalizeProject({ ...shared(), floors: [{ ...shared().floors[0], devices: [{ id: "C-01", type: "camera", name: "Door", notes: lines, ...at }], routes: [], surveyNotes: [] }] });
+  assert.equal((await exportPortableProject(prototype)).floors[0].devices[0].notes, "First line Second line Third line");
+});
+
 test("a prototype project is exported as it is, its revisions too", async () => {
   const project = normalizeProject({ ...shared(), floors: [{ ...shared().floors[0], devices: [
     { id: "C-01", type: "camera", name: "Door", ...at }, { id: "SW-01", type: "switch", name: "Rack", ...near(3) },

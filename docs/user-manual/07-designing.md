@@ -144,6 +144,7 @@ Equipment you have already placed does not move with the drawing. Line up the dr
 **It worked when** a label such as C-07 appears on the map.
 
 - Drag a device to move it.
+- In a project that your installation keeps on the server, each device is saved by itself and the server gives its number. Until it has, the number reads like "C-07 · provisional", and no project file or report can be made. A saved device cannot be removed there yet.
 - Select **Remove device** at the bottom of the right side to delete it. This also deletes cables connected to it: the button is then called **Remove device & connected routes**.
 - Select **Equipment** in the second row, then **Project schedule**, for a list of everything on all floors.
 

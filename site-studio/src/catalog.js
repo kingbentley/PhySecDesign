@@ -1,15 +1,16 @@
+import { DEVICE_PREFIXES } from '../shared/deviceRules.ts';
 import { defaultImageWidth } from './dori.js';
 
 /** Generic proof-of-concept equipment. Prices are editable planning allowances. */
 export const DEVICE_TYPES = Object.freeze({
-  camera: { label: 'Cameras', singular: 'Camera', color: '#007f74', prefix: 'C' },
-  reader: { label: 'Access control', singular: 'Reader', color: '#8b5fc4', prefix: 'R' },
-  light: { label: 'Lighting', singular: 'Light', color: '#b38321', prefix: 'L' },
-  door: { label: 'Door contacts', singular: 'Door contact', color: '#5276a6', prefix: 'D' },
-  sensor: { label: 'Intrusion sensors', singular: 'Sensor', color: '#bc6558', prefix: 'S' },
-  intercom: { label: 'Intercoms', singular: 'Intercom', color: '#877b40', prefix: 'I' },
-  switch: { label: 'Network switches', singular: 'Switch', color: '#487989', prefix: 'SW' },
-  cabinet: { label: 'Equipment cabinets', singular: 'Cabinet', color: '#65717f', prefix: 'CAB' },
+  camera: { label: 'Cameras', singular: 'Camera', color: '#007f74', prefix: DEVICE_PREFIXES.camera },
+  reader: { label: 'Access control', singular: 'Reader', color: '#8b5fc4', prefix: DEVICE_PREFIXES.reader },
+  light: { label: 'Lighting', singular: 'Light', color: '#b38321', prefix: DEVICE_PREFIXES.light },
+  door: { label: 'Door contacts', singular: 'Door contact', color: '#5276a6', prefix: DEVICE_PREFIXES.door },
+  sensor: { label: 'Intrusion sensors', singular: 'Sensor', color: '#bc6558', prefix: DEVICE_PREFIXES.sensor },
+  intercom: { label: 'Intercoms', singular: 'Intercom', color: '#877b40', prefix: DEVICE_PREFIXES.intercom },
+  switch: { label: 'Network switches', singular: 'Switch', color: '#487989', prefix: DEVICE_PREFIXES.switch },
+  cabinet: { label: 'Equipment cabinets', singular: 'Cabinet', color: '#65717f', prefix: DEVICE_PREFIXES.cabinet },
 });
 
 const defaults = (height, mounting, camera = {}) => ({

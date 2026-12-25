@@ -1953,3 +1953,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A project filled to its limits (250 floors, each with 100 outlines of 100 points) is about 110 MB by estimate, not measured, and may be too large to open whole, as the project's read answers every item at once.
   owner: version 6 story 2.6 (loading one floor at a time).
   Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
+  summary: The user manual (`docs/user-manual/`, edition of 2026-12-21) describes a design kept in the browser. Story 6 added one note on devices to chapter 7; the chapter's other statements about where a design is kept, and the PDF, are not brought up to date for a shared project.
+  owner: ticket 9 of version 6 story 2.2, or the next edition of the manual.
+  Status: open, deferred (2026-12-25; Claude, builder).

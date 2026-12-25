@@ -7,7 +7,7 @@ import { changesOf, holdTimers, openedBy, setRole, status } from "./wall-helpers
 import { GOOGLE_STAND_IN, clickMap, field, fillHidden, inspector, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // A device of a shared project has a random identifier and a label, such as "C-01" (story 2.2, E01-REQ-34 and 50). A
-// person sees the label everywhere and the identifier nowhere. Devices are not saved yet, so each test places its own.
+// person sees the label everywhere and the identifier nowhere. Each test places its own devices.
 
 test.describe.configure({ mode: "serial", timeout: 180_000 });
 test.use({ actionTimeout: 20_000 });
@@ -88,7 +88,7 @@ async function design(page) {
   // The message goes after 4.5 seconds: held, so that a busy computer finds it still there.
   await holdTimers(page, 4500);
   await place(page, "Camera", "C-01", 0.4, 0.35);
-  await expect(page.locator(".toast")).toHaveText("C-01 placed on Ground floor.");
+  await expect(page.locator(".toast"), "no message names a number that is not final").toHaveText("Camera placed on Ground floor.");
   await place(page, "Camera", "C-02", 0.6, 0.35);
   await place(page, "Reader", "R-01", 0.4, 0.65);
   await placeSwitch(page, "SW-01", 0.65, 0.65);
@@ -204,8 +204,8 @@ test("Labels: a camera, a switch and a reader of a shared project are shown and 
   expect(floor.surveyNotes.map((note) => note.anchor)).toEqual([{ kind: "device", deviceId: "C-01" }]);
   for (const identifier of identifiers) expect(file.includes(identifier), "no identifier of the page in the file").toBe(false);
 
-  // Devices are on the page alone: nothing was sent, the header says so of the rest, and the browser keeps nothing.
-  expect(changes.sent).toEqual([]);
+  // The devices are saved (project-devices.spec.mjs), and the browser keeps nothing of them.
+  expect(changes.sent.length).toBeGreaterThan(0);
   await expect(status(page)).toHaveText("Saved");
   const stored = await browserStorage(page);
   const { accountId } = await page.evaluate(async () => (await fetch("/api/v1/session", { headers: { "x-site-survey-design": "1" } })).json());

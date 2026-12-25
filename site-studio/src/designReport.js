@@ -1,7 +1,7 @@
 import { normalizeProject } from './projectModel.js';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
 import { DEVICE_TYPES } from './catalog.js';
-import { deviceLabel, labelById } from './deviceLabel.js';
+import { deviceLabel, labelById, unfinishedNumber } from './deviceLabel.js';
 import { ZONE_TYPES, formatZonePercent } from './securityZones.js';
 import { packPdfPages } from './rasterPdf.js';
 import { drawReportPlan, refId } from './reportPlan.js';
@@ -254,6 +254,8 @@ async function drawSurvey(book, floor, floorLabel, includePhotos) {
 }
 
 export async function buildDesignReport(input, options, { signal, onProgress } = {}) {
+  const unfinished = unfinishedNumber(input);
+  if (unfinished) throw new Error(unfinished);
   const project = normalizeProject(input, { allowLocalAssets: true });
   const paper = REPORT_PAPERS[options.paper] ?? REPORT_PAPERS.letter;
   const floorIds = new Set(options.floorIds);

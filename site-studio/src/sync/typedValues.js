@@ -58,20 +58,23 @@ export function createTypedValues({ mayEdit, onRows }) {
  * One field's text and handlers. `of` is its item, `{ item, id, floorId }`, `name` what the list of unsaved items calls the
  * field, and `value` the item's value there, shown by `show`. `read(text)` answers the value of a text, or undefined while it is not valid; `leave(text)` the same when
  * the field is left, where a field may correct the text. `onCommit(value)` hears of a committed value that is not the
- * item's. The text stays as typed until the field is left.
+ * item's. The text stays as typed until the field is left. `timed(text)` is for a value that may be valid and still not be
+ * passed on while the field is in use, as it would change another value with it.
  *
  * The field belongs to one item: give it a `key` that changes with the item.
  */
-export function useTypedValue({ of, name, value, show = String, read, leave = read, onCommit }) {
+export function useTypedValue({ of, name, value, show = String, read, leave = read, timed = read, onCommit }) {
   const typed = useContext(TypedValues);
   const [draft, setDraft] = useState(null);
   /** The text typed and not committed, or null; and the object that stands for the field. */
   const pending = useRef(null);
   const timer = useRef(0);
   const field = useRef(null);
+  /** A pointer holds the field, a slider's: nothing of it is committed until it is let go (E01-REQ-03). */
+  const held = useRef(false);
   field.current ??= {};
   const now = useRef(null);
-  useLayoutEffect(() => { now.current = { of, name, value, read, onCommit }; });
+  useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
 
   /**
    * Commits `next`, or drops the text when that is undefined. Not once the person may no longer edit: the page would refuse
@@ -98,18 +101,30 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   return {
     text: draft ?? show(value),
     onChange(event) {
+      if (!typed.mayEdit()) return;
       const text = event.target.value;
       setDraft(text);
       pending.current = text;
       typed.hold(field.current, of);
       clearTimeout(timer.current);
+      if (held.current) return;
       timer.current = setTimeout(() => {
-        const next = now.current.read(text);
+        const next = now.current.timed(text);
         if (next !== undefined) commit(next);
       }, TYPED_FOR_MS);
     },
     onBlur() {
       if (!typed.mayEdit()) return;
+      if (pending.current !== null) commit(leave(pending.current));
+      setDraft(null);
+    },
+    /** For a slider: what it is moved to is committed when it is let go. */
+    onPointerDown() {
+      held.current = true;
+      clearTimeout(timer.current);
+    },
+    onPointerUp() {
+      held.current = false;
       if (pending.current !== null) commit(leave(pending.current));
       setDraft(null);
     },

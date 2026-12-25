@@ -29,6 +29,9 @@
 //   while that request was being made, it tries once more for it.
 // - Anything that fails once a request may have gone counts as no answer.
 //
+// A device's label is the store's to give (story 2.2, E01-REQ-33). Every label the store answers, in a save's reply or in a
+// reading, is told to the page (`onNumbered`), which shows it in place of its guess. That is no edit of the person's.
+//
 // It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
 import { whatBecame } from './arrived.js';
@@ -89,9 +92,13 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * begun an edit of the item that the page does not show yet. `onTakeIn(items)` hears of items that the page is to show as
  * the store holds them, `{ item, id, floorId, object, before }`, in place of the object `before`.
  *
+ * `onNumbered(devices)` hears of the labels the store named, `{ id, type, label }` each, also of devices the page does not
+ * show. A device's row has `unsent` while the store has nothing of it and none of its additions may still arrive, so that
+ * the page may offer to remove it (E01-REQ-36), and `isUnsent(item)` answers the same as it stands now.
+ *
  * `later(run, ms)` is the clock.
  */
-export function createSaveQueue({ items, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onStates, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms) }) {
+export function createSaveQueue({ items, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onStates, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms), onNumbered }) {
   /**
    * Each item by its key:
    * - `object` as the page last had it (null once it is gone, undefined before it was seen), and `last`, the one before it
@@ -124,6 +131,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   const lookFor = new Set();
   /** What the page is to show as the store holds it (`onTakeIn`), until it is told. */
   let takenIn = [];
+  /** The labels the store named that the page has yet to be told of. */
+  let numbered = [];
   /** The keys of the items edited and not known to be saved, and the item on its way. */
   const unsettled = new Set();
   let onItsWay = null;
@@ -140,6 +149,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     for (const key of unsettled) if (entries.get(key).asked) entries.get(key).asked.looked = undefined;
   }
 
+  const number = saved => { if (saved.item === 'device') numbered.push({ id: saved.id, type: saved.values.type, label: saved.values.label }); };
+  /** Whether the store has nothing of the item, and nothing of it may still arrive. One not met yet was never sent. */
+  const isUnsent = entry => !entry || (entry.held === null && !entry.asked && entry !== onItsWay && (Boolean(entry.refused) || entry.openAdditions.length === 0));
   const maySend = () => isOpen && !stopped && mayEdit();
   /** Whether the person may no longer edit, as the page says or as a refusal did. */
   const isBarred = () => stopped === 'access' || !mayEdit();
@@ -214,6 +226,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         item: entry.item, id: entry.id, floorId: entry.floorId, state,
         ...(state === UNSAVED ? { reason: reasonOf(entry) } : {}),
         ...(entry.object === null ? { deleted: ITEM_KINDS[entry.item].about(entry.last) } : {}),
+        ...(entry.item === 'device' && isUnsent(entry) ? { unsent: true } : {}),
       });
     }
     const now = JSON.stringify(rows);
@@ -224,6 +237,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const taken = takenIn;
     takenIn = [];
     if (taken.length) onTakeIn?.(taken);
+    // After those: what is taken in has its label already.
+    const named = numbered;
+    numbered = [];
+    if (named.length) onNumbered?.(named);
     if (back.length) onPutBack?.(back);
   }
 
@@ -272,6 +289,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     Object.assign(entry, { stuck: again ?? 'unanswered', asked });
     // One refused because its identifier is used was itself not made.
     if (change.action === 'add' && !isUsed && !entry.openAdditions.some(values => sameValue(values, change.values))) entry.openAdditions.push(change.values);
+    // What the store refused of an earlier addition says nothing of this one, which may arrive.
+    if (change.action === 'add') entry.refused = undefined;
     if (asked.byLooking && !entry.triesBefore) lookFor.add(key);
     else tryLater(key, asked);
   }
@@ -317,6 +336,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     }
     answered(entry);
     const held = saved && change.action !== 'delete' ? heldOf(saved) : null;
+    if (held) number(saved);
     // The store's answer to an edit of an item whose deletion was taken back is what counts from then on.
     if (saved || outcome.settled) Object.assign(entry, { kept: null, triesBefore: 0, wasUnreadable: false, sentBefore: null });
     if (saved) {
@@ -346,6 +366,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const entry = entries.get(key);
     const { change, sent, tries, unreadable, isUsed } = entry.asked;
     const found = items.find(item => itemKey(item) === key);
+    // Whatever became of the change, the label of what the store holds is final.
+    if (found) number(found);
     const now = found ? heldOf(found) : null;
     const wasSent = { ...entry.held?.values, ...change.values };
     // The request before, which was not made when the project was last read, has arrived since: that is this page's own too.
@@ -410,6 +432,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       read = {};
     }
     const barred = isBarred() || read.isBarred || read.isGone;
+    // Others' labels too: a guess on the page gives way to them.
+    read.items?.forEach(number);
     for (const key of keys) {
       const { asked } = entries.get(key);
       if (read.items) { lookFor.delete(key); due.delete(key); decide(key, read.items); }
@@ -448,6 +472,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       waiting.delete(itemKey(entry));
     }
     onItsWay = entry;
+    // A device on its way may no longer be removed.
+    tell();
     try {
       const outcome = await send(sending.request, change);
       return settle(entry, sending, outcome) ? outcome : null;
@@ -511,7 +537,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         const entry = entries.get(key);
         entry.comingBack = false;
         if (entry.coming && entry.coming === object) Object.assign(entry, { object, last: object, coming: null });
-        if (entry.object !== object) want(entry, object, ITEM_KINDS[item].values(object));
+        if (entry.object === object) continue;
+        const values = ITEM_KINDS[item].values(object);
+        // Its label given, or a guess that gave way to one: no edit of the person's.
+        const isNumbering = Boolean(entry.object) && (entry.object.label !== object.label || entry.object.provisional !== object.provisional) && sameValue(values, entry.wanted);
+        if (isNumbering) Object.assign(entry, { object, last: object });
+        else want(entry, object, values);
       }
       // Only what the page has shown can have been deleted on it, and not what it has yet to show again.
       for (const [key, entry] of entries) if (entry.object && !here.has(key) && !entry.comingBack) want(entry, null, null);
@@ -526,6 +557,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       isOpen = true;
       return start();
     },
+    /** Whether the store has nothing of the item, and nothing of it may still arrive. */
+    isUnsent: item => isUnsent(entries.get(itemKey(item))),
     /** Goes on if it was `reason`, one of the names in `REASONS`, that stopped it. */
     resumeFrom(reason) {
       return stopped === reason ? this.resume() : undefined;

@@ -16,8 +16,9 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // - `deleted_items`: the identifiers of deleted items, which are never used again. Their last values are in the
 //   change log.
 //
-// Restoring a revision (story 4.2) returns walls and obstructions to the revision's values; each later kind says here what
-// it does (standing rule 9).
+// Restoring a revision (story 4.2) returns walls and obstructions to the revision's values. Of devices it returns the
+// Proposed ones and every device's capacity inputs, and leaves the recorded attributes of Existing ones as they are; a
+// label is the device's and is not restored. Each later kind says here what it does (standing rule 9).
 //
 // Everything here is one step of an operation (ProjectItems.apply), inside its transaction.
 

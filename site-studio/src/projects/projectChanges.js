@@ -452,10 +452,10 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
  * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, at once the first time, and after a while when it
  * is refused again before anything was saved, or when the session could not be read.
- * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again and `onTakeIn` which as the store
- * has them, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
+ * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
+ * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -495,6 +495,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     onStates,
     onPutBack,
     onTakeIn,
+    onNumbered,
     isInUse,
     later,
     look: lookFor,

@@ -14,7 +14,7 @@ import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } f
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const NOTICE = "This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.";
+const NOTICE = "This build saves only buildings, floors, walls, obstructions and devices. Routes, zones, notes, analysis settings, retention, costs and drawings are lost when you close the page. Do not use it for real project data.";
 const UNAVAILABLE = "Not available yet in a shared project.";
 const BACKUP_ADVICE = "Export a project file to transfer or back up your work.";
 const OLD_DRAFT = "Old drawings from an earlier build";
@@ -113,7 +113,7 @@ test("Administrator: one never added to the project opens it, with an Editor's c
   await expect(buildings(page).getByRole("button", { name: "Add building" })).toBeVisible();
 });
 
-test("Earlier draft: with a draft from an earlier build in the browser, the project shows the notice and nothing of the draft, and leaves the draft as it was; what is added to the page is lost with it (E01-REQ-24, 26; axe)", async ({ page, playwright }, testInfo) => {
+test("Earlier draft: with a draft from an earlier build in the browser, the project shows the notice and nothing of the draft, and leaves the draft as it was; a device added to the page is saved on the server, not in the draft (E01-REQ-24, 26; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = servers(testInfo)[1];
   const [project] = await secondServerProjects(playwright, origin, [`Draft beside ${testInfo.project.name}`]);
   await signInThroughApi(page.context(), origin, SECOND);
@@ -134,11 +134,13 @@ test("Earlier draft: with a draft from an earlier build in the browser, the proj
   for (const claim of [/saved locally/i, /saved on this device/i, /local save/i]) await expect(page.getByText(claim)).toHaveCount(0);
   await expectAccessible(page, ".shared-project-notice");
   await expectAccessible(page, ".shared-project-scope");
-  await placeNamedDevice(page, "Gone when the page closes");
+  await placeNamedDevice(page, "Kept by the server");
+  await expect(page.locator(".project-save-state > button .save-state")).toHaveText("Saved");
   await pastAutosave(page);
   expect(await readStoredDraft(page), "the draft is untouched").toBe(before);
   await page.reload();
-  await expectNewProject(page, project.name);
+  await showBuildings(page);
+  await expect(buildings(page).getByRole("button", { name: /^Ground floor, no drawing, 1 device/ })).toBeVisible();
   expect(await readStoredDraft(page)).toBe(before);
 });
 

@@ -642,12 +642,12 @@ function makeLeaflet(host, current, viewport) {
       const interactive = !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool);
       const marker = L.marker(device, { icon, draggable: props.mayEdit && props.tool === 'select', interactive, keyboard: interactive, title: `${deviceLabel(device)} — ${device.name}`, zIndexOffset: isSelected ? 400 : 200, bubblingMouseEvents: false }).addTo(scene);
       marker.on('click', (event) => { L.DomEvent.stopPropagation(event); current.current.onSelect?.({ kind: 'device', id: device.id }); });
-      marker.on('dragstart', () => hideAnalysis(device.id));
-      marker.on('dragend', () => { const position = marker.getLatLng(); current.current.onDeviceChange?.(device.id, { lat: position.lat, lng: position.lng }); });
+      marker.on('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
+      marker.on('dragend', () => { current.current.onDeviceHeld?.(null); const position = marker.getLatLng(); current.current.onDeviceChange?.(device.id, { lat: position.lat, lng: position.lng }); });
       if (props.mayEdit && deviceSelected && device.type === 'camera' && props.tool === 'select') {
         const aim = L.marker(destination(device, Number(device.bearing) || 0, Number(device.range) || 28), { icon: handleIcon(Crosshair, 'Aim camera'), draggable: true, title: 'Drag to aim camera', zIndexOffset: 500 }).addTo(scene);
-        aim.on('dragstart', () => hideAnalysis(device.id));
-        aim.on('dragend', () => current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, aim.getLatLng())) }));
+        aim.on('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
+        aim.on('dragend', () => { current.current.onDeviceHeld?.(null); current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, aim.getLatLng())) }); });
         aim.on('click', L.DomEvent.stopPropagation);
       }
     });
@@ -661,7 +661,7 @@ function makeLeaflet(host, current, viewport) {
     render, clearMeasure,
     zoomIn: () => map.zoomIn(), zoomOut: () => map.zoomOut(),
     fitPlan: () => { const plan = current.current.plan; if (!plan.url) { map.setView([plan.lat, plan.lng], Math.min(map.getZoom(), 19)); return; } map.fitBounds(L.latLngBounds(planCorners(plan)), { padding: [80, 70], maxZoom: 20 }); },
-    fitArea: (points) => { const bounds = analysisAreaBounds(points); if (bounds) map.fitBounds(L.latLngBounds(bounds.path), { padding: [30, 30], maxZoom: 20 }); },
+    fitArea: (points, maxZoom = 20) => { const bounds = analysisAreaBounds(points); if (bounds) map.fitBounds(L.latLngBounds(bounds.path), { padding: [30, 30], maxZoom }); },
     fitPlanForAlignment: () => map.fitBounds(L.latLngBounds(planCorners(current.current.alignment?.originalPlan || current.current.plan)), { paddingTopLeft: [60, 100], paddingBottomRight: [60, 260], maxZoom: 20 }),
     goTo: (lat, lng, zoom = 19) => map.setView([lat, lng], limit(zoom, 3, 22)),
     getCenter: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng }; },
@@ -987,12 +987,12 @@ function makeGoogle(host, maps, current, viewport) {
       const tint = color[device.type] || color.camera;
       const item = marker({ lat: device.lat, lng: device.lng }, { draggable: props.mayEdit && props.tool === 'select', clickable: !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool), title: `${deviceLabel(device)} — ${device.name}`, zIndex: selected ? 700 : 500, icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 17 : 15, fillColor: selected ? tint : '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 }, label: { text: String(deviceLabel(device)), color: selected ? '#fff' : tint, fontSize: '10px', fontWeight: '600' } });
       item.addListener('click', () => current.current.onSelect?.({ kind: 'device', id: device.id }));
-      item.addListener('dragstart', () => hideAnalysis(device.id));
-      item.addListener('dragend', (event) => current.current.onDeviceChange?.(device.id, point(event.latLng)));
+      item.addListener('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
+      item.addListener('dragend', (event) => { current.current.onDeviceHeld?.(null); current.current.onDeviceChange?.(device.id, point(event.latLng)); });
       if (props.mayEdit && deviceSelected && device.type === 'camera' && props.tool === 'select') {
         const aim = marker(destination(device, Number(device.bearing) || 0, Number(device.range) || 28), { icon: glyphHandle(Crosshair), draggable: true, title: 'Drag to aim camera', zIndex: 800 });
-        aim.addListener('dragstart', () => hideAnalysis(device.id));
-        aim.addListener('dragend', (event) => current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, point(event.latLng))) }));
+        aim.addListener('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
+        aim.addListener('dragend', (event) => { current.current.onDeviceHeld?.(null); current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, point(event.latLng))) }); });
       }
     });
     if (props.tool !== 'ruler') clearMeasure();
@@ -1001,7 +1001,7 @@ function makeGoogle(host, maps, current, viewport) {
     render, clearMeasure,
     zoomIn: () => map.setZoom(map.getZoom() + 1), zoomOut: () => map.setZoom(map.getZoom() - 1),
     fitPlan: () => { const plan = current.current.plan; if (!plan.url) { map.setCenter({ lat: plan.lat, lng: plan.lng }); map.setZoom(Math.min(map.getZoom(), 19)); return; } const bounds = new maps.LatLngBounds(); planCorners(plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, 70); },
-    fitArea: (points) => { const bounds = analysisAreaBounds(points); if (bounds) map.fitBounds({ south: bounds.south, north: bounds.north, west: normalizedMapPoint({ lat: 0, lng: bounds.west }).lng, east: normalizedMapPoint({ lat: 0, lng: bounds.east }).lng }, 30); },
+    fitArea: (points, maxZoom) => { const bounds = analysisAreaBounds(points); if (!bounds) return; map.fitBounds({ south: bounds.south, north: bounds.north, west: normalizedMapPoint({ lat: 0, lng: bounds.west }).lng, east: normalizedMapPoint({ lat: 0, lng: bounds.east }).lng }, 30); if (maxZoom !== undefined && map.getZoom() > maxZoom) map.setZoom(maxZoom); },
     fitPlanForAlignment: () => { const bounds = new maps.LatLngBounds(); planCorners(current.current.alignment?.originalPlan || current.current.plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, { top: 100, bottom: 260, left: 60, right: 60 }); },
     goTo: (lat, lng, zoom = 19) => { map.setCenter({ lat, lng }); map.setZoom(limit(zoom, 3, 22)); },
     getCenter: () => point(map.getCenter()),
@@ -1070,7 +1070,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     current.current.onMapReady?.({
       zoomIn: () => { viewport.current = { ...pendingView(), zoom: limit(pendingView().zoom + 1, 3, 22) }; },
       zoomOut: () => { viewport.current = { ...pendingView(), zoom: limit(pendingView().zoom - 1, 3, 22) }; },
-      fitArea: (points) => { const bounds = analysisAreaBounds(points); if (bounds) { pendingArea.current = bounds.path; viewport.current = { ...bounds.center, zoom: 19 }; } },
+      fitArea: (points, maxZoom) => { const bounds = analysisAreaBounds(points); if (bounds) { pendingArea.current = [bounds.path, maxZoom]; viewport.current = { ...bounds.center, zoom: 19 }; } },
       fitPlan: () => { pendingArea.current = null; viewport.current = { lat: current.current.plan.lat, lng: current.current.plan.lng, zoom: 19 }; },
       fitPlanForAlignment: () => { pendingArea.current = null; const plan = current.current.alignment?.originalPlan || current.current.plan; viewport.current = { lat: plan.lat, lng: plan.lng, zoom: 19 }; },
       goTo: (lat, lng, zoom = 19) => { pendingArea.current = null; viewport.current = { lat, lng, zoom: limit(zoom, 3, 22) }; },
@@ -1099,7 +1099,7 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
         if (disposed) { instance.destroy(); return; }
         engine.current = instance;
         instance.render();
-        if (pendingArea.current) { instance.fitArea(pendingArea.current); pendingArea.current = null; }
+        if (pendingArea.current) { instance.fitArea(...pendingArea.current); pendingArea.current = null; }
         current.current.onMapReady?.({ zoomIn: instance.zoomIn, zoomOut: instance.zoomOut, fitPlan: instance.fitPlan, fitArea: instance.fitArea, fitPlanForAlignment: instance.fitPlanForAlignment, goTo: instance.goTo, getCenter: instance.getCenter });
       } catch (error) { if (!disposed) current.current.onError?.(error.message || 'The map could not load.'); }
     };
