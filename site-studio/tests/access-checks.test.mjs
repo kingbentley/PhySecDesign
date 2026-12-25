@@ -24,9 +24,10 @@
 //
 // Limits: a value the source does not fix is not known (one part of a joined text that is a parameter, or read
 // from storage; a text a function returns; a list filled or an object changed after it is made; other string
-// methods than `concat`, `join` and `toLowerCase`), nor is a role used as a key to look something up. A role compared
-// with a single `=` inside an SQL statement is not a use: the stores' own rules on the last administrator and the
-// recovered account are written so. `within` is the outermost function, method or handler; two
+// methods than `concat`, `join` and `toLowerCase`), nor is a role used as a key to look something up, nor one
+// met only as the item of a loop or of a callback (`TOPS.some((top) => top === role)`). Inside an SQL statement only
+// `!=`, `==` and `<>` beside a written role are uses: a single `=` is not, since the stores' own rules on the last
+// administrator and the recovered account are written so, nor are `IN`, `IS`, `IS NOT` or a role passed as a parameter. `within` is the outermost function, method or handler; two
 // functions of one name in one file share an entry.
 //
 // A second sweep, further down (story 1.16, D-1; whole-story review finding 7), holds the two-step rule
@@ -683,6 +684,9 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["with concat", `export const f = () => refused("needs_".concat("a_person"));`, ["gate code"]],
       ["with a template", "const who = 'administrator';\nexport const f = () => refused(`${who}_only`);", ["gate code"]],
       ["one part of it one of two", `export const f = (x) => refused((x ? "access" : "project") + "_changed");`, ["gate code"]],
+      ["beside a part that is not known, in SQL", "export const f = (sql, table) => sql.exec(`DELETE FROM ${table} WHERE role != 'administrator' AND id = ?`);", ["role test"]],
+      ["beside a part that is not known, with the role from a constant", "const TOP = 'administrator';\nexport const f = (sql, table) => sql.exec(`DELETE FROM ${table} WHERE role != '${TOP}'`);", ["role test"]],
+      ["beside a part that is not known, in a reply", "export const f = (id) => `{\"error\":\"not_signed_in\",\"id\":${id}}`;", ["gate code"]],
       ["the session read's name", `export const f = (s) => s["liveSession" + "Account"](null, 0);`, ["live session read"]],
     ],
     "a renamed constant": [
@@ -691,6 +695,10 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["in an object", `const N = { top: "administrator" } as const;\nexport function f(role) {\n  switch (role) {\n    case N.top:\n      return 1;\n  }\n}`, ["role test"]],
       ["taken out of an object", `const N = { top: "standard" };\nconst { top: kind } = N;\nexport const f = (role) => kind === role;`, ["role test"]],
       ["of an enum", `enum N {\n  Top = "administrator",\n}\nexport const f = (role) => role === N.Top;`, ["role test"]],
+      ["of an enum, by its name in brackets", `enum N {\n  Top = "administrator",\n}\nexport const f = (role) => role === N["Top"];`, ["role test"]],
+      ["in a frozen object", `const N = Object.freeze({ top: "administrator" });\nexport const f = (role) => role === N.top;`, ["role test"]],
+      ["of a module imported whole", `import * as A from "../../shared/accounts";\nexport const f = (role) => role === A["INSTALLATION_ROLES"][0];`, ["role test"]],
+      ["of a zod enumeration", `import { installationRole } from "../../shared/accounts";\nexport const f = (role) => role === installationRole.enum.administrator;`, ["role test"]],
       ["of a class", `class N {\n  static readonly TOP = "administrator";\n}\nexport const f = (role) => role === N.TOP;`, ["role test"]],
       ["given its value later", `let top = "";\ntop = "administrator";\nexport const f = (role) => role === top;`, ["role test"]],
       ["in a list or a set", `const TOP = new Set(["administrator"]);\nexport const f = (role) => TOP.has(role) || ["standard"].includes(role);`, ["role test", "role test"]],
@@ -703,6 +711,8 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       ["testing a role", `export const f = (role) => /^administrator$/.test(role);`, ["role test"]],
       ["testing a part of a code", `export const f = (code) => /^(?:x|not_signed_in)$/i.test(code);`, ["gate code"]],
       ["made from a joined string", `export const f = (role) => new RegExp("^stand" + "ard$").test(role);`, ["role test"]],
+      ["testing a code in quotes", `export const f = (body) => /"code":\\s*"not_signed_in"/.test(body);`, ["gate code"]],
+      ["or a beginning or an end, testing a part", `export const f = (role, code) => role.startsWith("stand") || code.endsWith("_signed_in");`, ["role test", "gate code"]],
       ["kept in a constant", `const TOP = /^admin(?!istrator_)/;\nexport const f = (role) => role.match(TOP);`, ["role test"]],
       ["with a comment's start in it, before a refusal", `export function f(a) {\n  a.replace(/[/*]/g, "");\n  return refused("not_signed_in");\n}`, ["gate code"]],
     ],

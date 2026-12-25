@@ -92,6 +92,17 @@ class Values {
   constructor(checker) {
     this.checker = checker;
     this.open = new Set();
+    this.unknown = null;
+  }
+
+  /** As `of`, for a joined text with parts the source does not fix: each of those stands as a character no rule has. */
+  roughly(node) {
+    this.unknown = ["\0"];
+    try {
+      return this.of(node);
+    } finally {
+      this.unknown = null;
+    }
   }
 
   /** The texts `node` can be, as far as the source fixes them; none when it does not. */
@@ -120,14 +131,20 @@ class Values {
       return [];
     }
     if (ts.isCallExpression(node)) return this.call(node);
-    if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) return this.declared(this.symbolOf(ts.isIdentifier(node) ? node : node.name));
-    if (ts.isElementAccessExpression(node)) return this.of(node.argumentExpression).flatMap((key) => this.member(node.expression, key));
+    if (ts.isIdentifier(node)) return this.declared(this.symbolOf(node));
+    if (ts.isPropertyAccessExpression(node)) {
+      // A zod enumeration's own names: `installationRole.enum.administrator`.
+      if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "enum") return [node.name.text];
+      const declared = this.declared(this.symbolOf(node.name));
+      return declared.length > 0 ? declared : this.of(this.member(node.expression, node.name.text));
+    }
+    if (ts.isElementAccessExpression(node)) return this.of(node.argumentExpression).flatMap((key) => this.of(this.member(node.expression, key)));
     return [];
   }
 
-  /** Every way to join one text of each part; none when a part is not known. */
+  /** Every way to join one text of each part; none when a part is not known, unless read `roughly`. */
   joined(parts) {
-    return parts.reduce((texts, part) => texts.flatMap((text) => part.map((next) => text + next)).slice(0, MOST_VALUES), [""]);
+    return parts.reduce((texts, part) => texts.flatMap((text) => (part.length === 0 && this.unknown ? this.unknown : part).map((next) => text + next)).slice(0, MOST_VALUES), [""]);
   }
 
   call(node) {
@@ -159,7 +176,7 @@ class Values {
       const byDefault = this.of(declaration.initializer);
       if (!holder) return byDefault;
       const keys = ts.isObjectBindingPattern(declaration.parent) ? this.keyTexts(key) : [String(declaration.parent.elements.indexOf(declaration))];
-      return [...keys.flatMap((text) => this.member(holder, text)), ...byDefault];
+      return [...keys.flatMap((text) => this.of(this.member(holder, text))), ...byDefault];
     }
     if (ts.isShorthandPropertyAssignment(declaration)) return this.declared(this.checker.getShorthandAssignmentValueSymbol(declaration));
     const first = this.of(this.initializerOf(declaration));
@@ -168,6 +185,7 @@ class Values {
   }
 
   initializerOf(declaration) {
+    if (!declaration) return undefined;
     const holds =
       ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration) || ts.isPropertyDeclaration(declaration) || ts.isEnumMember(declaration) || ts.isParameter(declaration);
     return holds ? declaration.initializer : undefined;
@@ -196,8 +214,10 @@ class Values {
       if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) return this.literal(node.expression);
       if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
         const declaration = this.symbolOf(ts.isIdentifier(node) ? node : node.name)?.valueDeclaration;
-        return declaration && this.literal(this.initializerOf(declaration));
+        const held = this.initializerOf(declaration) ?? (ts.isPropertyAccessExpression(node) ? this.member(node.expression, node.name.text) : undefined);
+        return this.literal(held);
       }
+      if (ts.isElementAccessExpression(node)) return this.literal(this.member(node.expression, this.of(node.argumentExpression)[0]));
       // `Object.freeze(x)` and `new Set(x)` hold what `x` holds.
       if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && /^(?:Object\.freeze|Set|RegExp)$/.test(node.expression.getText())) {
         return node.expression.getText() === "RegExp" ? node : this.literal(node.arguments?.[0]);
@@ -215,19 +235,20 @@ class Values {
     return array.elements.flatMap((element) => (ts.isSpreadElement(element) ? (this.items(element.expression) ?? [element]) : [element]));
   }
 
+  /** The expression a member holds: an array's, an object's, an enum's, or an export of a module imported whole. */
   member(node, key) {
     const items = this.items(node);
-    if (items) return this.of(items[Number(key)]);
+    if (items) return items[Number(key)];
     const object = this.literal(node);
     if (object && ts.isObjectLiteralExpression(object)) {
       const property = object.properties.find((candidate) => candidate.name && this.keyTexts(candidate.name).includes(key));
-      if (!property) return [];
-      return ts.isShorthandPropertyAssignment(property) ? this.declared(this.checker.getShorthandAssignmentValueSymbol(property)) : this.of(this.initializerOf(property));
+      return property && ts.isShorthandPropertyAssignment(property) ? property.name : this.initializerOf(property);
     }
-    if (object && ts.isStringLiteralLike(object)) return [];
-    // An enum's member.
-    const symbol = object && ts.isIdentifier(object) ? this.symbolOf(object) : undefined;
-    return this.declared(symbol?.exports?.get(ts.escapeLeadingUnderscores(key)));
+    const symbol = ts.isIdentifier(node) || ts.isPropertyAccessExpression(node) ? this.symbolOf(ts.isIdentifier(node) ? node : node.name) : undefined;
+    if (!symbol?.exports) return undefined;
+    const members = symbol.flags & ts.SymbolFlags.Module ? this.checker.getExportsOfModule(symbol) : [...symbol.exports.values()];
+    const found = members.find((candidate) => candidate.name === key);
+    return this.initializerOf((found && found.flags & ts.SymbolFlags.Alias ? this.checker.getAliasedSymbol(found) : found)?.valueDeclaration);
   }
 
   /** The texts a property's name can be: written, quoted or worked out in brackets. */
@@ -303,8 +324,8 @@ function usesIn(source, values) {
     if (ts.isStringLiteralLike(node)) text(node, [node.text]);
     else if (ts.isRegularExpressionLiteral(node)) {
       const pattern = values.pattern(node);
-      if (pattern && picksOut(pattern, GATE_CODES)) add(node, "gate code");
-      if (pattern && picksOut(pattern, ROLES)) add(node, "role test");
+      if ((pattern && picksOut(pattern, GATE_CODES)) || CODE_IN_TEXT.test(node.text)) add(node, "gate code");
+      if ((pattern && picksOut(pattern, ROLES)) || ROLE_IN_TEXT.test(node.text)) add(node, "role test");
     } else if (ts.isPropertyAccessExpression(node)) {
       visit(node.expression);
       return named(node.name, [node.name.text], values.of(node));
@@ -320,6 +341,12 @@ function usesIn(source, values) {
       if (values.of(node.expression).some(isRole)) add(node, "role test");
     } else if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ASKING.has(node.expression.name.text)) {
       if ([node.expression.expression, ...node.arguments].some(namesRole)) add(node, "role test");
+      const begins = node.expression.name.text === "startsWith";
+      if (begins || node.expression.name.text === "endsWith") {
+        const isPartOf = (word) => values.of(node.arguments[0]).some((part) => part.length >= 3 && part !== word && (begins ? word.startsWith(part) : word.endsWith(part)));
+        if (ROLES.some(isPartOf)) add(node, "role test");
+        if (GATE_CODES.some(isPartOf)) add(node, "gate code");
+      }
     }
 
     const joins =
@@ -331,7 +358,7 @@ function usesIn(source, values) {
     ts.forEachChild(node, visit);
     // A joined text counts once: as itself, or as the part that already is a use.
     if (hits.length > before) return undefined;
-    if (joins && !isPartOfJoin(node)) text(node, values.of(node));
+    if (joins && !isPartOfJoin(node)) text(node, values.roughly(node));
     if (builds) {
       const pattern = values.pattern(node);
       if (pattern && picksOut(pattern, GATE_CODES)) add(node, "gate code");

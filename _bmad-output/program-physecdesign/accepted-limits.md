@@ -44,13 +44,13 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Group | Open rows |
 |---|---|
 | Story 1.1 | 13 |
-| Story 1.2 | 21 |
+| Story 1.2 | 20 |
 | Story 1.3 | 28 |
 | Story 1.4 | 12 |
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
-| Story 1.6 | 64 |
+| Story 1.6 | 63 |
 | Story 1.7 | 25 |
-| Story 1.8 | 22 |
+| Story 1.8 | 21 |
 | Story 1.9 | 18 |
 | Story 1.10 | 27 |
 | Story 1.16 | 6 |
@@ -58,10 +58,10 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.18 | 31 |
 | Story 1.19 | 29 |
 | Story 2.1 | 3 |
-| CI, Codacy and housekeeping | 12 |
+| CI, Codacy and housekeeping | 10 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all; five fewer with the closures of 2026-12-25 (SCRUM-279, SCRUM-285 and SCRUM-309), about 374 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -401,7 +401,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 6 | "A restore leaves members unchanged" is proved by construction only | | D-12 | S8 `decisions.md` L170 | Claude/K | A story 2.x | DW 791 | high |
 | 7 | Creating a project is administrator-only | | D-3 | S8 `decisions.md` L28 | Claude/K | Story 1.15 | DW 803 | high |
 | 8 | The gate's decision and the room's write are one request apart | A change by a person removed, or made a Viewer, between the two calls of one request is still saved; the next request is refused. Since story 2.1, story 3, this is so for buildings and floors. Ruled accepted with that story's epic (AD-12, step 4; FR-68). | D-2 | S8 `decisions.md` L52 | Claude, accepted on the product owner's instruction, 2026-12-23 | None | Not tracked | high |
-| 9 | **Closed 2026-12-25.** The text sweep for "no access check outside the gate" can be evaded | It missed values built by joining strings, renamed constants, regular expressions, nested templates and `shared\`. Fixed by SCRUM-285: `site-studio\tests\access-sweep.mjs` reads the parsed code with the TypeScript compiler and follows each of them, with a sample of each in `tests\access-checks.test.mjs`. It found no access check outside the gate. What it still cannot know is listed at the top of that test: a value the source does not fix (a parameter, a function's answer, stored data), a role used as a look-up key, and a role compared with a single `=` inside SQL. The two-step sweep in the same file still reads text. | D-13; spec 6 | S8 `decisions.md` L175; st 6 L104, 124–125; st `review-round-1.md` L30, 65 | Claude/K | None | Not tracked | high |
+| 9 | **Closed 2026-12-25.** The text sweep for "no access check outside the gate" can be evaded | It missed values built by joining strings, renamed constants, regular expressions, nested templates and `shared\`. Fixed by SCRUM-285: `site-studio\tests\access-sweep.mjs` reads the parsed code with the TypeScript compiler and follows each of them, with a sample of each in `tests\access-checks.test.mjs`. It found no access check outside the gate. What it still cannot know is listed at the top of that test: a value the source does not fix (a parameter, a function's answer, stored data), a role used as a look-up key or met only as the item of a loop or callback, and in SQL anything but `!=`, `==` and `<>` beside a written role. The two-step sweep in the same file still reads text. | D-13; spec 6 | S8 `decisions.md` L175; st 6 L104, 124–125; st `review-round-1.md` L30, 65 | Claude/K | None | Not tracked | high |
 | 10 | **Partly closed 2026-12-07.** A retried membership change after a reset answers "already a member" or "changed" | The page's part was built by story 1.12 (`deferred-intake.md` row I9): spec 3a shows those answers as stale with Read again (`da7a823`), and spec 3b checks a change with no answer by reading again (`b46a8d4`), so the screen shows what had landed when that read answered. A change with no answer may still land after that read, and the screen then shows it not landed until the next read: story 1.12's limit 9 (`_bmad-output\specs\spec-story-1-12-administration-projects-and-members\decisions.md`, "Limits recorded"; D-12), recorded there and not counted here (pull request 24, review round 1). Still open and accepted: the server's answer itself (post-proof-of-concept). | D-10, E14 | S8 `decisions.md` L153; `review-spec.md` L49 | Claude/K | None | DW, story 1.12 entry for rows I4, I8, I9 | high |
 | 11 | A 405 on an update-secret path reveals that the path exists | | Spec 2 E1 | S8 st 2 L146, 154 | Unstated | Epic 9 | DW 837 | high |
 | 12 | The source map and the bundle still hold test-route strings | | Spec 2; spec 7 | S8 st 2 L141, 144; st 7 L97 | Unstated | Named "spec 7" but left as is | DW 818 | high |
