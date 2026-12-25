@@ -43,6 +43,14 @@ async function changesOf(page) {
   });
   return changes;
 }
+/**
+ * Makes one edit and waits until the page has its answer. The page sends one change at a time and joins the edits made
+ * meanwhile, so an edit is a request of its own only when the one before it is answered.
+ */
+async function answered(page, edit) {
+  const [reply] = await Promise.all([page.waitForResponse((response) => new URL(response.url()).pathname === CHANGE_PATH), edit()]);
+  expect(reply.status(), "the edit is saved").toBe(200);
+}
 /** What the store holds, read as SECOND from outside the page; with `change`, after sending that. */
 async function store(playwright, origin, project, change) {
   const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
@@ -100,13 +108,13 @@ test.beforeEach(async ({ request, context }, testInfo) => {
 test("For everyone: a wall and an obstruction are saved as they are drawn, changed and deleted; a second member, and the first in a new browser, find what was left; the browser keeps nothing of it (E01-REQ-01, 04 to 06, 09; INV-5)", async ({ browser, page, playwright }, testInfo) => {
   const { origin, project, member } = await openedBy(page, playwright, testInfo, "author");
   const changes = await changesOf(page);
-  await drawWall(page, [0.35, 0.5], [0.55, 0.6]);
-  await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
-  await drawObstruction(page, [0.5, 0.2], [0.6, 0.2], [0.55, 0.3]);
+  await answered(page, () => drawWall(page, [0.35, 0.5], [0.55, 0.6]));
+  await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
+  await answered(page, () => drawObstruction(page, [0.5, 0.2], [0.6, 0.2], [0.55, 0.3]));
   await expect(walls(page)).toHaveText(["Wall 1", "Wall 2", "Obstruction 1"]);
-  await press(inspector(page).getByRole("checkbox", { name: /Blocks camera views/, includeHidden: true }));
+  await answered(page, () => press(inspector(page).getByRole("checkbox", { name: /Blocks camera views/, includeHidden: true })));
   await chooseWall(page, "Wall 2");
-  await pressIn(inspector(page), "Remove wall");
+  await answered(page, () => pressIn(inspector(page), "Remove wall"));
   await expect.poll(() => changes.sent.length).toBe(5);
   await expect.poll(async () => (await store(playwright, origin, project)).map(({ version, values }) => [values.name.value, version, values.blocksViews])).toEqual([["Wall 1", 1, true], ["Obstruction 1", 2, false]]);
   const stored = await browserStorage(page);
@@ -141,7 +149,7 @@ test("For everyone: a wall and an obstruction are saved as they are drawn, chang
 test("A drag: a corner moved through ten places sends nothing while it is held, and one change with the last place when it is released (E01-REQ-03)", async ({ page, playwright }, testInfo) => {
   const { origin, project } = await openedBy(page, playwright, testInfo, "dragger");
   const changes = await changesOf(page);
-  await drawWall(page, [0.35, 0.5], [0.55, 0.6]);
+  await answered(page, () => drawWall(page, [0.35, 0.5], [0.55, 0.6]));
   await expect.poll(async () => (await store(playwright, origin, project)).length).toBe(1);
   const [{ id, values: { points } }] = await store(playwright, origin, project);
   await clearMap(page);
@@ -156,8 +164,8 @@ test("A drag: a corner moved through ten places sends nothing while it is held, 
   expect(changes.sent, "nothing while it is held").toHaveLength(1);
   const [atX, atY] = await centreOf(handle(page, 2));
   expect(atX, "the corner follows the pointer").toBeLessThan(x - 20);
-  await page.mouse.up();
-  await expect.poll(() => changes.sent.length).toBe(2);
+  await answered(page, () => page.mouse.up());
+  expect(changes.sent).toHaveLength(2);
   const [{ values, ...named }] = changes.sent[1].changes;
   expect(named).toEqual({ action: "change", item: "obstruction", id, version: 1 });
   expect(Object.keys(values)).toEqual(["points"]);
@@ -224,13 +232,13 @@ test("Someone else's name: spaces the page would take out are shown and kept, an
   const changes = await changesOf(page);
   await page.reload();
   await expect(page.locator("main.workspace")).toBeVisible();
-  await drawWall(page, [0.35, 0.7], [0.45, 0.75]);
+  await answered(page, () => drawWall(page, [0.35, 0.7], [0.45, 0.75]));
   await chooseWall(page, "partition");
   await expect(field(inspector(page), "Wall name")).toHaveValue(name);
-  await press(inspector(page).getByRole("checkbox", { name: /Blocks camera views/, includeHidden: true }));
+  await answered(page, () => press(inspector(page).getByRole("checkbox", { name: /Blocks camera views/, includeHidden: true })));
   await pressIn(inspector(page), "Edit shape");
   await fillHidden(heightShown(page), "2.5");
-  await pressIn(inspector(page), "Save wall");
+  await answered(page, () => pressIn(inspector(page), "Save wall"));
   await expect.poll(() => changes.sent.length).toBe(3);
   expect(changes.sent.slice(1).map(({ changes: [{ values }] }) => values)).toEqual([{ blocksViews: false }, { height: 2.5 }]);
   await expect.poll(async () => (await store(playwright, origin, project))[0]).toMatchObject({ version: 3, values: { name: { value: name }, points, height: 2.5, blocksViews: false } });

@@ -18,13 +18,13 @@ Paths are under `site-studio/`. A wall or a solid obstruction that an Editor dra
 
 | ID | Implementation | Executed Test / Command | Observed Result |
 | --- | --- | --- | --- |
-| E01-REQ-01, 04, 05, 09 | `server/project-room/savedItems.ts`; `src/sync/saveQueue.js`; `src/projects/sharedProject.js`, `sharedProjectModel` | `store:60`, `:92`, `:102`; `queue:94`, `:107`; `browser:100` | Pass |
-| E01-REQ-06 | `savedItems.ts`, `read` | `store:60` (the store restarted; the log and every table the same); `browser:100` (the browser closed, a new one opened, nothing sent) | Pass |
-| E01-REQ-03 | `src/MapCanvas.jsx` reports a drag at its end (unchanged) | `browser:141` | Pass |
-| E01-REQ-07 | `saveQueue.js`, `changeOf`; `savedItems.ts`, `make` | `store:82`; `queue:107`; `browser:141`, `:219` | Pass |
-| E01-REQ-08 | `saveQueue.js`, `run` and `settle` | `queue:150`, `:161`, `:169`; `browser:173` | Pass |
-| E01-REQ-57, INV-3 (page) | `saveQueue.js`, `settle` | `queue:206`, `:222`; `browser:192` | Pass |
-| E01-REQ-26 in the page's queue | `saveQueue.js`, `next` and `settle` | `queue:244`, `:255` | Pass |
+| E01-REQ-01, 04, 05, 09 | `server/project-room/savedItems.ts`; `src/sync/saveQueue.js`; `src/projects/sharedProject.js`, `sharedProjectModel` | `store:60`, `:92`, `:102`; `queue:95`, `:108`; `browser:108` | Pass |
+| E01-REQ-06 | `savedItems.ts`, `read` | `store:60` (the store restarted; the log and every table the same); `browser:108` (the browser closed, a new one opened, nothing sent) | Pass |
+| E01-REQ-03 | `src/MapCanvas.jsx` reports a drag at its end (unchanged) | `browser:149` | Pass |
+| E01-REQ-07 | `saveQueue.js`, `changeOf`; `savedItems.ts`, `make` | `store:82`; `queue:108`; `browser:149`, `:227` | Pass |
+| E01-REQ-08 | `saveQueue.js`, `run` and `settle` | `queue:151`, `:162`, `:170`; `browser:181` | Pass |
+| E01-REQ-57, INV-3 (page) | `saveQueue.js`, `settle` | `queue:207`, `:223`; `browser:200` | Pass |
+| E01-REQ-26 in the page's queue | `saveQueue.js`, `next` and `settle` | `queue:245`, `:256` | Pass |
 | E01-REQ-10 | `savedItems.ts`, `uses` | `store:113`, `:135` | Pass |
 | E01-REQ-11 | `shared/savedItems.ts`, `shared/outline.ts` | `store:162`, `:213`, `:218` | Pass |
 | E01-REQ-13 | `savedItems.ts`, `checkLimits` | `store:236` | Pass |
@@ -33,7 +33,7 @@ Paths are under `site-studio/`. A wall or a solid obstruction that an Editor dra
 | E01-REQ-17, INV-1 | `server/project-room/projectItems.ts`, `apply`; `changeLog.ts` | `store:296`, `:325`, `:344` | Pass |
 | E01-REQ-18 | `server/api/handlers.ts`, `projectChange` | `store:359` | Pass |
 | INV-3 (store) | `projectItems.ts`, `check` | `store:310` | Pass |
-| INV-5 | The queue writes nothing in the browser | `browser:100`: localStorage, sessionStorage, cookies, cache names and every IndexedDB row read as one text | Pass |
+| INV-5 | The queue writes nothing in the browser | `browser:108`: localStorage, sessionStorage, cookies, cache names and every IndexedDB row read as one text | Pass |
 | A project of the build before | `CREATE TABLE IF NOT EXISTS` | `store:384`, against that build's tables written out in the test | Pass |
 | The package with no server | `src/App.jsx`, `normalizeBarriers`; `src/projectModel.js` | `tests/project-model.test.mjs` unchanged; "No server" tests in `shared-project` and `view-only` | Pass |
 
@@ -75,13 +75,27 @@ Medium: two fresh reviewer subagents, both asked for on model `opus` at medium e
 
 | Finding | Outcome |
 | --- | --- |
-| Queue knew items by identifier alone; later kinds share their floor's | Fixed, `queue:336` |
-| A deletion undone while its request was being prepared was still sent | Fixed, `queue:185` |
-| Queue stayed stopped when the session was only renewed | Fixed, `queue:296` |
+| Queue knew items by identifier alone; later kinds share their floor's | Fixed, `queue:397` |
+| A deletion undone while its request was being prepared was still sent | Fixed, `queue:186` |
+| Queue stayed stopped when the session was only renewed | Fixed, `queue:297` |
 | README's refusal table spoke of buildings and floors only | Fixed |
-| `changeOutcome` gave the buildings' limit for a full floor | Fixed, `queue:353` |
+| `changeOutcome` gave the buildings' limit for a full floor | Fixed, `queue:414` |
 | Wrong reason in a test's comment | Fixed |
 | "Important": an outline over 100 points still goes through the crossing check, before sign-in is checked | Rejected: with zod 4.6.6 the check does not run after a failed length, measured both on the same shape of schema (0 runs, with and without `abort`) and on `itemChange` (one issue for an outline that also has no area). `store:213` now holds that |
+
+### Separate review
+
+A review of the whole story by a fresh agent, after the build. Everything it found is fixed:
+
+| Finding | Outcome |
+| --- | --- |
+| Two browser tests counted requests that hold only when the server answers faster than the test acts: the queue joins edits made while it is busy | Each edit now waits for its answer before the next, in the drag test too, where a late answer could have hidden a second request; the counts stay. Checked with every answer of the change route 1 to 2 seconds late |
+| README: the outline's area and touching edges, the range of coordinates and the order of a new floor and its walls were not stated; walls were missing from what is saved for everyone | Stated |
+| `ProjectItems.check` knew a second change of one item by identifier alone | By kind and identifier. One reply changes: a request that renames a floor and then a building by the floor's identifier is refused with `item_not_found`, no longer `invalid_input` |
+| An exception in the queue's `requestFor`, `send` or `settle` dropped the edit | After the request may have gone, the item counts as not answered (`queue:354`); before, the queue stops and keeps it until `resume` or the next edit (`queue:372`) |
+| Unused imports, a second `SavedItem` type, a room comment that left out the other items | Removed; corrected |
+
+**A browser test that failed now and then** (`view-only`, "Every control", at the Measure tool, in WebKit). The fault was the test's. `clickMap` looked for a place free of devices while the map was still sliding to the place searched for; when the slide ended before the click, a device lay under it, was chosen, and measuring ended. `workspace-helpers.mjs` now waits until the map stands still. With the slide's frames held back so that this happens, the steps failed 5 times of 40 before and 0 of 40 after.
 
 ## Not verified, and leftover notes
 

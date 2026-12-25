@@ -13,7 +13,8 @@
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
 //   longer the refused ones, also when they were changed before the refusal came.
 // - Refused before the store looked (a session that ended, a role that changed): the queue stops until `resume` or the
-//   next edit, and keeps what it holds.
+//   next edit, and keeps what it holds. So it does when a request cannot be made: nothing was sent.
+// - Anything that fails once a request may have gone counts as no answer.
 //
 // It keeps nothing in the browser and shows nothing.
 import { ITEM_KINDS, itemsIn } from './itemKinds.js';
@@ -71,6 +72,7 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     return null;
   }
 
+  /** Takes an outcome in, and returns whether it stopped the queue. */
   function settle(entry, change, sent, request, outcome) {
     const saved = outcome.kind === 'saved' && (change.action === 'delete' || outcome.items.items.find(item => keyOf(item) === keyOf(change)));
     if (saved) {
@@ -89,8 +91,9 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     } else {
       stopped = true;
       waiting = new Set([keyOf(entry), ...waiting]);
-      if (isOpen) onStopped?.(outcome);
+      return true;
     }
+    return false;
   }
 
   async function run() {
@@ -99,13 +102,26 @@ export function createSaveQueue({ items, requestFor, send, mayEdit = () => true,
     try {
       for (let found; maySend() && (found = next());) {
         const { entry, change } = found;
-        const request = await requestFor(change);
+        let request;
+        try {
+          request = await requestFor(change);
+        } catch {
+          stopped = true;
+          break;
+        }
         if (!maySend()) break;
         // Edited while the request was being prepared: another change, or none, is to be sent.
         if (!sameValue(changeOf(entry), change)) continue;
         const { wanted: sent } = entry;
         waiting.delete(keyOf(entry));
-        settle(entry, change, sent, request, await send(request, change));
+        let refusal = null;
+        try {
+          const outcome = await send(request, change);
+          if (settle(entry, change, sent, request, outcome)) refusal = outcome;
+        } catch {
+          Object.assign(entry, { stuck: 'unanswered', request });
+        }
+        if (refusal && isOpen) onStopped?.(refusal);
       }
     } finally {
       running = false;

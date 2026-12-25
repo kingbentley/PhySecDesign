@@ -188,6 +188,7 @@ export class ProjectItems {
 
   private check(changes: readonly ItemChange[]): void {
     const added = new Map<string, ItemChange["item"]>();
+    // By kind and identifier: a later kind of item may have its floor's identifier.
     const named = new Set<string>();
     const stale: CurrentItem[] = [];
     let staleField: string | undefined;
@@ -198,8 +199,9 @@ export class ProjectItems {
     changes.forEach((change, index) => {
       const at = `changes.${index}`;
       if (change.action !== "add") {
-        if (named.has(change.id)) throw new OperationRefusal("invalid_input", `${at}.id`);
-        named.add(change.id);
+        const key = `${change.item} ${change.id}`;
+        if (named.has(key)) throw new OperationRefusal("invalid_input", `${at}.id`);
+        named.add(key);
         const now = isSavedItem(change) ? this.saved.item(change.item, change.id) : this.place(change.item, change.id);
         if (now === null) throw new OperationRefusal("item_not_found", `${at}.id`);
         if (now.version === change.version) return;

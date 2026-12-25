@@ -67,5 +67,4 @@ export const changedItems = z
 export type ItemChange = z.infer<typeof itemChange>;
 /** A change to an item of one of `SAVED_KINDS`. */
 export type SavedItemChange = Exclude<ItemChange, { item: "building" | "floor" }>;
-export type SavedItem = z.infer<typeof savedItem>;
 export type ChangedItems = z.infer<typeof changedItems>;

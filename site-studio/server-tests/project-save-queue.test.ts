@@ -6,6 +6,7 @@ import { NO_ANSWER } from "../src/admin/postJson.js";
 import { changeOutcome, createItemQueue } from "../src/projects/projectChanges.js";
 import { editedBarrier, sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, itemsIn } from "../src/sync/itemKinds.js";
+import { createSaveQueue } from "../src/sync/saveQueue.js";
 
 // The page's queue of edits to a shared project's items (story 2.2, story 1; src/sync/saveQueue.js), with the requests and
 // outcomes the page gives it (src/projects/projectChanges.js): what is sent, when, on which version, and what is not.
@@ -329,6 +330,66 @@ describe("refused before the store looked", () => {
     saving.queue.close();
     await saving.save(0);
     expect(saving.sent).toHaveLength(1);
+  });
+});
+
+describe("when something fails that should not", () => {
+  /** A queue of two stored walls whose `requestFor` and `send` the test gives. */
+  function queueWith(given: { requestFor?: (change: Change) => Promise<unknown>; send: (request: unknown, change: Change) => Promise<unknown> }) {
+    const items = [wallOf(WALL, 1), wallOf(OTHER, 1)];
+    const queue = createSaveQueue({ items, requestFor: async (change: Change) => ({ change }), ...given } as never);
+    let project = sharedProjectModel({ id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items }) as unknown as Project;
+    queue.open();
+    void queue.take(project);
+    return {
+      queue,
+      edit(id: string, part: Partial<Barrier>): Promise<void> {
+        project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: floor.barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier)) })) };
+        return queue.take(project);
+      },
+    };
+  }
+  const savedAs = ({ id, version, values }: Change) => ({ kind: "saved", items: { items: [{ ...wallOf(id, version! + 1), values: { ...wallOf(id, 1).values, ...values } }] } });
+
+  it("sending, or reading the answer, fails: the wall counts as not answered, and nothing more of it is sent; other walls go on", async () => {
+    const failures: [string, () => unknown][] = [
+      ["sending", () => { throw new Error("test"); }],
+      ["an answer without items", () => ({ kind: "saved" })],
+      ["an answer whose wall cannot be read", () => ({ kind: "saved", items: { items: [{ item: "obstruction", id: WALL, version: 2 }] } })],
+    ];
+    for (const [what, fail] of failures) {
+      const asked: Change[] = [];
+      const page = queueWith({ send: async (_request, change) => { asked.push(change); return change.id === WALL ? fail() : savedAs(change); } });
+      await expect(page.edit(WALL, { height: 4 }), what).resolves.toBeUndefined();
+      await page.edit(WALL, { height: 5 });
+      await page.queue.resume();
+      await page.edit(OTHER, { height: 6 });
+      await page.edit(OTHER, { height: 7 });
+      expect(asked.map(({ id, version, values }) => [id, version, values]), what).toEqual([[WALL, 1, { height: 4 }], [OTHER, 1, { height: 6 }], [OTHER, 2, { height: 7 }]]);
+    }
+  });
+
+  it("making the request fails: nothing was sent and nothing is lost; it is tried again at the next edit or on resuming, not by itself", async () => {
+    for (const again of ["resume", "edit"]) {
+      let [tries, broken] = [0, true];
+      const asked: Change[] = [];
+      const page = queueWith({
+        requestFor: async (change) => {
+          tries += 1;
+          // Far more than one: a queue that tries for ever fails here instead of hanging.
+          if (broken && tries < 50) throw new Error("test");
+          return { change };
+        },
+        send: async (_request, change) => { asked.push(change); return savedAs(change); },
+      });
+      await expect(page.edit(WALL, { height: 4 }), again).resolves.toBeUndefined();
+      await settled();
+      expect([tries, asked], again).toEqual([1, []]);
+      broken = false;
+      if (again === "resume") await page.queue.resume();
+      else await page.edit(OTHER, { height: 6 });
+      expect(asked.map(({ id, version, values }) => [id, version, values]), again).toEqual([[WALL, 1, { height: 4 }], ...(again === "edit" ? [[OTHER, 1, { height: 6 }]] : [])]);
+    }
   });
 });
 

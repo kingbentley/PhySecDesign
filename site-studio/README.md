@@ -175,6 +175,9 @@ Make a new one for each change, and send the same one again when no answer came.
     { "action": "delete", "item": "obstruction", "id": "<an obstruction>", "version": 2 }
 
 - `type` is `wall`, a line of 2 to 100 points, or `obstacle`, a closed outline of 3 to 100 points that does not repeat its first one and does not cross itself. It cannot be changed. Points next to each other are at least 1 cm apart.
+- An outline has an area of at least 0.01 square metres: three points on one line are refused, with `points` named. Two edges that are not next to each other may not touch either.
+- `lat` is -85 to 85 and `lng` is -180 to 180.
+- A wall or obstruction on a floor that the same request adds, alone or with its building, comes after that floor in `changes`.
 - `height` is 0.1 to 50 metres. The name has at most 100 characters, without line breaks or other control characters, and may be empty.
 - An addition carries every value, a change only the changed ones. Values are saved as they are sent, or the request is refused with the wrong field named.
 - A floor holds at most 100 of them. The identifier of a deleted one is never used again.
@@ -259,7 +262,7 @@ Self-hosted installations get their own form of this command in story 2.23; unti
 
 ## Try the workflow
 
-These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project; undo and redo leave it.
+These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project; undo and redo leave it. A wall or solid obstruction is saved for everyone in the same way when it is drawn, changed or deleted. Undo and redo of such an edit are saved as further edits, but undoing a deletion shows the wall again on that page alone.
 
 A Viewer opens the same project with "View only" in the header and none of the controls that change it, and has no project file export. They can switch floors, select and read items, choose map styles, measure, show and hide layers and the drawing for themselves, read coverage, zone results and schedules, and export the design report and the materials CSV. When an Editor becomes a Viewer while the project is open, the page follows at its next reading of the project or refused save.
 

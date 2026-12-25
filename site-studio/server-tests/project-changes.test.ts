@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { OPERATION_ID_AHEAD_MS } from "../shared/accessTokens";
 import { BUILDINGS_MAX, FLOORS_MAX, itemNameField, itemNameKey } from "../shared/projectItems";
 import { REFUSALS } from "../shared/refusal";
-import { ROUTES } from "../shared/routes";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
@@ -31,8 +30,8 @@ import {
   worldOf,
   type World,
 } from "./project-change-helpers";
-import { gateAccountOn, insertMembership, operationIdAt, post, projectCreatedBy, type GateBrowser } from "./signin-helpers";
-import { bearer, codeOf, DAY, logged, query, send, tokenOf, type Token } from "./token-helpers";
+import { insertMembership, operationIdAt, post, projectCreatedBy } from "./signin-helpers";
+import { codeOf, DAY, logged, query, tokenOf } from "./token-helpers";
 
 // Changing a project's buildings and floors (story 2.1; AD-5): the one route a page and an agent change them by, who may,
 // and what the project's own store keeps or refuses. The change log and the lists' last activity are in
@@ -373,6 +372,7 @@ describe("names and places (E01-REQ-30)", { timeout: 120_000 }, () => {
     const id = uuid();
     expect(await refusal(change(editor, p.id, [{ ...addBuilding("Annexe"), id, floor: { id, name: "Ground floor" } }])), "a building and its floor").toMatchObject(exists("changes.0.floor.id"));
     expect(await refusal(change(editor, p.id, [rename("floor", p.floor, "Lobby"), rename("floor", p.floor, "Hall")])), "one item twice").toMatchObject({ code: "invalid_input", field: "changes.1.id" });
+    expect(await refusal(change(editor, p.id, [rename("floor", p.floor, "Lobby"), rename("building", p.floor, "Hall")])), "one identifier for two kinds is two items, and there is no such building").toMatchObject({ code: "item_not_found", field: "changes.1.id" });
     expect(await store(p.id)).toBe(before);
   });
 
