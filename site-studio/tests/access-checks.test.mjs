@@ -493,7 +493,7 @@ function planted(sources, file, line, after) {
   return sources.map((source) => {
     if (source.file !== file) return source;
     if (after === undefined) return { file, text: `${source.text}\nfunction planted() {\n${line}\n}\n` };
-    const lines = source.text.split("\n");
+    const lines = source.text.split(/\r?\n/);
     const declared = lines.findIndex((text) => text.includes(after));
     const body = lines.findIndex((text, index) => index >= declared && text.endsWith("{"));
     assert.ok(declared >= 0 && body >= 0, `${file}: nowhere to plant after ${after}`);
