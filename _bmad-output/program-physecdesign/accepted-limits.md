@@ -753,6 +753,9 @@ These name no story, no ruler and no owner. Confidence that each is still a curr
 **Story 1.10**
 - Spec 3 notes 1 to 3 were handed to spec 5 and done there (S10 st 5 L91, L142).
 
+**Story 1.11** (stories 1.11 to 1.14 have no table above: their open limits are in their epics' `decisions.md` and in Epic 12 in Jira)
+- The public reset routes had no per-address request count: closed 2026-12-25 by SCRUM-322. Reading and using a reset link each count one look by network address (`ResetLinkStore.info` in `site-studio/server/installation/resetLinkStore.ts`, `AddressRate` in `addressRate.ts`). Over 120 in a minute from one address the answer is sign-in's wait (`signin_wait`), the same for every link, and the reset page says how long. The count is in the object's memory: no table, at most 10,000 addresses, old ones removed. An unknown address is not counted, as at sign-in, so nobody can keep everyone out. Tested by `server-tests/reset-link-use.test.ts` "the count of looks at links by address", `tests/reset-link-client.test.mjs` and `browser-tests/reset-page.spec.mjs`.
+
 ---
 
 ## Places not read or not finished

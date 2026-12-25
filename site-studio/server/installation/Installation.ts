@@ -1388,7 +1388,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("resetLinkInfo", {
       run: (raw): ResetLinkInfo => {
         const input = parseOperationInput(resetLinkInfoInput, raw);
-        return this.resetLinks.info(input.secretHash, Date.now());
+        return this.resetLinks.info(input.secretHash, Date.now(), input.address);
       },
     });
 

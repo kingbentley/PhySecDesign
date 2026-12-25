@@ -91,6 +91,14 @@ describe("reading a reset link", () => {
   });
 });
 
+test("too many attempts gives the wait, read or used, and settles that nothing was changed (SCRUM-322)", () => {
+  const minute = { kind: "wait", message: "Too many attempts. Wait 1 minute before trying again." };
+  assert.deepEqual(resetReadOutcome(429, refusal("signin_wait", { retryAfterSeconds: 60 })), minute);
+  assert.deepEqual(resetUseOutcome(429, refusal("signin_wait", { retryAfterSeconds: 60 })), minute);
+  assert.deepEqual(resetUseOutcome(429, refusal("signin_wait", { retryAfterSeconds: 60 }), { afterNoAnswer: true }), minute);
+  assert.equal(resetReadOutcome(429, refusal("signin_wait")).message, "Too many attempts. Wait a few minutes before trying again.");
+});
+
 describe("using a reset link", () => {
   test("the declared empty reply is done", () => {
     assert.deepEqual(resetUseOutcome(200, {}), { kind: "done" });
