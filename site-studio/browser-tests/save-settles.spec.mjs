@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
-import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
+import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
@@ -162,6 +162,10 @@ test("A floor added, its answer held back and then lost: Saving, then Unsaved wi
   await rows(page).getByRole("button").click();
   await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toBeInViewport();
+  // And with the form on the page.
+  await openList(page);
+  await rows(page).getByRole("button").click();
+  await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toHaveValue("Roof");
   expect([await sentBy(page, changes), await repeats.waits()]).toEqual([1, []]);
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -198,9 +202,20 @@ test("A floor without an answer, then Cancel, and the project cannot be read: th
   await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.reload]]);
   await expect(told(page)).toHaveText(`Unsaved 1. Roof: ${LINE.reload}`);
   expect(await repeats.waits()).toEqual([2000]);
-  await repeats.run();
+  // Another form is open: choosing the row, whose own is closed, does not put the focus into it.
+  await showBuildings(page);
+  await buildings(page).getByRole("button", { name: "Rename Building A" }).click();
   await expect.poll(() => read.count).toBe(2);
-  await expect.poll(() => repeats.waits()).toEqual([5000]);
+  await expect.poll(() => repeats.waits()).toEqual([2000, 5000]);
+  if (!(await list(page).isVisible())) await openList(page);
+  await rows(page).getByRole("button").click();
+  await expect(list(page)).toHaveCount(0);
+  await expect(buildings(page).getByRole("textbox")).toBeVisible();
+  await expect(statusButton(page)).toBeFocused();
+  await openList(page);
+  await repeats.run();
+  await expect.poll(() => read.count).toBe(3);
+  await expect.poll(() => repeats.waits()).toEqual([15000]);
   await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.reload]]);
   read.fail = false;
   await repeats.run();
