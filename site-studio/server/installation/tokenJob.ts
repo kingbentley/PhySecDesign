@@ -25,8 +25,9 @@ import type { TokenStore } from "./tokenStore";
 //   (`setDueOrLog`). Creating, revoking, a deactivation, the use of a reset link or a recovery code and the
 //   agent-access save are all there are.
 // - The operation's change is stored by then, so a due time that cannot be set costs a log line, not the operation's
-//   answer. The next such operation sets the due time and the alarm again; until then a run may come late or not at
-//   all. That changes no token's use, but an expiry's activity entry and an ended token's deletion wait for it.
+//   answer. The next such operation sets the due time and the alarm again. A start of the object sets the alarm too,
+//   but only where a due time is stored and no alarm is set. Until then a run may come late or not at all. That
+//   changes no token's use, but an expiry's activity entry and an ended token's deletion wait for it.
 
 /** The job's kind in the object's alarm schedule. */
 export const ACCESS_TOKENS_JOB_KIND = "access_tokens";
@@ -91,7 +92,8 @@ export class TokenJob {
 
   /**
    * The alarm's work; see the header. Only a storage that also refuses the last write here lets an error out: the
-   * runtime then keeps the kind, which returning would remove with its rows still waiting.
+   * object then keeps the kind and tries it again after a wait, where returning would remove it with its rows
+   * still waiting.
    */
   async run(): Promise<void> {
     this.firedAt = this.dueAt();

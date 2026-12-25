@@ -40,9 +40,10 @@ import { USERS_TABLE } from "./setupStore";
 //   using up the hour nor changing the Email group hides an administrator's reset link from Activity. The
 //   entry's actor is the issuing administrator, as for a notice's limit entry. An entry that cannot be
 //   written costs one log line, never the run.
-// - `run` does not throw for anything a message or a row does: the runtime would run the alarm again at
-//   once. A fault costs its row alone, or the run, which comes again in a minute. Its log line names the
-//   event only, since an error's text may hold a typed email or a link.
+// - `run` does not throw for anything a message or a row does: the object would count it as a failure of
+//   the job and wait up to an hour, longer than a row is kept (`ObjectBase.runDueWork`). A fault costs its
+//   row alone, or the run, which comes again in a minute. Its log line names the event only, since an error's
+//   text may hold a typed email or a link.
 
 /** The job's kind in the object's alarm schedule. */
 export const EMAIL_JOB_KIND = "email";
@@ -129,7 +130,8 @@ export class EmailJob {
 
   /**
    * The alarm's work; see the header. Only a storage that also refuses the last write here lets an error
-   * out: the runtime then keeps the kind, which returning would remove with its rows still waiting.
+   * out: the object then keeps the kind and tries it again after a wait, where returning would remove it
+   * with its rows still waiting.
    */
   async run(): Promise<void> {
     this.firedAt = this.dueAt();

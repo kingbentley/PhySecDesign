@@ -154,6 +154,13 @@ const failLater: Handler = async () => {
   throw new Error("refused for the test");
 };
 
+/** Every line written to the console from now on, by any method. */
+function consoleLines(): string[] {
+  const lines: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, method).mockImplementation((...parts) => void lines.push(parts.map(String).join(" ")));
+  return lines;
+}
+
 describe("a background job that fails", () => {
   // Due times lie an hour or more ahead, so the runtime never fires these alarms itself: each run is given its time.
   const soon = () => Date.now() + HOUR;
@@ -291,8 +298,7 @@ describe("a background job that fails", () => {
     let now = soon();
     const boom = () => new Error("Ann Example <ann@example.test> https://example.test/reset#secret");
     await prepare(room, { fragile: () => { throw boom(); }, other: () => Promise.reject(boom()) }, { fragile: now, other: now });
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, method).mockImplementation((...parts) => void lines.push(parts.map(String).join(" ")));
+    const lines = consoleLines();
     now = (await runAt(room, now)).due.fragile!;
     await runAt(room, now);
     vi.restoreAllMocks();
@@ -344,8 +350,11 @@ describe("a background job that fails", () => {
     await inRoom(room, (_instance, state) => void state.storage.sql.exec("CREATE TRIGGER refuse_clear BEFORE DELETE ON _alarm_failures BEGIN SELECT RAISE(ABORT, 'refused for the test'); END"));
     await prepare(room, {}, { z: now });
     works = true;
+    const startId = await inRoom(room, (instance) => instance.startId);
+    const lines = consoleLines();
     expect(await runAt(room, now)).toEqual({ due: {}, alarm: null });
     expect(ran).toEqual(["fragile", "z"]);
+    expect(lines.map((text) => JSON.parse(text) as unknown)).toEqual([{ event: "alarm_failures_kept", object: "project-room", startId, kind: "fragile" }]);
   });
 });
 
@@ -386,16 +395,27 @@ describe("a store that starts", () => {
     await inRoom(room, (_instance, state) => state.storage.deleteAlarm());
     await evictDurableObject(room);
     vi.spyOn(AlarmSchedule.prototype, "armIfMissing").mockRejectedValue(new Error("refused for the test"));
-    expect(await inRoom(room, (instance) => instance.readMeta().formatVersion)).toBeGreaterThan(0);
+    const lines = consoleLines();
+    const startId = await inRoom(room, (instance) => instance.startId);
+    expect(lines.map((text) => JSON.parse(text) as unknown)).toEqual([{ event: "alarm_not_set", object: "project-room", startId }]);
   });
 
   it("runs each due job once when its own alarm starts it (E01-REQ-18)", async () => {
     const room = roomNamed("start-by-alarm");
     const ran: string[] = [];
     const starts: string[] = [];
+    /** The starts made by this test's own calls. On a slow machine the alarm may fire on one, before the eviction. */
+    const called = new Set<string>();
+    let early = 0;
     // The runtime itself fires this alarm on a store that is not running: the handlers are given as it arrives.
     const run = ObjectBase.prototype.alarm;
     vi.spyOn(ObjectBase.prototype, "alarm").mockImplementation(async function (this: ObjectBase) {
+      if (called.has(this.startId)) {
+        // Too early to show anything: nothing is run or left, and the test sets it up again.
+        for (const kind of ["one", "two"]) await this["schedule"].cancel(kind);
+        early += 1;
+        return;
+      }
       starts.push(this.startId);
       for (const kind of ["one", "two"]) {
         this["alarmHandlers"].set(kind, async () => {
@@ -405,16 +425,18 @@ describe("a store that starts", () => {
       }
       await run.call(this);
     });
-    const at = Date.now() + 1_000;
-    await prepare(room, {}, { one: at, two: at });
-    const before = await inRoom(room, (instance) => instance.startId);
-    await evictDurableObject(room);
-    await expect.poll(() => ran.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+    for (let lead = 1_000; ran.length === 0; lead *= 2) {
+      const earlyBefore = early;
+      called.add(await inRoom(room, (instance) => instance.startId));
+      const at = Date.now() + lead;
+      await prepare(room, {}, { one: at, two: at });
+      await evictDurableObject(room);
+      await expect.poll(() => ran.length >= 2 || early > earlyBefore, { timeout: lead + 20_000 }).toBe(true);
+    }
     // Time for a second run, were one set.
     await new Promise((resolve) => setTimeout(resolve, 1_000));
     expect(ran).toEqual(["one", "two"]);
     expect(starts).toHaveLength(1);
-    expect(starts[0]).not.toBe(before);
-    expect(await inRoom(room, async (instance, state) => [instance.startId, dueTimes(state), await state.storage.getAlarm()])).toEqual([starts[0], {}, null]);
-  });
+    expect(await inRoom(room, async (_instance, state) => [dueTimes(state), await state.storage.getAlarm()])).toEqual([{}, null]);
+  }, 60_000);
 });
