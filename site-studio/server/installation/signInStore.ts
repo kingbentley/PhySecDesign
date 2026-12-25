@@ -633,9 +633,10 @@ type SecondStepRefusal = { code: "second_step_expired" | "second_step_code_wrong
 
 /**
  * The identity of a stored hash, kept in a short-lived record: the SHA-256, in hex, of its salt and its
- * value together (E-22), so that the record holds neither. Synchronous: every writer and every comparer
- * calls it on the account row read in its own step, with no await between, so the digest is of the
- * hash that step read.
+ * value together (E-22), so that the record holds neither. Synchronous: every comparer, and every
+ * writer but the pending sign-in's, calls it on the account row read in its own step, with no await
+ * between, so the digest is of the hash that step read. The pending sign-in row copies the ticket's
+ * `hash_identity`, just compared with such a digest in the same step.
  */
 export function hashIdentity(user: { password_salt: string; password_hash: string }): string {
   return createHash("sha256").update(`${user.password_salt}.${user.password_hash}`).digest("hex");
