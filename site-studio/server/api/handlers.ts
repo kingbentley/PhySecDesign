@@ -1443,10 +1443,16 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // Resetting an account's two-step verification (story 1.11, D-13): a write, never retried after a
-  // bare reset (a retry would be refused two_step_off for a reset that was made). Answers the detail entry.
+  // bare reset (a retry would be refused two_step_off for a reset that was made). The Worker's key goes only in
+  // the input (story 1.5, D-22): a required account is reset only while set-up is available (SCRUM-321).
+  // Answers the detail entry.
   async accountTwoStepReset(input, env, context) {
     const { namespace, id } = installation(env);
-    const reset = await callObject<AccountDetailReply>(namespace, id, "resetAccountTwoStep", { gate: context.gate, userId: input.userId });
+    const reset = await callObject<AccountDetailReply>(namespace, id, "resetAccountTwoStep", {
+      gate: context.gate,
+      userId: input.userId,
+      ...deploymentKeyInput(env),
+    });
     if (!reset.ok) return reset;
     return { ok: true, value: accountDetailValue(reset.value) };
   },
