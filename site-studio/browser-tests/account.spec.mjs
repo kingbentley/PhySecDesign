@@ -280,6 +280,14 @@ test("Name, bad: an empty name and one of 81 characters are not sent; the field 
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toBeFocused();
   }
+  // A hidden character has its own sentence (SCRUM-287), also in a name of nothing else.
+  for (const value of ["Bea\u200BBad", "\u202E"]) {
+    await field.fill(value);
+    await panel.getByRole("button", { name: "Save name" }).click();
+    await expect(field).toHaveAccessibleDescription(/^Remove the hidden characters from this name\./);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toBeFocused();
+  }
   await settlePage(page);
   expect(posts(), "no name change sent").toBe(0);
   await expectAccessible(page, '[data-testid="account-profile"]');

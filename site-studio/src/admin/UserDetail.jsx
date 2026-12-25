@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { USERS_PATH, projectAdminPath } from './administrationAddress.js';
 import { REFUSALS } from '../../shared/refusal.ts';
+import { nameMessage } from '../../shared/showableName.ts';
 import {
   DETAIL_MESSAGES as TEXT, SECURITY_MESSAGES as SEC, USERS_MESSAGES, emailUnchanged, linkExpiryText, mergeEntry, notSaved, readDetail,
   sendAccountChange, sendSecurityChange, twoStepState,
@@ -789,6 +790,14 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
 
   function rename(event) {
     event.preventDefault();
+    if (inFlight.current) return;
+    // A hidden character is said before anything is sent (SCRUM-287); the server judges the rest.
+    const hidden = nameMessage(nameValue, null);
+    if (hidden) {
+      setStatus('');
+      showLine('name', { message: hidden, field: 'name', refused: nameValue });
+      return;
+    }
     send('rename', 'name', { name: nameValue });
   }
 

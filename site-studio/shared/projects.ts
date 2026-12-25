@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { enteredText } from "./enteredText";
 import { trimmedText } from "./setup";
+import { isShowableName } from "./showableName";
+
+export { isShowableName };
 
 // The project catalogue's rules (story 1.7, spec 1), written once for the browser and the server
 // (standing rule 6). CA-21: a project's name has 1 to 120 characters after trimming, and two
@@ -16,19 +19,6 @@ import { trimmedText } from "./setup";
 // after a visible letter is kept.
 
 export const PROJECT_NAME_MAX = 120;
-
-/** A control character (Unicode category Cc, line breaks and tabs included) or a lone surrogate (Cs). */
-const CONTROL_CHARACTER = /[\p{Cc}\p{Cs}]/u;
-/**
- * A character that shows something on its own: not a space, a control, a surrogate, a
- * default-ignorable character (U+200B, bidirectional controls), a combining mark or U+2800.
- */
-const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\p{M}\u2800]/u;
-
-/** True when a normalised name has no control character and at least one visible character (D-13). */
-export function isShowableName(value: string): boolean {
-  return !CONTROL_CHARACTER.test(value) && VISIBLE_CHARACTER.test(value);
-}
 
 /** A project's name: 1 to 120 characters after trimming (CA-21), with no control character and something visible (D-13). */
 export const projectNameField = trimmedText(PROJECT_NAME_MAX).refine(isShowableName);

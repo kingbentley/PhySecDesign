@@ -1163,6 +1163,26 @@ test("Sign out: with the person signed in elsewhere, Sign out everywhere asks fi
   }
 });
 
+test("Hidden characters: a name with one is not sent; the Name field's line says to remove it until the name is edited (SCRUM-287; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("hidden", testInfo), name: "Hid Name-Checker", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("hiddentarget", testInfo), name: "Hana Hidden", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const sent = watchPosts(page, RENAME_PATH);
+  await nameField(page).fill("Hana\u200BHidden");
+  await saveName(page).click();
+  const line = section(page, "Name").getByRole("alert");
+  await expect(line).toHaveText("Remove the hidden characters from this name.");
+  await expect(nameField(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(nameField(page)).toHaveAccessibleDescription("Remove the hidden characters from this name.");
+  await expectAccessible(page);
+  await nameField(page).fill("Hana Shown");
+  await expect(nameField(page)).not.toHaveAttribute("aria-invalid", "true");
+  expect(sent).toHaveLength(0);
+  await saveName(page).click();
+  await expect(statusLine(page)).toHaveText("Name saved.");
+});
+
 test("Self: on one's own detail both steps add the self sentence; confirming Sign out everywhere shows the session-ended dialog; signed in again, confirming an email change shows it again and the new email signs in (B1; D-15, D-18; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const self = await accountThroughApi(playwright, origin, { email: emailFor("selfemail", testInfo), name: "Sel Self", role: "administrator" });

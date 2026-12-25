@@ -21,6 +21,7 @@ import {
   signedOutOthersLine,
 } from "../src/account/accountClient.js";
 import { recoveryCodesLeftLine } from "../src/account/twoStepClient.js";
+import { HIDDEN_NAME_MESSAGE } from "../shared/showableName";
 
 // My account's page rules for the account itself (story 1.6, spec 6; D-4, D-5, D-7, D-8, D-17):
 // the session list's device, place, address and count wording, the field checks, and each reply
@@ -120,6 +121,10 @@ describe("the field checks", () => {
     expect(checkName("")).toBe(ACCOUNT_MESSAGES.nameField);
     expect(checkName("   ")).toBe(ACCOUNT_MESSAGES.nameField);
     expect(checkName("x".repeat(81))).toBe(ACCOUNT_MESSAGES.nameField);
+  });
+
+  it("says of a name with a hidden character to remove it (SCRUM-287)", () => {
+    expect(checkName("Sam\u200BRivera")).toBe(HIDDEN_NAME_MESSAGE);
   });
 
   it("names every fault of the password form at once: no current password, a short or email new password, a mismatch", () => {

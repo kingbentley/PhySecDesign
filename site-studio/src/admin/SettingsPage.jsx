@@ -3,8 +3,10 @@ import { Info } from '@phosphor-icons/react';
 import {
   DURATION_UNITS, invitationDaysField, invitationDaysWords, durationWords, isLoopbackHost,
   isStrictPublicAddress, largestUnit, mapsKeyField, normalisePublicAddress, sessionIdleMinutesField, settingValueWords, toMinutes,
+  sentInstallationNameField,
 } from '../../shared/settings.ts';
-import { installationNameField } from '../../shared/setup.ts';
+import { installationNameField, normaliseName } from '../../shared/setup.ts';
+import { nameMessage } from '../../shared/showableName.ts';
 import {
   EMAIL_SERVICE_CHOICES, EMAIL_SERVICE_NAMES, HTTP_EMAIL_SERVICES, SMTP_ENCRYPTIONS, emailSenderField, emailServiceKeyField, normaliseSmtpHost,
   smtpHostField, smtpPasswordField, smtpPasswordIsUser, smtpPortField, smtpUserField,
@@ -212,7 +214,9 @@ function isEntered(group, shown) {
 function check(group, fields, stored) {
   const errors = {};
   if (group === 'installation') {
-    const name = installationNameField.safeParse(fields.name);
+    // Set-up's rule only for a name other than the one read (SCRUM-287), as the save applies it.
+    const nameRule = normaliseName(fields.name) === stored.installationName ? sentInstallationNameField : installationNameField;
+    const name = nameRule.safeParse(fields.name);
     if (!name.success) errors.name = true;
     const address = normalisePublicAddress(fields.address);
     // The strict rule only for an address other than the one read (D-4), as the save applies it.
@@ -967,7 +971,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 /** A field's line under it: its bounds sentence while it is out of bounds, or, for a secret of the Email group, what else is wrong with it. */
 function FieldError({ id, field, shown }) {
   if (!shown.errors[field]) return null;
-  return <p id={id} className="ui-field-error settings-error">{SECRET_ERRORS[field]?.[shown.errors[field]] ?? BOUNDS[field]}</p>;
+  return <p id={id} className="ui-field-error settings-error">{SECRET_ERRORS[field]?.[shown.errors[field]] ?? (field === 'name' ? nameMessage(shown.fields.name, BOUNDS.name) : BOUNDS[field])}</p>;
 }
 
 /** The ids a field is described by: its hint, its note or notice, and its bounds sentence when shown. */

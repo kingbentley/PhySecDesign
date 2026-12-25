@@ -333,6 +333,21 @@ test("Load fails: when the panel's code cannot be loaded, Users says so beside I
   await page.unroute(chunk);
 });
 
+test("Hidden characters: a name with one is not sent and the Name field says to remove it (SCRUM-287; axe)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  const sent = watch(page, "POST", INVITE_PATH);
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  await fillInvite(page, { email: emailFor("hiddenname", testInfo), name: "Nat\u2060Hidden" });
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const name = invitePanel(page).getByLabel("Name", { exact: true });
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toHaveAccessibleDescription("Remove the hidden characters from this name.");
+  await expect(name).toBeFocused();
+  await expectAccessible(page);
+  expect(sent).toHaveLength(0);
+});
+
 test("Deactivated email: inviting a deactivated account's email shows its message by the Email field, with focus there, and no \"Not saved:\" (D-9, D-18)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const gone = await accountThroughApi(playwright, origin, { email: emailFor("deactivated", testInfo), name: "Dee Deactivated", role: "standard" });
