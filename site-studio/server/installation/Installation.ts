@@ -659,9 +659,9 @@ export class Installation extends ObjectBase<Env> {
     // fingerprint is the configured code's (see server/auth/setupCode.ts), never the entered code's.
     // Answers a one-time ticket, valid 5 minutes, that the create below requires.
     this.ops.set("setupAttempt", {
-      run: (raw): SetupAttemptCounted => {
+      run: (raw): Promise<SetupAttemptCounted> => {
         const input = parseOperationInput(setupAttemptInput, raw);
-        return this.setup.attempt(input.address, input.fingerprint, Date.now());
+        return this.setup.attempt(input.address, input.fingerprint, Date.now(), () => Date.now());
       },
     });
 
@@ -669,9 +669,9 @@ export class Installation extends ObjectBase<Env> {
     // consuming the ticket from that request's counted attempt.
     // Synchronous from check to insert, so two requests at once leave one administrator.
     this.ops.set("createFirstAdministrator", {
-      run: (raw): FirstAdministratorCreated => {
+      run: (raw): Promise<FirstAdministratorCreated> => {
         const input = parseOperationInput(createFirstAdministratorInput, raw);
-        return this.setup.createFirstAdministrator(input, Date.now());
+        return this.setup.createFirstAdministrator(input, Date.now(), () => Date.now());
       },
     });
 
@@ -1444,11 +1444,11 @@ export class Installation extends ObjectBase<Env> {
     // no gate. None receives a code: the Worker passes the ADMIN_RECOVERY secret's hash, email and
     // expiry. The attempt counts in set-up's tables before the Worker answers the code (never retried
     // after a bare reset); the info writes nothing, so it may be retried; the use writes, is never
-    // retried, and decides in one step after its one await with the real clock as its deciding clock.
+    // retried, and decides in one step after its last await with the real clock as its deciding clock.
     this.ops.set("adminRecoveryAttempt", {
-      run: (raw): AdminRecoveryAttemptCounted => {
+      run: (raw): Promise<AdminRecoveryAttemptCounted> => {
         const input = parseOperationInput(adminRecoveryAttemptInput, raw);
-        return this.adminRecovery.attempt(input, Date.now());
+        return this.adminRecovery.attempt(input, Date.now(), () => Date.now());
       },
     });
 

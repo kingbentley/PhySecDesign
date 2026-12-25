@@ -7,6 +7,7 @@ import {
 } from "../../shared/adminRecovery";
 import type { FailureReason } from "../../shared/activity";
 import { emailField } from "../../shared/setup";
+import { hashTicket, newTicket } from "../auth/ticket";
 import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ResetLinkStore } from "./resetLinkStore";
@@ -234,12 +235,16 @@ export class AdminRecoveryStore {
   }
 
   /**
-   * One recovery attempt at `now`, before the Worker answers whether the code was right; see the
+   * One recovery attempt, decided at one reading of `decidingClock` taken once the ticket is made (never
+   * earlier than `requestedAt`, its default), before the Worker answers whether the code was right; see the
    * header for the order. Answers a one-time ticket, or refuses; only the D-4 refusal of a never-seen
    * earlier fingerprint writes (that fingerprint, recorded replaced), and a refused attempt is never
    * counted. The only writer of `admin_recovery_current`.
    */
-  attempt(input: AdminRecoveryAttemptInput, now: number): AdminRecoveryAttemptCounted {
+  async attempt(input: AdminRecoveryAttemptInput, requestedAt: number, decidingClock: () => number = () => requestedAt): Promise<AdminRecoveryAttemptCounted> {
+    const { ticket, ticketHash } = await newTicket();
+    // From here to the return there is no await: the decision and the writes use one reading of the clock.
+    const now = Math.max(requestedAt, decidingClock());
     if (!this.setup.hasUsers()) throw new OperationRefusal("admin_recovery_account_unusable");
 
     const { fingerprint } = input;
@@ -300,7 +305,7 @@ export class AdminRecoveryStore {
     // written in a step of its own after the refusal is decided, then the same refusal is thrown.
     try {
       return this.storage.transactionSync(() => {
-        const ticket = countAttempt(this.sql, input.address, fingerprint, now, "admin_recovery_wait", !input.matched);
+        countAttempt(this.sql, input.address, fingerprint, now, "admin_recovery_wait", ticketHash, !input.matched);
         if (!input.matched) this.recordRecoveryFailure(input.address, "wrong_code", now);
         return { ticket };
       });
@@ -335,12 +340,13 @@ export class AdminRecoveryStore {
 
   /**
    * Uses the code (D-6); see the header. `now` is the request's time; `decidingClock` is read once,
-   * inside the step, after the only await (the email key), and every decision and write uses that
+   * inside the step, after the last await (the email key and the ticket's hash), and every decision and write uses that
    * reading (never earlier than `now`). It defaults to `now`; the installation object passes the real
    * clock. Answers nothing and creates no session.
    */
   async use(input: AdminRecoveryUseInput, now: number, decidingClock: () => number = () => now): Promise<Record<string, never>> {
     const emailKey = await this.signIn.emailKey(input.email);
+    const ticketHash = await hashTicket(input.ticket);
     // From here to the return there is no await: the decision and the writes are one step.
     return this.storage.transactionSync(() => {
       const decideAt = Math.max(now, decidingClock());
@@ -350,7 +356,7 @@ export class AdminRecoveryStore {
       }
       if (this.isUsed(input.fingerprint)) throw new OperationRefusal("admin_recovery_used");
       if (current.expiresAt <= decideAt) throw new OperationRefusal("admin_recovery_expired");
-      if (!consumeTicket(this.sql, input.ticket, input.fingerprint, decideAt)) throw new OperationRefusal("admin_recovery_code_wrong");
+      if (!consumeTicket(this.sql, ticketHash, input.fingerprint, decideAt)) throw new OperationRefusal("admin_recovery_code_wrong");
       const account = this.administrator(input.email);
       if (!account) throw new OperationRefusal("admin_recovery_account_unusable");
 

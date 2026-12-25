@@ -6,6 +6,7 @@ import { makeMarker, markerCookieName, newMarkerId } from "../server/auth/marker
 import { toBase64 } from "../server/auth/password";
 import { fromBase64Url, newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex, toHex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
+import { hashTicket } from "../server/auth/ticket";
 import { candidateSteps, matchingStep, stepAt, totpAt } from "../server/auth/totp";
 import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
@@ -298,7 +299,7 @@ describe("the account check (D-5)", () => {
     expect(counts.byAddress).toEqual([expect.objectContaining({ address: ADDRESS, at: T0 })]);
     const tickets = await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE);
     expect(tickets).toEqual([
-      expect.objectContaining({ ticket: checked.ticket, account_id: id, purpose: "turn_on", address_failure_id: expect.any(Number), expires_at: T0 + ACCOUNT_CHECK_TTL_MS }),
+      expect.objectContaining({ ticket: await hashTicket(checked.ticket), account_id: id, purpose: "turn_on", address_failure_id: expect.any(Number), expires_at: T0 + ACCOUNT_CHECK_TTL_MS }),
     ]);
   });
 
@@ -818,7 +819,7 @@ describe("the two-step operations on the gate (story 1.8, D-2, spec 6)", () => {
     ] as const) {
       const result = await call(operation, body);
       expect(result.ok ? "ok" : result.body.error.code, operation).toBe("internal_error");
-      expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).map((row) => row.ticket), operation).toEqual([ticket]);
+      expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).map((row) => row.ticket), operation).toEqual([await hashTicket(ticket)]);
     }
   });
 
@@ -858,7 +859,8 @@ describe("the two-step operations on the gate (story 1.8, D-2, spec 6)", () => {
       expect(await twoStepRows(name)).toBe(rows);
       // The completions consumed their tickets whatever followed (story 1.5, D-5).
       for (const used of [turnOffTicket, freshTicket]) {
-        expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).filter((row) => row.ticket === used)).toEqual([]);
+        const usedHash = await hashTicket(used);
+        expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).filter((row) => row.ticket === usedHash)).toEqual([]);
       }
     }
   });
@@ -979,7 +981,7 @@ describe("pruning and the restart", () => {
     expect((await rowsOf(name, TWO_STEP_SETUPS_TABLE)).length).toBe(5 + 25 - TWO_STEP_PRUNE_BATCH);
     const tickets = (await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).map((row) => row.ticket);
     expect(tickets).toHaveLength(5 + 25 - TWO_STEP_PRUNE_BATCH + 1);
-    expect(tickets).toContain(checked.ticket);
+    expect(tickets).toContain(await hashTicket(checked.ticket));
   });
 
   it("keeps the state across a restart, and a later current code still makes a fresh set", async () => {

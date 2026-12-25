@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
+import { hashTicket } from "../server/auth/ticket";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { accountProfileInput, changeNameInput, changePasswordInput } from "../server/installation/accountStore";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
@@ -488,7 +489,7 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
     const s1 = await seedSession(name, a, { signedInAt: T0 });
 
     const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a })).ticket;
-    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", ticket)).toBe(1);
+    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", await hashTicket(ticket))).toBe(1);
     expect(await countOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).toBe(0);
     const newPasswordHash = newHash();
     valueOf(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket, newPasswordHash }, T0 + 2 * SECOND));
@@ -616,7 +617,7 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
     const ticketEnded = valueOf(await checkAt(name, s2.cookies, T0 + 4 * SECOND, { accountId: a, address: ADDRESS })).ticket;
     valueOf(await inObject(name, (i) => i.signIn.endSession(s2.cookies)));
     expect(await changeAt(name, { cookies: s2.cookies, accountId: a, ticket: ticketEnded, outcome: "failure" }, T0 + 5 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", ticketEnded)).toBe(0);
+    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", await hashTicket(ticketEnded))).toBe(0);
     expect(await countOf(name, "signin_address_failures", "address = ?", ADDRESS)).toBe(1);
     expect(await countOf(name, "signin_email_failures")).toBe(1);
     // The ticket's session must be the presented one: S5 cannot complete S3's check.
@@ -1036,7 +1037,7 @@ describe("the account operations on the gate (story 1.8, spec 5; D-2, D-9)", () 
     expect(refused).toEqual({ ok: false, code: "not_signed_in" });
     expect((await userRow(name, a)).password_hash).toBe(hashBefore);
     expect(await floorOf(name, a)).toBeNull();
-    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", ticket)).toBe(0);
+    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", await hashTicket(ticket))).toBe(0);
     // Nothing else changed but the deleted session (and its count left raised).
     const after = JSON.parse(await everythingButPasswordTickets(name));
     const expected = JSON.parse(before);
@@ -1131,7 +1132,7 @@ describe("review round 1 rows", () => {
     const a = await seedUser(name);
     const s1 = await seedSession(name, a, { signedInAt: T0 });
     const { ticket } = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { purpose: "turn_on", deploymentKey: newDeploymentKey() }));
-    expect(await countOf(name, ACCOUNT_CHECK_TICKETS_TABLE, "ticket = ? AND purpose = 'turn_on'", ticket)).toBe(1);
+    expect(await countOf(name, ACCOUNT_CHECK_TICKETS_TABLE, "ticket = ? AND purpose = 'turn_on'", await hashTicket(ticket))).toBe(1);
     expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE)).toBe(0);
   });
 
@@ -1156,7 +1157,7 @@ describe("review round 1 rows", () => {
     await seedExpired("b");
     expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket: NO_TICKET }, T0)).toEqual({ ok: false, code: "account_password_wrong" });
     expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE)).toBe(5 + 25 - TWO_STEP_PRUNE_BATCH + 1);
-    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", live)).toBe(1);
+    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", await hashTicket(live))).toBe(1);
   });
 });
 
@@ -1168,7 +1169,7 @@ describe("story 1.11: the ticket's hash identity and the account's reset links (
     const a = await seedUser(name);
     const s1 = await seedSession(name, a, { signedInAt: T0 });
     const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a })).ticket;
-    await sql(name, `UPDATE ${ACCOUNT_PASSWORD_TICKETS_TABLE} SET hash_identity = 'another.identity' WHERE ticket = ?`, ticket);
+    await sql(name, `UPDATE ${ACCOUNT_PASSWORD_TICKETS_TABLE} SET hash_identity = 'another.identity' WHERE ticket = ?`, await hashTicket(ticket));
     const userBefore = await userRow(name, a);
     const countsBefore = await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.counts());
     const sessionsBefore = await countOf(name, SESSIONS_TABLE, "user_id = ?", a);

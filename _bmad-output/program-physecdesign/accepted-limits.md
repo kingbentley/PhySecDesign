@@ -44,13 +44,13 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Group | Open rows |
 |---|---|
 | Story 1.1 | 13 |
-| Story 1.2 | 21 |
+| Story 1.2 | 20 |
 | Story 1.3 | 28 |
 | Story 1.4 | 11 |
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
-| Story 1.6 | 64 |
+| Story 1.6 | 63 |
 | Story 1.7 | 25 |
-| Story 1.8 | 22 |
+| Story 1.8 | 21 |
 | Story 1.9 | 18 |
 | Story 1.10 | 27 |
 | Story 1.16 | 6 |
@@ -58,10 +58,10 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.18 | 31 |
 | Story 1.19 | 29 |
 | Story 2.1 | 3 |
-| CI, Codacy and housekeeping | 12 |
+| CI, Codacy and housekeeping | 10 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all; one fewer with story 12.1's closure of 2026-12-24, about 378 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all; one fewer with story 12.1's closure of 2026-12-24, about 378 in all; five fewer with the closures of 2026-12-25 (SCRUM-279, SCRUM-285 and SCRUM-309), about 373 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -70,13 +70,13 @@ About 296 open rows remain after merging (three fewer after story 1.12's closure
 1. **No deployed proof that a write's caller receives the version-stop reason.** This is stories 1.1 and 1.2, D-2 and D-11 (DW 4). Every write in every story since then rests on the "never retry after a bare reset" fallback. (Corrected 2026-12-24, story 12.1: the reason alone was never enough, since a call that was already being served receives it too and may have saved its change. A change is now sent again only when the object refused it, or when the stop's reason names its own release as the caller, and is otherwise answered as one that may have been saved, with or without a reason. Three changes leave the same result when made twice (ending a session, recording a use, recording a project's last activity) and are sent once more after any stop. What stays unproven on Cloudflare is only whether the reason arrives. Without it every reply is still true; only a change whose own call stopped the object is then not sent again by itself, while one the object refused as updating still is.)
 2. **Tables are created before the data-format check.** This is story 1.2 (DW 38). Every story has added tables the same way, and it must be fixed before the first update in Epic 9.
 3. **Self-hosting trusts the client address and the proxy.** Story 1.3 D-11 means there is no address limit when the address is unknown (DW 180). A self-hosted client can spoof `CF-Connecting-IP` (DW 69), and email-failure rows then have no bound (DW 152). Behind a proxy that ends TLS, the origin and public address are wrong (DW 65, 296). Stories 2.21 and 2.22 own all of these.
-4. **The password-change ticket is stored raw, not hashed** (DW 695). Story 1.2's set-up tickets are compared by SQL equality, with the same pattern. Neither has an owner.
+4. **The password-change ticket is stored raw, not hashed** (DW 695). Story 1.2's set-up tickets are compared by SQL equality, with the same pattern. Neither has an owner. (Closed 2026-12-25 by SCRUM-279: the five ticket tables, `setup_tickets`, `signin_tickets`, `account_check_tickets`, `account_password_tickets` and `account_access_token_tickets`, all held the ticket itself; each now holds only its SHA-256.)
 5. **The 60-second tombstone and late-completion window.** In story 1.6, someone holding an old cookie can sign out the new session within 60 seconds. A sign-in whose ticket was written after a sign-out completes anyway. An invitation accepted with a signed-out cookie still starts a session (DW 669, Kevin 2026-11-29).
 6. **The self-hosted deployment key is a readable environment variable** (story 1.5 D-16, DW 310). Two deploys at the same time can silently replace the key (DW 301). Installations from before story 1.5 have no key, and an update cannot put one (DW 319).
 7. **The Users read is capped at 2,000, and the projects list has no paging.** The accented-name cut-off quirk goes with the cap (story 1.10 D-4, `S10\decisions.md` L167 and L181). The projects list is unpaged (story 1.7 D-13); story 1.12 handed its paging to story 2.1 with a dated DW line (its D-3). An invitation carries at most 200 projects (story 1.10 D-6). The other two are not tracked in DW.
 8. **Every project address shows the same browser-held drawings, and an edit made less than 350 ms before leaving the page is lost.** This is story 1.7 D-8 and D-4, until story 2.1. Neither is tracked in DW. (Closed 2026-12-23 by story 2.1, story 2: the shared project comes from the server, and nothing at its address is kept in the browser.)
 9. **Many paths were never run against a deployed installation, or on a real phone.** These include the access-gate test routes answering 404 (DW 786), restore keeping members (DW 791), the phone keypad and autofill (DW 305), and the two-step and Administration screens on Cloudflare. Story 1.10's untested browser paths are not in DW at all.
-10. **The text sweep for "no access check outside the gate" can be evaded** (story 1.8 D-13). Values built by joining strings, renamed constants and `shared\` are not read. The sweep is the only guard on that rule, and it is not tracked.
+10. **The text sweep for "no access check outside the gate" can be evaded** (story 1.8 D-13). Values built by joining strings, renamed constants and `shared\` are not read. The sweep is the only guard on that rule, and it is not tracked. (Closed 2026-12-25 by SCRUM-285: the sweep reads the parsed code with the TypeScript compiler, `shared\` too, and catches each of these. It found no access check outside the gate.)
 
 ---
 
@@ -133,7 +133,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 | 9 | Tables are created before the data-format check | Harmless before the first release (standing rule 8). Every later story adds tables the same way. | Spec 1 | S12 st 1 L84 | Unstated | Epic 9 | DW 38 (also DW 811) | high |
 | 10 | **Closed 2026-12-04.** A password with spaces around it passed the "not equal to the email" check | Fixed by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`), as ruled on 2026-12-04 (section "Rulings of 2026-12-04 on five rows that had none", ruling 1): `passwordEqualsEmail` in `shared/setup.ts` also ignores spaces around the password, so set-up, accepting an invitation and changing a password, on the page and on the server, all refuse it; the password itself is still stored and checked as typed. Checked in `setup-rules.test.ts`, `setup-routes.test.ts`, `invitation-routes.test.ts` and `account-change-routes.test.ts`. | Spec 1 | DW 52–53 | Claude/K (2026-12-04) | SCRUM-312, after story 1.10 | DW 52 | medium |
 | 11 | Names accept control and bidirectional characters; Turkish dotless i and combining marks are counted imperfectly | A character rule is a product choice. | B7, B11 | S12 st 1 L129, 133 | Triager | None | Not tracked | medium |
-| 12 | Set-up tickets are stored as they are and matched by SQL equality, not in constant time | Only the Worker can reach them, and each is 256 bits. | B13 | S12 st 1 L144 | Triager | None | Not tracked (similar to DW 695) | medium |
+| 12 | **Closed 2026-12-25.** Set-up tickets are stored as they are and matched by SQL equality, not in constant time | Fixed by SCRUM-279: only a ticket's SHA-256 is stored, and the hash of the presented ticket is what SQL compares, so neither the rows nor the time taken gives a ticket away. Administrator recovery's tickets share the table. | B13 | S12 st 1 L144 | Triager | None | Not tracked (similar to DW 695) | medium |
 | 13 | The `setup_code_replaced` table is never pruned | It gains one row per redeploy before set-up. | Spec 5 #1 | S12 st 5 L94 | Triager | None | Not tracked | high (low impact) |
 | 14 | A code made only of spaces or dashes counts as a wrong attempt | The page refuses it first. | Spec 5 #7 | S12 st 5 L100 | Triager | None | Not tracked | high (low impact) |
 | 15 | While set-up is open, the address becomes `/setup` and a review-link hash is dropped | | Spec 3 #6 | S12 st 3 L106 | Triager | None | Not tracked | medium |
@@ -314,7 +314,7 @@ D-1 to D-22 are all Claude/K (`S5\decisions.md` L3).
 | 33 | The email is read apart from the password check, so it could race an email change | | Spec 3 row 6 | S6 st 3 L153 | Claude/K | Story 1.10 (noted) | Not tracked | medium |
 | 34 | An open, possibly stolen, session can rename the account, sign out other devices and read their addresses without the password | | Spec | S6 `SPEC.md` L163; `review-spec.md` L585–591 | Claude/K | None | Not tracked | medium |
 | 35 | Story 1.5's two-step routes did not get the `accountId` page binding | | D-8 | S6 `decisions.md` L79 | Claude/K | Possibly the story 1.8 gate | DW 655 (unclear) | medium |
-| — | The password-change ticket is stored raw | | Codacy fix | DW 695–698 | Unstated | None | DW 695 | high |
+| — | **Closed 2026-12-25.** The password-change ticket is stored raw | Fixed by SCRUM-279: only the SHA-256 of a one-time ticket is stored, in all five ticket tables, through `site-studio\server\auth\ticket.ts`; tested by `server-tests\ticket-hashes.test.ts`. | Codacy fix | DW 695–698 | Unstated | None | DW 695 | high |
 
 ### Unsaved name (pending input)
 
@@ -401,7 +401,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 6 | "A restore leaves members unchanged" is proved by construction only | | D-12 | S8 `decisions.md` L170 | Claude/K | A story 2.x | DW 791 | high |
 | 7 | Creating a project is administrator-only | | D-3 | S8 `decisions.md` L28 | Claude/K | Story 1.15 | DW 803 | high |
 | 8 | The gate's decision and the room's write are one request apart | A change by a person removed, or made a Viewer, between the two calls of one request is still saved; the next request is refused. Since story 2.1, story 3, this is so for buildings and floors. Ruled accepted with that story's epic (AD-12, step 4; FR-68). | D-2 | S8 `decisions.md` L52 | Claude, accepted on the product owner's instruction, 2026-12-23 | None | Not tracked | high |
-| 9 | The text sweep for "no access check outside the gate" can be evaded | It misses values built by joining strings, renamed constants, regular expressions, nested templates and `shared\`. | D-13; spec 6 | S8 `decisions.md` L175; st 6 L104, 124–125; st `review-round-1.md` L30, 65 | Claude/K | None | Not tracked | high |
+| 9 | **Closed 2026-12-25.** The text sweep for "no access check outside the gate" can be evaded | It missed values built by joining strings, renamed constants, regular expressions, nested templates and `shared\`. Fixed by SCRUM-285: `site-studio\tests\access-sweep.mjs` reads the parsed code with the TypeScript compiler and follows each of them, with a sample of each in `tests\access-checks.test.mjs`. It found no access check outside the gate. What it still cannot know is listed at the top of that test: a value the source does not fix (a parameter, a function's answer, stored data), a role used as a look-up key or met only as the item of a loop or callback, and in SQL anything but `!=`, `==` and `<>` beside a written role. The two-step sweep in the same file still reads text. | D-13; spec 6 | S8 `decisions.md` L175; st 6 L104, 124–125; st `review-round-1.md` L30, 65 | Claude/K | None | Not tracked | high |
 | 10 | **Partly closed 2026-12-07.** A retried membership change after a reset answers "already a member" or "changed" | The page's part was built by story 1.12 (`deferred-intake.md` row I9): spec 3a shows those answers as stale with Read again (`da7a823`), and spec 3b checks a change with no answer by reading again (`b46a8d4`), so the screen shows what had landed when that read answered. A change with no answer may still land after that read, and the screen then shows it not landed until the next read: story 1.12's limit 9 (`_bmad-output\specs\spec-story-1-12-administration-projects-and-members\decisions.md`, "Limits recorded"; D-12), recorded there and not counted here (pull request 24, review round 1). Still open and accepted: the server's answer itself (post-proof-of-concept). | D-10, E14 | S8 `decisions.md` L153; `review-spec.md` L49 | Claude/K | None | DW, story 1.12 entry for rows I4, I8, I9 | high |
 | 11 | A 405 on an update-secret path reveals that the path exists | | Spec 2 E1 | S8 st 2 L146, 154 | Unstated | Epic 9 | DW 837 | high |
 | 12 | The source map and the bundle still hold test-route strings | | Spec 2; spec 7 | S8 st 2 L141, 144; st 7 L97 | Unstated | Named "spec 7" but left as is | DW 818 | high |
@@ -617,7 +617,7 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 
 | # | Limit | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|
-| 1 | A new commit does not cancel the superseded CI run (no concurrency group) | `IA\ci-speedup-2026-11-29.md` L141–142, 165 | Unstated | None | DW 721 | high |
+| 1 | **Closed 2026-12-25.** A new commit does not cancel the superseded CI run (no concurrency group). Fixed by SCRUM-309, first item: a newer commit on a pull request cancels that pull request's older run; a push to `main` or `develop` is never cancelled | `IA\ci-speedup-2026-11-29.md` L141–142, 165 | Unstated | None | DW 721 | high |
 | 2 | `second-step.spec.mjs` bounds the slowest shard at about 14 minutes | ci-speedup L158–160 | Unstated | None | DW 715 | high |
 | 3 | A branch with no pull request gets no CI | ci-speedup L120 | Unstated | None | Not tracked | medium |
 | 4 | A pull request that changes only records skips the browser shards | ci-speedup L187–188 | Unstated | None | Not tracked | low |
@@ -628,7 +628,7 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 | 9 | `deploy\probe\` is still analysed by Codacy | DW 763–766 | — | None | DW 763 | medium |
 | 10 | `makeId` throws with no crypto, and plain HTTP is not browser-tested | codacy-fix-2026-11-30 L29, 68 | Unstated | None | Not tracked | low |
 | 11 | THIRD_PARTY_NOTICES is inaccurate | DW 707–710 | — | None | DW 707 | medium |
-| 12 | The password-change ticket is stored raw (see story 1.6) | DW 695–698 | — | None | DW 695 | high |
+| 12 | **Closed 2026-12-25.** The password-change ticket is stored raw (see story 1.6): fixed by SCRUM-279 for every one-time ticket | DW 695–698 | — | None | DW 695 | high |
 
 ## Prototype documents (`site-studio\`)
 

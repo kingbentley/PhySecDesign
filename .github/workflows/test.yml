@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# A newer commit on a pull request cancels the older run of that same pull request. A push to `main` or
+# `develop` has a group of its own (its run's id), so nothing cancels it: in a shared group, GitHub would
+# also drop a run that is only waiting, whatever `cancel-in-progress` says.
+concurrency:
+  group: test-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   site-studio:
     runs-on: ubuntu-latest
