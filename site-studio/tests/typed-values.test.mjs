@@ -268,6 +268,29 @@ describe("a value that the field's own commit brought about", () => {
     assert.deepEqual(page.sent, [45.72, 45.72]);
   });
 
+  test("does not count as passed on when the shown text of an exact number is typed again, however often (E01-REQ-02)", async () => {
+    const exact = 77.3196;
+    const sent = [];
+    const typed = createTypedValues({ mayEdit: () => true, onRows: () => {} });
+    const show = (number) => number.toFixed(2);
+    let api;
+    function Camera() {
+      // As a camera's field reads it: the shown text stands for the exact number, unless that text was passed on.
+      api = useTypedValue({ of: { item: "device", id: "c", floorId: "f" }, name: "Horizontal FOV", value: exact, show, read: (text, isPassedOn) => (!isPassedOn && text === show(exact) ? exact : Number(text)), onCommit: (next) => sent.push(next) });
+      return null;
+    }
+    const root = createRoot(container());
+    await act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Camera))));
+    const type = (text) => act(() => api.onChange({ target: { value: text } }));
+    await type("77.3");
+    await type("77.32");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await type("77.3");
+    await type("77.32");
+    await act(() => api.onBlur({}));
+    assert.deepEqual(sent, []);
+  });
+
   test("that changed nothing does not make a later value of someone else's count as the field's own", async () => {
     const page = await rounding({ takes: (_next, before) => before });
     await page.type("45.72");

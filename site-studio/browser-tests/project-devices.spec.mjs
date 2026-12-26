@@ -775,3 +775,31 @@ test("A camera's number typed, sent, and then shortened by its last digit is sen
   expect(changes.sent.slice(-2).map(({ changes: [change] }) => change.values.lens)).toEqual([4.1234, 4.123]);
   expect((await devicesIn(playwright, origin, project))[0].values.lens).toBe(4.123);
 });
+
+test("A camera's shown number typed again unchanged, twice, sends nothing: the exact number is not overwritten with the rounded one (E01-REQ-02, 64)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "retyped", SPEC);
+  const changes = await changesOf(page);
+  await answered(page, () => place(page, [0.5, 0.5]));
+  await openProperties(page);
+  await expect(status(page)).toHaveText("Saved");
+  const before = (await devicesIn(playwright, origin, project))[0].values;
+  const sent = await sentBy(page, changes);
+  const fov = field(inspector(page), "Horizontal FOV");
+  await expect(fov).toHaveValue("77.32");
+  await fov.focus();
+  await fov.press("End");
+  const retype = async () => {
+    await fov.press("Backspace");
+    await expect(fov).toHaveValue("77.3");
+    await fov.press("2");
+    await expect(fov).toHaveValue("77.32");
+  };
+  await retype();
+  await page.waitForTimeout(2500);
+  await retype();
+  await fov.blur();
+  expect(await sentBy(page, changes)).toBe(sent);
+  await expect(status(page)).toHaveText("Saved");
+  const after = (await devicesIn(playwright, origin, project))[0].values;
+  expect([after.fov, after.lens]).toEqual([before.fov, before.lens]);
+});

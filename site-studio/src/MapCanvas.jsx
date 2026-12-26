@@ -677,8 +677,9 @@ function makeLeaflet(host, current, viewport) {
     fitPlanForAlignment: () => {
       const bounds = L.latLngBounds(planCorners(current.current.alignment?.originalPlan || current.current.plan));
       // The drawing goes 80 px above the middle, with 360 px kept clear above and below it for the guide. A shorter map, a
-      // phone's, keeps less clear, so that the drawing has 200 px of its height for as long as 160 px can be kept: its
-      // width is then on the map, at a size that two points can be chosen on, and no height makes it jump.
+      // phone's, keeps less clear: from 360 px of height up the drawing has at least 200 px of it, and its width is on the
+      // map at one size from there to 560 px. A lower map keeps 160 px clear and shows the drawing smaller; the page takes
+      // the address search away there while its points are chosen (styles.css).
       const clear = Math.min(360, Math.max(160, map.getSize().y - 200));
       const zoom = Math.min(20, map.getBoundsZoom(bounds, false, L.point(120, clear)));
       map.setView(map.unproject(map.project(bounds.getCenter(), zoom).add([0, 80]), zoom), zoom);

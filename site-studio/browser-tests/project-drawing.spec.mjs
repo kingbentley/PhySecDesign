@@ -489,7 +489,7 @@ test("The map's line of a missing drawing lies whole inside the map however long
   expect(covered, "controls under the line").toEqual([]);
 });
 
-test("Two-point alignment on a phone shows the whole width of a 140 m drawing, large enough to choose two points on, at every height of the map, with no jump of size (E01-REQ-37)", async ({ page, playwright }, testInfo) => {
+test("Two-point alignment on a phone shows the whole width of a 140 m drawing, large enough to choose two points on, at map heights from 359 to 540 px, with no jump of size; on a lower map the address search is away while they are chosen (E01-REQ-37)", async ({ page, playwright }, testInfo) => {
   await openedBy(page, playwright, testInfo, "heights", SPEC);
   await page.setViewportSize({ width: 390, height: 700 });
   await answered(page, () => importFile(page, png("Ground.png", 400, 300)));
@@ -522,6 +522,28 @@ test("Two-point alignment on a phone shows the whole width of a 140 m drawing, l
     await pressIn(inspector(page), "Cancel two-point alignment");
   }
   expect(Math.max(...widths) - Math.min(...widths), `one size at these heights: ${widths}`).toBeLessThan(2);
+
+  // A lower map shows the drawing smaller: the address search makes way while its points are chosen.
+  await page.setViewportSize({ width: 375, height: 548 });
+  expect(await heightOfMap()).toBeLessThan(300);
+  const search = page.getByLabel("Search address or coordinates");
+  await search.fill("Test Hall");
+  await choosePlan(page);
+  await pressIn(inspector(page), "Two-point alignment");
+  await expect(page.locator(".alignment-points")).toBeVisible();
+  await expect(search).toBeHidden();
+  await page.waitForTimeout(300);
+  await mapStill(page);
+  const small = await page.locator(".physec-plan-image").boundingBox();
+  for (const [count, across] of [[1, 0.15], [2, 0.75]]) {
+    await clearMap(page);
+    await page.mouse.click(small.x + small.width * across, small.y + small.height * 0.6);
+    await expect(page.locator(".alignment-points .picked"), `low map: point ${count}`).toHaveCount(count);
+    await page.waitForTimeout(350);
+  }
+  await pressIn(inspector(page), "Match building");
+  await expect(search).toBeVisible();
+  await expect(search).toHaveValue("Test Hall");
 });
 
 test("A PDF that cannot be read says so and offers another file, and a PDF of many pages shows its thumbnails in turns: none of it saves anything (E01-REQ-48)", async ({ page, playwright }, testInfo) => {

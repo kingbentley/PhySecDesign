@@ -160,8 +160,10 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     typed.drop(field.current);
     if (next === undefined) return;
     const before = sent.current ?? now.current.value;
-    sent.current = passedOn.current = next;
+    passedOn.current = next;
+    // Unchanged, nothing is passed on: the field's text does not become one that is.
     if (next === before) return;
+    sent.current = next;
     setCommits(count => count + 1);
     now.current.onCommit(next);
   }

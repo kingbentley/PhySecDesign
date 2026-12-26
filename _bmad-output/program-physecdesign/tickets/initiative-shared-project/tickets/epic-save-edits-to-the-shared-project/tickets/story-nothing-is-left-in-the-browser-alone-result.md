@@ -145,3 +145,15 @@ This changes how a page keeps state (L1), so it is to be reviewed again by a fre
 Checks (2026-12-26): type check and build pass; `npm test` 1769 pass; `typed-values`, `project-data-owner` and `project-storage` 46 pass; the manual's PDF rebuilt (67 pages). Browser, Chromium and `webkit-iphone`, on `every-control`, `view-only`, `project-drawing`, `project-devices`, `project-drawn`, `project-capacity`, `project-walls`, `unsaved-list`, `save-state` and `pending-input`: 227 pass, 13 skip and 2 fail, both `every-control` on a fault of the test as it was being written (the name typed into a new item); with that fixed, `every-control` passes in both.
 
 Not verified: a real phone, where the guide's scrolling and the drawing's size have to be tried; Google Maps' fit for alignment, which is unchanged; a map lower than 359 px, as in a phone held sideways, where the drawing's height may pass the top of the map.
+
+## Second review
+
+A second separate review, of `0307fd8`, found the earlier findings fixed and three small points.
+
+| Point | Verdict | What was done | Proof |
+| --- | --- | --- | --- |
+| A camera number whose shown text was typed again unchanged counted as passed on, so that typing it once more sent the rounded number | Fixed | A number counts as passed on only when it differs from the one before (`commit` in `typedValues.js`) | `typed-values` "does not count as passed on" and `project-devices` "A camera's shown number typed again unchanged"; both seen to fail before |
+| On a map lower than 360 px the drawing is small and mostly under the address search | Fixed | At a width of 850 px or less the address search is hidden, from everyone, while the alignment waits for points on the drawing. It keeps its text and is back for the points on the map. The comment in `fitPlanForAlignment` and the test's title say what is true of lower maps | `project-drawing`, at 375 x 548: the search hidden, two points chosen well apart, the search back with its text at the map step; seen to fail before |
+| Someone else's change smaller than what a field shows leaves the number sent in place | Deferred | Recorded in `deferred-work.md`, owner version 6 story 2.4 | read |
+
+**Ruling (Claude, accepted on the product owner's instruction, 2026-12-26):** the address search makes way for the points on the drawing only. The manual does not say that it is there at that step, so it is unchanged.

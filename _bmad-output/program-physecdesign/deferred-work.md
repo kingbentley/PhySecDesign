@@ -1960,3 +1960,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: ticket 9 of version 6 story 2.2, or the next edition of the manual.
   Status: closed.
   update (2026-12-26, version 6 story 2.2, ticket 9, built): the statements on where a design is kept, what is saved and costs are corrected and the PDF is rebuilt (edition of 2026-12-26). The pictures are still those of 2026-12-21, as `docs/user-manual/COVERAGE.md` says.
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md` (the second review)
+  summary: A field that still holds a number it sent keeps that number to compare with. When someone else's change is smaller than what the field shows (45.72 sent, theirs 45.721, shown 45.7 or 45.72), the field does not drop it, so typing 45.72 again sends nothing while the server holds the other person's value (`sent` in `site-studio/src/sync/typedValues.js`).
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
