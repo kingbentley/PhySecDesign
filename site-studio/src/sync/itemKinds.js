@@ -20,7 +20,7 @@ import { normalizeDeviceCapacity } from '../capacity.js';
 import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
 import {
-  COMMON_TARGET_HEIGHT, NOTES_CALLED, NOTES_PER_FLOOR, NOTE_TEXT_MAX, NOTE_TITLE_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR,
+  COMMON_TARGET_HEIGHT, LATITUDE_LIMIT, LONGITUDE_LIMIT, PLACEMENTS_CALLED, PLAN_ROTATION, PLAN_SIZE, PLAN_TEXT_MAX, NOTES_CALLED, NOTES_PER_FLOOR, NOTE_TEXT_MAX, NOTE_TITLE_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR,
   OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, ROUTES_CALLED, ROUTES_PER_FLOOR, ROUTE_NAME_MAX, ROUTE_WAYPOINTS_MAX, SLACK_PERCENT, ZONES_CALLED, ZONES_PER_FLOOR,
   ZONE_NAME_MAX, ZONE_PERCENT,
 } from '../../shared/itemLimits.ts';
@@ -80,7 +80,58 @@ function settingsOf(id, area, targetHeight) {
   return made.get(key);
 }
 
+// A floor's drawing placement is the floor's plan without its image, and one item. Its object is made of the plan, and
+// is the same one as long as the plan is. The image is in no value of it: the drawing is not saved yet (E01-REQ-37).
+const PLAN_VALUES = ['lat', 'lng', 'width', 'height', 'rotation', 'opacity', 'visible', 'locked', 'name', 'filename'];
+const PDF_VALUES = ['filename', 'pageNumber', 'pageCount', 'pageLabel', 'widthPoints', 'heightPoints', 'rasterWidth', 'rasterHeight'];
+/** The values of `object` named by `keys` that it has, and nothing else of it. */
+const picked = (object, keys) => Object.fromEntries(keys.filter(key => object[key] !== undefined).map(key => [key, object[key]]));
+const placements = new WeakMap();
+function placementOf(id, plan) {
+  if (!placements.has(plan)) placements.set(plan, { id, ...picked(plan, PLAN_VALUES), ...(plan.sourcePdf ? { sourcePdf: plan.sourcePdf } : {}) });
+  return placements.get(plan);
+}
+
 export const ITEM_KINDS = {
+  placement: {
+    namedByFloor: true,
+    // A floor has none until a drawing is first imported: a blank plan names no file.
+    read: floor => (floor.plan?.filename ? [placementOf(floor.id, floor.plan)] : []),
+    // The image stays as the floor has it. A placement is never deleted, so with none the floor stays as it is.
+    write: (floor, [now]) => {
+      if (!now) return floor;
+      const { sourcePdf: before, ...plan } = floor.plan;
+      const { id, ...values } = now;
+      const next = { ...plan, ...values };
+      placements.set(next, now);
+      return { ...floor, plan: next };
+    },
+    shown: ({ id, values }) => {
+      const { sourcePdf, ...own } = values;
+      return {
+        id, ...own, name: values.name.value, filename: values.filename.value,
+        ...(sourcePdf ? { sourcePdf: { ...sourcePdf, filename: sourcePdf.filename.value, pageLabel: sourcePdf.pageLabel.value } } : {}),
+      };
+    },
+    values: plan => ({ ...picked(plan, PLAN_VALUES), sourcePdf: plan.sourcePdf ? picked(plan.sourcePdf, PDF_VALUES) : null }),
+    about: ({ name, filename }) => ({ kind: 'Drawing', name: name || filename }),
+    select: () => ({ kind: 'plan' }),
+    at: ({ lat, lng }) => ({ lat, lng }),
+    fields: {
+      lat: { called: 'the latitude', wrong: between('the latitude', { min: -LATITUDE_LIMIT, max: LATITUDE_LIMIT }) },
+      lng: { called: 'the longitude', wrong: between('the longitude', { min: -LONGITUDE_LIMIT, max: LONGITUDE_LIMIT }) },
+      width: { called: 'the width', wrong: between('the width', PLAN_SIZE) },
+      height: { called: 'the height', wrong: between('the height', PLAN_SIZE) },
+      rotation: { called: 'the rotation', wrong: between('the rotation', PLAN_ROTATION) },
+      opacity: { called: 'the opacity' },
+      visible: { called: 'whether it is shown' },
+      locked: { called: 'whether it is locked' },
+      name: { called: 'the plan name', wrong: noLonger(PLAN_TEXT_MAX) },
+      filename: { called: 'the file name', wrong: noLonger(PLAN_TEXT_MAX) },
+      sourcePdf: { called: 'the PDF page' },
+    },
+    limit: { per: 'floor', max: 1, called: PLACEMENTS_CALLED },
+  },
   device: {
     list: 'devices',
     // The label is the store's: it is shown, and is no value of the page's to save.

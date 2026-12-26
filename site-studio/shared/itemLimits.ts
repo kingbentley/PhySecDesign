@@ -40,5 +40,17 @@ export const MEASUREMENTS_MAX = 12;
 export const MEASUREMENT_LABEL_MAX = 80;
 export const MEASUREMENT_VALUE = { min: 0, max: 1000000 } as const;
 export const MEASUREMENT_UNIT_KEYS = ["m", "cm", "mm", "ft", "in"] as const;
+/**
+ * A floor's drawing placement (story 2.2): the limits of its texts and numbers are those the prototype takes from a
+ * project file (`normalizePlan` in src/projectModel.js). Its texts are counted as the prototype counts them.
+ */
+export const PLAN_TEXT_MAX = 240;
+export const PDF_PAGE_LABEL_MAX = 100;
+export const PLAN_SIZE = { min: 0.1, max: 100000 } as const;
+export const PLAN_ROTATION = { min: -360, max: 360 } as const;
+export const PDF_PAGES_MAX = 10000;
+export const PDF_POINTS = { min: 0.01, max: 1000000 } as const;
+export const PDF_RASTER_MAX = 10000;
+export const PLACEMENTS_CALLED = "drawing placements";
 /** A floor's common target height, in metres. */
 export const COMMON_TARGET_HEIGHT = { min: 0, max: 10 } as const;

@@ -6,12 +6,14 @@ import {
   addDevice,
   addNote,
   addObstruction,
+  addPlacement,
   addRoute,
   addZone,
   changeAnalysis,
   changeDevice,
   changeNote,
   changeObstruction,
+  changePlacement,
   changeRoute,
   changeZone,
   deleteItem,
@@ -62,9 +64,9 @@ const addFloor = z.object({ action: z.literal("add"), item: z.literal("floor"), 
 const rename = z.object({ action: z.literal("rename"), item: z.enum(["building", "floor"]), id: projectIdField, version: itemVersion, name: itemNameField }).strict();
 
 export const itemChange = z.discriminatedUnion("action", [
-  z.discriminatedUnion("item", [addBuilding, addFloor, addObstruction, addDevice, addRoute, addZone, addNote, addAnalysis]),
+  z.discriminatedUnion("item", [addBuilding, addFloor, addObstruction, addDevice, addRoute, addZone, addNote, addAnalysis, addPlacement]),
   rename,
-  z.discriminatedUnion("item", [changeObstruction, changeDevice, changeRoute, changeZone, changeNote, changeAnalysis]),
+  z.discriminatedUnion("item", [changeObstruction, changeDevice, changeRoute, changeZone, changeNote, changeAnalysis, changePlacement]),
   deleteItem,
 ]);
 export const itemChanges = z.array(itemChange).min(1).max(CHANGES_MAX);

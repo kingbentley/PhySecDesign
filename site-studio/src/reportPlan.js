@@ -7,6 +7,7 @@ import { DORI_BANDS } from './dori.js';
 import { surveyPosition } from './survey.js';
 import { fitText, rule, textStyle, wrapText, REPORT_LINE, REPORT_MUTED, REPORT_TEAL } from './reportPaper.js';
 import { deviceLabel } from './deviceLabel.js';
+import { hasPlacement } from './projectModel.js';
 
 const VISIBILITY = [
   { label: 'Unseen', color: '#ca675d', opacity: 0.26, key: 'uncoveredPolygons' },
@@ -39,7 +40,7 @@ function floorProjection(floor, bounds, coverage) {
     left = Math.min(left, x); right = Math.max(right, x);
     top = Math.min(top, y); bottom = Math.max(bottom, y);
   }
-  if (plan.url) {
+  if (hasPlacement(plan)) {
     add({ x: 0, y: 0 });
     add({ x: plan.width, y: plan.height });
   }
@@ -273,8 +274,11 @@ export function drawReportPlan(page, floor, image, mode) {
 
   legendBlock(context, { x: map.x + map.width + 18, y: top, width: 155, height: map.height }, floor, mode, coverage);
   textStyle(context, 8.5, 400, REPORT_MUTED);
+  // Of a placement without its image, the file name gives way to the line, never the line to the file name.
+  const notSaved = ' is placed on this floor, but drawings are not saved yet.';
   const drawing = image ? floor.plan.filename + (floor.plan.sourcePdf ? ' · sheet ' + floor.plan.sourcePdf.pageLabel : '')
     : floor.plan.url ? 'Schematic floor view · drawing could not be rendered'
-      : 'Schematic floor view · no drawing supplied';
+      : hasPlacement(floor.plan) ? fitText(context, floor.plan.filename, map.width - context.measureText(notSaved).width) + notSaved
+        : 'Schematic floor view · no drawing supplied';
   context.fillText(fitText(context, drawing, map.width), map.x, map.y + map.height + 8);
 }

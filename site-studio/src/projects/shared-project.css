@@ -30,3 +30,5 @@
  .shared-project .app-header>.button svg{display:none}
  .view-only-mark{padding:0 7px}
 }
+/* What is said of a drawing that is not saved (story 2.2): in the sidebar, the list of floors, the properties and on the map. Ahead of the rules of the prototype's own paragraphs. */
+.app .drawing-line{margin:4px 0 0;font-size:var(--text-xs);line-height:1.4;color:var(--color-text-muted);overflow-wrap:anywhere}

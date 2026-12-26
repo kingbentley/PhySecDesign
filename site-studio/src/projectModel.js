@@ -77,6 +77,11 @@ export function createBlankPlan(center = FALLBACK_CENTER) {
     width: 140, height: 105, rotation: 0, opacity: 0.65, visible: false, locked: false,
   };
 }
+/**
+ * Whether a floor's plan says where a drawing lies: with its image, or, in a shared project, by the file it was read from
+ * alone, as the image is not saved yet (story 2.2, E01-REQ-38).
+ */
+export const hasPlacement = plan => Boolean(plan?.url || plan?.filename);
 function normalizeImageUrl(value, allowLocalAssets) {
   if (value === '') return '';
   if (typeof value !== 'string' || value.length > 32 * 1024 * 1024) throw new Error('A plan image is too large or invalid.');
@@ -115,7 +120,7 @@ function normalizePlan(raw, allowLocalAssets) {
     width: number(p.width, 'Plan width', 0.1, 100000), height: number(p.height, 'Plan height', 0.1, 100000),
     rotation: number(p.rotation, 'Plan rotation', -360, 360, 0),
     opacity: number(p.opacity, 'Plan opacity', 0, 1, 0.65),
-    visible: url ? p.visible !== false : false, locked: p.locked === true,
+    visible: hasPlacement({ url, filename: p.filename }) ? p.visible !== false : false, locked: p.locked === true,
     ...(sourcePdf ? { sourcePdf } : {}),
   };
 }

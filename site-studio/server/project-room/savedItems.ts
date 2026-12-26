@@ -1,8 +1,8 @@
 import { DEVICE_PREFIXES, nextDeviceLabel, type DeviceType } from "../../shared/deviceRules";
-import type { EnteredText } from "../../shared/enteredText";
+import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
 import type { SavedItemChange } from "../../shared/projectItems";
 import { floorLimitMessage } from "../../shared/refusal";
-import { SAVED_KINDS, type SavedItem, type SavedKindName } from "../../shared/savedItems";
+import { SAVED_KINDS, savedKind, type SavedItem, type SavedKindName } from "../../shared/savedItems";
 import { OperationRefusal } from "../objects/ObjectBase";
 
 // Every item of a project but its buildings and floors (story 2.2; AD-5): one table for all kinds, so that versions,
@@ -16,7 +16,7 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // - `deleted_items`: the identifiers of deleted items, which are never used again. Their last values are in the
 //   change log.
 //
-// Restoring a revision (story 4.2) returns walls, obstructions, cable routes, security zones and analysis settings to
+// Restoring a revision (story 4.2) returns drawing placements, walls, obstructions, cable routes, security zones and analysis settings to
 // the revision's values. Of devices it returns the Proposed ones and every device's capacity inputs, and leaves the
 // recorded attributes of Existing ones as they are; a label is the device's and is not restored. Survey notes stay as
 // they are. Each later kind says here what it does (standing rule 9).
@@ -56,9 +56,11 @@ export type SavedItemChanged = { item: SavedKindName; before: SavedItem | null; 
 // The values were checked by the shared rules before they were written.
 const itemOf = ({ id, kind, floor_id, version, content }: Row) => ({ item: kind, id, version, floorId: floor_id, values: JSON.parse(content) as unknown }) as SavedItem;
 
-const isText = (item: SavedKindName, key: string) => (SAVED_KINDS[item].texts as readonly string[]).includes(key);
+const isText = (item: SavedKindName, key: string) => savedKind(item).texts.includes(key);
 /** The text of each row that has one, for a value that is a list of such rows (`rowTexts`), or undefined. */
-const rowText = (item: SavedKindName, key: string): string | undefined => (SAVED_KINDS[item] as { rowTexts?: Record<string, string> }).rowTexts?.[key];
+const rowText = (item: SavedKindName, key: string): string | undefined => savedKind(item).rowTexts?.[key];
+/** The texts within a value that is an object or null (`nestedTexts`), or undefined. */
+const nestedTexts = (item: SavedKindName, key: string): readonly string[] | undefined => savedKind(item).nestedTexts?.[key];
 
 /**
  * `rows` as sent, the `text` of each with where it comes from: of a row whose text the list had `before`, from where it
@@ -73,21 +75,41 @@ function writtenRows(rows: Values[], text: string, from: Source, before: Values[
   });
 }
 
+/** `value` as sent, its texts `texts` with where each comes from (`fromOf`); one that the value `before` had keeps its own. */
+function writtenWithin(value: Values | null, texts: readonly string[], fromOf: (text: string) => Source, before?: Values | null): Values | null {
+  if (value === null) return null;
+  const entered = texts.map((text) => {
+    const old = before?.[text] as EnteredText | undefined;
+    return [text, old?.value === value[text] ? old : { value: value[text], ...fromOf(text) }];
+  });
+  return { ...value, ...Object.fromEntries(entered) };
+}
+
 /** `values` as sent, each text with where it comes from; `before` is the item's stored values, if it has some. */
-const written = (item: SavedKindName, values: Values, from: Source, before: Values = {}): Values =>
-  Object.fromEntries(
+function written(item: SavedKindName, values: Values, from: Source, before: Values = {}): Values {
+  // What an import read is the file's, not the member's (`importedTexts`). A token's texts are the agent's.
+  const sourceOf = (name: string, isImported: boolean): Source => {
+    const source: EnteredTextSource | undefined = from.source === "member" && isImported ? savedKind(item).importedTexts?.[name] : undefined;
+    return source ? { source, ref: from.ref } : from;
+  };
+  return Object.fromEntries(
     Object.entries(values).map(([key, value]) => {
       const text = rowText(item, key);
       if (text !== undefined) return [key, writtenRows(value as Values[], text, from, before[key] as Values[] | undefined)];
-      return [key, isText(item, key) ? { value, ...from } : value];
+      const texts = nestedTexts(item, key);
+      if (texts) return [key, writtenWithin(value as Values | null, texts, (inner) => sourceOf(`${key}.${inner}`, true), before[key] as Values | null | undefined)];
+      return [key, isText(item, key) ? { value, ...sourceOf(key, Object.hasOwn(values, "filename")) } : value];
     }),
   );
+}
 /** The values of an item as a change sends them, each text alone. */
 const plain = ({ item, values }: SavedItem): Values =>
   Object.fromEntries(
     Object.entries(values).map(([key, value]) => {
       const text = rowText(item, key);
       if (text !== undefined) return [key, (value as Values[]).map((row) => ({ ...row, [text]: (row[text] as EnteredText).value }))];
+      const texts = nestedTexts(item, key);
+      if (texts && value !== null) return [key, { ...(value as Values), ...Object.fromEntries(texts.map((inner) => [inner, ((value as Values)[inner] as EnteredText).value])) }];
       return [key, isText(item, key) ? (value as EnteredText).value : value];
     }),
   );

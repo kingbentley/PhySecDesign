@@ -7,11 +7,11 @@ import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
-import { createBlankPlan, makeId, normalizeArea, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
+import { createBlankPlan, hasPlacement, makeId, normalizeArea, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
-import { OBSTRUCTIONS_PER_FLOOR, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
+import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
@@ -20,9 +20,10 @@ import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
-import { TypedValues, createTypedValues } from './sync/typedValues.js';
+import { TypedValues, createTypedValues, useTypedValue } from './sync/typedValues.js';
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
+import { importedAgain, isImportedAgain, keptDrawing } from './drawing.js';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
 import { buildBOM, bomToCsv } from './materials.js';
 import FloorManager from './FloorManager.jsx';
@@ -58,6 +59,7 @@ const INITIAL_PLAN = {url:'/assets/ground-floor.png',name:'Ground floor',filenam
 const UNAVAILABLE_TITLES={revisions:'Design revisions',review:'Review the design','open-file':'Open a project file'};
 // The windows that are there to change the project: closed when the person may no longer edit it.
 const EDITING_WINDOWS=['import','pdf','open-file'];
+const IMPORTED_AGAIN='Drawing imported again at its saved place.';
 const EMPTY_BARRIERS=[];
 const EMPTY_ZONES=[];
 const EMPTY_SURVEY_NOTES=[];
@@ -75,6 +77,27 @@ function NumberField({label,value,onChange,min,max,step=1,unit,digits}) {
   useEffect(()=>setDraft(digits!==undefined?Number(value).toFixed(digits):String(value)),[value,digits]);
   function commit(){const n=Number(draft);if(draft.trim()===''||!Number.isFinite(n)){setDraft(String(value));return;}const bounded=Math.min(max??Infinity,Math.max(min??-Infinity,n));if(bounded!==Number(digits!==undefined?Number(value).toFixed(digits):value))onChange(bounded);setDraft(String(bounded));}
   return <label className="number-label"><span>{label}</span><span className="number-wrap"><input type="number" aria-label={label} value={draft} step={step} min={min} max={max} onChange={e=>setDraft(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/>{unit&&<span className="unit">{unit}</span>}</span></label>
+}
+// The same for a shared project's drawing (story 2.2; E01-REQ-02, 62 to 64): a number is passed on once it is committed
+// (sync/typedValues.js). One out of range waits, and takes the nearest limit when the field is left, as above.
+function SavedNumberField({of,label,value,onChange,min,max,step=1,unit,digits}) {
+  const show=number=>digits!==undefined?number.toFixed(digits):String(number);
+  const typed=text=>text.trim()!==''&&Number.isFinite(Number(text))?Number(text):undefined;
+  const {text,onChange:onType,onBlur}=useTypedValue({of,name:label,value:Number(show(value)),show,onCommit:onChange,
+    read:draft=>{const n=typed(draft);return n>=min&&n<=max?n:undefined;},
+    leave:draft=>{const n=typed(draft);return n===undefined?undefined:Math.min(max,Math.max(min,n));}});
+  return <label className="number-label"><span>{label}</span><span className="number-wrap"><input type="number" aria-label={label} value={text} step={step} min={min} max={max} onChange={onType} onBlur={onBlur} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/>{unit&&<span className="unit">{unit}</span>}</span></label>
+}
+/**
+ * The opacity slider of a saved drawing: it passes its value on when it is let go (E01-REQ-03), and by keys as a typed
+ * value. `onFade(percent)` hears of where it is meanwhile, so that the map shows it, and null once that is passed on.
+ */
+function SavedOpacitySlider({of,value,onCommit,onFade}) {
+  const {text,onChange,onBlur,onKeyDown,onPointerDown,onPointerUp}=useTypedValue({of,name:'Opacity',value,read:Number,onCommit});
+  const fade=useRef(onFade);fade.current=onFade;
+  useEffect(()=>{fade.current(null);return()=>fade.current(null)},[value]);
+  const released=()=>{if(onPointerUp())fade.current(null)};
+  return <><label htmlFor="opacity">Opacity<strong>{text}%</strong></label><input id="opacity" type="range" min="0" max="100" value={text} onChange={event=>{fade.current(Number(event.target.value));onChange(event)}} onBlur={event=>{onBlur(event);fade.current(null)}} onKeyDown={event=>{onKeyDown(event);if(event.key==='Enter')fade.current(null)}} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/></>;
 }
 // The open window's status region, where App shows its short messages: the browser draws a modal dialog
 // over the page and makes the page inert, so a message left on the page is blurred and not announced.
@@ -137,11 +160,20 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // Hiding the drawing changes the project. A person who may not edit hides it for themselves, by floor.
   const [ownPlanViews,setOwnPlanViews]=useState({});
   const ownPlanView=mayEdit?undefined:ownPlanViews[floor.id];
-  const plan=useMemo(()=>ownPlanView===undefined?floor.plan:{...floor.plan,visible:ownPlanView},[floor.plan,ownPlanView]);
+  // Where a saved drawing's opacity slider is, while it is not yet passed on: shown, and saved once it is let go.
+  const [fading,setFading]=useState(null);
+  const fadingHere=fading?.id===floor.id?fading.opacity:undefined;
+  const plan=useMemo(()=>ownPlanView===undefined&&fadingHere===undefined?floor.plan
+    :{...floor.plan,...(ownPlanView===undefined?{}:{visible:ownPlanView}),...(fadingHere===undefined?{}:{opacity:fadingHere})},[floor.plan,ownPlanView,fadingHere]);
   const devices=floor.devices,routes=floor.routes,barriers=floor.barriers||EMPTY_BARRIERS;
   const zones = floor.zones ?? EMPTY_ZONES;
   const surveyNotes = floor.surveyNotes ?? EMPTY_SURVEY_NOTES;
-  const hasPlan=Boolean(plan.url);
+  // The drawing's image is on the page; and the floor has a drawing placed, which in a shared project may be without its
+  // image, as that is not saved yet (story 2.2, E01-REQ-38).
+  const hasImage=Boolean(plan.url);
+  const isPlaced=shared?hasPlacement(plan):hasImage;
+  const isMissing=isPlaced&&!hasImage;
+  const missingLine=drawing=>(drawing&&!drawing.url&&hasPlacement(drawing)?SHARED_PROJECT_MESSAGES[mayEdit?'drawingMissing':'drawingMissingViewOnly'](drawing.filename):null);
   // How the project's items stand in its store (sync/saveState.js): those that the queue has not saved, and those of the
   // fields that hold a typed value; and the buildings and floors that their form saves. An item in none of them is saved.
   const [queueRows,setQueueRows]=useState([]);
@@ -158,6 +190,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const zoneItem=id=>({item:'zone',id,floorId:floor.id});
   const noteItem=id=>({item:'note',id,floorId:floor.id});
   const analysisItem={item:'analysis',id:floor.id,floorId:floor.id};
+  const drawingItem={item:'placement',id:floor.id,floorId:floor.id};
   // Every label the store has named to this page, of devices it does not show too, one entry for each: no guess takes one of their numbers.
   const takenLabels=useRef(new Map());
   // What a pointer holds on the map, and nothing on the page says so yet: a device, to move or to aim it, or a shape or a
@@ -171,6 +204,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // A floor that never had analysis settings has no item to say anything of.
   const analysisState=ITEM_KINDS.analysis.read(floor).length>0||unsavedItems.has(itemKey(analysisItem))?saveStateOf(analysisItem):null;
   const rowMark=item=>saveStateOf(item)&&<small className="save-row"><SaveMark state={saveStateOf(item)}/></small>;
+  // How the drawing's placement stands, and with it what is said of the drawing itself (E01-REQ-37): "Position saved" only
+  // once it is.
+  const drawingState=shared&&isPlaced?saveStateOf(drawingItem):null;
+  const drawingSaid=!shared||!isPlaced?null:missingLine(plan)??(drawingState===SAVED?SHARED_PROJECT_MESSAGES.placementSaved:SHARED_PROJECT_MESSAGES.drawingNotSaved);
+  const drawingStatus=drawingSaid&&<>{drawingState&&<SaveMark state={drawingState}/>}{standingReasons(unsavedItems.get(itemKey(drawingItem))).map(reason=><p key={reason} className="save-reason">{reason}</p>)}<p className="drawing-line">{drawingSaid}</p></>;
   const canUndo=mayEdit&&!shared;
   const updateFloor=(id,update,group)=>setProject(p=>({...p,floors:p.floors.map(f=>f.id===id?update(f):f)}),group ? id + ':' + group : null);
   const setPlan=(update,group)=>updateFloor(floor.id,f=>({...f,plan:typeof update==='function'?update(f.plan):update}),group);
@@ -293,6 +331,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     if(selection.kind==='device'&&devices.find(d=>d.id===selection.id)?.type==='camera')setAnalysisCameraId(selection.id);
     setCompactPanel('inspector');setSelected(selection);setTool('select');setInspectorTab('Alignment');
   };
+  // The drawing's number fields: in a shared project they hold what is typed until it is committed.
+  const PlanNumber=shared?SavedNumberField:NumberField;
   function resetEditing(){setNewSurvey(null);clearZoneDraft();setActiveZoneId(null);setCoverageAreaDraft(null);setCoverageAreaError('');setBarrierDraft(null);setBarrierError('');setAnalysisCameraId(null);setAlignment(null);setAlignmentError('');setAlignmentUndo(null);setRouteDraft(null);setSelected({kind:'plan'});setTool('select');setMeasurement(null);setPlacementItem(null);}
   /** With `placed`, the caller takes the map to a place on the floor itself: a fit of its items would come after that. */
   function selectFloor(id,{placed=false}={}){
@@ -301,9 +341,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     setActiveFloor(id);
     const next=project.floors.find(f=>f.id===id);if(next&&!placed)openAt(next);
   }
-  // Where a floor is opened (E01-REQ-41): at its drawing, and in a shared project with none at the items on it. Only when
+  // Where a floor is opened (E01-REQ-41): at its drawing's placement, and in a shared project with none at the items on it. Only when
   // a floor is shown, never as an answer comes in.
-  const itemPoints=next=>shared&&!next.plan.url?[
+  const itemPoints=next=>shared&&!hasPlacement(next.plan)?[
     ...next.devices,
     ...[...(next.barriers??[]),...(next.zones??[])].flatMap(shape=>shape.points),
     ...next.routes.flatMap(route=>route.via),
@@ -359,7 +399,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     onStates:setQueueRows,
     onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
     onNumbered:devices=>{takeLabels(takenLabels.current,devices);const taken=[...takenLabels.current.values()];takeSaved(p=>withNumbers(p,devices,taken));},
-    isInUse:item=>typedValues.holds(item)||working.current.openIds.includes(item.id)||editedNote.current===item.id||heldOnMap.current===(item.item==='analysis'?'analysis':item.id),
+    isInUse:item=>typedValues.holds(item)||working.current.openIds.includes(item.id)||editedNote.current===item.id||heldOnMap.current===(item.item==='analysis'||item.item==='placement'?item.item:item.id),
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
       const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
@@ -702,6 +742,17 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   function setWidth(value){changePlan({width:value,height:plan.height*value/plan.width})}
   function nudge(east,north){changePlan({lat:plan.lat+north/111320,lng:plan.lng+east/(111320*Math.cos(plan.lat*Math.PI/180))})}
   function toggleLock(){changePlan({locked:!plan.locked});toast(plan.locked?'Alignment unlocked. Move the plan or adjust its corners.':'Alignment locked. Choose a device tool to place it on the map.')}
+  /**
+   * Puts the drawing just read from a file, `fresh`, of `size` in pixels, on the floor, and answers whether it is one
+   * imported again: on a floor of a shared project whose placement says this file and page, and whose image is not on the
+   * page, it takes the saved placement (E01-REQ-39).
+   */
+  function placeDrawing(fresh,size){
+    if(!shared){setPlan(fresh);return false;}
+    const drawing=keptDrawing(fresh);
+    setPlan(current=>(isImportedAgain(current,drawing)?importedAgain(current,drawing.url,size):drawing));
+    return isImportedAgain(working.current.plan,drawing);
+  }
   async function importImage(file){
     if(alignment){toast('Finish or cancel alignment before importing a plan.');return;}
     if(!file)return;
@@ -719,8 +770,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       if(token!==importRequest.current.token)return;
       const center=mapApi.current?.getCenter()||plan;
       setAlignmentUndo(null);
-      setPlan({...INITIAL_PLAN,url,filename:file.name,name:file.name.replace(/\.[^.]+$/,''),lat:center.lat,lng:center.lng,width:140,height:140*dimensions.height/dimensions.width,opacity:0.75,locked:false});
-      choose({kind:'plan'});setChanged(true);setModal(null);toast('Plan imported. Align it with the map, then lock its position.');
+      const again=placeDrawing({...INITIAL_PLAN,url,filename:file.name,name:file.name.replace(/\.[^.]+$/,''),lat:center.lat,lng:center.lng,width:140,height:140*dimensions.height/dimensions.width,opacity:0.75,locked:false},dimensions);
+      choose({kind:'plan'});setChanged(true);setModal(null);toast(again?IMPORTED_AGAIN:'Plan imported. Align it with the map, then lock its position.');
     } catch {if(token===importRequest.current.token)toast('That image could not be opened. Try a PNG or JPG.')}
     finally {if(token===importRequest.current.token){importRequest.current.reader=null;setImportBusy(false)}}
   }
@@ -733,9 +784,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const sourcePdf={filename:image.filename,pageNumber:image.pageNumber,pageCount:image.pageCount,pageLabel:image.pageLabel||String(image.pageNumber),widthPoints:image.widthPoints,heightPoints:image.heightPoints,rasterWidth:image.width,rasterHeight:image.height};
     cancelImport();
     setAlignmentUndo(null);
-    setPlan({...INITIAL_PLAN,url:image.url,name:image.filename.replace(/\.pdf$/i,'')+' · '+label,filename:image.filename+' · Page '+image.pageNumber,lat:center.lat,lng:center.lng,width,height,opacity:0.65,visible:true,locked:false,sourcePdf});
+    const again=placeDrawing({...INITIAL_PLAN,url:image.url,name:image.filename.replace(/\.pdf$/i,'')+' · '+label,filename:image.filename+' · Page '+image.pageNumber,lat:center.lat,lng:center.lng,width,height,opacity:0.65,visible:true,locked:false,sourcePdf},image);
     choose({kind:'plan'});setMapStyle('satellite');setChanged(true);setModal(null);setPdfFile(null);
-    toast('PDF page '+image.pageNumber+' imported. Use two-point alignment to match it to the building.');
+    toast(again?IMPORTED_AGAIN:'PDF page '+image.pageNumber+' imported. Use two-point alignment to match it to the building.');
   }
   function cancelImport(){
     const request=importRequest.current;
@@ -814,7 +865,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
   useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost,
     // What a drawing or a form on the page has begun to change.
-    openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, coverageAreaDraft && floor.id],
+    openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment) && floor.id],
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
   // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
   // with it, so that no page reads "Saved" beside an edit that is not.
@@ -943,7 +994,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   function downloadReport(blob,filename){downloadFile(blob,'application/pdf',filename);toast('Design report downloaded.');}
   function cancelAlignment(){setAlignment(null);setAlignmentError('');setTool('select');}
   function startAlignment(){
-    if(!hasPlan){setModal('import');return;}
+    if(!hasImage){setModal('import');return;}
     clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');
     if(plan.locked){toast('Unlock alignment before matching points.');return;}
     setAlignment({phase:'source',originalPlan:{...plan},sourcePoints:[],targetPoints:[],result:null,previewOpacity:0.5});
@@ -982,7 +1033,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   }
   function undoAlignment(){if(!alignmentUndo||plan.locked)return;setPlan(p=>({...p,...alignmentUndo}));setAlignmentUndo(null);setChanged(true);toast('Previous plan alignment restored.');}
   const displayPlan=!alignment?plan:alignment.phase==='source'?{...alignment.originalPlan,visible:true,opacity:1,locked:true}:alignment.phase==='target'?{...alignment.originalPlan,visible:false,locked:true}:{...alignment.originalPlan,...alignment.result,visible:true,opacity:alignment.previewOpacity,locked:true};
-  const toolText=tool==='survey'?'Pin a survey note · click the location on this floor':tool==='zone'?'Draw security zone · click each corner, then save':tool==='coverage-area'?'Draw analysis boundary · click each corner, then finish the area':tool==='wall'?'Draw wall · click each corner, then save':tool==='obstacle'?'Outline obstruction · click its corners, then save':tool==='route'?'Cable route · click the map to add path points':tool==='select'?(mayEdit&&selected.kind==='plan'&&!plan.locked&&plan.visible?'Align plan · drag the center or resize with the corners':null):tool==='ruler'?'Measure · click two points on the map':('Place '+(TYPE_META[tool]?.singular||'device').toLowerCase()+' · click a location on the map');
+  // The card over the middle of a floor with nothing to see: not over the walls that another member finds there.
+  const isBlankFloor=!hasImage&&devices.length===0&&!(shared&&barriers.length)&&tool==='select'&&!routeDraft&&!barrierDraft&&!activeZone&&!currentSurvey&&coverageMode!=='combined';
+  const toolText=tool==='survey'?'Pin a survey note · click the location on this floor':tool==='zone'?'Draw security zone · click each corner, then save':tool==='coverage-area'?'Draw analysis boundary · click each corner, then finish the area':tool==='wall'?'Draw wall · click each corner, then save':tool==='obstacle'?'Outline obstruction · click its corners, then save':tool==='route'?'Cable route · click the map to add path points':tool==='select'?(mayEdit&&selected.kind==='plan'&&!plan.locked&&plan.visible&&hasImage?'Align plan · drag the center or resize with the corners':isMissing&&!isBlankFloor?missingLine(plan):null):tool==='ruler'?'Measure · click two points on the map':('Place '+(TYPE_META[tool]?.singular||'device').toLowerCase()+' · click a location on the map');
   if(!ready)return <div className="project-loading"><BrandMark size={72}/><h1>Opening your workspace</h1><p>Restoring your local project…</p></div>;
   // Keyed by message, so the same message again is a new card, which a screen reader announces again.
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
@@ -1017,12 +1070,14 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} openReason={shared?formReason:undefined} onRefused={id=>{saidInList.current=id}} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} openReason={shared?formReason:undefined} missingLine={shared?missingLine:undefined} onRefused={id=>{saidInList.current=id}} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
-          {(mayEdit||hasPlan)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{hasPlan?1:0}</span></div>
+          {(mayEdit||isPlaced)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{isPlaced?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>
-            <button className="plan-select" onClick={()=>choose({kind:'plan'})}>{hasPlan?<img src={plan.url} alt={floor.name+" drawing thumbnail"}/>:<FileImage size={30}/>}<span><strong>{plan.filename||'Import a drawing'}</strong><small>{plan.sourcePdf?'PDF · Page '+plan.sourcePdf.pageNumber+' of '+plan.sourcePdf.pageCount:floor.name+' · Plan overlay'}</small></span></button>
-            <div className="plan-meta" hidden={!hasPlan}><span className="plan-opacity">{Math.round(plan.opacity*100)}% opacity</span><IconButton label={plan.visible?'Hide site plan':'Show site plan'} aria-pressed={plan.visible} onClick={()=>mayEdit?changePlan({visible:!plan.visible}):setOwnPlanViews(views=>({...views,[floor.id]:!plan.visible}))}>{plan.visible?<Eye size={18}/>:<EyeSlash size={18}/>}</IconButton>{mayEdit&&<IconButton label={plan.locked?'Unlock plan':'Lock plan'} onClick={toggleLock}>{plan.locked?<LockKey size={17}/>:<LockKeyOpen size={17}/>}</IconButton>}</div>
+            <button className="plan-select" onClick={()=>choose({kind:'plan'})}>{hasImage?<img src={plan.url} alt={floor.name+" drawing thumbnail"}/>:<FileImage size={30}/>}<span><strong>{plan.filename||'Import a drawing'}</strong><small>{plan.sourcePdf?'PDF · Page '+plan.sourcePdf.pageNumber+' of '+plan.sourcePdf.pageCount:floor.name+' · Plan overlay'}</small></span></button>
+            {/* A person who may not edit has nothing to show or hide of a drawing that is not here. */}
+            <div className="plan-meta" hidden={!isPlaced||(isMissing&&!mayEdit)}><span className="plan-opacity">{Math.round(plan.opacity*100)}% opacity</span><IconButton label={plan.visible?'Hide site plan':'Show site plan'} aria-pressed={plan.visible} onClick={()=>mayEdit?changePlan({visible:!plan.visible}):setOwnPlanViews(views=>({...views,[floor.id]:!plan.visible}))}>{plan.visible?<Eye size={18}/>:<EyeSlash size={18}/>}</IconButton>{mayEdit&&<IconButton label={plan.locked?'Unlock plan':'Lock plan'} onClick={toggleLock}>{plan.locked?<LockKey size={17}/>:<LockKeyOpen size={17}/>}</IconButton>}</div>
+            {drawingStatus}
           </div>
           <div className="side-divider"/></>}
           <div className="section-heading"><h2>Security layers</h2><span className="count">{devices.length}</span></div>
@@ -1056,13 +1111,12 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mayEdit)importImage(e.dataTransfer.files[0])}}>
         <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{heldOnMap.current=id}} onError={message=>setMapError(message)}/>
         {saveStatus==='error'&&<div className="autosave-warning" role="alert">Local save failed. Export your project to keep a copy. {saveError}</div>}<div className="map-topbar">
-          <AddressSearch onLocation={locateProperty} onPlacePlan={bringPlanTo} onImportPlan={()=>setModal('import')} planLocked={plan.locked||Boolean(alignment)} disablePlanActions={Boolean(alignment)} mayEdit={mayEdit}/>
+          <AddressSearch onLocation={locateProperty} onPlacePlan={bringPlanTo} onImportPlan={()=>setModal('import')} planLocked={plan.locked||Boolean(alignment)} disablePlanActions={Boolean(alignment)} mayEdit={mayEdit} canMovePlan={!shared||isPlaced}/>
           <div className="source-wrap"><button className={'map-source '+(sourceMenu?'open':'')} onClick={()=>setSourceMenu(s=>!s)} aria-expanded={sourceMenu} aria-label="Choose map provider"><Stack size={19}/><span>{basemapLabel}</span><CaretDown size={14}/></button>{sourceMenu&&<div className="source-menu"><span className="eyebrow">BASEMAP</span><button onClick={()=>selectProvider('osm')}><MapTrifold size={21}/><span><strong>OpenStreetMap</strong><small>Street map · no key needed</small></span>{provider==='osm'&&mapStyle==='street'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('usgs')}><Buildings size={21}/><span><strong>USGS Imagery</strong><small>Satellite / aerial · U.S. coverage</small></span>{provider==='osm'&&mapStyle==='satellite'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('google')}><MapPin size={21}/><span><strong>Google Maps</strong><small>{googleKey?'Satellite & street':'Connect your Maps API key'}</small></span>{provider==='google'&&<Check size={18}/>}</button></div>}
             <div className="basemap-style" role="group" aria-label="Map view"><button aria-pressed={mapStyle==='street'} onClick={()=>{setMapStyle('street');setMapError('')}}>Street</button><button aria-pressed={mapStyle==='satellite'} onClick={()=>{setMapStyle('satellite');setMapError('')}}>Satellite</button></div>
           </div>
         </div>
-        {/* Over the middle of the map, so in a shared project not over the walls that another member finds there. */}
-        {!hasPlan&&devices.length===0&&!(shared&&barriers.length)&&tool==='select'&&!routeDraft&&!barrierDraft&&!activeZone&&!currentSurvey&&coverageMode!=='combined'&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>Import a drawing for this floor, or place equipment directly on the map.</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>No drawing or devices on this floor yet.</p>}</div>}
+        {isBlankFloor&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>{isMissing?missingLine(plan):'Import a drawing for this floor, or place equipment directly on the map.'}</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>{isMissing?missingLine(plan):'No drawing or devices on this floor yet.'}</p>}</div>}
         <div className="north"><NavigationArrow size={22} weight="fill"/><span>N</span></div>
         {!alignment&&toolText&&<div className="map-hint"><Crosshair size={16}/><span>{toolText}</span></div>}
         {mapError&&<div className="map-error"><WarningCircle size={18}/><span>{mapError}</span>{(provider==='google'||mapStyle==='satellite')&&<button onClick={()=>selectProvider('osm')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}
@@ -1155,26 +1209,27 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
             ['Mounting / installation',currentDevice.mounting],['Design intent',currentDevice.requirement],['Installation notes',currentDevice.notes],
           ]}/>}<div className="note amber"><WarningCircle size={19}/><span>Coverage models geometry and opaque barriers. Verify dimensions, lighting and image detail on site.</span></div>
           {mayEdit&&(!shared||unsavedItems.get(itemKey(deviceItem(currentDevice.id)))?.unsent)&&<button className="button danger" {...(shared?{...PRESSED_OVER_TYPING,onPointerDown:event=>{if(!(event.button>0))typedValues.press(window)}}:{})} onClick={()=>removeDevice(currentDevice.id)}><Trash size={17}/>Remove device{routesGoing(currentDevice.id).length?' & connected routes':''}</button>}
-        </div></>:!mayEdit?<><div className="inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1>{plan.name}</h1></div><p>{plan.filename}</p></div>
-          <div className="inspector-body ui-focus-ring" {...READING_BODY}>{!hasPlan?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3></div>:<ItemValues items={[
+        </div></>:!mayEdit?<><div className="inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{plan.name}</h1></div><p>{plan.filename}</p>{drawingStatus}</div>
+          <div className="inspector-body ui-focus-ring" {...READING_BODY}>{!isPlaced?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3></div>:<ItemValues items={[
             ...(plan.sourcePdf?[['Source PDF',plan.sourcePdf.filename],['Selected page',plan.sourcePdf.pageNumber+' of '+plan.sourcePdf.pageCount]]:[]),
             ['Building',building?.name],['Level',floor.name],['Dimensions',plan.width.toFixed(1)+' × '+plan.height.toFixed(1)+' m'],
             ['Rotation',Number(plan.rotation.toFixed(2))+'°'],['Position',plan.lat.toFixed(5)+', '+plan.lng.toFixed(5)],
             ['Opacity',Math.round(plan.opacity*100)+'%'],['Alignment',plan.locked?'Locked':'Not locked'],['Map coordinates','WGS 84'],
-          ]}/>}</div></>:<><div className="inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1>{plan.name}</h1><IconButton label="Plan details" onClick={()=>setInspectorTab('Details')}><DotsThree size={21}/></IconButton></div><p>{plan.filename}</p><div className="segmented" role="tablist" aria-label="Plan inspector">{['Alignment','Details'].map(t=><button role="tab" aria-selected={inspectorTab===t} className={inspectorTab===t?'active':''} key={t} onClick={()=>setInspectorTab(t)}>{t}</button>)}</div></div>
+          ]}/>}</div></>:<><div className="inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{plan.name}</h1><IconButton label="Plan details" onClick={()=>setInspectorTab('Details')}><DotsThree size={21}/></IconButton></div><p>{plan.filename}</p>{drawingStatus}<div className="segmented" role="tablist" aria-label="Plan inspector">{['Alignment','Details'].map(t=><button role="tab" aria-selected={inspectorTab===t} className={inspectorTab===t?'active':''} key={t} onClick={()=>setInspectorTab(t)}>{t}</button>)}</div></div>
           <div className="inspector-body">
-            {!hasPlan?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3><p>Import a PDF page or image, then align it to the property.</p><button className="button primary full-width" onClick={()=>setModal('import')}>Import drawing</button></div>:inspectorTab==='Alignment'?<>
-              <button className="button secondary full-width two-point-trigger" disabled={plan.locked} onClick={startAlignment}><Crosshair size={18}/>Two-point alignment</button><p className="two-point-help">Match two plan corners to the building.</p>
+            {isMissing&&<button className="button primary full-width" onClick={()=>setModal('import')}><UploadSimple size={18}/>Import drawing</button>}
+            {!isPlaced?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3><p>Import a PDF page or image, then align it to the property.</p><button className="button primary full-width" onClick={()=>setModal('import')}>Import drawing</button></div>:inspectorTab==='Alignment'?<>
+              <button className="button secondary full-width two-point-trigger" disabled={plan.locked||!hasImage} onClick={startAlignment}><Crosshair size={18}/>Two-point alignment</button><p className="two-point-help">Match two plan corners to the building.</p>
               {alignmentUndo&&<button className="text-button undo-alignment" disabled={plan.locked} onClick={undoAlignment}>Undo last alignment</button>}
-              <div className="slider-field"><label htmlFor="opacity">Opacity<strong>{Math.round(plan.opacity*100)}%</strong></label><input id="opacity" type="range" min="0" max="100" value={Math.round(plan.opacity*100)} onChange={e=>changePlan({opacity:Number(e.target.value)/100},'opacity')}/><div className="range-labels"><span>Map</span><span>Plan</span></div></div>
+              <div className="slider-field">{shared?<SavedOpacitySlider key={floor.id} of={drawingItem} value={Math.round(floor.plan.opacity*100)} onFade={percent=>setFading(percent===null?null:{id:floor.id,opacity:percent/100})} onCommit={percent=>changePlan({opacity:percent/100})}/>:<><label htmlFor="opacity">Opacity<strong>{Math.round(plan.opacity*100)}%</strong></label><input id="opacity" type="range" min="0" max="100" value={Math.round(plan.opacity*100)} onChange={e=>changePlan({opacity:Number(e.target.value)/100},'opacity')}/></>}<div className="range-labels"><span>Map</span><span>Plan</span></div></div>
               <div className="alignment-quick-actions"><button onClick={()=>changePlan({opacity:0.5,visible:true})}>50% overlay</button><button onClick={()=>changePlan({visible:!plan.visible})}>{plan.visible?<EyeSlash size={14}/>:<Eye size={14}/>} {plan.visible?'Hide plan':'Show plan'}</button></div>
               <button className="button secondary full-width align-here" disabled={plan.locked} onClick={()=>{const center=mapApi.current?.getCenter();if(center)bringPlanTo(center)}}><Crosshair size={16}/>Bring plan to map center</button>
-              <fieldset className="alignment-fields" disabled={plan.locked}><NumberField label="Rotation" value={plan.rotation} min={-180} max={180} unit="°" onChange={v=>changePlan({rotation:v})}/><NumberField label="Width" value={Number(plan.width.toFixed(1))} min={5} max={1000} step={1} unit="m" onChange={setWidth}/><p className="field-hint">Height scales proportionally.</p><div className="position-title">Position</div><div className="coordinate-fields"><NumberField label="Latitude" value={plan.lat} min={-85} max={85} step={0.00001} digits={5} onChange={v=>changePlan({lat:v})}/><NumberField label="Longitude" value={plan.lng} min={-180} max={180} step={0.00001} digits={5} onChange={v=>changePlan({lng:v})}/></div><div className="nudge-buttons"><IconButton label="Nudge plan north 1 metre" onClick={()=>nudge(0,1)}><ArrowUp size={18}/></IconButton><IconButton label="Nudge plan south 1 metre" onClick={()=>nudge(0,-1)}><ArrowDown size={18}/></IconButton><IconButton label="Nudge plan west 1 metre" onClick={()=>nudge(-1,0)}><ArrowLeft size={18}/></IconButton><IconButton label="Nudge plan east 1 metre" onClick={()=>nudge(1,0)}><ArrowRight size={18}/></IconButton></div></fieldset>
+              <fieldset className="alignment-fields" disabled={plan.locked}><PlanNumber of={drawingItem} key={floor.id+':rotation'} label="Rotation" value={plan.rotation} min={-180} max={180} unit="°" onChange={v=>changePlan({rotation:v})}/><PlanNumber of={drawingItem} key={floor.id+':width'} label="Width" value={Number(plan.width.toFixed(1))} min={5} max={1000} step={1} unit="m" onChange={setWidth}/><p className="field-hint">Height scales proportionally.</p><div className="position-title">Position</div><div className="coordinate-fields"><PlanNumber of={drawingItem} key={floor.id+':lat'} label="Latitude" value={plan.lat} min={-85} max={85} step={0.00001} digits={5} onChange={v=>changePlan({lat:v})}/><PlanNumber of={drawingItem} key={floor.id+':lng'} label="Longitude" value={plan.lng} min={-180} max={180} step={0.00001} digits={5} onChange={v=>changePlan({lng:v})}/></div><div className="nudge-buttons"><IconButton label="Nudge plan north 1 metre" onClick={()=>nudge(0,1)}><ArrowUp size={18}/></IconButton><IconButton label="Nudge plan south 1 metre" onClick={()=>nudge(0,-1)}><ArrowDown size={18}/></IconButton><IconButton label="Nudge plan west 1 metre" onClick={()=>nudge(-1,0)}><ArrowLeft size={18}/></IconButton><IconButton label="Nudge plan east 1 metre" onClick={()=>nudge(1,0)}><ArrowRight size={18}/></IconButton></div></fieldset>
               <div className="side-divider"/><p className="alignment-help">{plan.locked?'Your plan position is locked. Devices can still be added and adjusted.':'Align a known wall or boundary with the map.'}</p><button className="button primary full-width" onClick={toggleLock}>{plan.locked?<LockKeyOpen size={18}/>:<LockKey size={18}/>} {plan.locked?'Unlock alignment':'Lock alignment'}</button><button className="text-button reset-link" disabled={plan.locked} onClick={()=>{changePlan({rotation:0,width:INITIAL_PLAN.width,height:INITIAL_PLAN.width*plan.height/plan.width});toast('Rotation and scale reset.')}}>Reset rotation & scale</button>
               <div className="note teal next-step"><VideoCamera size={22}/><div><strong>Next: place your devices</strong><p>Select a camera to analyze coverage. Draw walls and obstructions to test blind spots.</p></div></div>
             </>:<>
-              <label className="text-field"><span>Plan name</span><input value={plan.name} onChange={e=>changePlan({name:e.target.value},'name')}/></label><div className="detail-list">{plan.sourcePdf&&<><div><span>Source PDF</span><strong>{plan.sourcePdf.filename}</strong></div><div><span>Selected page</span><strong>{plan.sourcePdf.pageNumber} of {plan.sourcePdf.pageCount}</strong></div></>}<div><span>Building</span><strong>{building?.name}</strong></div><div><span>Level</span><strong>{floor.name}</strong></div><div><span>Dimensions</span><strong>{plan.width.toFixed(1)} × {plan.height.toFixed(1)} m</strong></div><div><span>Alignment</span><strong>{plan.locked?'Locked':'Editable'}</strong></div><div><span>Map coordinates</span><strong>WGS 84</strong></div></div>
-              <button className="button secondary full-width" disabled={plan.locked} onClick={()=>{const c=mapApi.current?.getCenter();if(c)bringPlanTo(c)}}><Crosshair size={18}/>Move plan to map center</button><button className="button secondary full-width" onClick={()=>fileInput.current?.click()}><UploadSimple size={18}/>Replace drawing</button><div className="note"><Info size={18}/><span>The sample plan is fictional and is not surveyed to this location. Align your own drawing before using measurements.</span></div>
+              <label className="text-field"><span>Plan name</span>{shared?<SavedText key={floor.id} of={drawingItem} name="Plan name" value={plan.name} maxLength={PLAN_TEXT_MAX} onCommit={name=>changePlan({name})}/>:<input value={plan.name} onChange={e=>changePlan({name:e.target.value},'name')}/>}</label><div className="detail-list">{plan.sourcePdf&&<><div><span>Source PDF</span><strong>{plan.sourcePdf.filename}</strong></div><div><span>Selected page</span><strong>{plan.sourcePdf.pageNumber} of {plan.sourcePdf.pageCount}</strong></div></>}<div><span>Building</span><strong>{building?.name}</strong></div><div><span>Level</span><strong>{floor.name}</strong></div><div><span>Dimensions</span><strong>{plan.width.toFixed(1)} × {plan.height.toFixed(1)} m</strong></div><div><span>Alignment</span><strong>{plan.locked?'Locked':'Editable'}</strong></div><div><span>Map coordinates</span><strong>WGS 84</strong></div></div>
+              <button className="button secondary full-width" disabled={plan.locked} onClick={()=>{const c=mapApi.current?.getCenter();if(c)bringPlanTo(c)}}><Crosshair size={18}/>Move plan to map center</button><button className="button secondary full-width" onClick={()=>fileInput.current?.click()}><UploadSimple size={18}/>{isMissing?'Import drawing':'Replace drawing'}</button><div className="note"><Info size={18}/><span>The sample plan is fictional and is not surveyed to this location. Align your own drawing before using measurements.</span></div>
             </>}
           </div></>}
         {!shared&&<div className="inspector-footer" hidden={Boolean(alignment)}><ShieldCheck size={15}/><span>Saved on this device · export a backup</span></div>}

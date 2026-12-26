@@ -1,0 +1,384 @@
+import { randomBytes } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { pdf, png } from "./drawing-helpers.mjs";
+import { signInServers } from "./playwright.config.mjs";
+import { person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
+import {
+  answered, changesOf, expectAccessible, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store,
+} from "./wall-helpers.mjs";
+import { centreOf, clearMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+
+// A drawing in a shared project (story 2.2; E01-REQ-22, 37 to 41, 56): where it lies is saved by itself, the drawing is
+// not, and the page says so; imported again after a reload, it takes its saved place and nothing is sent.
+
+test.describe.configure({ mode: "serial", timeout: 180_000 });
+test.use({ actionTimeout: 20_000 });
+
+const SPEC = "projectdrawing";
+const SAVED_LINE = "Position saved. The drawing itself is not saved yet.";
+const missing = (name) => `${name} is placed on this floor, but the drawing is not saved yet. Import it again to see it.`;
+const missingForViewer = (name) => `${name} is placed on this floor, but drawings are not saved yet.`;
+const planImage = (page) => page.locator(".physec-plan-image img");
+const said = (place) => place.locator(".drawing-line");
+const planRow = (page) => sidebar(page).locator(".plan-row");
+
+test.beforeEach(async ({ request, context }, testInfo) => {
+  await stayLocal(context);
+  const [first, second] = signInServers(testInfo.project.name);
+  await completeSetupThroughApi(request, first);
+  await setUpSecondServer(request, second);
+});
+
+/** On a phone the properties lie behind a button. */
+async function openProperties(page) {
+  const panel = page.getByRole("button", { name: "Properties", exact: true });
+  if ((await panel.isVisible()) && (await panel.getAttribute("aria-pressed")) !== "true") await panel.click();
+}
+const choosePlan = async (page) => { await press(planRow(page).locator(".plan-select")); await openProperties(page); };
+const tab = (page, name) => press(inspector(page).getByRole("tab", { name, includeHidden: true }));
+const importFile = (page, file) => page.locator('input[type="file"][accept*="pdf"]').setInputFiles(file);
+/** Imports the page `number` of a PDF, with its password when it has one. */
+async function importPage(page, file, number = 1, password) {
+  await importFile(page, file);
+  if (password) {
+    await page.getByLabel("PDF password").fill(password);
+    await page.getByRole("button", { name: "Unlock PDF" }).click();
+  }
+  if (number > 1) await page.getByRole("button", { name: `Select page ${number}` }).click();
+  await page.getByRole("button", { name: `Use page ${number}` }).click();
+}
+const placements = async (playwright, origin, project) => (await store(playwright, origin, project)).filter(({ item }) => item === "placement");
+const valuesOf = async (playwright, origin, project) => (await placements(playwright, origin, project))[0].values;
+/** Every request the page makes from here on, with its address and its body. */
+function requestsOf(page) {
+  const made = [];
+  page.on("request", (request) => {
+    if (/^https?:/.test(request.url())) made.push(`${request.url()} ${request.postData() ?? ""}`);
+  });
+  return made;
+}
+/** Everything the browser keeps for this address: its two stores of text and every record of every database. */
+const kept = (page) => page.evaluate(async () => {
+  const all = [JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage }), document.cookie];
+  const ask = (request) => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+  for (const { name } of await indexedDB.databases()) {
+    const database = await ask(indexedDB.open(name));
+    for (const table of database.objectStoreNames) all.push(JSON.stringify(await ask(database.transaction(table).objectStore(table).getAll())));
+    database.close();
+  }
+  return all.join("\n");
+});
+
+test("An import, a drag, rotation, width, opacity, the lock and a two-point alignment with its undo are one change each, the page says that the drawing is not saved, and no request and nothing kept holds the drawing or a PDF's password (E01-REQ-01 to 04, 37; INV-2, INV-5)", async ({ page, playwright }, testInfo) => {
+  const requests = requestsOf(page);
+  const { origin, project } = await openedBy(page, playwright, testInfo, "saved", SPEC);
+  const changes = await changesOf(page);
+  await holdTimers(page, 2000);
+  const image = png("Ground.png", 300, 200);
+  await answered(page, () => importFile(page, image));
+  await expect(status(page)).toHaveText("Saved");
+  await openProperties(page);
+  await expect(markOf(page)).toHaveText("Saved");
+  await expect(said(inspector(page))).toHaveText(SAVED_LINE);
+  await expect(said(planRow(page))).toHaveText(SAVED_LINE);
+  await expect(planRow(page).locator(".save-state")).toHaveText("Saved");
+  await expectAccessible(page, ".drawing-line");
+
+  /** Makes one edit, and answers what of the placement it sent. */
+  async function sent(edit) {
+    const before = changes.sent.length;
+    await answered(page, edit);
+    await expect(status(page)).toHaveText("Saved");
+    expect(await sentBy(page, changes), "one change").toBe(before + 1);
+    const [change] = changes.sent.at(-1).changes;
+    expect([change.item, change.action]).toEqual(["placement", "change"]);
+    return change.values;
+  }
+  await clearMap(page);
+  const dragged = await sent(async () => drag(page, await centreOf(page.getByRole("button", { name: "Move site plan" }).first()), [30, 20]));
+  expect(Object.keys(dragged).sort()).toEqual(["lat", "lng"]);
+  await choosePlan(page);
+  expect(await sent(async () => { await field(inspector(page), "Rotation").fill("12"); await field(inspector(page), "Rotation").blur(); })).toEqual({ rotation: 12 });
+  expect(Object.keys(await sent(async () => { await field(inspector(page), "Width").fill("70"); await field(inspector(page), "Width").blur(); })).sort()).toEqual(["height", "width"]);
+  const slider = inspector(page).locator("#opacity");
+  await slider.scrollIntoViewIfNeeded();
+  const faded = await sent(async () => {
+    const box = await slider.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2, { steps: 8 });
+    // Shown while it is held, and not sent.
+    await expect(page.locator(".physec-plan-image")).not.toHaveCSS("opacity", "0.75");
+    await expect(status(page)).toHaveText("Unsaved 1");
+    await page.mouse.up();
+  });
+  expect(Object.keys(faded)).toEqual(["opacity"]);
+  expect(await sent(() => pressIn(inspector(page), "Lock alignment"))).toEqual({ locked: true });
+  expect(await sent(() => pressIn(inspector(page), "Unlock alignment"))).toEqual({ locked: false });
+
+  const before = await valuesOf(playwright, origin, project);
+  const count = changes.sent.length;
+  await pressIn(inspector(page), "Two-point alignment");
+  // Two places on the drawing and then two on the map, given to the map itself: on a phone the guide lies over most of it.
+  const pick = async (locator, [fx, fy]) => {
+    await mapStill(page);
+    const box = await locator.boundingBox();
+    await map(page).evaluate((element, [clientX, clientY]) => {
+      for (const type of ["mousedown", "mouseup", "click"]) element.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, clientY }));
+    }, [box.x + box.width * fx, box.y + box.height * fy]);
+    await page.waitForTimeout(350);
+  };
+  const image2 = page.locator(".physec-plan-image");
+  for (const [number, part] of [[1, 0.35], [2, 0.65]]) {
+    await expect(async () => {
+      await pick(image2, [part, part]);
+      await expect(page.locator(".inspector")).toContainText(`Point ${number} selected`, { timeout: 1000 });
+    }).toPass();
+  }
+  await pressIn(inspector(page), "Match building");
+  await pick(map(page), [0.4, 0.4]);
+  await pick(map(page), [0.62, 0.6]);
+  await expect(inspector(page).getByRole("button", { name: "Apply alignment", includeHidden: true })).toHaveCount(1);
+  expect(await sentBy(page, changes), "nothing while it is previewed").toBe(count);
+  await sent(() => pressIn(inspector(page), "Apply alignment"));
+  const aligned = await valuesOf(playwright, origin, project);
+  expect([aligned.lat, aligned.lng, aligned.width]).not.toEqual([before.lat, before.lng, before.width]);
+  await choosePlan(page);
+  await sent(() => pressIn(inspector(page), "Undo last alignment"));
+  const undone = await valuesOf(playwright, origin, project);
+  expect([undone.lat, undone.lng, undone.width, undone.height, undone.rotation]).toEqual([before.lat, before.lng, before.width, before.height, before.rotation]);
+
+  // A PDF with a password, on the same floor: another drawing, placed as a new one.
+  const password = randomBytes(12).toString("base64url");
+  const before3 = changes.sent.length;
+  await answered(page, () => importPage(page, pdf("Locked.pdf", 2, password), 2, password));
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(before3 + 1);
+  const held = await valuesOf(playwright, origin, project);
+  expect([held.filename.value, held.filename.source, held.sourcePdf.pageNumber, held.sourcePdf.pageCount, held.sourcePdf.pageLabel.source]).toEqual(["Locked.pdf · Page 2", "file_name", 2, 2, "pdf_text"]);
+
+  const shown = await planImage(page).getAttribute("src");
+  expect(shown.startsWith("data:image/")).toBe(true);
+  const secrets = ["data:image", image.buffer.toString("base64").slice(0, 40), shown.slice(-60), password];
+  const everything = `${requests.join("\n")}\n${await kept(page)}`;
+  for (const [n, secret] of secrets.entries()) expect(everything.includes(secret), `secret ${n} is in no request and nothing kept`).toBe(false);
+  // The requests that were looked through are the ones that saved.
+  expect(requests.filter((request) => request.includes("/api/v1/project/change")).length).toBe(changes.sent.length);
+});
+
+test("After a reload the drawing is named as missing, to another Editor and to a Viewer too, in the list of floors, the sidebar and the properties, and nowhere is it said that there is no drawing (E01-REQ-38, 41)", async ({ browser, page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "missing", SPEC);
+  await changesOf(page);
+  await answered(page, () => importFile(page, png("Ground.png", 300, 200)));
+  await expect(status(page)).toHaveText("Saved");
+  // Far from where the map usually starts.
+  await openProperties(page);
+  await answered(page, async () => { await field(inspector(page), "Latitude").fill("51.50100"); await field(inspector(page), "Latitude").blur(); });
+  await answered(page, async () => { await field(inspector(page), "Longitude").fill("-0.12400"); await field(inspector(page), "Longitude").blur(); });
+  await expect(status(page)).toHaveText("Saved");
+  await page.reload();
+  await expect(page.locator("main.workspace")).toBeVisible();
+  const line = missing("Ground.png");
+
+  async function says(on, text) {
+    await expect(planImage(on)).toHaveCount(0);
+    await expect(said(sidebar(on).locator(".floor-item-wrap"))).toHaveText(text);
+    await expect(sidebar(on).locator(".floor-select")).toHaveAttribute("aria-label", /drawing not saved/);
+    await expect(planRow(on)).toContainText("Ground.png");
+    await expect(said(planRow(on))).toHaveText(text);
+    await openProperties(on);
+    await expect(said(inspector(on).locator(".inspector-header"))).toHaveText(text);
+    await expect(on.locator("body")).not.toContainText(/no drawing/i);
+    await expect(on.locator('[aria-label*="no drawing" i]')).toHaveCount(0);
+    await expectAccessible(on, ".drawing-line");
+    // The map shows the placement's surroundings.
+    await expect.poll(() => on.evaluate(() => document.querySelector(".leaflet-tile-pane img, .leaflet-tile")?.getAttribute("src") ?? "")).toMatch(/\/19\//);
+  }
+  await says(page, line);
+  await expect(page.locator(".blank-floor-card p")).toHaveText(line);
+  await expect(inspector(page).getByRole("button", { name: "Import drawing", exact: true, includeHidden: true })).not.toHaveCount(0);
+  await expect(inspector(page).getByRole("button", { name: "Two-point alignment", includeHidden: true })).toBeDisabled();
+
+  const second = await person(playwright, origin, { email: emailFor("missingtwo", testInfo, SPEC), name: "Walls missingtwo", projects: [{ projectId: project.id, role: "editor" }] });
+  const viewer = await person(playwright, origin, { email: emailFor("missingview", testInfo, SPEC), name: "Walls missingview", projects: [{ projectId: project.id, role: "viewer" }] });
+  for (const [who, text] of [[second, line], [viewer, missingForViewer("Ground.png")]]) {
+    const context = await browser.newContext();
+    try {
+      await stayLocal(context);
+      const other = await context.newPage();
+      await signInThroughApi(context, origin, who);
+      await open(other, origin, project);
+      await says(other, text);
+      if (who === viewer) {
+        await expect(other.locator("body")).not.toContainText("Import it again");
+        await expect(other.getByRole("button", { name: /import/i, includeHidden: true })).toHaveCount(0);
+        await expect(planRow(other).locator(".plan-meta")).toBeHidden();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  expect((await placements(playwright, origin, project))[0].version).toBe(3);
+});
+
+test("The same image, or the same PDF and page, imported again takes the saved place, name, opacity, lock and hidden state and sends nothing; other proportions send the height alone; another page or file is a new drawing, sent once (E01-REQ-39)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "again", SPEC);
+  let changes = await changesOf(page);
+  await holdTimers(page, 2000);
+  const image = png("Ground.png", 300, 200);
+  const reload = async () => {
+    await page.reload();
+    await expect(page.locator("main.workspace")).toBeVisible();
+    await expect(planImage(page)).toHaveCount(0);
+    changes = await changesOf(page);
+  };
+  /** Imports, and answers the changes it sent. */
+  async function imported(run, sends) {
+    const before = changes.sent.length;
+    if (sends) await answered(page, run);
+    else await run();
+    await expect(page.locator(".toast")).toContainText(/imported/i);
+    await expect(status(page)).toHaveText("Saved");
+    expect((await sentBy(page, changes)) - before).toBe(sends);
+    return changes.sent.slice(before).map(({ changes: [change] }) => change);
+  }
+  await imported(() => importFile(page, image), 1);
+  await openProperties(page);
+  await tab(page, "Details");
+  await answered(page, async () => { await field(inspector(page), "Plan name").fill("East wing"); await field(inspector(page), "Plan name").blur(); });
+  await tab(page, "Alignment");
+  await answered(page, () => pressIn(inspector(page), "Hide plan"));
+  await answered(page, () => pressIn(inspector(page), "Lock alignment"));
+  const saved = await placements(playwright, origin, project);
+
+  await reload();
+  await imported(() => importFile(page, image), 0);
+  await expect(page.locator(".toast")).toContainText("Drawing imported again at its saved place.");
+  // Saved as hidden, it stays hidden, with the button that shows it.
+  await expect(planImage(page)).toHaveCount(0);
+  await openProperties(page);
+  await expect(inspector(page).getByRole("heading", { level: 1 })).toHaveText("East wing");
+  await expect(said(inspector(page))).toHaveText(SAVED_LINE);
+  await expect(inspector(page).getByRole("button", { name: "Unlock alignment", includeHidden: true })).toHaveCount(1);
+  await answered(page, () => pressIn(inspector(page), "Show plan"));
+  await expect(planImage(page)).toHaveCount(1);
+  expect(changes.sent.at(-1).changes[0].values).toEqual({ visible: true });
+  await answered(page, () => pressIn(inspector(page), "Unlock alignment"));
+
+  // The same name with other proportions: the saved place and width, the new image's height.
+  await reload();
+  const [taller] = await imported(() => importFile(page, png("Ground.png", 300, 300)), 1);
+  expect([taller.action, taller.values]).toEqual(["change", { height: saved[0].values.width }]);
+  const after = await valuesOf(playwright, origin, project);
+  expect([after.lat, after.lng, after.width, after.rotation, after.name.value]).toEqual([saved[0].values.lat, saved[0].values.lng, saved[0].values.width, 0, "East wing"]);
+
+  // Another file.
+  await reload();
+  const [other] = await imported(() => importFile(page, png("Level.png", 300, 200)), 1);
+  expect([other.action, other.values.name, other.values.filename, other.values.opacity]).toEqual(["change", "Level", "Level.png", undefined]);
+  expect((await valuesOf(playwright, origin, project)).name).toMatchObject({ value: "Level", source: "file_name" });
+
+  // A PDF's page: the same again sends nothing, and another page of it is a new drawing.
+  const set = pdf("Set.pdf", 3);
+  await imported(() => importPage(page, set, 2), 1);
+  const page2 = await valuesOf(playwright, origin, project);
+  await reload();
+  await imported(() => importPage(page, set, 2), 0);
+  await expect(planImage(page)).toHaveCount(1);
+  await reload();
+  const [third] = await imported(() => importPage(page, set, 3), 1);
+  expect([third.values.filename, third.values.sourcePdf.pageNumber]).toEqual(["Set.pdf · Page 3", 3]);
+  expect(page2.sourcePdf.pageNumber).toBe(2);
+});
+
+test("The plan's name, rotation, width, latitude and longitude count while typed, are sent once and wait while not valid; the opacity slider by keys is one change; an unsaved placement is chosen from another floor; only a floor with a placement offers to move its drawing (E01-REQ-02, 20, 22, 56, 62 to 64)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "typed", SPEC);
+  await store(playwright, origin, project, ({ buildings: [building] }) => ({ action: "add", item: "floor", id: crypto.randomUUID(), buildingId: building.id, name: "Level 2" }));
+  await page.reload();
+  await expect(page.locator("main.workspace")).toBeVisible();
+  const changes = await changesOf(page);
+  await holdTimers(page, 2000);
+  const bringHere = page.getByRole("button", { name: "Bring plan here", includeHidden: true });
+  async function locate() {
+    await clearMap(page);
+    await page.getByLabel("Search address or coordinates").fill("41.8899, -87.6367");
+    await press(page.getByRole("button", { name: "Search property", includeHidden: true }));
+    await expect(page.locator(".property-actions")).toBeVisible();
+  }
+  await locate();
+  await expect(bringHere).toHaveCount(0);
+  await press(page.getByRole("button", { name: "Dismiss located property" }));
+
+  await answered(page, () => importFile(page, png("Ground.png", 300, 200)));
+  await expect(status(page)).toHaveText("Saved");
+  await locate();
+  await answered(page, () => press(bringHere));
+  expect(Object.keys(changes.sent.at(-1).changes[0].values).sort()).toEqual(["lat", "lng", "opacity"]);
+  await expect(status(page)).toHaveText("Saved");
+
+  const second = await person(playwright, origin, { email: emailFor("typedsecond", testInfo, SPEC), name: "Walls typedsecond", projects: [{ projectId: project.id, role: "editor" }] });
+  expect(second.email).toBeTruthy();
+  /** Types `good`, sent once when the field is left; then `bad`, which is neither sent nor corrected before that. */
+  async function typed(name, good, bad, { shows = good, sheet = "Alignment" } = {}) {
+    await choosePlan(page);
+    await tab(page, sheet);
+    const box = field(inspector(page), name);
+    const sent = changes.sent.length;
+    await box.fill(good);
+    await expect(status(page), `typing ${name}`).toHaveText("Unsaved 1");
+    expect(await sentBy(page, changes)).toBe(sent);
+    await answered(page, () => box.blur());
+    await expect(status(page)).toHaveText("Saved");
+    await expect(box).toHaveValue(shows);
+    expect(changes.sent.length).toBe(sent + 1);
+    if (bad === undefined) return;
+    await box.fill(bad);
+    await expect(status(page), `typing ${bad}`).toHaveText("Unsaved 1");
+    await expect(box).toHaveValue(bad);
+    expect(await sentBy(page, changes)).toBe(sent + 1);
+    // Left empty, it takes its earlier value and nothing is sent.
+    await box.fill("");
+    await box.blur();
+    await expect(status(page)).toHaveText("Saved");
+    await expect(box).toHaveValue(shows);
+    expect(await sentBy(page, changes)).toBe(sent + 1);
+  }
+  await typed("Plan name", "East wing", undefined, { sheet: "Details" });
+  await typed("Rotation", "15", "200", { shows: "15" });
+  await typed("Width", "60", "2");
+  await typed("Latitude", "41.89000", "90");
+  await typed("Longitude", "-87.63600", "-200");
+  // Out of range when the field is left: the nearest limit, as with no server.
+  await answered(page, async () => { await field(inspector(page), "Rotation").fill("200"); await field(inspector(page), "Rotation").blur(); });
+  await expect(field(inspector(page), "Rotation")).toHaveValue("180");
+
+  await expect(status(page)).toHaveText("Saved");
+  const slider = inspector(page).locator("#opacity");
+  const before = changes.sent.length;
+  await slider.focus();
+  for (let turn = 0; turn < 3; turn += 1) await page.keyboard.press("ArrowLeft");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  expect(await sentBy(page, changes)).toBe(before);
+  await answered(page, () => slider.blur());
+  expect([changes.sent.length - before, changes.sent.at(-1).changes[0].values]).toEqual([1, { opacity: 0.47 }]);
+
+  // Held on its way, and chosen in the list from another floor.
+  await expect(status(page)).toHaveText("Saved");
+  changes.hold = true;
+  await pressIn(inspector(page), "Lock alignment");
+  await expect(status(page)).toHaveText("Saving 1");
+  await expect(said(inspector(page))).toHaveText("The drawing itself is not saved yet.");
+  await press(page.locator(".floor-select", { hasText: "Level 2" }));
+  await locate();
+  await expect(bringHere).toHaveCount(0);
+  await press(page.getByRole("button", { name: "Dismiss located property" }));
+  await openList(page);
+  await expect(rows(page)).toHaveText([/East wing.*Drawing · Building A/]);
+  await rows(page).first().getByRole("button").first().click();
+  await expect(list(page)).toHaveCount(0);
+  await expect(inspector(page).getByRole("heading", { level: 1 })).toHaveText("East wing");
+  await expect(inspector(page).getByRole("heading", { level: 1 })).toBeFocused();
+  await expect(sidebar(page).locator(".floor-row.is-active")).toContainText("Ground floor");
+  await expect(markOf(page)).toHaveText("Saving");
+});

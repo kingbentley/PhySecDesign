@@ -7,6 +7,7 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
 import type { LoggedChange } from "./changeLog";
 import { SavedItems, type DeviceLabels } from "./savedItems";
+import { savedKind } from "../../shared/savedItems";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
 // format 1, as the installation's are (standing rule 8).
@@ -212,11 +213,11 @@ export class ProjectItems {
         staleField ??= `${at}.version`;
       } else if (isSavedItem(change)) {
         if (added.get(change.floorId) !== "floor" && this.item("floor", change.floorId) === null) throw new OperationRefusal("item_not_found", `${at}.floorId`);
-        if (change.item !== "analysis") {
+        if (!savedKind(change.item).namedByFloor) {
           addNew(change.item, change.id, `${at}.id`);
           return;
         }
-        // Analysis settings are named by their floor, which has one of them. Those it has already are another's first.
+        // A placement and analysis settings are named by their floor, which has one of each. One it has already is another's first.
         const key = `${change.item} ${change.id}`;
         if (change.id !== change.floorId || named.has(key)) throw new OperationRefusal("invalid_input", `${at}.id`);
         named.add(key);

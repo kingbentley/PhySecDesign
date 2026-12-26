@@ -35,6 +35,7 @@ export default function FloorManager({
   onEditorClosed,
   openReason,
   onRefused,
+  missingLine,
   reveal = null,
   disabled = false,
   mayEdit = true,
@@ -186,14 +187,18 @@ export default function FloorManager({
               const routeCount = floor.routes?.length ?? 0;
               const barrierCount = floor.barriers?.length ?? 0;
               const hasDrawing = Boolean(floor.plan?.url);
+              // In a shared project, a floor whose drawing is placed and not on this page names it (E01-REQ-38).
+              const missing = missingLine?.(floor.plan);
+              const drawing = hasDrawing ? 'Drawing' : missing ? 'Drawing not saved' : 'No drawing';
               return <div className="floor-item-wrap" key={floor.id}>
                 <div className={'floor-row' + (active ? ' is-active' : '')}>
-                  <button className="floor-select" aria-current={active ? 'page' : undefined} aria-label={`${floor.name}, ${hasDrawing ? 'drawing attached' : 'no drawing'}, ${plural(deviceCount, 'device')}, ${plural(barrierCount, 'barrier')}`} title={floor.name} disabled={locked} onClick={() => onSelectFloor(floor.id)}>
+                  <button className="floor-select" aria-current={active ? 'page' : undefined} aria-label={`${floor.name}, ${hasDrawing ? 'drawing attached' : missing ? 'drawing not saved' : 'no drawing'}, ${plural(deviceCount, 'device')}, ${plural(barrierCount, 'barrier')}`} title={floor.name} disabled={locked} onClick={() => onSelectFloor(floor.id)}>
                     {hasDrawing ? <FileImage size={17} /> : <Stack size={17} />}
-                    <span className="floor-row-copy"><strong>{floor.name}</strong><small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{hasDrawing ? 'Drawing' : 'No drawing'}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small></span>
+                    <span className="floor-row-copy"><strong>{floor.name}</strong><small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{drawing}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small></span>
                   </button>
                   {managing && <div className="floor-row-actions"><button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" disabled={locked} onClick={() => startEditor('floor', floor.id, floor.name, building.id)}><PencilSimple size={13} /></button>{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>
+                {missing && <p className="drawing-line">{missing}</p>}
                 {editor?.kind === 'floor' && editor.id === floor.id && editorForm('Floor name', 'e.g. Ground floor')}
                 {mayEdit && removing === floor.id && <div className="floor-remove-confirm" role="group" aria-label={`Confirm removal of ${floor.name}`}>
                   <div className="floor-remove-title"><WarningCircle size={16} /><strong>Remove “{floor.name}”?</strong></div>

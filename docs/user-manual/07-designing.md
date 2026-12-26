@@ -99,6 +99,8 @@ You can use a PDF of up to 50 MB, or a PNG, JPG or WebP picture of up to 12 MB. 
 
 **It worked when** the drawing appears on the map. The file stays in your browser and is not uploaded.
 
+In a project that your installation keeps on the server, where the drawing lies is saved, but the drawing itself is not yet. After you reload the page, and for other members, the page names the file and says that it is not saved. To see it again, import the same file, and for a PDF the same page: it comes back at its saved place, and you do not line it up again.
+
 The map changes to **Satellite** so that you can line up the drawing. These pictures cover the United States only. Elsewhere, select **Street**.
 
 If nothing happens when you choose a file, look for a message at the top of the screen, over the open window. It disappears after a few seconds.

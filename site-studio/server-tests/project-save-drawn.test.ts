@@ -13,15 +13,16 @@ import { placeOf } from "../src/sync/unsavedList.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
 
-// Routes, zones, survey notes and analysis settings in the page's queue (story 2.2; E01-REQ-28, 58, INV-2 to INV-4):
+// Routes, zones, survey notes, analysis settings and drawing placements in the page's queue (story 2.2; E01-REQ-28, 37,
+// 39, 58, INV-2 to INV-4):
 // edits that wait for a device, devices refused and removed, and two members at once, each a page with its queue as the
 // workspace has it, against one store that does what the server does.
 
-type Kind = "device" | "route" | "zone" | "note" | "analysis" | "obstruction";
+type Kind = "device" | "route" | "zone" | "note" | "analysis" | "obstruction" | "placement";
 type Values = Record<string, unknown>;
 interface Held { item: Kind; version: number; values: Values; by: number }
 interface Thing { id: string; label?: string; provisional?: boolean; name?: string; title?: string; lng?: number; fromDeviceId?: string; toDeviceId?: string; anchor?: { kind: string; deviceId?: string }; points?: unknown[] }
-interface Floor { id: string; devices: Thing[]; routes: Thing[]; zones: Thing[]; surveyNotes: Thing[]; coverageArea?: unknown; coverageTargetHeight?: number }
+interface Floor { id: string; plan: Values; devices: Thing[]; routes: Thing[]; zones: Thing[]; surveyNotes: Thing[]; coverageArea?: unknown; coverageTargetHeight?: number }
 type Project = { floors: Floor[] };
 interface Found { item: Kind; id: string; object: Record<string, unknown> }
 
@@ -40,11 +41,15 @@ const CAMERA = {
   sensorWidth: 6.4, aspectRatio: 16 / 9, tilt: 25, targetHeight: 0, imageWidth: 2688, bearing: 180,
 };
 const cameraValues = { type: "camera", name: "Dome", model: "Generic", mounting: "", requirement: "", notes: "", ...CAMERA, poeWatts: 15.4, bitrateMbps: 4, recordingPercent: 100 };
-const TEXTS: Record<Kind, string[]> = { device: ["name", "model", "mounting", "requirement", "notes"], obstruction: ["name"], route: ["name"], zone: ["name"], note: ["title", "notes"], analysis: [] };
+const TEXTS: Record<Kind, string[]> = { device: ["name", "model", "mounting", "requirement", "notes"], obstruction: ["name"], route: ["name"], zone: ["name"], note: ["title", "notes"], analysis: [], placement: ["name", "filename"] };
 /** What the store refuses of a value, as a name of a zone or a route, or a title, that the page takes and it does not. */
 const BAD = "bad";
 
 /** The devices that `values` of `item` name. */
+/** A drawing as an import reads it, without the place the person gives it. */
+const drawingOf = (name: string) => ({ url: `data:image/png;base64,${name}`, ...AT, width: 140, height: 105, rotation: 0, opacity: 0.75, visible: true, locked: false, name, filename: `${name}.png` });
+const namedByFloor = (item: Kind) => Boolean((ITEM_KINDS[item] as { namedByFloor?: boolean }).namedByFloor);
+
 const namedBy = (item: Kind, values: Values): string[] => ITEM_KINDS[item as "route"].names?.(values as never) ?? [];
 
 /** `initial` is what the store holds as the two pages are opened. */
@@ -88,10 +93,10 @@ function world(seed: number, initial: [string, Held][] = []) {
      * The analysis settings that this page has had on it. Settings are named by their floor, so one with the very values
      * of the page's own is the page's own: nothing of it is unseen.
      */
-    const settingsShown: Values[] = [];
-    const hasShown = (values: Values) => settingsShown.some((shown) => sameDesignValue(shown, values));
+    const settingsShown: [Kind, Values][] = [];
+    const hasShown = (item: Kind, values: Values) => settingsShown.some(([kind, shown]) => kind === item && sameDesignValue(shown, values));
     const keepSettings = () => {
-      for (const found of things()) if (found.item === "analysis") settingsShown.push(valuesOn(found));
+      for (const found of things()) if (namedByFloor(found.item)) settingsShown.push([found.item, valuesOn(found)]);
     };
     /** The store's answer to a request of this member's that reaches it now. */
     function handle(body: Body, isLate = false) {
@@ -132,7 +137,7 @@ function world(seed: number, initial: [string, Held][] = []) {
         return null;
       };
       if (change.action === "add") {
-        if (change.item === "analysis") {
+        if (namedByFloor(change.item)) {
           if (now) return refused("item_changed", { current: [] });
         } else if (store.used.has(key)) return refused("item_exists", { field: "changes.0.id" });
         const bad = wrong();
@@ -149,7 +154,7 @@ function world(seed: number, initial: [string, Held][] = []) {
       if (now.version !== change.version) return refused("item_changed", { current: [] });
       const bad = wrong();
       if (bad) return bad;
-      if (now.by !== who && now.by !== -1 && shownAt.get(key) !== now.version && !isOwnValues(key, now) && !(change.item === "analysis" && hasShown(now.values))) problems.push(`a change of a ${change.item} made over a value of the other member's that the page never showed`);
+      if (now.by !== who && now.by !== -1 && shownAt.get(key) !== now.version && !isOwnValues(key, now) && !(namedByFloor(change.item) && hasShown(change.item, now.values))) problems.push(`a change of a ${change.item} made over a value of the other member's that the page never showed`);
       const held = { item: change.item, by: who, version: now.version + 1, values: structuredClone(values) };
       store.items.set(key, held);
       return answerWith(held);
@@ -251,6 +256,10 @@ function world(seed: number, initial: [string, Held][] = []) {
         const id = uuid();
         addTo("zones", { id, name: "Zone", type: "other", targetLevel: null, targetPercent: 90, points: SQUARE } as never);
         return id;
+      },
+      /** As the page changes the floor's plan: an import, a move, or the same file imported again. */
+      drawing(part: Values) {
+        onFloor((one) => ({ ...one, plan: { ...one.plan, ...part } }));
       },
       settings(part: Partial<Floor>) {
         onFloor((one) => ({ ...one, ...part }));
@@ -361,6 +370,8 @@ function editOnce(run: World, member: Member) {
   else if (what < 0.76 && zones.length > 0) member.editIn("zones", pick(zones).id, { name: pick(["Zone", "Z1", BAD]) });
   else if (what < 0.78 && zones.length > 0) member.delete("zones", pick(zones).id);
   else if (what < 0.9) member.settings(pick([{ coverageTargetHeight: pick([0, 1, 2]) }, { coverageArea: { points: SQUARE } }, { coverageArea: null }]));
+  else if (!floor.plan.filename) member.drawing(drawingOf(pick(["A", "B"])));
+  else member.drawing(pick([{ lng: pick([AT.lng, AT.lng + 0.001]) }, { opacity: pick([0.3, 0.75]) }, { visible: false }, { locked: true }, { name: pick(["A", "East", BAD]) }, drawingOf(pick(["A", "B"])), { url: "data:image/png;base64,again" }]));
 }
 
 /** A route or a zone that the page shows again as its deletion was refused for the role. */
@@ -450,7 +461,8 @@ async function randomRun(seed: number) {
         else if (astray) moved = true;
         else if (bad) {
           const list = bad.item === "route" ? "routes" : bad.item === "zone" ? "zones" : "surveyNotes";
-          member.editIn(list, bad.id, bad.item === "note" ? { title: "Put right" } : { name: "Put right" });
+          if (bad.item === "placement") member.drawing({ name: "Put right" });
+          else member.editIn(list, bad.id, bad.item === "note" ? { title: "Put right" } : { name: "Put right" });
           moved = true;
         }
       }
@@ -477,7 +489,7 @@ function atRest(run: World, seed: number, seen: Set<string>) {
   }
 }
 
-describe("routes, notes, zones and analysis settings, two members at once (E01-REQ-12, 28, 58; INV-2 to 4)", () => {
+describe("routes, notes, zones, analysis settings and drawing placements, two members at once (E01-REQ-12, 28, 58; INV-2 to 4)", () => {
   const RUNS = 150;
 
   it("220 random steps each: nothing is sent before what it names is saved, nothing saved is deleted with a removed device, nothing waits for good and in the end every edit is Saved or says why", async () => {
@@ -699,6 +711,45 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
       }
     }
     expect([member.rows(), [...run.store.items.values()].map(({ values }) => values.targetHeight), run.problems]).toEqual([[], [2], []]);
+  });
+
+  it("a drawing's placement is one change for each edit of it, the image in none of them; the same image again sends nothing (E01-REQ-37, 39)", async () => {
+    const run = world(1);
+    const member = run.members[0]!;
+    await settled();
+    const sent: Body["changes"][0][] = [];
+    for (const part of [drawingOf("A"), { lat: AT.lat + 0.001 }, { rotation: 12 }, { width: 70, height: 52.5 }, { opacity: 0.4 }, { locked: true }]) {
+      member.drawing(part);
+      await settled();
+      sent.push(...(await answerAll(member)));
+    }
+    expect(sent.map(({ action, item, values }) => [action, item, Object.keys(values!).sort().join()])).toEqual([
+      ["add", "placement", "filename,height,lat,lng,locked,name,opacity,rotation,sourcePdf,visible,width"],
+      ["change", "placement", "lat"],
+      ["change", "placement", "rotation"],
+      ["change", "placement", "height,width"],
+      ["change", "placement", "opacity"],
+      ["change", "placement", "locked"],
+    ]);
+    expect(JSON.stringify(sent)).not.toContain("data:");
+    member.drawing({ url: "data:image/png;base64,again" });
+    await settled();
+    expect([member.requests, member.rows(), run.problems]).toEqual([[], [], []]);
+  });
+
+  it("two pages that import the first drawing of one floor at once: the second stays Unsaved as changed by someone else, and writes nothing over the first", async () => {
+    const run = world(1);
+    const [one, two] = run.members as [Member, Member];
+    await settled();
+    one.drawing(drawingOf("A"));
+    two.drawing(drawingOf("B"));
+    await settled();
+    await answerAll(one);
+    await answerAll(two);
+    expect(two.rows().map(({ item, state, reason }) => [item, state, reason])).toEqual([["placement", UNSAVED, REASONS.changed]]);
+    expect([...run.store.items.values()].map(({ version, values }) => [version, values.filename])).toEqual([[1, "A.png"]]);
+    expect([two.floor().plan.filename, run.problems]).toEqual(["B.png", []]);
+    expect(placeOf({ item: "placement", id: FLOOR, floorId: FLOOR } as never, two.project() as never)).toEqual({ floorId: FLOOR, select: { kind: "plan" }, at: AT });
   });
 
   it("a note is offered for removal only while the store has nothing of it", async () => {

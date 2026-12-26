@@ -19,6 +19,14 @@ import {
   OBSTRUCTION_NAME_MAX,
   OBSTRUCTIONS_CALLED,
   OBSTRUCTIONS_PER_FLOOR,
+  PDF_PAGE_LABEL_MAX,
+  PDF_PAGES_MAX,
+  PDF_POINTS,
+  PDF_RASTER_MAX,
+  PLACEMENTS_CALLED,
+  PLAN_ROTATION,
+  PLAN_SIZE,
+  PLAN_TEXT_MAX,
   POINTS_MAX,
   ROUTE_NAME_MAX,
   ROUTE_WAYPOINTS_MAX,
@@ -158,6 +166,40 @@ const analysisShape = {
   targetHeight: z.number().min(COMMON_TARGET_HEIGHT.min).max(COMMON_TARGET_HEIGHT.max),
 };
 
+/**
+ * Where a floor's drawing lies, one item named by its floor, which has none until a drawing is first imported. It holds
+ * no image and nothing of a PDF but what names its page and size: the drawing itself is not saved (version 6 story 2.9).
+ */
+const pageNumber = z.number().int().min(1).max(PDF_PAGES_MAX);
+const pdfPoints = z.number().min(PDF_POINTS.min).max(PDF_POINTS.max).optional();
+const rasterSize = z.number().int().min(1).max(PDF_RASTER_MAX).optional();
+const pdfShape = {
+  filename: shortText(PLAN_TEXT_MAX),
+  pageNumber,
+  pageCount: pageNumber,
+  pageLabel: shortText(PDF_PAGE_LABEL_MAX),
+  widthPoints: pdfPoints,
+  heightPoints: pdfPoints,
+  rasterWidth: rasterSize,
+  rasterHeight: rasterSize,
+};
+const onePage = (pdf: { pageNumber: number; pageCount: number }) => pdf.pageNumber <= pdf.pageCount;
+const planSize = z.number().min(PLAN_SIZE.min).max(PLAN_SIZE.max);
+const placementShape = {
+  ...mapPoint.shape,
+  width: planSize,
+  height: planSize,
+  rotation: z.number().min(PLAN_ROTATION.min).max(PLAN_ROTATION.max),
+  opacity: z.number().min(0).max(1),
+  visible: z.boolean(),
+  locked: z.boolean(),
+  /** The plan's name. */
+  name: shortText(PLAN_TEXT_MAX),
+  /** The file it was read from, with the page of a PDF. A floor with a placement has one. */
+  filename: namingText(PLAN_TEXT_MAX),
+  sourcePdf: z.object(pdfShape).strict().refine(onePage).nullable(),
+};
+
 /** The label is the store's own to give (E01-REQ-33): one that is sent is refused by name. */
 const noLabel = { label: z.never().optional() };
 
@@ -171,6 +213,15 @@ interface SavedKind {
   readonly multiline?: readonly string[];
   /** The values that are lists of rows with a text in each, kept with where it came from too: the value, then the text. */
   readonly rowTexts?: Readonly<Record<string, string>>;
+  /** The values that are an object or null with texts in it, each kept with where it came from too: the value, then its texts. */
+  readonly nestedTexts?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Where a member's text came from when an import read it (AD-22): a plan's name and file name sent with a file name, and
+   * the texts of a PDF, which an import alone sends. A text of the item is named by its value, one within a value by both.
+   */
+  readonly importedTexts?: Readonly<Record<string, "file_name" | "pdf_text">>;
+  /** Whether a floor has one item of the kind, under the floor's identifier: two pages may then add it. */
+  readonly namedByFloor?: boolean;
   /** The devices that values name, each with the value that names it. Each has to be a device of the item's floor. */
   readonly devices?: (values: Values) => readonly (readonly [string, string])[];
   /** The most of them on one floor, and what they are called when there are too many. */
@@ -216,7 +267,16 @@ export const SAVED_KINDS = {
     },
     wrongValue: () => null,
   },
+  placement: {
+    texts: ["name", "filename"],
+    nestedTexts: { sourcePdf: ["filename", "pageLabel"] },
+    importedTexts: { name: "file_name", filename: "file_name", "sourcePdf.filename": "file_name", "sourcePdf.pageLabel": "pdf_text" },
+    namedByFloor: true,
+    perFloor: { max: 1, called: PLACEMENTS_CALLED },
+    wrongValue: () => null,
+  },
   analysis: {
+    namedByFloor: true,
     texts: [],
     perFloor: { max: 1, called: "analysis settings" },
     wrongValue: ({ area }) => (area === null || outlineProblem((area as { points: MapPoint[] }).points) === null ? null : "area"),
@@ -284,6 +344,10 @@ export const changeNote = z.object({ ...changed("note"), values: z.object(noteSh
 export const addAnalysis = z.object({ ...added("analysis"), values: z.object(analysisShape).strict().superRefine(wholeValues("analysis")) }).strict();
 export const changeAnalysis = z.object({ ...changed("analysis"), values: z.object(analysisShape).partial().strict().refine(someValue) }).strict();
 
+/** Its `id` is its floor's, which the store checks. No placement is deleted: a floor keeps the one it has. */
+export const addPlacement = z.object({ ...added("placement"), values: z.object(placementShape).strict() }).strict();
+export const changePlacement = z.object({ ...changed("placement"), values: z.object(placementShape).partial().strict().refine(someValue) }).strict();
+
 /** A saved device is not removed here (version 6 story 2.10 guards that), nor a saved note (story 2.16). */
 export const deleteItem = z.object({ action: z.literal("delete"), item: z.enum(["obstruction", "route", "zone"]), id: projectIdField, version: itemVersion }).strict();
 
@@ -318,10 +382,24 @@ const savedNote = z
     values: z.object({ ...noteShape, title: enteredText, notes: enteredText, measurements: z.array(measurement.extend({ label: enteredText })) }).strict(),
   })
   .strict();
+const savedPlacement = z
+  .object({
+    ...saved("placement"),
+    values: z
+      .object({
+        ...placementShape,
+        name: enteredText,
+        filename: enteredText,
+        sourcePdf: z.object({ ...pdfShape, filename: enteredText, pageLabel: enteredText }).strict().nullable(),
+      })
+      .strict(),
+  })
+  .strict();
 const savedAnalysis = z.object({ ...saved("analysis"), values: z.object(analysisShape).strict() }).strict();
 
 /** An item of one of `SAVED_KINDS` as it is answered: its values, each text with where it came from. */
-export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice, savedRoute, savedZone, savedNote, savedAnalysis]);
+export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice, savedRoute, savedZone, savedNote, savedPlacement, savedAnalysis]);
 
 export type SavedItem = z.infer<typeof savedItem>;
 export type SavedKindName = keyof typeof SAVED_KINDS;
+export const savedKind = (item: SavedKindName): SavedKind => SAVED_KINDS[item];

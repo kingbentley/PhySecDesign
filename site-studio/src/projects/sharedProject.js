@@ -10,13 +10,18 @@ export const SHARED_PROJECT_MESSAGES = {
   noticeLabel: PROJECTS_MESSAGES.noticeLabel,
   notice: PROJECTS_MESSAGES.notice,
   // For a Viewer, who makes no changes: why the project may show so little.
-  noticeViewOnly: 'This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes and analysis settings. Nothing else is kept when a page closes. Do not use it for real project data.',
+  noticeViewOnly: 'This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie. Drawings themselves are not saved, and nothing else is kept when a page closes. Do not use it for real project data.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
   // Items the person deleted that the page shows again; the list of unsaved items says why.
   putBack: names => (names.length === 1 ? `${names[0]} is back: its deletion is not saved.` : `${names.length} items are back: their deletions are not saved.`),
   scopeLabel: 'Work scope',
+  // A drawing (story 2.2, E01-REQ-37, 38): its placement is saved and its image is not.
+  placementSaved: 'Position saved. The drawing itself is not saved yet.',
+  drawingNotSaved: 'The drawing itself is not saved yet.',
+  drawingMissing: name => `${name} is placed on this floor, but the drawing is not saved yet. Import it again to see it.`,
+  drawingMissingViewOnly: name => `${name} is placed on this floor, but drawings are not saved yet.`,
 };
 
 /**

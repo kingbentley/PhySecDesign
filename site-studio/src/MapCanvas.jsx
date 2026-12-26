@@ -5,6 +5,7 @@ import { VideoCamera, CreditCard, Lightbulb, ArrowsOutCardinal, ArrowsOutSimple,
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { planPointToLatLng, latLngToPlanPoint } from './alignment.js';
+import { hasPlacement } from './projectModel.js';
 import { CABLE_TYPES, routePoints, routeLengthMeters } from './cables.js';
 
 const EARTH = 6371008.8;
@@ -587,6 +588,11 @@ function makeLeaflet(host, current, viewport) {
         if (props.mayEdit && !props.alignment && !plan.locked && props.tool === 'select') {
           const move = L.marker([plan.lat, plan.lng], { icon: handleIcon(ArrowsOutCardinal, 'Move site plan'), draggable: true, title: 'Move site plan', zIndexOffset: 600 }).addTo(scene);
           const resize = L.marker(corners[2], { icon: handleIcon(ArrowsOutSimple, 'Resize site plan'), draggable: true, title: 'Resize site plan', zIndexOffset: 600 }).addTo(scene);
+          // Said as for a device held, so that the store's own placement is not shown in place of the one being dragged.
+          for (const handle of [move, resize]) {
+            handle.on('dragstart', () => current.current.onDeviceHeld?.('placement'));
+            handle.on('dragend', () => current.current.onDeviceHeld?.(null));
+          }
           move.on('drag', () => {
             const position = move.getLatLng();
             displayedPlan = { ...plan, lat: position.lat, lng: position.lng };
@@ -666,7 +672,7 @@ function makeLeaflet(host, current, viewport) {
   return {
     render, clearMeasure,
     zoomIn: () => map.zoomIn(), zoomOut: () => map.zoomOut(),
-    fitPlan: () => { const plan = current.current.plan; if (!plan.url) { map.setView([plan.lat, plan.lng], Math.min(map.getZoom(), 19)); return; } map.fitBounds(L.latLngBounds(planCorners(plan)), { padding: [80, 70], maxZoom: 20 }); },
+    fitPlan: () => { const plan = current.current.plan; if (!hasPlacement(plan)) { map.setView([plan.lat, plan.lng], Math.min(map.getZoom(), 19)); return; } map.fitBounds(L.latLngBounds(planCorners(plan)), { padding: [80, 70], maxZoom: 20 }); },
     fitArea: (points, maxZoom = 20) => { const bounds = analysisAreaBounds(points); if (bounds) map.fitBounds(L.latLngBounds(bounds.path), { padding: [30, 30], maxZoom }); },
     fitPlanForAlignment: () => map.fitBounds(L.latLngBounds(planCorners(current.current.alignment?.originalPlan || current.current.plan)), { paddingTopLeft: [60, 100], paddingBottomRight: [60, 260], maxZoom: 20 }),
     goTo: (lat, lng, zoom = 19) => map.setView([lat, lng], limit(zoom, 3, 22)),
@@ -966,6 +972,10 @@ function makeGoogle(host, maps, current, viewport) {
         if (props.mayEdit && !props.alignment && !plan.locked && props.tool === 'select') {
           const move = marker({ lat: plan.lat, lng: plan.lng }, { draggable: true, icon: glyphHandle(ArrowsOutCardinal), title: 'Move site plan', zIndex: 1000 });
           const resize = marker(planCorners(plan)[2], { draggable: true, icon: glyphHandle(ArrowsOutSimple), title: 'Resize site plan', zIndex: 1000 });
+          for (const handle of [move, resize]) {
+            handle.addListener('dragstart', () => current.current.onDeviceHeld?.('placement'));
+            handle.addListener('dragend', () => current.current.onDeviceHeld?.(null));
+          }
           move.addListener('drag', (event) => { overlay.plan = { ...plan, ...point(event.latLng) }; outline.setPath(planCorners(overlay.plan)); planHitArea.setPath(planCorners(overlay.plan)); resize.setPosition(planCorners(overlay.plan)[2]); overlay.draw(); });
           move.addListener('dragend', (event) => current.current.onPlanChange?.(point(event.latLng)));
           resize.addListener('drag', (event) => { overlay.plan = resizedPlan(plan, point(event.latLng)); outline.setPath(planCorners(overlay.plan)); planHitArea.setPath(planCorners(overlay.plan)); resize.setPosition(planCorners(overlay.plan)[2]); overlay.draw(); });
@@ -1024,7 +1034,7 @@ function makeGoogle(host, maps, current, viewport) {
   return {
     render, clearMeasure,
     zoomIn: () => { stopLimiting(); map.setZoom(map.getZoom() + 1); }, zoomOut: () => { stopLimiting(); map.setZoom(map.getZoom() - 1); },
-    fitPlan: () => { stopLimiting(); const plan = current.current.plan; if (!plan.url) { map.setCenter({ lat: plan.lat, lng: plan.lng }); map.setZoom(Math.min(map.getZoom(), 19)); return; } const bounds = new maps.LatLngBounds(); planCorners(plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, 70); },
+    fitPlan: () => { stopLimiting(); const plan = current.current.plan; if (!hasPlacement(plan)) { map.setCenter({ lat: plan.lat, lng: plan.lng }); map.setZoom(Math.min(map.getZoom(), 19)); return; } const bounds = new maps.LatLngBounds(); planCorners(plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, 70); },
     fitArea: (points, maxZoom) => {
       const bounds = analysisAreaBounds(points);
       if (!bounds) return;
