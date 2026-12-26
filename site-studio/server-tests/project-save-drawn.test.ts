@@ -265,16 +265,20 @@ function world(seed: number, initial: [string, Held][] = []) {
         if (!isUnsent("device", id)) return false;
         const device = floor().devices.find((one) => one.id === id)!;
         const held = new Map(things().filter(({ item }) => item === "route" || item === "note").map((one) => [keyOf(one.item, one.id), queue.stored(one as never)]));
-        const next = withoutDevice(floor() as never, device as never, ((item: string, objectId: string) => held.get(keyOf(item, objectId))) as never) as unknown as Floor;
-        // What goes with the device, the person has removed with it; a route that the store has, or may have, stays.
-        for (const route of floor().routes) {
-          if (!next.routes.some((one) => one.id === route.id)) {
-            if (store.items.has(keyOf("route", route.id))) problems.push("a saved route went with a removed device");
-            deleted.add(keyOf("route", route.id));
+        const stored = ((item: string, objectId: string) => held.get(keyOf(item, objectId))) as never;
+        // As the page does it, on the state as it is by then: with what answers have it show and it has not drawn yet.
+        onFloor((before) => {
+          const next = withoutDevice(before as never, device as never, stored) as unknown as Floor;
+          // What goes with the device, the person has removed with it; a route that the store has, or may have, stays.
+          for (const route of before.routes) {
+            if (!next.routes.some((one) => one.id === route.id)) {
+              if (store.items.has(keyOf("route", route.id))) problems.push("a saved route went with a removed device");
+              deleted.add(keyOf("route", route.id));
+            }
           }
-        }
-        if (next.surveyNotes.length !== (floor().surveyNotes ?? []).length) problems.push("a note went with a removed device");
-        onFloor(() => next);
+          if (next.surveyNotes.length !== (before.surveyNotes ?? []).length) problems.push("a note went with a removed device");
+          return next;
+        });
         return true;
       },
     };
@@ -436,7 +440,7 @@ async function randomRun(seed: number) {
         await recover(who);
         if (row.item === "route" || row.item === "zone") member.delete(row.item === "route" ? "routes" : "zones", row.id);
         moved = true;
-      } else if (member.rows().some(({ reason }) => reason === REASONS.access)) { await recover(who); moved = true; }
+      } else if (member.rows().some(({ reason }) => reason === REASONS.access || reason === REASONS.mayBeAccess)) { await recover(who); moved = true; }
       else {
         // The person puts right what the store refused: a device that stands astray is moved back or removed, a name typed anew.
         const astray = member.floor().devices.find(({ lng }) => lng! < -180);
