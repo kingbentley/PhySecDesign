@@ -64,6 +64,15 @@ export function editedFields(before, draft, after) {
   return Object.fromEntries(Object.entries(after).filter(([key]) => !sameDesignValue(draft[key], before[key])));
 }
 
+/**
+ * `rows`, the measurements a note's form is saved with, as the page's rules made them from `drafts`, one for one: a label
+ * that was not changed stays as it was `before`, spaces around it too, so that it keeps where it came from.
+ */
+export function keptLabels(rows, drafts, before) {
+  const labels = new Set(before.map(({ label }) => label));
+  return rows.map((row, index) => (labels.has(drafts[index].label) ? { ...row, label: drafts[index].label } : row));
+}
+
 /** What an edit of a stored wall changed: the values of `editedBarrier` that are not as they were `before`. */
 export function barrierEdit(before, after) {
   return Object.fromEntries(Object.entries(editedBarrier(before, after)).filter(([key, value]) => value !== before[key]));

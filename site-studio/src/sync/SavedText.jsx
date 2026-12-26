@@ -9,10 +9,10 @@ const MORE_LINES = /(?![\n\r\t])\p{Cc}/gu;
 
 /** `of` is the item, `name` what the list of unsaved items calls the field. Give it a `key` that changes with the item. */
 export default function SavedText({ of, name, value = '', multiline = false, onCommit, ...props }) {
+  // As it is passed on, so that the field knows its own value when it comes back and leaves its text as it is.
   const { text, onChange, onBlur, onKeyDown } = useTypedValue({
-    of, name, value,
-    read: typed => typed,
-    onCommit: typed => onCommit(typed.replace(multiline ? MORE_LINES : ONE_LINE, ' ')),
+    of, name, value, onCommit,
+    read: typed => typed.replace(multiline ? MORE_LINES : ONE_LINE, ' '),
   });
   return multiline
     ? <textarea {...props} value={text} onChange={onChange} onBlur={onBlur}/>

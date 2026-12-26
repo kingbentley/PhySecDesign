@@ -413,14 +413,20 @@ test("A zone's name and a route's slack are saved after two seconds while valid,
   expect([held.zone.values.name.value, held.route.values.slackPercent]).toEqual(["Dock", 100]);
 });
 
-test("An open note that nobody has edited takes what another member saved, after its addition's answer could not be read", async ({ page, playwright }, testInfo) => {
-  const { origin, project } = await openedBy(page, playwright, testInfo, "opennote", SPEC);
+for (const isTyped of [false, true]) test(isTyped
+  ? "An open note with text typed in it keeps it when another member's title is read, and writes nothing over that title when saved (INV-3)"
+  : "An open note that nobody has edited takes what another member saved, after its addition's answer could not be read", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, isTyped ? "typednote" : "opennote", SPEC);
   const changes = await changesOf(page);
   const repeats = await heldRepeats(page);
   const unreadable = { status: 200, contentType: "application/json", body: "\"saved\"" };
   changes.hold = true;
   await pinNote(page, "Mine", [0.5, 0.4]);
   await expect.poll(() => changes.held.length).toBe(1);
+  if (isTyped) {
+    await openProperties(page);
+    await field(inspector(page), "Installation notes").fill("Behind the door");
+  }
   // It is made, and the page cannot read the answer.
   await changes.held[0](async (route) => { await route.fetch(); await route.fulfill(unreadable); });
   for (let turn = 1; turn < 4; turn += 1) {
@@ -430,8 +436,25 @@ test("An open note that nobody has edited takes what another member saved, after
     if (turn === 3) await store(playwright, origin, project, ({ items: [note] }) => ({ action: "change", item: "note", id: note.id, version: note.version, values: { title: "Theirs" } }));
     await changes.held[turn](unreadable);
   }
-  await expect(status(page)).toHaveText("Saved");
+  await expect(status(page)).toHaveText(isTyped ? "Unsaved 1" : "Saved");
   await openProperties(page);
-  await expect(field(inspector(page), "Survey title")).toHaveValue("Theirs");
-  await expect(noteRow(page)).toContainText("Theirs");
+  if (!isTyped) {
+    await expect(field(inspector(page), "Survey title")).toHaveValue("Theirs");
+    await expect(noteRow(page)).toContainText("Theirs");
+    return;
+  }
+  // Once the project is read the page says whose the note is now; what was typed stays in the form, and saving it sends
+  // nothing that writes over the other title.
+  const changedByOther = ["not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit."];
+  await expect(reasons(page)).toHaveText(changedByOther);
+  await expect(field(inspector(page), "Installation notes")).toHaveValue("Behind the door");
+  const before = changes.sent.length;
+  changes.hold = false;
+  await pressIn(inspector(page), "Save survey note");
+  await expect(noteRow(page)).toContainText("Mine");
+  await sentBy(page, changes);
+  await expect(reasons(page)).toHaveText(changedByOther);
+  for (const { changes: [change] } of changes.sent.slice(before)) expect(Object.keys(change.values)).not.toContain("title");
+  const [held] = (await drawnIn(playwright, origin, project)).filter(({ item }) => item === "note");
+  expect([held.values.title.value, held.values.notes.value]).toEqual(["Theirs", ""]);
 });

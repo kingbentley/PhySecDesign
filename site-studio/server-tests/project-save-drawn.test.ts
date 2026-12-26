@@ -70,6 +70,11 @@ function world(seed: number, initial: [string, Held][] = []) {
     const rows = item === "note" ? { measurements: (values.measurements as Values[]).map((row) => ({ ...row, label: nameOf(row.label as string) })) } : {};
     return { item, id, version, floorId: FLOOR, values: structuredClone({ ...values, ...texts, ...rows }) } as unknown as SavedItem;
   };
+  /** Each value that the store has held of each item. */
+  const past = new Map<string, Values[]>();
+  const remember = () => {
+    for (const [key, { values }] of store.items) if (!past.get(key)?.includes(values)) past.set(key, [...(past.get(key) ?? []), values]);
+  };
   const items = () => [...store.items].map(([key, held]) => answered(key, held));
   const contents = () => ({ id: PROJECT, name: "Plant", serverTime: new Date(store.now).toISOString(), buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items: items() });
 
@@ -121,6 +126,8 @@ function world(seed: number, initial: [string, Held][] = []) {
         if (change.item === "device" || change.item === "note") problems.push(`a ${change.item}'s deletion was sent`);
         if (!now) return refused("item_not_found", { field: "changes.0.id" });
         if (now.version !== change.version) return refused("item_changed", { current: [] });
+        if (now.by !== who && now.by !== -1 && shownAt.get(key) !== now.version && !isOwnValues(key, now)) problems.push(`a ${change.item} was deleted over a change that the page never showed`);
+        remember();
         store.items.delete(key);
         return answerWith(null);
       }
@@ -293,7 +300,7 @@ function world(seed: number, initial: [string, Held][] = []) {
     };
   }
   const members = [member(0), member(1)];
-  return { random, pick, store, problems, cameLate, deleted, members, keyOf };
+  return { random, pick, store, past, remember, problems, cameLate, deleted, members, keyOf };
 }
 
 type World = ReturnType<typeof world>;
@@ -306,6 +313,7 @@ const sameInStore = (found: Found, held: Held) => Object.entries(valuesOn(found)
 /** What must hold after every step of a run. */
 function check(run: World, where: string) {
   expect(run.problems, where).toEqual([]);
+  run.remember();
   for (const [who, member] of run.members.entries()) {
     const at = `${where}, member ${who}`;
     const floor = member.floor();
@@ -325,6 +333,13 @@ function check(run: World, where: string) {
         continue;
       }
       if (held.by !== 1 - who) expect(sameInStore(found, held), `${at}: Saved, and so in the store as on the page: ${found.item}`).toBe(true);
+      // Whoever wrote it last, what reads Saved is something the store has held.
+      expect(run.past.get(key)!.some((values) => sameInStore(found, { ...held, values })), `${at}: Saved, and never in the store: ${found.item}`).toBe(true);
+    }
+    for (const found of member.things()) {
+      const reason = rows.get(run.keyOf(found.item, found.id))?.reason;
+      // It waits only for a device that is itself not known to be saved.
+      if (isWaiting(reason)) expect(namedBy(found.item, valuesOn(found)).some((id) => rows.has(run.keyOf("device", id))), `${at}: a ${found.item} waits for nothing`).toBe(true);
     }
     for (const { state, reason } of member.rows()) expect(Boolean(reason), `${at}: a reason for Unsaved alone`).toBe(state === UNSAVED);
     const unsaved = member.rows().filter((row) => row.state === UNSAVED).length;
@@ -378,8 +393,26 @@ function editOnce(run: World, member: Member) {
 const takenBack = (member: Member) =>
   member.rows().find((row) => row.reason === REASONS.access && (row.item === "route" || row.item === "zone") && member.things().some(({ id }) => id === row.id));
 
-async function randomRun(seed: number) {
-  const run = world(seed);
+/** What a store holds that two members then edit at once: devices, routes, a zone, notes and a drawing's placement. */
+function sharedStore(): [string, Held][] {
+  const [one, two, three] = [uuid(), uuid(), uuid()];
+  const held = (item: Kind, values: Values, id: string = uuid()): [string, Held] => [`${item} ${id}`, { item, version: 1, by: -1, values }];
+  const route = (from: string, to: string) => held("route", { name: "Route", fromDeviceId: from, toDeviceId: to, via: [], cableType: "cat6", slackPercent: 10 });
+  const note = (anchor: Values) => held("note", { title: "Note", notes: "", anchor, measurements: [] });
+  const { url, ...placement } = drawingOf("A");
+  return [
+    ...[one, two, three].map((id, n) => held("device", { ...cameraValues, label: `C-0${n + 1}` }, id)),
+    route(one, two),
+    route(two, three),
+    held("zone", { name: "Zone", type: "other", targetLevel: null, targetPercent: 90, points: SQUARE }),
+    note({ kind: "device", deviceId: one }),
+    note({ kind: "point", ...AT }),
+    held("placement", { ...placement, sourcePdf: null }, FLOOR),
+  ];
+}
+
+async function randomRun(seed: number, initial: [string, Held][] = []) {
+  const run = world(seed, initial);
   const { random, pick, store, members } = run;
   const isGarbled = seed % 4 === 0;
   await settled();
@@ -496,6 +529,15 @@ describe("routes, notes, zones, analysis settings and drawing placements, two me
     const seen = new Set<string>();
     for (let seed = 1; seed <= RUNS; seed += 1) {
       const run = await randomRun(seed);
+      atRest(run, seed, seen);
+    }
+    expect(seen).toContain(REASONS.changed);
+  }, 600_000);
+
+  it("the same over a store that holds devices, routes, a zone, notes and a placement, which both edit at once", async () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= RUNS; seed += 1) {
+      const run = await randomRun(seed, sharedStore());
       atRest(run, seed, seen);
     }
     expect(seen).toContain(REASONS.changed);
@@ -619,6 +661,90 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
   });
 
   const refusedCamera = () => refused("invalid_input", { field: "changes.0.values.lng" });
+
+  it("the other end of a saved route, changed to a saved device while the route waits, stays when the refused camera is removed; both go back when the two would be one", async () => {
+    for (const [other, ends, values] of [["third", ["third", "two"], { fromDeviceId: "third" }], ["two", ["one", "two"], null]] as const) {
+      const { member, one, two, route } = await alone();
+      member.place();
+      await settled();
+      await answerAll(member);
+      const third = member.floor().devices[2]!.id;
+      const ids = { one, two, third };
+      member.place();
+      await settled();
+      const camera = member.floor().devices[3]!.id;
+      member.requests.shift()!.answer(refusedCamera());
+      await settled();
+      member.editIn("routes", route, { toDeviceId: camera });
+      await settled();
+      member.editIn("routes", route, { fromDeviceId: ids[other] });
+      await settled();
+      expect(member.remove(camera)).toBe(true);
+      await settled();
+      const sent = await answerAll(member);
+      expect([member.floor().routes[0]!.fromDeviceId, member.floor().routes[0]!.toDeviceId], other).toEqual(ends.map((end) => ids[end]));
+      expect([member.rows(), sent.map((change) => change.values)], other).toEqual([[], values ? [{ fromDeviceId: third }] : []]);
+    }
+  });
+
+  it("a route added without an answer, then pointed by someone else at a device this page does not show, keeps its ends", async () => {
+    const { run, member, one, two } = await alone();
+    const route = member.route(one, two);
+    await settled();
+    const first = member.requests.shift()!;
+    member.handle(first.body);
+    first.answer(NO_ANSWER);
+    await settled();
+    const theirs = uuid();
+    run.store.items.set(run.keyOf("device", theirs), { item: "device", version: 1, by: 1, values: { ...cameraValues, label: "C-09" } });
+    const held = run.store.items.get(run.keyOf("route", route))!;
+    run.store.items.set(run.keyOf("route", route), { ...held, version: 2, by: 1, values: { ...held.values, toDeviceId: theirs } });
+    run.store.now += DAY + 60_000;
+    await member.pass();
+    member.readings.shift()!(member.read());
+    await settled();
+    expect(rowOf(member, route)?.reason).toBe(REASONS.changedSince);
+    expect(member.floor().routes.find(({ id }) => id === route)).toMatchObject({ fromDeviceId: one, toDeviceId: two });
+    expect(member.requests).toEqual([]);
+  });
+
+  it("a change of the floor that is none of its settings does not have a stopped queue go on", async () => {
+    const { member } = await alone();
+    member.settings({ coverageTargetHeight: 1 });
+    await settled();
+    await answerAll(member);
+    member.zone();
+    await settled();
+    member.state.session = null;
+    const { body, answer } = member.requests.shift()!;
+    answer(member.handle(body));
+    await settled();
+    expect(member.rows().map(({ reason }) => reason)).toEqual([REASONS.signedOut]);
+    member.settings({ name: "Ground" } as never);
+    await settled();
+    expect(member.requests).toEqual([]);
+  });
+
+  it("settings of this page that were made, and changed by another page since, may have been saved", async () => {
+    const run = world(1);
+    const one = run.members[0]!;
+    await settled();
+    one.settings({ coverageTargetHeight: 1 });
+    await settled();
+    const first = one.requests.shift()!;
+    one.handle(first.body);
+    first.answer(NO_ANSWER);
+    await settled();
+    const key = run.keyOf("analysis", FLOOR);
+    const held = run.store.items.get(key)!;
+    run.store.items.set(key, { ...held, version: 2, by: 1, values: { ...held.values, targetHeight: 2 } });
+    run.store.now += DAY + 60_000;
+    await one.pass();
+    one.readings.shift()!(one.read());
+    await settled();
+    expect(one.rows().map(({ reason }) => reason)).toEqual([REASONS.changedSince]);
+    expect(one.requests).toEqual([]);
+  });
 
   it("a saved route that someone else pointed at a device this page does not show goes back to what it last sent, not to that device, when a refused camera is removed", async () => {
     const { run, member, one, two } = await alone();

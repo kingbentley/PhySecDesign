@@ -105,3 +105,25 @@ All findings were fixed. None was rejected.
 - Real Google Maps: the handle reports and the saving of its shapes rest on the Leaflet tests.
 - A real phone and a real screen reader. Which browser files ran in the phone project is under **Checks**.
 - The whole server and browser suites; CI runs them.
+
+## Separate review
+
+A separate review of `b77ff80..a14b064` ran on 2026-12-25 (`bmad-code-review` at medium depth, two reviewer subagents, both reporting `claude-opus-5-6`). Its findings are fixed in one commit. Each new unit and server test was seen to fail with its fix or its guard taken out.
+
+| Finding | What was done | Proof |
+| --- | --- | --- |
+| M1: a field kept its old text after another person's value was taken in, and the next key wrote over theirs | `typedValues.js` shows the item's value when it changes under a text that was passed on. Values are compared as the field shows them, so a rounded number does not redraw the field. `SavedText` replaces a control character as it reads, so the field's own value coming back changes nothing in the field (E01-REQ-64) | `typed-values` "a text that was passed on while its field is still in use", two tests |
+| M2: nothing covered the guard that keeps an edited note form from writing over someone else | The form hands `onSave` the note it began from, and `saveSurvey` tells the changes from that | `shared-project.test` "a form writes back what was changed since it began"; `project-drawn` "An open note with text typed in it" |
+| L1: a release that was not heard stopped the two-second save in every field | A press also ends on a mouse release, the browser's menu, its own drag and the window losing the focus | `typed-values` "a press whose release is not heard" |
+| L2: a second press within 100 ms of a release was not protected | The pending run is put off again | `typed-values` "a second press just after a release" |
+| L3: changing one measurement rewrote the other labels and lost their source | `keptLabels`: an unchanged label stays as it was saved | `shared-project.test` "a measurement's label that was not changed" |
+| L4: four guards had no test | A test for each | `project-save-drawn`: "a route added without an answer", "a change of the floor that is none of its settings", "settings of this page that were made"; `typed-values` "is committed once they may edit again" |
+| L5: README and the manual said that removing a device always removes its routes | Both say what a shared project does | Read |
+| Ruling asked: removing a refused device also dropped an edit of the route's other end | Fixed, see the ruling below | `project-save-drawn` "the other end of a saved route" |
+| The random drawn-items run did not start from a store that two members edit | A second run does, with a placement in it, and three more checks: nothing reads Saved that the store never held, nothing is deleted over a change the page never showed, and nothing waits for a device that is saved | `project-save-drawn` "the same over a store that holds devices" |
+
+**Ruling (Claude, orchestrator, accepted on the product owner's instruction, 2026-12-25, by INV-4):** when a refused or unsent device is removed, a route gets back only the end that named it; an edit of its other end stays, unless the two ends would then be the same device, when both go back.
+
+Checks: `npm test`, type check, the server files `project-save*` and `project-drawn` in Chromium and `webkit-iphone` pass with this commit. The browser test of M2 was seen to fail with the form not said to hold an edit; with that wiring lost, `saveSurvey` comparing with the note as the form began is a second guard, held by the unit test of `editedFields`.
+
+Not verified: a real context menu or a window that loses the focus during a press, and Safari's focus on a real phone.

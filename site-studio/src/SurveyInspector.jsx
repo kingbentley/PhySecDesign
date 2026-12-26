@@ -81,7 +81,7 @@ const draftOf = note => ({
 
 /**
  * The form of a survey note. `shared` is a note of a shared project, which takes no photos (E01-REQ-45), and whose
- * `saveState` and `reasons` say how it stands there. `onRemove` is left out for a note that may not be removed.
+ * `saveState` and `reasons` say how it stands there. `onSave(draft, from)` gets the note that the form began from, too. `onRemove` is left out for a note that may not be removed.
  * `onEdited(id)` hears of the note whose form holds an edit not saved, and of null. Such a form of a shared project takes
  * the note as the page has it while it holds none, so that it never writes back what another person has changed since.
  */
@@ -155,7 +155,7 @@ export default function SurveyInspector({ note, isNew, device, floorName, shared
         ...draft,
         measurements: draft.measurements.map(({ label, value, unit }) => ({ label, value: Number(value), unit })),
         photos: draft.photos.map(({ name, dataUrl }) => ({ name, dataUrl })),
-      });
+      }, from);
       setDirty(false);
       setError('');
     } catch (cause) {

@@ -33,18 +33,23 @@ function control() {
 }
 const act = (run) => React.act(async () => run());
 
-async function field() {
+async function field({ read = (text) => text, show } = {}) {
   const sent = [];
   const role = { mayEdit: true };
   let rows = [];
   const typed = createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
   let api;
+  let value = "";
   function Field() {
-    api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value: "", read: (text) => text, onCommit: (next) => sent.push(next) });
+    api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value, show, read, onCommit: (next) => sent.push(next) });
     return null;
   }
   const root = createRoot(container());
-  const draw = () => act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Field))));
+  // With `next`, the item's value is that now.
+  const draw = (next = value) => {
+    value = next;
+    return act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Field))));
+  };
   await draw();
   return {
     typed, sent, role, draw, rows: () => rows,
@@ -129,6 +134,82 @@ describe("while a control that takes the item away is pressed", () => {
       await act(() => mock.timers.tick(TYPED_FOR_MS));
       assert.deepEqual(page.sent, ["Pressed", "Again"], release);
     }
+  });
+});
+
+describe("a press whose release is not heard as a pointer's", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  test("is ended by a release as a mouse, the browser's menu, its own drag or the window losing the focus, and the two seconds go on", async () => {
+    for (const end of ["blur", "contextmenu", "mouseup", "dragend"]) {
+      const page = await field();
+      const pointer = new EventTarget();
+      page.typed.press(pointer);
+      pointer.dispatchEvent(new Event(end));
+      await act(() => mock.timers.tick(100));
+      await page.type("Later text");
+      await act(() => mock.timers.tick(TYPED_FOR_MS + 100));
+      assert.deepEqual(page.sent, ["Later text"], end);
+    }
+  });
+
+  test("a second press just after a release holds what came due too, until it is let go", async () => {
+    const page = await field();
+    const pointer = new EventTarget();
+    await page.type("Pressed");
+    page.typed.press(pointer);
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    pointer.dispatchEvent(new Event("pointerup"));
+    await act(() => mock.timers.tick(50));
+    page.typed.press(pointer);
+    await act(() => mock.timers.tick(60));
+    assert.deepEqual(page.sent, []);
+    pointer.dispatchEvent(new Event("pointerup"));
+    await act(() => mock.timers.tick(100));
+    assert.deepEqual(page.sent, ["Pressed"]);
+  });
+});
+
+describe("a text that was passed on while its field is still in use", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  test("stays as typed when its own value comes back, and gives way to someone else's, which the next key does not write over (E01-REQ-64)", async () => {
+    const page = await field({ read: (text) => text.trim() || undefined });
+    await page.draw("Zone 1");
+    await page.type("Lobby ");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.deepEqual(page.sent, ["Lobby"]);
+    await page.draw("Lobby");
+    assert.equal(page.api().text, "Lobby ");
+    await page.draw("Entrance");
+    assert.equal(page.api().text, "Entrance");
+  });
+
+  test("stays as typed when the item's value shows the same, and while something newer is being typed", async () => {
+    const page = await field({ read: (text) => Number(text), show: (number) => Number(number).toFixed(2) });
+    await page.draw(1);
+    await page.type("41.890001");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.draw(41.89);
+    assert.equal(page.api().text, "41.890001");
+    await page.type("41.9");
+    await page.draw(12);
+    assert.equal(page.api().text, "41.9");
+  });
+});
+
+describe("a text kept from a field that went away as the person became view-only", () => {
+  test("is committed once they may edit again", async () => {
+    const page = await field();
+    await page.type("Kept");
+    page.role.mayEdit = false;
+    await page.remove();
+    assert.deepEqual([page.sent, page.rows().map(({ typed }) => typed)], [[], [{ field: "Notes", text: "Kept" }]]);
+    page.role.mayEdit = true;
+    await act(() => page.typed.takeUp());
+    assert.deepEqual([page.sent, page.rows()], [["Kept"], []]);
   });
 });
 

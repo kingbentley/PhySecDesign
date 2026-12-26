@@ -12,6 +12,8 @@ import { REASONS } from './unsavedReasons.js';
 export const TYPED_FOR_MS = 2000;
 /** How long after a press is let go the timers that came due under it run: after the click that the release makes. */
 const AFTER_PRESS_MS = 100;
+/** What ends a press. */
+const ENDS = ['pointerup', 'pointercancel', 'mouseup', 'contextmenu', 'dragend', 'blur'];
 
 /** What `createTypedValues` made for the page, or null where typed values are not held back. */
 export const TypedValues = createContext(null);
@@ -25,6 +27,22 @@ export function createTypedValues({ mayEdit, onRows }) {
   const fields = new Map();
   /** While a control that takes an item away is pressed: what came due meanwhile, by field. */
   let due = null;
+  /** The press that `due` is for: the page that hears its release, and the timer that runs what came due after it. */
+  let [pressedOn, after] = [null, 0];
+  /**
+   * The press is over. As the map does (MapCanvas.jsx): a release as a mouse, the browser's menu, its own drag and a window
+   * that loses the focus say so too, as the pointer's release may never be heard.
+   */
+  const letGo = event => {
+    // Only the window itself losing the focus: a field in it loses it at the press.
+    if (event.type === 'blur' && event.target !== pressedOn) return;
+    for (const name of ENDS) pressedOn.removeEventListener(name, letGo, true);
+    after = setTimeout(() => {
+      const runs = [...due.values()];
+      due = null;
+      for (const run of runs) run();
+    }, AFTER_PRESS_MS);
+  };
   const tell = () => onRows([...fields.values()].map(({ of, typed }) => ({ ...of, state: UNSAVED, ...(typed ? { reason: REASONS.access, typed } : { reason: REASONS.typing }) })));
   return {
     mayEdit,
@@ -38,17 +56,11 @@ export function createTypedValues({ mayEdit, onRows }) {
      * field commits by itself, as the save would take the control away from under the press. `page` hears of the release.
      */
     press(page) {
-      if (due) return;
-      due = new Map();
-      const letGo = () => {
-        for (const name of ['pointerup', 'pointercancel']) page.removeEventListener(name, letGo, true);
-        setTimeout(() => {
-          const runs = [...due.values()];
-          due = null;
-          for (const run of runs) run();
-        }, AFTER_PRESS_MS);
-      };
-      for (const name of ['pointerup', 'pointercancel']) page.addEventListener(name, letGo, true);
+      // Pressed again before what came due has run: it waits for this release.
+      clearTimeout(after);
+      due ??= new Map();
+      pressedOn = page;
+      for (const name of ENDS) page.addEventListener(name, letGo, true);
     },
     /** `field` (any object that stands for it) holds a typed value of the item `of`. */
     hold(field, of) {
@@ -101,6 +113,15 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   /** A control that takes the item away has the focus, and the text waits for it: `{ next, finish, onBlur }`, or null. */
   const waits = useRef(null);
   field.current ??= {};
+  /** The value that the field's text stands for: what it last passed on, or the item's as it was then. */
+  const passedOn = useRef(value);
+  const [drawnFor, setDrawnFor] = useState(value);
+  // The item's value changed under a text that was passed on: someone else's was taken in, and it is shown, so that the
+  // next key does not write over it. The field's own value coming back leaves the text as typed (E01-REQ-64).
+  if (!Object.is(drawnFor, value)) {
+    setDrawnFor(value);
+    if (draft !== null && pending.current === null && show(value) !== show(passedOn.current)) setDraft(null);
+  }
   const now = useRef(null);
   useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
   function stopWaiting() {
@@ -124,7 +145,9 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     clearTimeout(timer.current);
     pending.current = null;
     typed.drop(field.current);
-    if (next !== undefined && next !== now.current.value) now.current.onCommit(next);
+    if (next === undefined) return;
+    passedOn.current = next;
+    if (next !== now.current.value) now.current.onCommit(next);
   }
   // An effect of its own kind on purpose: when it runs, the page knows already whether the person may still edit.
   useEffect(() => () => {

@@ -7,7 +7,7 @@
 //   `write(floor, objects)` in place of `list`.
 // - `names(values)`, for a kind whose values name devices: their identifiers, of all the values or of the changed ones.
 //   An edit that names a device whose addition is not saved waits for it (saveQueue.js). `withDevicesOf(object, values)`
-//   is the object naming the devices that `values` names.
+//   is the object naming the devices that `values` names; with `gone`, one that was removed, only what named it changes.
 // - `namedByFloor`, for a kind with one item on a floor, under the floor's identifier: two pages may then add it.
 // - What the list of unsaved items (SaveStatus.jsx, unsavedList.js) shows and does: `about` answers the object's kind and name, `select`
 //   what the workspace selects to show where it is edited, and `at` its place on the map.
@@ -192,7 +192,12 @@ export const ITEM_KINDS = {
     select: id => ({ kind: 'route', id }),
     at: ({ fromDeviceId }, floor) => onFloor(floor, fromDeviceId),
     names: ({ fromDeviceId, toDeviceId }) => [fromDeviceId, toDeviceId].filter(Boolean),
-    withDevicesOf: (route, { fromDeviceId, toDeviceId }) => ({ ...route, fromDeviceId, toDeviceId }),
+    // Of a removed device only the end that named it goes back: an edit of the other stays, unless the two would then be one.
+    withDevicesOf: (route, { fromDeviceId, toDeviceId }, gone) => {
+      const from = gone && route.fromDeviceId !== gone ? route.fromDeviceId : fromDeviceId;
+      const to = gone && route.toDeviceId !== gone ? route.toDeviceId : toDeviceId;
+      return { ...route, ...(from === to ? { fromDeviceId, toDeviceId } : { fromDeviceId: from, toDeviceId: to }) };
+    },
     fields: {
       name: { called: 'the name', wrong: noLonger(ROUTE_NAME_MAX) },
       fromDeviceId: { called: 'the first device', wrong: () => NOT_ON_FLOOR },
@@ -325,7 +330,7 @@ export function withTakenIn(project, items) {
 export function withoutDevice(floor, device, stored) {
   const back = (item, object) => {
     const values = stored(item, object.id);
-    return values ? [ITEM_KINDS[item].withDevicesOf(object, values)] : null;
+    return values ? [ITEM_KINDS[item].withDevicesOf(object, values, device.id)] : null;
   };
   const onIt = (item, object) => ITEM_KINDS[item].names(object).includes(device.id);
   return {

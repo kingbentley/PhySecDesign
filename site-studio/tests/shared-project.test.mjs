@@ -2,7 +2,7 @@
 // server's identifiers, with nothing of the demo project or of a browser's stored draft.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sharedProjectModel, withSavedItems } from "../src/projects/sharedProject.js";
+import { editedFields, keptLabels, sharedProjectModel, withSavedItems } from "../src/projects/sharedProject.js";
 
 const id = (last) => `00000000-0000-4000-8000-00000000000${last}`;
 const name = (value) => ({ value, source: "member", ref: id(9) });
@@ -43,4 +43,17 @@ test("what a change answers goes into the model: a new name on the item, a new b
   assert.deepEqual(after.floors, [{ ...model.floors[0], name: "Lobby" }, { id: id(6), buildingId: id(4), name: "Lower", plan, devices: [], routes: [], barriers: [] }]);
   assert.equal(after.activeFloorId, model.activeFloorId);
   assert.deepEqual(withSavedItems(after, { buildings: [], floors: [] }, plan), after);
+});
+
+test("a form writes back what was changed since it began, not what another person changed meanwhile", () => {
+  const from = { title: "Mine", notes: "Old", measurements: [{ label: " Door height ", value: 2, unit: "m" }] };
+  const draft = { ...from, notes: "Typed" };
+  // The note on the page holds another's title by now; the untouched title of the draft is not an edit.
+  assert.deepEqual(editedFields(from, draft, { title: "Mine", notes: "Typed", measurements: from.measurements }), { notes: "Typed" });
+});
+
+test("a measurement's label that was not changed stays as it was saved, spaces around it too; a changed one is as the page's rules made it", () => {
+  const before = [{ label: " Door height " }, { label: "Width" }];
+  const drafts = [{ label: " Door height " }, { label: " Depth " }];
+  assert.deepEqual(keptLabels([{ label: "Door height", value: 2 }, { label: "Depth", value: 3 }], drafts, before), [{ label: " Door height ", value: 2 }, { label: "Depth", value: 3 }]);
 });

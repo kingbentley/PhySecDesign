@@ -12,7 +12,7 @@ import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
-import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import { ITEM_KINDS, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
@@ -708,12 +708,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     choose(note.anchor.kind === 'device' ? { kind: 'device', id: note.anchor.deviceId } : { kind: 'plan' });
   }
 
-  function saveSurvey(draft) {
+  // `from` is the note as the form began with it: what the person changed is told from that, not from what is there now.
+  function saveSurvey(draft,from) {
     let note = normalizeSurveyNote(draft, new Set(devices.map(device => device.id)));
     const before = surveyNotes.find(saved => saved.id === note.id);
     const existing = Boolean(before);
     // In a shared project only what was changed: the rest stays as another person or an agent saved it.
-    if (shared && existing) note = { ...before, ...editedFields(before, draft, note) };
+    if (shared && existing) note = { ...before, ...editedFields(from, draft, { ...note, measurements: keptLabels(note.measurements, draft.measurements, from.measurements) }) };
     if (!existing && surveyNotes.length >= SURVEY_LIMITS.notesPerFloor) throw new Error('This floor has reached the survey note limit.');
     const next = existing ? surveyNotes.map(saved => saved.id === note.id ? note : saved) : [...surveyNotes, note];
     const photoChars = project.floors.reduce((sum, item) =>
