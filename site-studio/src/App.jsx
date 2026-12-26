@@ -29,7 +29,7 @@ import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
 import { buildBOM, bomToCsv } from './materials.js';
 import FloorManager from './FloorManager.jsx';
 import EquipmentPanel from './EquipmentPanel.jsx';
-import MaterialsPanel from './MaterialsPanel.jsx';
+import MaterialsPanel, { QuantitiesPanel } from './MaterialsPanel.jsx';
 import RevisionPanel from './RevisionPanel.jsx';
 import { RevisionReviewOwner } from './RevisionReview.jsx';
 import RouteInspector from './RouteInspector.jsx';
@@ -137,7 +137,7 @@ export function App({ shared = null, ...props } = {}){
   return shared ? <SharedWorkspace shared={shared} {...props}/> : <BrowserWorkspace {...props}/>;
 }
 function BrowserWorkspace(props){
-  const store = useProjectStore(undefined, { accountId: props.account?.accountId ?? null });
+  const store = useProjectStore();
   return <Workspace store={store} {...props}/>;
 }
 function SharedWorkspace({ shared, ...props }){
@@ -191,6 +191,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const zoneItem=id=>({item:'zone',id,floorId:floor.id});
   const noteItem=id=>({item:'note',id,floorId:floor.id});
   const analysisItem={item:'analysis',id:floor.id,floorId:floor.id};
+  const capacityItem={item:'capacity',id:project.id,floorId:null};
   const drawingItem={item:'placement',id:floor.id,floorId:floor.id};
   // Every label the store has named to this page, of devices it does not show too, one entry for each: no guess takes one of their numbers.
   const takenLabels=useRef(new Map());
@@ -204,6 +205,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const savedAs=item=>shared?{item,saveState:saveStateOf(item),reasons:standingReasons(unsavedItems.get(itemKey(item)))}:{};
   // A floor that never had analysis settings has no item to say anything of.
   const analysisState=ITEM_KINDS.analysis.read(floor).length>0||unsavedItems.has(itemKey(analysisItem))?saveStateOf(analysisItem):null;
+  // Nor capacity settings.
+  const capacityState=ITEM_KINDS.capacity.read(project).length>0||unsavedItems.has(itemKey(capacityItem))?saveStateOf(capacityItem):null;
   const rowMark=item=>saveStateOf(item)&&<small className="save-row"><SaveMark state={saveStateOf(item)}/></small>;
   // How the drawing's placement stands, and with it what is said of the drawing itself (E01-REQ-37): "Position saved" only
   // once it is.
@@ -827,7 +830,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     downloadFile(file,'application/json',(project.name.toLowerCase().replace(/[^a-z0-9]+/g,'-')||'project')+'.physec.json');
     setChanged(false);toast(shared?'Project file exported.':'Project backup exported with saved revisions.');
   }
-  function exportMaterials(){downloadFile(bomToCsv(buildBOM(project)),'text/csv;charset=utf-8','materials.csv');toast('Bill of materials exported as CSV.')}
+  function exportMaterials(){downloadFile(bomToCsv(buildBOM(project),{priced:!shared}),'text/csv;charset=utf-8','materials.csv');toast('Bill of materials exported as CSV.')}
   async function importProject(file){
     if(!file)return;
     const token=cancelImport();
@@ -899,6 +902,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
     const {floorId,select,at,inList}=placeOf(row,project);
+    // The capacity settings are edited in their window.
+    if(select?.kind==='capacity'){openNav('Capacity');return}
     if(floorId)selectFloor(floorId,{placed:Boolean(at)});
     choose(select??{kind:'plan'});
     // A floor's analysis settings are with the combined coverage's properties.
@@ -1256,9 +1261,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     {!shared&&modal==='revision-review'&&reviewRevision&&<Modal wide className="workflow-modal" title="Share and review" onClose={closeModal}>
       <RevisionReviewOwner key={reviewRevision.id} revision={reviewRevision} onBack={() => setModal('revisions')}/>
     </Modal>}
-    {modal==='materials'&&<Modal wide className="workflow-modal" title="Bill of materials" description="Review equipment, routed cable, accessories, and optional installation labor." onClose={closeModal}><MaterialsPanel mayEdit={mayEdit} project={project} onCostsChange={costs=>setProject(p=>({...p,costs}))} onEstimateChange={estimate=>setProject(p=>({...p,estimate}))} onExportCsv={exportMaterials} onClose={closeModal}/></Modal>}
+    {modal==='materials'&&<Modal wide className="workflow-modal" title="Bill of materials" description={shared?'Review equipment and routed cable across the property.':'Review equipment, routed cable, accessories, and optional installation labor.'} onClose={closeModal}>{shared?<QuantitiesPanel mayEdit={mayEdit} project={project} costsLine={SHARED_PROJECT_MESSAGES.costsUnavailable} onExportCsv={exportMaterials} onClose={closeModal}/>:<MaterialsPanel mayEdit={mayEdit} project={project} onCostsChange={costs=>setProject(p=>({...p,costs}))} onEstimateChange={estimate=>setProject(p=>({...p,estimate}))} onExportCsv={exportMaterials} onClose={closeModal}/>}</Modal>}
     {modal==='capacity'&&<Modal wide className="workflow-modal" title="Capacity planning" description="Estimate recording storage, camera bandwidth, switch ports and PoE across the property." onClose={closeModal}>
-      <CapacityPanel mayEdit={mayEdit} saved={Boolean(shared)} project={project}
+      <CapacityPanel mayEdit={mayEdit} saved={Boolean(shared)} savedAs={savedAs} retentionState={capacityState} project={project}
         onRetentionChange={retentionDays=>setProject(current=>({...current,capacity:{retentionDays}}))}
         onChangeDevice={changeCapacityDevice} onLocate={locateDevice}/>
     </Modal>}

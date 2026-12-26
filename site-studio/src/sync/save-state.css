@@ -76,3 +76,6 @@
 /* A label that is not final is longer: it is shown whole, with the badge and the mark beside it. */
 .device-inspector-header .title-row { flex-wrap: wrap; }
 .device-inspector-header .title-row h1 { margin-right: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* In the Capacity window (story 2.2): a mark and its reason stay in their column. */
+.capacity-device-name .save-state,.capacity-controls .save-state{justify-self:start;width:fit-content}
+.capacity-device-name .save-reason,.capacity-controls .save-reason{max-width:240px;margin:4px 0 0;font-size:var(--text-sm);line-height:1.45;overflow-wrap:anywhere}

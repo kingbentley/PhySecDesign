@@ -11,14 +11,14 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // value: the shared rules (shared/savedItems.ts) do, before it is written. The tables are made when absent, under
 // data format 1, so a store filled before story 2.2 opens as it is.
 //
-// - `items`: each item with its kind, its floor (null for one of the whole project), its version, its place among
+// - `items`: each item with its kind, its floor (null for one of the whole project, the capacity settings), its version, its place among
 //   those of its kind on its floor, and its values as JSON, each text in it with where it came from (AD-22). The key
 //   holds the kind too, for the kinds that will be named by their floor's identifier.
 // - `deleted_items`: the identifiers of deleted items, which are never used again. Their last values are in the
 //   change log.
 //
-// Restoring a revision (story 4.2) returns drawing placements, walls, obstructions, cable routes, security zones and analysis settings to
-// the revision's values. Of devices it returns the Proposed ones and every device's capacity inputs, and leaves the
+// Restoring a revision (story 4.2) returns drawing placements, walls, obstructions, cable routes, security zones, analysis settings and the
+// capacity settings to the revision's values. Of devices it returns the Proposed ones and every device's capacity inputs, and leaves the
 // recorded attributes of Existing ones as they are; a label is the device's and is not restored. Survey notes stay as
 // they are. Each later kind says here what it does (standing rule 9).
 //
@@ -45,7 +45,7 @@ const SCHEMA = [
    )`,
 ];
 
-type Row = { id: string; kind: SavedKindName; floor_id: string; version: number; content: string };
+type Row = { id: string; kind: SavedKindName; floor_id: string | null; version: number; content: string };
 type Source = Pick<EnteredText, "source" | "ref">;
 type Values = Record<string, unknown>;
 /** The type and label of every device, as one operation has read them and added to them. Nothing of it is kept after. */
@@ -161,7 +161,7 @@ export class SavedItems {
          VALUES (?1, ?2, ?3, 1, (SELECT COALESCE(MAX(position), 0) + 1 FROM ${ITEMS_TABLE} WHERE floor_id = ?3 AND kind = ?2), ?4)`,
         id,
         item,
-        change.floorId,
+        change.floorId ?? null,
         JSON.stringify({ ...written(item, change.values, from), ...label }),
       );
       return { item, before: null, after: this.item(item, id) };
@@ -219,7 +219,7 @@ export class SavedItems {
     for (const change of changes) {
       if (change.action !== "add") continue;
       const { max, called } = SAVED_KINDS[change.item].perFloor;
-      const { held } = this.storage.sql.exec<{ held: number }>(`SELECT COUNT(*) AS held FROM ${ITEMS_TABLE} WHERE floor_id = ? AND kind = ?`, change.floorId, change.item).one();
+      const { held } = this.storage.sql.exec<{ held: number }>(`SELECT COUNT(*) AS held FROM ${ITEMS_TABLE} WHERE floor_id IS ? AND kind = ?`, change.floorId ?? null, change.item).one();
       if (held > max) throw new OperationRefusal("item_limit", undefined, undefined, undefined, floorLimitMessage(max, called));
     }
   }

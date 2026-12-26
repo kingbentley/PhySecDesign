@@ -12,7 +12,7 @@ This chapter is for administrators. Open **Administration** from the menu under 
 
 There is no button yet to rename or delete a project, so check the name before you create it.
 
-> In this test version every project shows the same design, kept in each person's own browser. Projects are useful for trying out who can open what. Do not use them for real project data.
+> Each project has one design, kept on your installation and shared by its members. This is a test version, which does not save floor drawings: do not use it for real project data.
 
 ## Choose who can open a project
 
@@ -30,7 +30,7 @@ Administrators can open every project. A standard user can open only the project
 - To change a role, select **Make Viewer** or **Make Editor** beside the person.
 - To take someone out, select **Remove** beside them, then **Remove** again to confirm. A standard user can no longer open the project. An administrator still can.
 
-> **Viewer does not limit anything inside a project yet.** A Viewer can change the design in their own browser, just as an Editor can. It never reaches anybody else.
+A **Viewer** opens the project with **View only** at the top and can change nothing in it. An **Editor**'s changes are saved for everyone.
 
 | Message | What it means and what to do |
 | --- | --- |

@@ -92,12 +92,13 @@ function csvText(value) {
 }
 const csvNumber = value => Number.isFinite(Number(value)) ? String(Number(value)) : '0';
 
-export function bomToCsv(rows = []) {
-  const header = ['Item', 'Category', 'Proposed quantity', 'Existing quantity', 'Unit', 'Unit cost (USD)', 'Line total (USD)'];
+/** The rows as a CSV file. Without `priced`, as in a shared project, it has no column for a unit cost or a line total. */
+export function bomToCsv(rows = [], { priced = true } = {}) {
+  const header = ['Item', 'Category', 'Proposed quantity', 'Existing quantity', 'Unit', ...(priced ? ['Unit cost (USD)', 'Line total (USD)'] : [])];
   const lines = [header.map(csvText).join(',')];
   for (const row of list(rows)) lines.push([
     csvText(row.description), csvText(row.category), csvNumber(row.quantity),
-    csvNumber(row.existingQuantity), csvText(row.unit), csvNumber(row.unitCost), csvNumber(row.totalCost),
+    csvNumber(row.existingQuantity), csvText(row.unit), ...(priced ? [csvNumber(row.unitCost), csvNumber(row.totalCost)] : []),
   ].join(','));
   return lines.join('\r\n') + '\r\n';
 }

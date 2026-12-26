@@ -25,8 +25,8 @@
 //   project is full goes again as it is once a deletion of this page has made room there.
 // - An edit that names a device whose addition is not saved, a route's ends or a note's device, waits for it, and holds
 //   back no other item (E01-REQ-28). It is sent once the store holds the device.
-// - A floor's placement and its analysis settings are each one item under the floor's identifier, so another page may add one first. An addition
-//   of it is then someone else's change, unless the store holds what this page sent.
+// - A floor's placement and its analysis settings are each one item under the floor's identifier, and the capacity
+//   settings one under the project's, so another page may add one first. An addition of it is then someone else's change, unless the store holds what this page sent.
 // - A deletion that is refused, or that may not be sent any more, is taken back: the page is given the item again
 //   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
 //   as its addition was refused or never sent or someone else deleted it, is gone with its deletion, and nothing is sent.
@@ -41,7 +41,7 @@
 // It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
 import { whatBecame } from './arrived.js';
-import { ITEM_KINDS, itemsIn } from './itemKinds.js';
+import { ITEM_KINDS, isOnlyOne, itemsIn } from './itemKinds.js';
 import { SAVING, UNSAVED, itemKey } from './saveState.js';
 import { MAY_BE, REASONS, refusalReason, stopReason, waitingFor } from './unsavedReasons.js';
 
@@ -426,8 +426,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // So is an item at version 1: only an addition of this page can have made it, as the page makes the identifier and the
     // server never lets one be used twice.
     const before = entry.sentBefore;
-    // A placement and analysis settings have the floor's identifier: one there at version 1 is this page's own only with its values.
-    const isAnothers = change.action === 'add' && Boolean(ITEM_KINDS[entry.item].namedByFloor) && now !== null && !sameValue(now.values, wasSent)
+    // The only one of its kind has its floor's or the project's identifier: one there at version 1 is this page's own only with its values.
+    const isAnothers = change.action === 'add' && isOnlyOne(entry.item) && now !== null && !sameValue(now.values, wasSent)
       && !entry.openAdditions.some(values => sameValue(now.values, values));
     const isBefore = change.action === 'add' ? !isAnothers && now?.version === 1 : now?.version === (entry.held?.version ?? 0) + 1 && before.some(values => sameValue(now.values, { ...entry.held?.values, ...values }));
     /** What may still arrive if this one was not made either. */

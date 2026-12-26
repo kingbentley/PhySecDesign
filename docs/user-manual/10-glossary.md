@@ -24,7 +24,7 @@
 | **Invitation** | A link that lets one person create an account. |
 | **Member** | A person who has been added to a project. |
 | **PoE** | Power over Ethernet: a network cable that also carries power. |
-| **Project** | A place for one property's design. In this test version, all projects show the same design. |
+| **Project** | A place for one property's design, kept on the installation and shared by its members. |
 | **Public address** | The web address of an installation, used at the start of the links it makes. |
 | **Recovery code** | One of 10 codes that sign you in once if you do not have your phone. |
 | **Reset link** | A link that lets one person set a new password. |
@@ -35,7 +35,7 @@
 | **Standard user** | A person who can open only the projects they are a member of. |
 | **Switch** | A box that connects network cables. |
 | **Two-step verification** | Signing in with your password and also a code from your phone. |
-| **Viewer** | A project role that is meant for people who only look. It does not limit anything yet. |
+| **Viewer** | A project role for people who only look. A Viewer cannot change the design. |
 | **Worker** | Cloudflare's word for a program it runs. |
 | **Zone** | An area on a floor that you name, and can give a coverage target. |
 
@@ -43,7 +43,8 @@
 
 These are planned. They are not in the version this manual describes:
 
-- Project data kept on the server, shared between people and devices
+- Floor drawings and survey photos kept on the server
+- Undo, saved versions of a design, and costs
 - Links for people outside your organisation to review a design
 - A ready-made package, set-up and recovery for your own server
 - Updates and backups managed from Administration

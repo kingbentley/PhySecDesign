@@ -3,6 +3,7 @@ import { CellSignalFull, Crosshair, HardDrives, Info, Network, VideoCamera, Warn
 import { buildCapacityPlan, CAPACITY_LIMITS, normalizeDeviceCapacity } from './capacity.js';
 import { deviceLabel, labelById } from './deviceLabel.js';
 import ItemValues from './ItemValues.jsx';
+import SaveMark from './sync/SaveMark.jsx';
 import { useTypedValue } from './sync/typedValues.js';
 import './capacity.css';
 
@@ -145,10 +146,19 @@ function Metric({ icon: Icon, title, value, detail }) {
   </div>;
 }
 
-function DeviceCell({ row }) {
+/** How an item of a shared project stands, with why when its edit is not saved; `saved` is `{ saveState, reasons }`. */
+function Standing({ saveState, reasons = [] }) {
+  return <>
+    {saveState && <small><SaveMark state={saveState}/></small>}
+    {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
+  </>;
+}
+
+function DeviceCell({ row, savedAs }) {
   return <div className="capacity-device-name">
     <strong>{deviceLabel(row.device)} · {row.device.name}</strong>
     <small>{row.floorLabel}</small>
+    <Standing {...savedAs({ item: 'device', id: row.device.id, floorId: row.floorId })}/>
   </div>;
 }
 
@@ -158,7 +168,7 @@ function Locate({ row, onLocate }) {
   </button>;
 }
 
-function RecordingTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
+function RecordingTable({ plan, mayEdit, savedAs, itemOf, onChangeDevice, onLocate }) {
   return <>
     <p className="capacity-section-note">{mayEdit && 'Enter the configured average bitrate for each camera stream. '}Recording time reduces storage; the bandwidth figure assumes every listed stream is active.</p>
     {!plan.cameras.length ? <p className="capacity-empty">{mayEdit ? 'Place cameras to estimate recording requirements.' : 'No cameras yet.'}</p> :
@@ -168,7 +178,7 @@ function RecordingTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
           const id = deviceLabel(row.device);
           const update = partial => onChangeDevice(row.floorId, row.device.id, partial);
           return <tr key={row.device.id}>
-            <td><DeviceCell row={row}/></td>
+            <td><DeviceCell row={row} savedAs={savedAs}/></td>
             <td><CapacityValue mayEdit={mayEdit} name={id + ' stream bitrate'} value={row.capacity.bitrateMbps} setting="bitrateMbps" unit="Mbps" of={itemOf(row)}
               onCommit={value => update({ bitrateMbps: value })}/></td>
             <td><CapacityValue mayEdit={mayEdit} name={id + ' recording time'} value={row.capacity.recordingPercent} setting="recordingPercent" unit="%" of={itemOf(row)}
@@ -184,13 +194,13 @@ function RecordingTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
   </>;
 }
 
-function SwitchTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
+function SwitchTable({ plan, mayEdit, savedAs, itemOf, onChangeDevice, onLocate }) {
   return <>
     <p className="capacity-section-note">A direct same-floor Cat6 route assigns a network endpoint to a switch. Each drawn Cat6 link between switches uses one copper port at each end.{mayEdit && ' Set the available budget for each switch.'}</p>
     {!plan.switches.length && <p className="capacity-empty">{mayEdit ? 'Place switches and connect your endpoints to compare demand with available ports and power.' : 'No switches yet.'}</p>}
     <div className="capacity-switches">{plan.switches.map(row => <article className="capacity-switch" key={row.device.id}>
       <header>
-        <DeviceCell row={row}/>
+        <DeviceCell row={row} savedAs={savedAs}/>
         <span className={'capacity-status' + (row.limits.length ? ' over' : '')}>{row.limits.length ? 'Over limit' : 'Assigned load within limits'}</span>
         <Locate row={row} onLocate={onLocate}/>
       </header>
@@ -210,14 +220,14 @@ function SwitchTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
   </>;
 }
 
-function UnassignedTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
+function UnassignedTable({ plan, mayEdit, savedAs, itemOf, onChangeDevice, onLocate }) {
   return <>
     <p className="capacity-section-note">{count(plan.unassigned.length, 'endpoint')} and {number(plan.unassignedPoEWatts)} W need a switch assignment. Their demand is included in the project totals.</p>
     {!plan.unassigned.length ? <p className="capacity-empty">All network endpoints have an unambiguous switch assignment.</p> :
       <div className="capacity-table-wrap"><table className="capacity-table">
         <thead><tr><th scope="col">Endpoint</th><th scope="col">Assignment issue</th><th scope="col">PoE allocation</th><th scope="col"><span className="sr-only">Map</span></th></tr></thead>
         <tbody>{plan.unassigned.map(row => <tr key={row.device.id}>
-          <td><DeviceCell row={row}/></td>
+          <td><DeviceCell row={row} savedAs={savedAs}/></td>
           <td>{row.reason}</td>
           <td><CapacityValue mayEdit={mayEdit} name={deviceLabel(row.device) + ' PoE allocation'} value={row.watts} setting="poeWatts" unit="W" of={itemOf(row)}
             onCommit={value => onChangeDevice(row.floorId, row.device.id, { poeWatts: value })}/></td>
@@ -227,9 +237,13 @@ function UnassignedTable({ plan, mayEdit, itemOf, onChangeDevice, onLocate }) {
   </>;
 }
 
-/** `saved` says that the project's store keeps each device, so that a typed value is held until it is committed. */
-export default function CapacityPanel({ project, mayEdit = true, saved = false, onRetentionChange, onChangeDevice, onLocate }) {
+/**
+ * `saved` says that the project's store keeps each device and the retention, so that a typed value is held until it is
+ * committed; `savedAs(item)` then answers how an item stands, and `retentionState` the retention's own.
+ */
+export default function CapacityPanel({ project, mayEdit = true, saved = false, savedAs = () => ({}), retentionState = null, onRetentionChange, onChangeDevice, onLocate }) {
   const itemOf = row => (saved ? { item: 'device', id: row.device.id, floorId: row.floorId } : undefined);
+  const settingsItem = saved ? { item: 'capacity', id: project.id, floorId: null } : undefined;
   const plan = useMemo(() => buildCapacityPlan(project), [project]);
   const [view, setView] = useState('recording');
   const overLimit = plan.switches.filter(row => row.limits.length).length;
@@ -241,17 +255,20 @@ export default function CapacityPanel({ project, mayEdit = true, saved = false, 
       <Metric icon={Lightning} title="PoE required" value={number(plan.poeWatts) + ' W'} detail={count(plan.poweredPorts, 'powered endpoint')}/>
     </div>
     <div className="capacity-controls">
-      {mayEdit ? <LabeledInput label="Retention days" name="Retention days" value={plan.retentionDays} setting="retentionDays" whole unit="days"
-        onCommit={onRetentionChange}/> : <ItemValues items={[['Retention', count(plan.retentionDays, 'day')]]}/>}
+      <div>
+        {mayEdit ? <LabeledInput label="Retention days" name="Retention days" value={plan.retentionDays} setting="retentionDays" whole unit="days"
+          of={settingsItem} onCommit={onRetentionChange}/> : <ItemValues items={[['Retention', count(plan.retentionDays, 'day')]]}/>}
+        {saved && <Standing {...savedAs(settingsItem)} saveState={retentionState}/>}
+      </div>
       <div className="capacity-tabs" role="group" aria-label="Capacity details">
         <button type="button" aria-pressed={view === 'recording'} onClick={() => setView('recording')}><VideoCamera size={16}/>Recording</button>
         <button type="button" aria-pressed={view === 'switches'} onClick={() => setView('switches')}><Network size={16}/>Switches{overLimit > 0 && <span className="capacity-tab-alert">{overLimit} over</span>}</button>
         <button type="button" aria-pressed={view === 'unassigned'} onClick={() => setView('unassigned')}>Unassigned ({plan.unassigned.length})</button>
       </div>
     </div>
-    {view === 'recording' && <RecordingTable plan={plan} mayEdit={mayEdit} itemOf={itemOf} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
-    {view === 'switches' && <SwitchTable plan={plan} mayEdit={mayEdit} itemOf={itemOf} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
-    {view === 'unassigned' && <UnassignedTable plan={plan} mayEdit={mayEdit} itemOf={itemOf} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
+    {view === 'recording' && <RecordingTable plan={plan} mayEdit={mayEdit} savedAs={savedAs} itemOf={itemOf} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
+    {view === 'switches' && <SwitchTable plan={plan} mayEdit={mayEdit} savedAs={savedAs} itemOf={itemOf} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
+    {view === 'unassigned' && <UnassignedTable plan={plan} mayEdit={mayEdit} savedAs={savedAs} itemOf={itemOf} onChangeDevice={onChangeDevice} onLocate={onLocate}/>}
     <div className="capacity-assumptions"><Info size={17}/><p>Cameras and IP intercoms start as network endpoints. {mayEdit && 'Enable others under Network & PoE in device properties. '}Storage uses decimal units. Allow separately for RAID, recorder overhead, peak traffic and undrawn uplinks.</p></div>
   </section>;
 }

@@ -1,6 +1,6 @@
 // What the list of the save status shows of each item that is not saved (story 2.2, E01-REQ-21; UX section 5.1, S-01),
 // worked out from the rows of `notSaved` (saveState.js), one for one: a row is never left out, as the header counts it.
-import { ITEM_KINDS, itemOf, itemsIn } from './itemKinds.js';
+import { ITEM_KINDS, isOnlyOne, itemOf, itemsIn } from './itemKinds.js';
 import { itemKey, standingReasons } from './saveState.js';
 
 /**
@@ -32,13 +32,14 @@ export function newsText(news) {
 /**
  * Where the workspace shows the item of a row: `{ floorId, select, at }`, what to select on its floor and its place on the
  * map. Both are undefined for one that is not there any more: its floor alone is shown. A floor's analysis settings are
- * shown also before they are an item, while a value of them is typed, and have a place only with an area of their own. A building or a floor has `inList`
+ * shown also before they are an item, while a value of them is typed, and have a place only with an area of their own;
+ * the capacity settings likewise, on no floor. A building or a floor has `inList`
  * instead: it is edited in the list of buildings and floors, and `floorId` is undefined for a building not there yet.
  */
 export function placeOf(row, project) {
   if (row.named) return { floorId: row.floorId, inList: true };
   const found = itemOf(project, row);
-  const { select, at, namedByFloor } = ITEM_KINDS[row.item];
-  if (!found) return namedByFloor ? { floorId: row.floorId, select: select(row.id) } : { floorId: row.floorId };
+  const { select, at } = ITEM_KINDS[row.item];
+  if (!found) return isOnlyOne(row.item) ? { floorId: row.floorId, select: select(row.id) } : { floorId: row.floorId };
   return { floorId: found.floorId, select: select(row.id), at: at(found.object, project.floors.find(floor => floor.id === found.floorId)) };
 }

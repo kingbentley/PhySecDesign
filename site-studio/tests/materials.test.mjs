@@ -129,3 +129,16 @@ test('portable projects keep accessory and labor lines and validate older or mal
   }
   assert.throws(() => normalizeProject({ ...demo, estimate: { includeLabor: false, lines: [accessory, accessory] } }));
 });
+
+test("a shared project's CSV has the quantities and no column or figure of a price (story 2.2, E01-REQ-43)", () => {
+  const devices = [device('C-01'), device('C-02', { lng: 0.001, status: 'existing' })];
+  const route = { id: 'r-1', fromDeviceId: 'C-01', toDeviceId: 'C-02', via: [], cableType: 'cat6', slackPercent: 20 };
+  const csv = bomToCsv(buildBOM(project([floor('ground', devices, [route])])), { priced: false });
+  assert.equal(csv, [
+    '"Item","Category","Proposed quantity","Existing quantity","Unit"',
+    '"4 MP varifocal dome","equipment",1,1,"each"',
+    '"Cat6 cable","cable",133.43,0,"m"',
+    '',
+  ].join('\r\n'));
+  assert.equal(bomToCsv([], { priced: false }), '"Item","Category","Proposed quantity","Existing quantity","Unit"\r\n');
+});

@@ -10,10 +10,11 @@ export const SHARED_PROJECT_MESSAGES = {
   noticeLabel: PROJECTS_MESSAGES.noticeLabel,
   notice: PROJECTS_MESSAGES.notice,
   // For a Viewer, who makes no changes: why the project may show so little.
-  noticeViewOnly: 'This build saves buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and drawing positions. Nothing else is kept when a page closes. Not for real project data.',
+  noticeViewOnly: 'This build does not save drawings. Do not use it for real project data.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
+  costsUnavailable: 'Costs are not available yet in a shared project.',
   // Items the person deleted that the page shows again; the list of unsaved items says why.
   putBack: names => (names.length === 1 ? `${names[0]} is back: its deletion is not saved.` : `${names.length} items are back: their deletions are not saved.`),
   scopeLabel: 'Work scope',

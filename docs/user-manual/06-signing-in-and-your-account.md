@@ -143,7 +143,7 @@ If you do not recognise a device, select **Sign out everywhere else**, then chan
 
 Open the menu under your name and select **Sign out**. Always do this on a shared computer.
 
-> **Before another person uses the same browser,** export a backup of your design. When somebody else signs in, the design you made in that browser is erased from it. See [Save a backup and open it again](08-survey-revisions-and-reports.md#save-a-backup-and-open-it-again).
+> **Before you sign out or close the page,** check that the top of the project says **Saved**. A change that is not saved is lost with the page, and so is a floor drawing. See [What is saved](07-designing.md#what-is-saved).
 
 You are also signed out after a time without use, normally one day, and after 30 days in any case. If this happens while you are working, you see "Your session has ended. Sign in again to carry on. What you were doing is kept on this page." Sign in on that page to go on where you were.
 

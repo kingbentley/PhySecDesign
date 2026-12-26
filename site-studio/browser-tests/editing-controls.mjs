@@ -5,12 +5,19 @@
 //
 // A control is written "place / kind / name", as `controlsOn` answers it. The place is the window or the part of the
 // page it is in; the kind is button, field, file, link or drag (something on the map that can be dragged).
+// every-control.spec.mjs uses each of an Editor's and shows what it saves.
+import { expect } from "@playwright/test";
 
 /**
  * Shown only where there is no server: a shared project offers no undo and redo (story 2.2, E01-REQ-47), takes no photo
- * in a survey note (E01-REQ-45), and removes no note that its store has (E01-REQ-36).
+ * in a survey note (E01-REQ-45), removes no note that its store has (E01-REQ-36), and has no cost, accessory or labour
+ * to enter in the materials window (E01-REQ-43).
  */
-export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/, /^inspector \/ button \/ (Add photos|Remove photo \d+|Delete note|Remove note)$/, /^inspector \/ file \/ /];
+export const NO_SERVER_ONLY = [
+  /^nav \/ button \/ (Undo|Redo)$/, /^inspector \/ button \/ (Add photos|Remove photo \d+|Delete note|Remove note)$/, /^inspector \/ file \/ /,
+  /^window Bill of materials \/ field \/ (Include installation labor|Unit cost for .+|Description|Quantity|Unit|Unit cost \(USD\))$/,
+  /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
+];
 
 export const EDITING = [
   ...NO_SERVER_ONLY,
@@ -56,8 +63,6 @@ export const EDITING = [
   /^window .+ \/ button \/ Open project$/,
   /^window .+ \/ button \/ Continue designing$/,
   /^window Equipment \/ button \/ (Equipment catalog \d+|Project schedule \d+|Place .+)$/,
-  /^window Bill of materials \/ field \/ (Include installation labor|Unit cost for .+|Description|Quantity|Unit|Unit cost \(USD\))$/,
-  /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
   /^window Capacity planning \/ field \/ /,
   /^window Export design \/ button \/ Download editable project \(JSON\)$/,
 ];
@@ -89,7 +94,7 @@ export const READING = [
   /^inspector \/ button \/ (Device check(Saved)?|Recording & PoE|Switch capacity|Network & PoE)$/,
   // Not controls: values that scroll, and so take the focus.
   /^inspector \/ button \/ Values$/,
-  /^window Bill of materials \/ button \/ Estimate lines$/,
+  /^window Bill of materials \/ button \/ (Estimate lines|Quantities)$/,
   /^inspector \/ link \/ IEC 62676-4:2014 DORI thresholds$/,
   // Windows
   /^window .+ \/ button \/ (Close dialog|Close)$/,
@@ -108,7 +113,21 @@ export const READING = [
  * it is the same on every page and holds nothing of the project. So is the notice of input kept through a sign-in.
  */
 export function controlsOn(page) {
-  return page.evaluate(() => {
+  return read(page, null);
+}
+
+/**
+ * The first control that is `name`, a regular expression of the whole "place / kind / name", as a locator; it fails when
+ * there is none. One that can be seen is taken before one that cannot.
+ */
+export async function controlOn(page, name) {
+  await expect.poll(() => read(page, name.source), `the control ${name.source} is on the page`).toBe(true);
+  return page.locator("[data-control-under-test]");
+}
+
+/** The controls, or with `wanted` whether there is one of that name, which is then marked for `controlOn`. */
+function read(page, wanted) {
+  return page.evaluate((target) => {
     const placeOf = (element) => {
       const dialog = element.closest("dialog");
       if (dialog) return `window ${dialog.getAttribute("aria-label")}`;
@@ -132,15 +151,23 @@ export function controlsOn(page) {
       return element.matches("a") ? "link" : "button";
     };
     const found = new Set();
+    const named = [];
+    const add = (element, id) => { found.add(id); named.push([element, id]); };
     const app = document.querySelector(".app");
     for (const element of app.querySelectorAll("button, input, select, textarea, a[href], summary, [contenteditable], [role=button], [role=tab], [role=textbox], [tabindex='0'], .leaflet-interactive.leaflet-marker-icon")) {
       if (element.closest(".account-menu, .pending-notice") || element.matches(".leaflet-container, .leaflet-marker-draggable:not(.physec-device-marker)")) continue;
       const marker = element.classList.contains("leaflet-marker-icon");
-      found.add(`${placeOf(element)} / ${kindOf(element)} / ${marker ? element.title : nameOf(element)}`);
+      add(element, `${placeOf(element)} / ${kindOf(element)} / ${marker ? element.title : nameOf(element)}`);
     }
-    for (const element of app.querySelectorAll(".leaflet-marker-draggable, [draggable=true]")) found.add(`${placeOf(element)} / drag / ${element.title}`);
-    return [...found];
-  });
+    for (const element of app.querySelectorAll(".leaflet-marker-draggable, [draggable=true]")) add(element, `${placeOf(element)} / drag / ${element.title}`);
+    if (target === null) return [...found];
+    for (const element of document.querySelectorAll("[data-control-under-test]")) element.removeAttribute("data-control-under-test");
+    const is = new RegExp(`^(?:${target})$`);
+    const matches = named.filter(([, id]) => is.test(id)).map(([element]) => element);
+    const element = matches.find((each) => each.checkVisibility()) ?? matches[0];
+    element?.setAttribute("data-control-under-test", "");
+    return Boolean(element);
+  }, wanted);
 }
 
 const inList = (list, control) => list.some((pattern) => pattern.test(control));

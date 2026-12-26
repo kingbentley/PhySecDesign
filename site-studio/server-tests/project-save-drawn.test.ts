@@ -7,21 +7,21 @@ import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { sameDesignValue } from "../src/projectHistory.js";
-import { ITEM_KINDS, itemsIn, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { ITEM_KINDS, isOnlyOne, itemsIn, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
 import { placeOf } from "../src/sync/unsavedList.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
 
-// Routes, zones, survey notes, analysis settings and drawing placements in the page's queue (story 2.2; E01-REQ-28, 37,
+// Routes, zones, survey notes, analysis settings, drawing placements and capacity settings in the page's queue (story 2.2; E01-REQ-28, 37,
 // 39, 58, INV-2 to INV-4):
 // edits that wait for a device, devices refused and removed, and two members at once, each a page with its queue as the
 // workspace has it, against one store that does what the server does.
 
-type Kind = "device" | "route" | "zone" | "note" | "analysis" | "obstruction" | "placement";
+type Kind = "device" | "route" | "zone" | "note" | "analysis" | "obstruction" | "placement" | "capacity";
 type Values = Record<string, unknown>;
 interface Held { item: Kind; version: number; values: Values; by: number }
-interface Thing { id: string; label?: string; provisional?: boolean; name?: string; title?: string; lng?: number; fromDeviceId?: string; toDeviceId?: string; anchor?: { kind: string; deviceId?: string }; points?: unknown[] }
+interface Thing { id: string; retentionDays?: number; label?: string; provisional?: boolean; name?: string; title?: string; lng?: number; fromDeviceId?: string; toDeviceId?: string; anchor?: { kind: string; deviceId?: string }; points?: unknown[] }
 interface Floor { id: string; plan: Values; devices: Thing[]; routes: Thing[]; zones: Thing[]; surveyNotes: Thing[]; coverageArea?: unknown; coverageTargetHeight?: number }
 type Project = { floors: Floor[] };
 interface Found { item: Kind; id: string; object: Record<string, unknown> }
@@ -41,13 +41,14 @@ const CAMERA = {
   sensorWidth: 6.4, aspectRatio: 16 / 9, tilt: 25, targetHeight: 0, imageWidth: 2688, bearing: 180,
 };
 const cameraValues = { type: "camera", name: "Dome", model: "Generic", mounting: "", requirement: "", notes: "", ...CAMERA, poeWatts: 15.4, bitrateMbps: 4, recordingPercent: 100 };
-const TEXTS: Record<Kind, string[]> = { device: ["name", "model", "mounting", "requirement", "notes"], obstruction: ["name"], route: ["name"], zone: ["name"], note: ["title", "notes"], analysis: [], placement: ["name", "filename"] };
+const TEXTS: Record<Kind, string[]> = { device: ["name", "model", "mounting", "requirement", "notes"], obstruction: ["name"], route: ["name"], zone: ["name"], note: ["title", "notes"], analysis: [], placement: ["name", "filename"], capacity: [] };
 /** What the store refuses of a value, as a name of a zone or a route, or a title, that the page takes and it does not. */
 const BAD = "bad";
 
 /** A drawing as an import reads it, without the place the person gives it. */
 const drawingOf = (name: string) => ({ url: `data:image/png;base64,${name}`, ...AT, width: 140, height: 105, rotation: 0, opacity: 0.75, visible: true, locked: false, name, filename: `${name}.png` });
-const namedByFloor = (item: Kind) => Boolean((ITEM_KINDS[item] as { namedByFloor?: boolean }).namedByFloor);
+/** A retention that the store here refuses, as `BAD` of a text. */
+const BAD_DAYS = 3000;
 
 /** The devices that `values` of `item` name. */
 const namedBy = (item: Kind, values: Values): string[] => ITEM_KINDS[item as "route"].names?.(values as never) ?? [];
@@ -68,7 +69,7 @@ function world(seed: number, initial: [string, Held][] = []) {
     const id = key.slice(item.length + 1);
     const texts = Object.fromEntries(TEXTS[item].map((name) => [name, nameOf(values[name] as string)]));
     const rows = item === "note" ? { measurements: (values.measurements as Values[]).map((row) => ({ ...row, label: nameOf(row.label as string) })) } : {};
-    return { item, id, version, floorId: FLOOR, values: structuredClone({ ...values, ...texts, ...rows }) } as unknown as SavedItem;
+    return { item, id, version, floorId: item === "capacity" ? null : FLOOR, values: structuredClone({ ...values, ...texts, ...rows }) } as unknown as SavedItem;
   };
   /** Each value that the store has held of each item. */
   const past = new Map<string, Values[]>();
@@ -101,7 +102,7 @@ function world(seed: number, initial: [string, Held][] = []) {
     const settingsShown: [Kind, Values][] = [];
     const hasShown = (item: Kind, values: Values) => settingsShown.some(([kind, shown]) => kind === item && sameDesignValue(shown, values));
     const keepSettings = () => {
-      for (const found of things()) if (namedByFloor(found.item)) settingsShown.push([found.item, valuesOn(found)]);
+      for (const found of things()) if (isOnlyOne(found.item)) settingsShown.push([found.item, valuesOn(found)]);
     };
     /** The store's answer to a request of this member's that reaches it now. */
     function handle(body: Body, isLate = false) {
@@ -139,12 +140,13 @@ function world(seed: number, initial: [string, Held][] = []) {
       const wrong = () => {
         if (change.item === "device" && (values.lng as number) < -180) return refused("invalid_input", { field: "changes.0.values.lng" });
         if (values.name === BAD && change.item !== "device") return refused("invalid_input", { field: "changes.0.values.name" });
+        if (values.retentionDays === BAD_DAYS) return refused("invalid_input", { field: "changes.0.values.retentionDays" });
         if (values.title === BAD) return refused("invalid_input", { field: "changes.0.values.title" });
         if (change.item === "route" && values.fromDeviceId === values.toDeviceId) return refused("invalid_input", { field: "changes.0.values.toDeviceId" });
         return null;
       };
       if (change.action === "add") {
-        if (namedByFloor(change.item)) {
+        if (isOnlyOne(change.item)) {
           if (now) return refused("item_changed", { current: [] });
         } else if (store.used.has(key)) return refused("item_exists", { field: "changes.0.id" });
         const bad = wrong();
@@ -161,7 +163,7 @@ function world(seed: number, initial: [string, Held][] = []) {
       if (now.version !== change.version) return refused("item_changed", { current: [] });
       const bad = wrong();
       if (bad) return bad;
-      if (now.by !== who && now.by !== -1 && shownAt.get(key) !== now.version && !isOwnValues(key, now) && !(namedByFloor(change.item) && hasShown(change.item, now.values))) problems.push(`a change of a ${change.item} made over a value of the other member's that the page never showed`);
+      if (now.by !== who && now.by !== -1 && shownAt.get(key) !== now.version && !isOwnValues(key, now) && !(isOnlyOne(change.item) && hasShown(change.item, now.values))) problems.push(`a change of a ${change.item} made over a value of the other member's that the page never showed`);
       const held = { item: change.item, by: who, version: now.version + 1, values: structuredClone(values) };
       store.items.set(key, held);
       return answerWith(held);
@@ -270,6 +272,10 @@ function world(seed: number, initial: [string, Held][] = []) {
       },
       settings(part: Partial<Floor>) {
         onFloor((one) => ({ ...one, ...part }));
+      },
+      /** As the Capacity window changes the retention. */
+      retain(retentionDays: number) {
+        act((before) => ({ ...before, capacity: { retentionDays } }));
       },
       /** As the page deletes a route or a zone. */
       delete(list: "routes" | "zones", id: string) {
@@ -385,6 +391,7 @@ function editOnce(run: World, member: Member) {
   else if (what < 0.76 && zones.length > 0) member.editIn("zones", pick(zones).id, { name: pick(["Zone", "Z1", BAD]) });
   else if (what < 0.78 && zones.length > 0) member.delete("zones", pick(zones).id);
   else if (what < 0.9) member.settings(pick([{ coverageTargetHeight: pick([0, 1, 2]) }, { coverageArea: { points: SQUARE } }, { coverageArea: null }]));
+  else if (what < 0.93) member.retain(pick([30, 45, 60, BAD_DAYS]));
   else if (!floor.plan.filename) member.drawing(drawingOf(pick(["A", "B"])));
   else member.drawing(pick([{ lng: pick([AT.lng, AT.lng + 0.001]) }, { opacity: pick([0.3, 0.75]) }, { visible: false }, { locked: true }, { name: pick(["A", "East", BAD]) }, drawingOf(pick(["A", "B"])), { url: "data:image/png;base64,again" }]));
 }
@@ -408,6 +415,7 @@ function sharedStore(): [string, Held][] {
     note({ kind: "device", deviceId: one }),
     note({ kind: "point", ...AT }),
     held("placement", { ...placement, sourcePdf: null }, FLOOR),
+    held("capacity", { retentionDays: 30 }, PROJECT),
   ];
 }
 
@@ -489,12 +497,13 @@ async function randomRun(seed: number, initial: [string, Held][] = []) {
         // The person puts right what the store refused: a device that stands astray is moved back or removed, a name typed anew.
         const astray = member.floor().devices.find(({ lng }) => lng! < -180);
         const isRefused = (id: string) => member.rows().some((row) => row.id === id && row.reason?.startsWith("not saved: the server did not accept"));
-        const bad = member.things().find(({ id, object }) => (object.name === BAD || object.title === BAD) && isRefused(id));
+        const bad = member.things().find(({ id, object }) => (object.name === BAD || object.title === BAD || object.retentionDays === BAD_DAYS) && isRefused(id));
         if (astray && !(random() < 0.5 && member.remove(astray.id))) { member.editIn("devices", astray.id, { lng: AT.lng }); moved = true; }
         else if (astray) moved = true;
         else if (bad) {
           const list = bad.item === "route" ? "routes" : bad.item === "zone" ? "zones" : "surveyNotes";
-          if (bad.item === "placement") member.drawing({ name: "Put right" });
+          if (bad.item === "capacity") member.retain(90);
+          else if (bad.item === "placement") member.drawing({ name: "Put right" });
           else member.editIn(list, bad.id, bad.item === "note" ? { title: "Put right" } : { name: "Put right" });
           moved = true;
         }
@@ -522,7 +531,7 @@ function atRest(run: World, seed: number, seen: Set<string>) {
   }
 }
 
-describe("routes, notes, zones, analysis settings and drawing placements, two members at once (E01-REQ-12, 28, 58; INV-2 to 4)", () => {
+describe("routes, notes, zones, analysis settings, drawing placements and capacity settings, two members at once (E01-REQ-12, 28, 58; INV-2 to 4)", () => {
   const RUNS = 150;
 
   it("220 random steps each: nothing is sent before what it names is saved, nothing saved is deleted with a removed device, nothing waits for good and in the end every edit is Saved or says why", async () => {
@@ -937,6 +946,57 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
     await settled();
     expect(one.rows().map(({ reason }) => reason)).toEqual([REASONS.changed]);
     expect(one.requests).toEqual([]);
+  });
+
+  it("capacity settings made by two pages: the second says that someone else changed them, also after an answer that was lost, and writes nothing over the first (E01-REQ-42)", async () => {
+    for (const lost of [false, true]) {
+      const run = world(1);
+      const [one, two] = run.members as [Member, Member];
+      await settled();
+      one.retain(45);
+      two.retain(60);
+      await settled();
+      await answerAll(one);
+      const request = two.requests.shift()!;
+      expect([request.body.changes[0].action, request.body.changes[0].id]).toEqual(["add", PROJECT]);
+      if (lost) {
+        request.answer(NO_ANSWER);
+        await settled();
+        await two.pass();
+      } else {
+        request.answer(two.handle(request.body));
+        await settled();
+      }
+      await answerAll(two);
+      while (two.readings.length > 0) {
+        two.readings.shift()!(two.read());
+        await settled();
+      }
+      expect(two.rows().map(({ item, reason }) => [item, reason]), String(lost)).toEqual([["capacity", REASONS.changed]]);
+      expect([...run.store.items.values()].map(({ version, values }) => [version, values.retentionDays])).toEqual([[1, 45]]);
+      expect([(two.project() as never as { capacity: unknown }).capacity, run.problems]).toEqual([{ retentionDays: 60 }, []]);
+    }
+  });
+
+  it("the capacity settings are one change for each edit, on no floor, and a value the store refuses says which it is; the list goes to the Capacity window (E01-REQ-22, 26)", async () => {
+    const run = world(1);
+    const member = run.members[0]!;
+    await settled();
+    const row = () => member.rows().map(({ item, floorId, state, reason }) => [item, floorId, state, reason]);
+    member.retain(45);
+    await settled();
+    expect(member.requests.map(({ body }) => body.changes[0])).toEqual([{ action: "add", item: "capacity", id: PROJECT, floorId: null, values: { retentionDays: 45 } }]);
+    await answerAll(member);
+    member.retain(BAD_DAYS);
+    await settled();
+    expect(member.requests.map(({ body }) => body.changes[0])).toEqual([{ action: "change", item: "capacity", id: PROJECT, version: 1, values: { retentionDays: BAD_DAYS } }]);
+    await answerAll(member);
+    expect(row()).toEqual([["capacity", null, UNSAVED, "not saved: the server did not accept the retention."]]);
+    expect(placeOf({ item: "capacity", id: PROJECT, floorId: null } as never, member.project() as never)).toEqual({ floorId: null, select: { kind: "capacity" }, at: undefined });
+    // Also while it is only typed, and the project has none.
+    const other = world(2).members[0]!;
+    await settled();
+    expect(placeOf({ item: "capacity", id: PROJECT, floorId: null } as never, other.project() as never)).toEqual({ floorId: null, select: { kind: "capacity" } });
   });
 
   it("an item of each kind that someone else changed first says so, and its value stays (INV-2 to 4)", async () => {

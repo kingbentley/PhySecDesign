@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEVICE_TYPE_KEYS, DEVICES_CALLED, DEVICES_PER_FLOOR, MULTILINE_TEXTS, wrongDeviceValue } from "./deviceRules";
+import { CAPACITY_LIMITS, DEVICE_TYPE_KEYS, DEVICES_CALLED, DEVICES_PER_FLOOR, MULTILINE_TEXTS, wrongDeviceValue } from "./deviceRules";
 import { enteredText } from "./enteredText";
 import { CONTROL_CHARACTER, itemVersion, projectIdField } from "./fields";
 import {
@@ -200,6 +200,13 @@ const placementShape = {
   sourcePdf: z.object(pdfShape).strict().refine(onePage).nullable(),
 };
 
+/**
+ * The project's capacity settings, one item: how long recordings are kept. It is named by its project and is on no
+ * floor, and a project has none until they are first changed.
+ */
+const [fewestDays, mostDays] = CAPACITY_LIMITS.retentionDays;
+const capacityShape = { retentionDays: z.number().int().min(fewestDays).max(mostDays) };
+
 /** The label is the store's own to give (E01-REQ-33): one that is sent is refused by name. */
 const noLabel = { label: z.never().optional() };
 
@@ -222,9 +229,11 @@ interface SavedKind {
   readonly importedTexts?: Readonly<Record<string, "file_name" | "pdf_text">>;
   /** Whether a floor has one item of the kind, under the floor's identifier: two pages may then add it. */
   readonly namedByFloor?: boolean;
+  /** Whether the project has one item of the kind, on no floor, under the project's identifier. */
+  readonly namedByProject?: boolean;
   /** The devices that values name, each with the value that names it. Each has to be a device of the item's floor. */
   readonly devices?: (values: Values) => readonly (readonly [string, string])[];
-  /** The most of them on one floor, and what they are called when there are too many. */
+  /** The most of them on one floor (in the project, for a kind named by it), and what they are called when there are too many. */
   readonly perFloor: { readonly max: number; readonly called: string };
   /** The value that breaks a rule that needs other values of the item too, or null. The values are whole, each text as sent. */
   readonly wrongValue: (values: Values) => string | null;
@@ -280,6 +289,12 @@ export const SAVED_KINDS = {
     texts: [],
     perFloor: { max: 1, called: "analysis settings" },
     wrongValue: ({ area }) => (area === null || outlineProblem((area as { points: MapPoint[] }).points) === null ? null : "area"),
+  },
+  capacity: {
+    namedByProject: true,
+    texts: [],
+    perFloor: { max: 1, called: "capacity settings" },
+    wrongValue: () => null,
   },
 } as const satisfies Record<string, SavedKind>;
 
@@ -348,6 +363,10 @@ export const changeAnalysis = z.object({ ...changed("analysis"), values: z.objec
 export const addPlacement = z.object({ ...added("placement"), values: z.object(placementShape).strict() }).strict();
 export const changePlacement = z.object({ ...changed("placement"), values: z.object(placementShape).partial().strict().refine(someValue) }).strict();
 
+/** Its `id` is its project's, which the store checks. It is on no floor. */
+export const addCapacity = z.object({ action: z.literal("add"), item: z.literal("capacity"), id: projectIdField, floorId: z.null().optional(), values: z.object(capacityShape).strict() }).strict();
+export const changeCapacity = z.object({ ...changed("capacity"), values: z.object(capacityShape).partial().strict().refine(someValue) }).strict();
+
 /** A saved device is not removed here (version 6 story 2.10 guards that), nor a saved note (story 2.16). */
 export const deleteItem = z.object({ action: z.literal("delete"), item: z.enum(["obstruction", "route", "zone"]), id: projectIdField, version: itemVersion }).strict();
 
@@ -396,9 +415,10 @@ const savedPlacement = z
   })
   .strict();
 const savedAnalysis = z.object({ ...saved("analysis"), values: z.object(analysisShape).strict() }).strict();
+const savedCapacity = z.object({ ...saved("capacity"), floorId: z.null(), values: z.object(capacityShape).strict() }).strict();
 
 /** An item of one of `SAVED_KINDS` as it is answered: its values, each text with where it came from. */
-export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice, savedRoute, savedZone, savedNote, savedPlacement, savedAnalysis]);
+export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice, savedRoute, savedZone, savedNote, savedPlacement, savedAnalysis, savedCapacity]);
 
 export type SavedItem = z.infer<typeof savedItem>;
 export type SavedKindName = keyof typeof SAVED_KINDS;

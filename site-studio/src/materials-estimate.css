@@ -24,3 +24,8 @@
   .estimate-editor-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .estimate-editor-fields label:first-child { grid-column: 1 / -1; }
 }
+/* A shared project's quantities (story 2.2): two totals and no column of costs, so the table needs no more width than its words. */
+.estimate-breakdown.quantity-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.quantity-totals dd + dd { margin: 0; }
+.poc-materials-table.quantities { min-width: 0; }
+.poc-materials-table.quantities td:first-child { min-width: 0; }

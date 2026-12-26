@@ -212,14 +212,17 @@ export class ProjectItems {
         stale.push(now);
         staleField ??= `${at}.version`;
       } else if (isSavedItem(change)) {
-        if (added.get(change.floorId) !== "floor" && this.item("floor", change.floorId) === null) throw new OperationRefusal("item_not_found", `${at}.floorId`);
-        if (!savedKind(change.item).namedByFloor) {
+        const { namedByFloor, namedByProject } = savedKind(change.item);
+        const floorId = change.floorId ?? "";
+        if (!namedByProject && added.get(floorId) !== "floor" && this.item("floor", floorId) === null) throw new OperationRefusal("item_not_found", `${at}.floorId`);
+        if (!namedByFloor && !namedByProject) {
           addNew(change.item, change.id, `${at}.id`);
           return;
         }
-        // A placement and analysis settings are named by their floor, which has one of each. One it has already is another's first.
+        // A placement and analysis settings are named by their floor, which has one of each, and capacity settings by
+        // the project. One it has already is another's first.
         const key = `${change.item} ${change.id}`;
-        if (change.id !== change.floorId || named.has(key)) throw new OperationRefusal("invalid_input", `${at}.id`);
+        if (change.id !== (namedByProject ? this.projectId() : floorId) || named.has(key)) throw new OperationRefusal("invalid_input", `${at}.id`);
         named.add(key);
         const now = this.saved.item(change.item, change.id);
         if (now === null) return;
@@ -234,6 +237,11 @@ export class ProjectItems {
       }
     });
     if (stale.length > 0) throw new OperationRefusal("item_changed", staleField, undefined, stale);
+  }
+
+  /** The identifier of the project that the room holds. */
+  private projectId(): string {
+    return this.storage.sql.exec<{ project_id: string }>(`SELECT project_id FROM ${ROOM_PROJECT_TABLE} WHERE id = 1`).one().project_id;
   }
 
   /** A building or a floor as a change made from an old version is answered it. */

@@ -9,12 +9,14 @@
 //   An edit that names a device whose addition is not saved waits for it (saveQueue.js). `withDevicesOf(object, values)`
 //   is the object naming the devices that `values` names; with `gone`, one that was removed, only what named it changes.
 // - `namedByFloor`, for a kind with one item on a floor, under the floor's identifier: two pages may then add it.
+//   `namedByProject`, for one with one item in the project, under the project's identifier and on no floor: its `read`
+//   and `write` take the project.
 // - What the list of unsaved items (SaveStatus.jsx, unsavedList.js) shows and does: `about` answers the object's kind and name, `select`
 //   what the workspace selects to show where it is edited, and `at` its place on the map.
 // - Why the store refused a value (unsavedReasons.js): `fields` has each value's name and, in `wrong(value, values)`, the
 //   rule it breaks, or undefined when that cannot be told; `limit` how many there may be, on each floor or in the project
 //   (`per`), and what they are called.
-import { CAMERA_VALUES, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
+import { CAMERA_VALUES, CAPACITY_LIMITS, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { isSameFile } from '../drawing.js';
@@ -91,6 +93,14 @@ const placements = new WeakMap();
 function placementOf(id, plan) {
   if (!placements.has(plan)) placements.set(plan, { id, ...picked(plan, PLAN_VALUES), ...(plan.sourcePdf ? { sourcePdf: plan.sourcePdf } : {}) });
   return placements.get(plan);
+}
+
+// The project's capacity settings are its retention, and one item. Its object is the same one as long as the project's
+// `capacity` is.
+const capacities = new WeakMap();
+function capacityOf(id, capacity) {
+  if (!capacities.has(capacity)) capacities.set(capacity, { id, retentionDays: capacity.retentionDays });
+  return capacities.get(capacity);
 }
 
 export const ITEM_KINDS = {
@@ -271,28 +281,59 @@ export const ITEM_KINDS = {
     },
     limit: { per: 'floor', max: 1, called: 'analysis settings' },
   },
+  capacity: {
+    namedByProject: true,
+    // A project has no settings until they are first changed: `capacity` is not on it then.
+    read: project => (project.capacity === undefined ? [] : [capacityOf(project.id, project.capacity)]),
+    write: (project, [now]) => {
+      const { capacity, ...rest } = project;
+      if (!now) return rest;
+      const next = { retentionDays: now.retentionDays };
+      capacities.set(next, now);
+      return { ...rest, capacity: next };
+    },
+    shown: ({ id, values }) => ({ id, retentionDays: values.retentionDays }),
+    values: ({ retentionDays }) => ({ retentionDays }),
+    about: () => ({ kind: 'Capacity settings', name: 'Capacity settings' }),
+    // Edited in the Capacity window, not beside the map.
+    select: () => ({ kind: 'capacity' }),
+    at: () => undefined,
+    fields: {
+      retentionDays: { called: 'the retention', wrong: between('the retention', { min: CAPACITY_LIMITS.retentionDays[0], max: CAPACITY_LIMITS.retentionDays[1] }) },
+    },
+    limit: { per: 'project', max: 1, called: 'capacity settings' },
+  },
 };
 
-/** What `floor` has of the kind `item`. */
-export const listOf = (floor, item) => ITEM_KINDS[item].read?.(floor) ?? floor[ITEM_KINDS[item].list] ?? [];
-/** `floor` with `objects` in place of what it has of the kind. */
-const withList = (floor, item, objects) => ITEM_KINDS[item].write?.(floor, objects) ?? { ...floor, [ITEM_KINDS[item].list]: objects };
+/** Whether a kind has one item only, under the identifier of its floor or of the project: two pages may then add it. */
+export const isOnlyOne = item => Boolean(ITEM_KINDS[item].namedByFloor || ITEM_KINDS[item].namedByProject);
+/** The kinds that a floor holds, and those of the whole project. */
+const FLOOR_KINDS = Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].namedByProject);
+const PROJECT_KINDS = Object.keys(ITEM_KINDS).filter(kind => ITEM_KINDS[kind].namedByProject);
 
-/** `project` with `items`, as the server answers them, each on its floor in the order given. */
+/** What `owner`, the floor or for a kind named by it the project, has of the kind `item`. */
+export const listOf = (owner, item) => ITEM_KINDS[item].read?.(owner) ?? owner[ITEM_KINDS[item].list] ?? [];
+/** `owner` with `objects` in place of what it has of the kind. */
+const withList = (owner, item, objects) => ITEM_KINDS[item].write?.(owner, objects) ?? { ...owner, [ITEM_KINDS[item].list]: objects };
+
+/** `owner` with those of `items`, as the server answers them, that are of the kinds `kinds`, in the order given. */
+const withKinds = (owner, kinds, items) => kinds.reduce(
+  (made, kind) => withList(made, kind, items.filter(({ item }) => item === kind).map(ITEM_KINDS[kind].shown)), owner);
+
+/** `project` with `items`, as the server answers them, each on its floor in the order given, or on the project itself. */
 export function withItems(project, items) {
   const on = new Map(project.floors.map(({ id }) => [id, []]));
   for (const saved of items) on.get(saved.floorId)?.push(saved);
-  return {
-    ...project,
-    floors: project.floors.map(floor => Object.entries(ITEM_KINDS).reduce(
-      (made, [kind, { shown }]) => withList(made, kind, on.get(floor.id).filter(({ item }) => item === kind).map(shown)), floor)),
-  };
+  return withKinds({ ...project, floors: project.floors.map(floor => withKinds(floor, FLOOR_KINDS, on.get(floor.id))) }, PROJECT_KINDS, items);
 }
 
-/** Every item of a saved kind in `project`, as `{ item, id, floorId, object }`, `object` being the page's own. */
+/**
+ * Every item of a saved kind in `project`, as `{ item, id, floorId, object }`, `object` being the page's own and `floorId`
+ * null for one of the whole project.
+ */
 export function itemsIn(project) {
-  return project.floors.flatMap(floor => Object.keys(ITEM_KINDS).flatMap(item =>
-    listOf(floor, item).map(object => ({ item, id: object.id, floorId: floor.id, object }))));
+  const of = (owner, floorId, kinds) => kinds.flatMap(item => listOf(owner, item).map(object => ({ item, id: object.id, floorId, object })));
+  return [...project.floors.flatMap(floor => of(floor, floor.id, FLOOR_KINDS)), ...of(project, null, PROJECT_KINDS)];
 }
 
 /**
@@ -316,11 +357,12 @@ export function withPutBack(project, items) {
  * page's own, `before`. One that the page has changed or removed since stays as it is.
  */
 export function withTakenIn(project, items) {
-  return items.reduce((all, { item, floorId, object, before }) => ({
-    ...all,
-    floors: all.floors.map(floor => (floor.id === floorId && listOf(floor, item).includes(before)
-      ? withList(floor, item, listOf(floor, item).map(now => (now === before ? object : now))) : floor)),
-  }), project);
+  return items.reduce((all, { item, floorId, object, before }) => {
+    const taken = owner => (listOf(owner, item).includes(before)
+      ? withList(owner, item, listOf(owner, item).map(now => (now === before ? object : now))) : owner);
+    if (ITEM_KINDS[item].namedByProject) return taken(all);
+    return { ...all, floors: all.floors.map(floor => (floor.id === floorId ? taken(floor) : floor)) };
+  }, project);
 }
 
 /**
