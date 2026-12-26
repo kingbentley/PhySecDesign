@@ -1428,7 +1428,7 @@ function Start() {
     }
     return result;
   }, [sessionChanging, settleSetupNotice]);
-  // The confirm of the set-up-only dialog or of the offer answered `may_have_been_saved` (`setupNotice`): the session
+  // The confirm of the set-up-only dialog or of the offer had no known outcome (kind `noAnswer`; `setupNotice`): the session
   // and the two-step state are read, and the line the dialog shows is resolved, or null when it closes. Found off, the
   // line does not hold; not read, it stays, here and for when the dialog closes later. `accountId` is the account the
   // code was sent for: the reply may come after it signed out, with someone else at the page, whom it says nothing about.

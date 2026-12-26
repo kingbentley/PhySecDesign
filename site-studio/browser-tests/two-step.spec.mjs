@@ -1347,3 +1347,302 @@ test("Story 1.21 spec 4, copy: two-step set-up's Copy key and Copy codes with no
   expectSecretIn(await page.evaluate(() => window.getSelection().toString()), codes[0], "the codes are selected again");
   expect(await page.evaluate(() => window.__statusTexts), "no emptied codes status between the two presses").not.toContain("");
 });
+
+// SCRUM-294: recovery codes on screen, and another tab of the browser.
+const SESSION_PATH = "/api/v1/session";
+const CHANNEL = "site-survey-design-session";
+const CODES_ENDED = "These recovery codes no longer work. They were replaced, or two-step verification was turned off, in another tab.";
+const CODES_MAYBE = "These recovery codes may no longer work. They may have been replaced, or two-step verification turned off, in another tab.";
+const ENDED_MESSAGE = { kind: "recovery-codes-ended" };
+const MAY_MESSAGE = { kind: "recovery-codes-may-have-ended" };
+const KEEP_CODES = "They are shown only now.";
+
+/** Records what the other tabs post, as this tab hears it. */
+const listenForMessages = (page) => page.evaluate((name) => {
+  window.__messages = [];
+  new BroadcastChannel(name).onmessage = (event) => window.__messages.push(event.data);
+}, CHANNEL);
+const messagesHeard = (page) => page.evaluate(() => window.__messages);
+
+/** Posts from `page` as another tab's codes view would be told. */
+const postEnded = (page, message = ENDED_MESSAGE) => page.evaluate(([name, data]) => new BroadcastChannel(name).postMessage(data), [CHANNEL, message]);
+
+/** Counts the session reads `page` starts and finishes from now on. */
+function countReads(page) {
+  const counts = { started: 0, finished: 0 };
+  const isRead = (request) => new URL(request.url()).pathname === SESSION_PATH;
+  page.on("request", (request) => { if (isRead(request)) counts.started += 1; });
+  page.on("requestfinished", (request) => { if (isRead(request)) counts.finished += 1; });
+  return counts;
+}
+
+/** Posts from `other` and waits until `page` has read the session for it and drawn what follows. */
+async function postAndRead(page, other, message) {
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH);
+  await postEnded(other, message);
+  await (await read).finished();
+  await settlePage(page);
+}
+
+/** Makes fresh codes in the open My account; `after` is the step of the last code used. Answers the codes and the new step. */
+async function makeFreshCodes(panel, secret, after) {
+  await panel.getByRole("button", { name: "Make fresh recovery codes" }).click();
+  await panel.locator("#two-step-fresh-password").fill(PASSWORD);
+  const { step, code } = await nextCode(secret, after);
+  await panel.getByLabel("Code from the app").fill(code);
+  await panel.getByRole("button", { name: "Make fresh codes" }).click();
+  await expect(panel.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  return { codes: await shownCodes(panel), step };
+}
+
+async function turnOffInMyAccount(panel) {
+  await panel.getByRole("button", { name: "Turn off two-step verification" }).click();
+  await panel.locator("#two-step-off-password").fill(PASSWORD);
+  await panel.getByRole("button", { name: "Turn off", exact: true }).click();
+  await expect(panel.getByTestId("two-step-chip")).toHaveAttribute("data-state", "off");
+}
+
+/** An account with two-step verification on, its app open and My account showing. */
+async function openTwoStepAccount(page, context, playwright, testInfo, label, name) {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, context, server.origin, emailFor(label, testInfo), name);
+  const on = await turnOnThroughApi(context.request, server.origin, PASSWORD);
+  await openApp(page, server.origin, account.name);
+  await openMyAccount(page);
+  return { server, account, on };
+}
+
+test("Fresh codes made in another tab: the codes shown say they no longer work and the button reads Done, with focus unmoved; the tab that made them says nothing", async ({ page, context, playwright }, testInfo) => {
+  const { server, account, on } = await openTwoStepAccount(page, context, playwright, testInfo, "tabsfresh", "Tess Tabs");
+  const panel = dialog(page);
+  const first = await makeFreshCodes(panel, on.secret, on.step);
+  const other = await context.newPage();
+  await openApp(other, server.origin, account.name);
+  await openMyAccount(other);
+  await panel.getByRole("button", { name: "Download codes" }).focus();
+  await listenForMessages(page);
+  const reads = [];
+  const otherReads = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === SESSION_PATH) reads.push(request.url()); });
+  other.on("request", (request) => { if (new URL(request.url()).pathname === SESSION_PATH) otherReads.push(request.url()); });
+  await makeFreshCodes(dialog(other), on.secret, first.step);
+
+  await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);
+  await expect(panel.getByRole("button", { name: "Download codes" })).toBeFocused();
+  expectSecretEqual(await shownCodes(panel), first.codes, "the codes stay on screen");
+  await expect(panel.getByRole("button", { name: "I have saved my codes" })).toHaveCount(0);
+  await expectAccessible(page);
+  expect(await messagesHeard(page), "a kind and nothing else").toEqual([ENDED_MESSAGE]);
+  await expect(panel.getByText(KEEP_CODES)).toHaveCount(0);
+  expect(reads, "one read, for the codes view alone").toHaveLength(1);
+  await expect(dialog(other).getByRole("alert")).toHaveCount(0);
+  await expect(dialog(other).getByRole("button", { name: "I have saved my codes" })).toBeVisible();
+  expect(otherReads).toEqual([]);
+  await expect(panel.getByRole("button", { name: "Close", exact: true }), "the header's alone").toHaveCount(1);
+  await panel.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(panel.getByTestId("two-step-chip")).toHaveAttribute("data-state", "on");
+});
+
+test("Codes shown and another tab's message: nothing for another account, 'may no longer work' when signed out, 'no longer work' once two-step verification is turned off there, and kept when a later read fails", async ({ page, context, playwright }, testInfo) => {
+  const { server, account, on } = await openTwoStepAccount(page, context, playwright, testInfo, "tabsoff", "Tove Tabs");
+  const panel = dialog(page);
+  await makeFreshCodes(panel, on.secret, on.step);
+  const cookies = await context.cookies();
+  const restore = async () => { await context.clearCookies(); await context.addCookies(cookies); };
+  const saved = panel.getByRole("button", { name: "I have saved my codes" });
+
+  // Cleared first, so that the accept does not end this account's session.
+  await context.clearCookies();
+  await newAccount(playwright, context, server.origin, emailFor("tabsoff-other", testInfo), "Orla Other");
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  await postAndRead(page, other);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(saved).toBeVisible();
+
+  await context.clearCookies();
+  await postAndRead(page, other);
+  await expect(panel.getByRole("alert")).toHaveText(CODES_MAYBE);
+  await expect(panel.getByText(KEEP_CODES)).toBeVisible();
+  await expect(saved).toBeVisible();
+
+  await restore();
+  const isSession = (url) => new URL(url).pathname === SESSION_PATH;
+  await page.route(isSession, (route) => route.fulfill({ status: 500, body: "" }));
+  await postAndRead(page, other);
+  await expect(panel.getByRole("alert")).toHaveText(CODES_MAYBE);
+  await expect(saved).toBeVisible();
+  await page.unroute(isSession);
+
+  await openApp(other, server.origin, account.name);
+  await openMyAccount(other);
+  await turnOffInMyAccount(dialog(other));
+  await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);
+  await expect(panel.getByRole("button", { name: "Done", exact: true })).toBeVisible();
+  await expect(saved).toHaveCount(0);
+
+  await page.route(isSession, (route) => route.fulfill({ status: 500, body: "" }));
+  await postAndRead(page, other);
+  await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);
+  await expect(panel.getByText(KEEP_CODES)).toHaveCount(0);
+});
+
+test("Codes shown: a session that cannot be read and an unknown outcome elsewhere say 'may no longer work'; a hidden tab reads at each message and shows the stronger line when shown", async ({ page, context, playwright }, testInfo) => {
+  const { server, on } = await openTwoStepAccount(page, context, playwright, testInfo, "tabshidden", "Hal Hidden");
+  const panel = dialog(page);
+  await makeFreshCodes(panel, on.secret, on.step);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  const isSession = (url) => new URL(url).pathname === SESSION_PATH;
+  await page.route(isSession, (route) => route.fulfill({ status: 500, body: "" }));
+  await postAndRead(page, other);
+  await expect(panel.getByRole("alert")).toHaveText(CODES_MAYBE);
+  await page.unroute(isSession);
+  await postAndRead(page, other, MAY_MESSAGE);
+  await expect(panel.getByRole("alert")).toHaveText(CODES_MAYBE);
+  await expect(panel.getByText(KEEP_CODES)).toBeVisible();
+
+  await setVisibility(page, "hidden");
+  const reads = countReads(page);
+  for (const message of [ENDED_MESSAGE, MAY_MESSAGE]) await postEnded(other, message);
+  await expect.poll(() => reads.finished, "read while hidden, at each message").toBe(2);
+  await settlePage(page);
+  await expect(panel.getByRole("alert"), "nothing new while hidden").toHaveText(CODES_MAYBE);
+  await setVisibility(page, "visible");
+  await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);
+  await expect.poll(() => reads.finished).toBe(3);
+  await settlePage(page);
+  expect(reads.started, "on showing, only the app's own read").toBe(3);
+});
+
+test("Codes shown, hidden tab: a message is judged by whose session it was when it came, not by whose it is when the tab is shown", async ({ page, context, playwright }, testInfo) => {
+  const { server, on } = await openTwoStepAccount(page, context, playwright, testInfo, "tabsthen", "Theo Then");
+  const panel = dialog(page);
+  await makeFreshCodes(panel, on.secret, on.step);
+  const own = await context.cookies();
+  await context.clearCookies();
+  await newAccount(playwright, context, server.origin, emailFor("tabsthen-other", testInfo), "Nora Next");
+  const others = await context.cookies();
+  const use = async (cookies) => { await context.clearCookies(); await context.addCookies(cookies); };
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  const reads = countReads(page);
+  /** Posts to the hidden tab and waits until it has read the session for it and drawn what follows. */
+  const postHidden = async () => {
+    await setVisibility(page, "hidden");
+    const before = reads.finished;
+    await postEnded(other);
+    await expect.poll(() => reads.finished, "read while hidden").toBe(before + 1);
+    await settlePage(page);
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+  };
+
+  // Another account's at the message, the codes' account's when shown: nothing.
+  await postHidden();
+  await use(own);
+  const before = reads.finished;
+  await setVisibility(page, "visible");
+  await expect.poll(() => reads.finished).toBe(before + 1);
+  await settlePage(page);
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "I have saved my codes" })).toBeVisible();
+
+  // The codes' account's at the message, another when shown: the line shows.
+  await postHidden();
+  await use(others);
+  // The app's own read on showing is held: its answer, another account, takes the codes off the screen.
+  const held = holdRoute(page, (url) => url.pathname === SESSION_PATH, (route) => route.continue());
+  await held.ready;
+  await setVisibility(page, "visible");
+  await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);
+  held.release();
+});
+
+test("Fresh codes and Turn off: a refusal tells the other tabs nothing, an outcome that is not known says the codes may have ended, and a success says they ended", async ({ page, context, playwright }, testInfo) => {
+  const { server, on } = await openTwoStepAccount(page, context, playwright, testInfo, "tabsposts", "Pim Posts");
+  const panel = dialog(page);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  await listenForMessages(other);
+  // Whatever `page` posted before this marker arrives before it.
+  const marker = { kind: "marker" };
+  const heardSince = async (expected) => {
+    await postEnded(page, marker);
+    await expect.poll(() => messagesHeard(other)).toEqual([...expected, marker]);
+    await other.evaluate(() => { window.__messages = []; });
+  };
+  const refused = (status, code) => (route) => route.fulfill(jsonReply({ error: { code, message: "That was refused." } }, status));
+  const unknown = [
+    (route) => route.fulfill(jsonReply({ error: { code: "may_have_been_saved", message: "" } }, 500)),
+    (route) => route.fulfill({ status: 502, body: "" }),
+    (route) => route.abort(),
+  ];
+  /** Submits with `answer` as the reply made here, and waits for the form to have settled. */
+  const submit = async (path, button, answer, settled = () => expect(panel.getByRole("alert")).not.toBeEmpty()) => {
+    const matches = (url) => new URL(url).pathname === `${STATE_PATH}/${path}`;
+    await page.route(matches, answer);
+    const sent = page.waitForRequest((request) => matches(request.url()));
+    await button.click();
+    await sent;
+    await settled();
+    await settlePage(page);
+    await page.unroute(matches);
+  };
+
+  await panel.getByRole("button", { name: "Make fresh recovery codes" }).click();
+  await panel.locator("#two-step-fresh-password").fill(PASSWORD);
+  await panel.getByLabel("Code from the app").fill("123456");
+  const make = panel.getByRole("button", { name: "Make fresh codes" });
+  await submit("recovery-codes", make, refused(403, "two_step_code_wrong"));
+  await heardSince([]);
+  for (const answer of unknown) {
+    await submit("recovery-codes", make, answer);
+    await heardSince([MAY_MESSAGE]);
+  }
+  await panel.getByLabel("Code from the app").fill((await nextCode(on.secret, on.step)).code);
+  await make.click();
+  await expect(panel.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  await heardSince([ENDED_MESSAGE]);
+  await panel.getByRole("button", { name: "I have saved my codes" }).click();
+
+  const turnOff = panel.getByRole("button", { name: "Turn off", exact: true });
+  const openTurnOff = async () => {
+    await panel.getByRole("button", { name: "Turn off two-step verification" }).click();
+    await panel.locator("#two-step-off-password").fill(PASSWORD);
+  };
+  await openTurnOff();
+  await submit("turn-off", turnOff, refused(403, "account_password_wrong"));
+  await heardSince([]);
+  // A lost reply keeps the form; the others go back to what the server holds.
+  await submit("turn-off", turnOff, unknown[2]);
+  await heardSince([MAY_MESSAGE]);
+  for (const [index, answer] of unknown.slice(0, 2).entries()) {
+    if (index > 0) await openTurnOff();
+    await submit("turn-off", turnOff, answer, () => expect(panel.getByRole("button", { name: "Turn off two-step verification" })).toBeVisible());
+    await heardSince([MAY_MESSAGE]);
+  }
+  await turnOffInMyAccount(panel);
+  await heardSince([ENDED_MESSAGE]);
+});
+
+test("Codes from the invitation page's offer: turning two-step verification off in another tab says they no longer work", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const name = "Ines Offer";
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("tabsoffer", testInfo), name });
+  await acceptOnPage(page, link);
+  await page.getByRole("button", { name: "Set up two-step verification" }).click();
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByLabel("Code from the app").fill(currentCode(await shownKey(page)).code);
+  await page.getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+
+  const other = await context.newPage();
+  await openApp(other, server.origin, name);
+  await openMyAccount(other);
+  await turnOffInMyAccount(dialog(other));
+  await expect(page.getByRole("alert")).toHaveText(CODES_ENDED);
+  await expect(page.getByRole("button", { name: "Continue to Site Survey Design" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByTestId("account-name")).toHaveText(name);
+});

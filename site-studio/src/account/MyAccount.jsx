@@ -4,6 +4,7 @@ import { Warning, X } from '@phosphor-icons/react';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
+import { postSessionChange } from '../sessionChannel.js';
 import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { TWO_STEP_DIALOG_OPENED_EVENT, noteTwoStepSettled } from '../twoStepRequired.js';
 import { ruleItems } from '../admin/invitationRules.js';
@@ -36,8 +37,8 @@ import './account.css';
 // a fresh set's file, and the role) when it opens, and after each change. Every account change sends the
 // `accountId` the dialog shows (D-8). Recovery codes are shown once: closing the dialog unmounts them.
 //
-// Known limit (story 1.5, finding 33, ruled): when fresh codes are made in two tabs, the tab whose set
-// was replaced keeps showing its codes until closed; the dialog does not read again on focus.
+// Making fresh codes or turning two-step verification off tells the other tabs, where codes still shown
+// say they ended (SCRUM-294); the dialog does not read again on focus.
 
 const QUIET = { message: '', at: 0 };
 // The two-step views that the resume after a same-account sign-in in place leaves on screen: what
@@ -549,8 +550,13 @@ function FreshCodesForm({ accountId, email, onCodes, onCancel, onSessionLost, on
       setSending(false);
       onBusy(false);
     }
-    // The reply names the account whose password and code were checked (story 1.6, D-9).
-    if (result.kind === 'codes') return onCodes(result.codes, result.email, since);
+    // The other tabs' shown codes may have stopped working (SCRUM-294).
+    if (result.noAnswer) postSessionChange('recovery-codes-may-have-ended');
+    if (result.kind === 'codes') {
+      postSessionChange('recovery-codes-ended');
+      // The reply names the account whose password and code were checked (story 1.6, D-9).
+      return onCodes(result.codes, result.email, since);
+    }
     if (result.kind === 'signedOut') {
       if (lost) setAlert({ message: lost, at: Date.now() });
       return;
@@ -617,7 +623,12 @@ function TurnOffForm({ accountId, email, onOff, onUnsettled, onCancel, onSession
       setSending(false);
       onBusy(false);
     }
-    if (result.kind === 'off') return onOff(since);
+    // The other tabs' shown codes may have stopped working (SCRUM-294).
+    if (result.noAnswer) postSessionChange('recovery-codes-may-have-ended');
+    if (result.kind === 'off') {
+      postSessionChange('recovery-codes-ended');
+      return onOff(since);
+    }
     // It may be off (story 12.1): the overview shows what the server holds.
     if (result.kind === 'noAnswer') return onUnsettled(result.message);
     if (result.kind === 'signedOut') {
@@ -1020,7 +1031,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   } else if (view === 'codes' && codes && data) {
     body = (
       <RecoveryCodes
-        codes={codes.codes} installationName={data.installationName} email={codes.email ?? data.state.email}
+        codes={codes.codes} accountId={account.accountId} installationName={data.installationName} email={codes.email ?? data.state.email}
         headingLevel={4} doneLabel="I have saved my codes" onDone={() => backToOverview()}
       />
     );
