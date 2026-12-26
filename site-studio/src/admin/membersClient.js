@@ -88,6 +88,9 @@ export const MEMBERS_MESSAGES = {
   noneLeft: 'Everyone who can be added is already a member.',
   peopleCapped: 'Only the first 2,000 people, by name, can be chosen.',
   peopleFailed: 'People could not be loaded, so no one can be added now.',
+  // SCRUM-328: what the page cannot say without the people.
+  administratorsUnmarked: 'Administrators are not marked, because the people could not be loaded.',
+  removeMayBeAdministrator: 'They may be an administrator, who could still open this project as an Editor.',
   status: {
     added: (name, role) => `${name} was added as ${withArticle(role)}.`,
     role: (name, role) => `${name} is now ${withArticle(role)}.`,

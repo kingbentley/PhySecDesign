@@ -342,8 +342,9 @@ function Lazy({ page, children }) {
 
 // Story 1.11, spec 7: a dialog drawn over the page whose code could not be loaded shows nothing, and
 // the page stays as it is (each refused request still says why on its own line). No text is invented
-// for it; a reload loads it again. `onFailed`, if given, is told once (the offer is then dropped, so
-// the reset notice is not held back by an offer that cannot be drawn).
+// for it; a reload loads it again. `onFailed`, if given, is told once: the offer is then dropped, so
+// the reset notice is not held back by an offer that cannot be drawn; the set-up dialog's failure is
+// recorded, so no page holds its reads for a dialog that will not come (SCRUM-328).
 class QuietBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -427,7 +428,7 @@ function wellFormedReviewLink(hash) {
 // over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
 // and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
 // does, since its reads were refused `two_step_setup_required` while it was true.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false }) {
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -463,6 +464,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
         <Lazy page="administration">
           <AdministrationPage
             key={`account:${session.accountId}:${path}`} path={path} account={account} ended={session.kind === "ended"} confined={confined}
+            isSetupDue={isSetupDue} setupUndrawn={setupUndrawn}
             pendingOffer={pending?.offer ?? null} {...menu}
           />
         </Lazy>
@@ -745,6 +747,10 @@ function Start() {
   // to keep. Only what happens while the app is shown counts, not the sign-in page's own fields or
   // the session-ended dialog; it starts again each time the app opens from the sign-in page.
   const deliberate = useRef(false);
+  // The set-up-only dialog's code could not be loaded, and whether that dialog is drawn (SCRUM-328).
+  const setupUndrawnNow = useRef(false);
+  const [setupUndrawn, setSetupUndrawn] = useState(false);
+  const setupShownNow = useRef(false);
   const applySession = useCallback((next) => {
     if (!live.current) return;
     if (next.installationName !== undefined) installationName.current = next.installationName;
@@ -761,6 +767,7 @@ function Start() {
     else if (next.kind === "signedIn") keepSignInInfoFor(next.accountId);
     // The held recovery codes go with the signed-in page they were shown on.
     if (next.kind !== "signedIn") { setSetupHeld(null); setOfferSetupHeld(null); }
+    if (next.kind !== "signedIn" || next.twoStepSetupRequired !== true) { setupUndrawnNow.current = false; setSetupUndrawn(false); }
     if (next.kind !== "signedIn" && next.kind !== "ended") setSetupNotice(null);
     // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
     // left to send; a later visibility change must not send one.
@@ -1367,6 +1374,15 @@ function Start() {
     && dueOffer !== null && typeof dueOffer === "object" && !isLinkPath(location.pathname);
   const setupShown = !offerHolding && (confined || (signedInNow && setupHeld !== null && setupHeld === session.accountId && !isLinkPath(location.pathname)));
   const pageConfined = confined || setupShown;
+  setupShownNow.current = setupShown;
+  // Whether the set-up-only dialog is due or open, as of the latest session read applied, drawn or
+  // not; never when that dialog cannot be drawn (SCRUM-328).
+  const isSetupDue = useCallback(() => {
+    const now = sessionNow.current;
+    if (setupUndrawnNow.current) return false;
+    return setupShownNow.current || (now?.kind === "signedIn" && now.twoStepSetupRequired === true && !isLinkPath(location.pathname));
+  }, []);
+  const setupNotDrawn = useCallback(() => { setupUndrawnNow.current = true; setSetupUndrawn(true); }, []);
   const holdSetup = useCallback((held) => {
     const now = sessionNow.current;
     setSetupHeld(held && now?.kind === "signedIn" ? now.accountId : null);
@@ -1789,6 +1805,8 @@ function Start() {
     <Signed
       session={session}
       confined={pageConfined}
+      isSetupDue={isSetupDue}
+      setupUndrawn={setupUndrawn}
       claim={claim}
       onRetryClaim={claimFor}
       onLandingUsed={landingUsed}
@@ -1835,7 +1853,7 @@ function Start() {
     />
     {/* Story 1.11, spec 7 (D-17): over the page, keyed by the account, so another account starts afresh. */}
     {setupShown && (
-      <QuietBoundary>
+      <QuietBoundary onFailed={setupNotDrawn}>
         <TwoStepRequiredDialog
           key={session.accountId} accountId={session.accountId} onWrongAccount={accountChanged} onCheck={setupCheck} onHold={holdSetup} onMayBeOn={(line) => setupMayBeOn(session.accountId, line)} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
           runSetupConfirm={runSetupConfirm}

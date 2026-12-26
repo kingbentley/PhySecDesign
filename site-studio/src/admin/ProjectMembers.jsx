@@ -8,6 +8,7 @@ import { focusStayed } from './focusStayed.js';
 import {
   MEMBERS_MESSAGES as TEXT, addedDate, memberRoleText, offeredPeople, otherRole, readMembers, sendMemberChange,
 } from './membersClient.js';
+import { TWO_STEP_SETUP_REQUIRED_EVENT } from '../twoStepRequired.js';
 
 // A project's members (S-31; story 1.12, spec 3a; CAP-3, CAP-6; D-1, D-5 to D-7, D-9, D-11 to D-13,
 // D-18; criterion 3). Shown by AdministrationPage at /administration/projects/<id>, in place of the
@@ -21,7 +22,10 @@ import {
 // `administrator_only` (a demoted non-member also gets `project_not_found` from the project read):
 // then, as for any read answered `administrator_only`, the standard user's text shows in place of the
 // page and the session is read. The add form is held until the members read has answered, so members
-// can be left out of the person list (D-6).
+// can be left out of the person list (D-6). A read that fails while a request is refused for two-step
+// set-up shows no failure if set-up is due, or the session ended or changed: a failed part goes back
+// to its loading line, and one already read keeps what it had, until `refresh`. The members after a
+// role change or removal show their loading line instead (SCRUM-328).
 //
 // Changes (D-7, D-11, D-12): Add, and one Make Editor / Make Viewer button per row, each sent once
 // through `membersClient.js` and never again, a role change with the version the row was read at.
@@ -37,8 +41,10 @@ import {
 // heading, and Cancel returns focus to that row's Remove by script (WebKit does not focus a pressed
 // button). The step sends the version the row had when it opened. It closes on every reply to its
 // Remove, and when a read changes that row's version or removes the row, focus going to the status
-// line. It adds the oneself line while the session's role is administrator, or the other
-// administrator line for an active administrator the people read holds.
+// line. It adds the oneself line while the session's role is administrator, the other administrator
+// line for an active administrator the people read holds, or, while the people are not read, that
+// another active member may be one (SCRUM-328, which also says beside the table, once the people
+// read has failed, that administrators are not marked).
 //
 // Held controls (spec 3b; D-7): while a change is out, and while the read after it runs, every row's
 // Make and Remove, the step's Remove and the add form's Add are held (`aria-disabled`); a press sends
@@ -55,7 +61,17 @@ import {
 //
 // One status line (`role="status"`, class `project-members-status`), always rendered; it takes focus
 // after a reply, except a field check ("Choose a person."), which focuses Person. Focus moves in a
-// layout effect, as the element appears, and never behind an open dialog (`aria-modal`).
+// layout effect, as the element appears, and never behind an open dialog (`aria-modal`). A status set
+// while a dialog is open, or as set-up turns due (its dialog then opens over it), is put in again
+// once no dialog is open, to be announced (SCRUM-328).
+
+const dialogOpen = () => Boolean(document.querySelector('[aria-modal="true"]'));
+
+/** How long after the last dialog closes a status is put in again, the page being reachable by then. */
+const ANNOUNCE_DELAY_MS = 100;
+
+/** A read held for set-up: a failure gives way to the loading line; what was read stays. */
+const heldPart = (part) => (part.state === 'failed' ? { state: 'loading' } : part);
 
 /** No promotion waiting on a list's read (`promotedUnseen`). */
 const NONE_UNSEEN = Object.freeze({ members: false, people: false });
@@ -63,9 +79,10 @@ const NONE_UNSEEN = Object.freeze({ members: false, people: false });
 /**
  * `projectId` is the project's identifier from the address; `account` is `{ name, role, accountId }`
  * as the session shows it; `standardOnly` the standard user's text and link, shown in place of the
- * page after a read answered `administrator_only`.
+ * page after a read answered `administrator_only`; `isSetupDue` answers whether the set-up-only
+ * dialog is due or open; `setupUndrawn` is true once that dialog could not be loaded.
  */
-export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, onSessionLost, onAccountChanged }) {
+export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, isSetupDue = () => false, setupUndrawn = false, onSessionLost, onAccountChanged }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'loaded', name }
   const [project, setProject] = useState({ state: 'loading' });
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'loaded', members }
@@ -73,9 +90,11 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [adminOnly, setAdminOnly] = useState(false);
+  // Whether the people read last failed; a read out again leaves it (SCRUM-328).
+  const [peopleFailed, setPeopleFailed] = useState(false);
   // A change answered `project_not_found`: the project is gone (D-12); its message.
   const [gone, setGone] = useState(null);
-  // { message, readAgain, at } | null
+  // { message, readAgain, underSetup, at } | null
   const [status, setStatus] = useState(null);
   const [chosen, setChosen] = useState('');
   const [role, setRole] = useState('viewer');
@@ -140,6 +159,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     return () => { live.current = false; };
   }, []);
 
+  // Requests refused for two-step set-up since the page mounted: a read that fails while this rises
+  // may have been refused so (`readProject` answers a plain failure). Before the reads' effect.
+  const setupRefusals = useRef(0);
+  useEffect(() => {
+    const count = () => { setupRefusals.current += 1; };
+    window.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, count);
+    return () => window.removeEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, count);
+  }, []);
+
   /** Closes the Remove step, if one is open. */
   const closeStep = useCallback(() => {
     removingNow.current = null;
@@ -156,19 +184,33 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /**
    * The failure line's text for a read that did not answer as asked: for a lost session, the session
-   * read's message (story 1.9's D-10), else `fallback`; null when a newer read replaced it meanwhile.
+   * read's message (story 1.9's D-10), else `fallback`. Null when there is nothing to show: a newer
+   * read replaced it meanwhile; or a request was refused for set-up since `before` (`setupRefusals`
+   * as the read began) and set-up is due, or the session ended or changed. The part is then set
+   * through `setPart`.
    */
-  const failureText = useCallback(async (outcome, fallback, isCurrent) => {
+  const failureText = useCallback(async (outcome, fallback, isCurrent, before, setPart) => {
     if (outcome.kind === 'accountChanged') accountChangedNow.current?.();
-    if (outcome.kind !== 'signedOut') return fallback;
+    if (outcome.kind !== 'signedOut') {
+      if (setupRefusals.current === before) return fallback;
+      if (!isSetupDue()) {
+        // Joins the session read the refusal started. Null: the session ended or changed.
+        const session = await sessionLost();
+        if (!live.current || !isCurrent()) return null;
+        if (session !== null && !isSetupDue()) return fallback;
+      }
+      setPart(heldPart);
+      return null;
+    }
     const lost = await sessionLost(outcome.message);
     if (!live.current || !isCurrent()) return null;
     return lost || fallback;
-  }, [sessionLost]);
+  }, [sessionLost, isSetupDue]);
 
-  /** Reads the project's name; answers the outcome's kind, or null when a newer read replaced it. */
+  /** Reads the project's name; answers the outcome's kind, or null when a newer read replaced it or set-up holds it. */
   const readProjectPart = useCallback(async () => {
     const mine = ++projectGeneration.current;
+    const before = setupRefusals.current;
     const isCurrent = () => mine === projectGeneration.current;
     const outcome = await readProject(projectId);
     if (!live.current || !isCurrent()) return null;
@@ -178,7 +220,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     }
     else if (outcome.kind === 'notFound') setProject({ state: 'notFound', message: outcome.message });
     else {
-      const message = await failureText(outcome, TEXT.projectFailed, isCurrent);
+      const message = await failureText(outcome, TEXT.projectFailed, isCurrent, before, setProject);
       if (message === null) return null;
       setProject({ state: 'failed', message });
     }
@@ -186,12 +228,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   }, [projectId, failureText]);
 
   /**
-   * Reads the members; answers the outcome's kind, or null when a newer read replaced it.
+   * Reads the members; answers the outcome's kind, or null when a newer read replaced it or set-up
+   * holds it.
    * `onMembers` is given the list this read answered, so a caller checks that list and not one a
-   * later read has shown since (pull request 24, review round 1).
+   * later read has shown since (pull request 24, review round 1). `changed`: the list shown is out of
+   * date, so a held read leaves the loading line, not that list (SCRUM-328).
    */
-  const readMembersPart = useCallback(async ({ onMembers } = {}) => {
+  const readMembersPart = useCallback(async ({ onMembers, changed = false } = {}) => {
     const mine = ++membersGeneration.current;
+    const before = setupRefusals.current;
     const isCurrent = () => mine === membersGeneration.current;
     const outcome = await readMembers(projectId);
     if (!live.current || !isCurrent()) return null;
@@ -209,30 +254,39 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       }
       return outcome.kind;
     }
-    // Any other answer hides the table, so the step closes with it (no focus request of its own).
-    closeStep();
+    // Any other answer that is shown hides the table, so the step closes with it (no focus request of
+    // its own).
     if (outcome.kind === 'adminOnly') demoted();
-    else if (outcome.kind === 'projectGone') setMembers({ state: 'notFound', message: outcome.message });
-    else {
-      const message = await failureText(outcome, TEXT.membersFailed, isCurrent);
+    else if (outcome.kind === 'projectGone') {
+      closeStep();
+      setMembers({ state: 'notFound', message: outcome.message });
+    } else {
+      const hold = changed ? () => setMembers({ state: 'loading' }) : setMembers;
+      const message = await failureText(outcome, TEXT.membersFailed, isCurrent, before, hold);
       if (message === null) return null;
+      closeStep();
       setMembers({ state: 'failed', message });
     }
     return outcome.kind;
   }, [projectId, demoted, failureText, closeStep, requestFocus]);
 
-  /** Reads the people the add form offers (D-6); answers the outcome's kind, or null when a newer read replaced it. */
+  /** Reads the people the add form offers (D-6); answers as `readMembersPart`. */
   const readPeoplePart = useCallback(async () => {
     const mine = ++peopleGeneration.current;
+    const before = setupRefusals.current;
     const isCurrent = () => mine === peopleGeneration.current;
     const outcome = await readUsers();
     if (!live.current || !isCurrent()) return null;
     if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, people: false };
-    if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
+    if (outcome.kind === 'users') {
+      setPeopleFailed(false);
+      setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
+    }
     else if (outcome.kind === 'adminOnly') demoted();
     else {
-      const message = await failureText(outcome, TEXT.peopleFailed, isCurrent);
+      const message = await failureText(outcome, TEXT.peopleFailed, isCurrent, before, setPeople);
       if (message === null) return null;
+      setPeopleFailed(true);
       setPeople({ state: 'failed', message });
     }
     return outcome.kind;
@@ -295,6 +349,35 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     if (choiceGone) setChosen('');
   }, [choiceGone]);
 
+  // The set-up dialog cannot be drawn, so no line waits for it.
+  useEffect(() => {
+    if (setupUndrawn) setStatus((shown) => (shown?.underSetup ? { ...shown, underSetup: false } : shown));
+  }, [setupUndrawn]);
+
+  // A status under a dialog cannot be heard: once none is open, it is put in again, which moves no
+  // focus. `underSetup` waits for the set-up dialog to open first. One replaced or cleared meanwhile
+  // ends this wait (SCRUM-328).
+  useEffect(() => {
+    if (!status) return undefined;
+    let covered = dialogOpen();
+    if (!covered && !status.underSetup) return undefined;
+    let timer;
+    const observer = new MutationObserver(() => {
+      if (dialogOpen()) {
+        covered = true;
+        return;
+      }
+      if (!covered) return;
+      observer.disconnect();
+      timer = setTimeout(() => setStatus((shown) => shown && { ...shown, underSetup: false, at: Date.now() }), ANNOUNCE_DELAY_MS);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, [status]);
+
   // Focus after a reply: a layout effect, as the element appears, never behind an open dialog (the
   // request is dropped then, and the dialog sets focus when it closes). A target that is not drawn
   // (the page was replaced by the standard user's text) gives focus to what replaced it.
@@ -302,7 +385,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     const target = focusAfter.current;
     if (!target) return;
     focusAfter.current = null;
-    if (document.querySelector('[aria-modal="true"]')) return;
+    if (dialogOpen()) return;
     const elements = {
       status: statusLine, heading, projectLoading, members: membersHeading, add: addHeading, person: personField,
       projectRetry, membersRetry, peopleRetry, step: stepHeading,
@@ -326,6 +409,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   async function sendChange(change, { memberId, role: newRole, version, name }) {
     if (inFlight.current) return;
     inFlight.current = true;
+    const before = setupRefusals.current;
     setSending(change === 'add' ? 'add' : memberId);
     setStatus(null);
     setPersonError(false);
@@ -338,8 +422,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       // The Remove step closes on every reply to its Remove (D-8); focus goes to the status line.
       if (change === 'remove') closeStep();
       const show = (message, readAgain = false) => {
-        setStatus({ message, readAgain, at: Date.now() });
+        // A request refused for set-up: its dialog, opening after this line, would cover it.
+        const underSetup = setupRefusals.current !== before;
+        const at = Date.now();
+        setStatus({ message, readAgain, underSetup, at });
         requestFocus('status');
+        if (!underSetup || isSetupDue()) return;
+        sessionLost().then(() => {
+          if (live.current && !isSetupDue()) setStatus((shown) => (shown?.at === at ? { ...shown, underSetup: false } : shown));
+        });
       };
       // The success status; after an add the form is cleared (D-12). A removal's reply names no one,
       // so its status takes the name the row had.
@@ -359,7 +450,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           setSending('read');
           // The table shows what the read answers, not the reply (D-11); held like the change, so a
           // press meanwhile cannot send a version the read is about to replace.
-          await readLists();
+          await readLists({ changed: change !== 'add' });
+          // Set-up fell due meanwhile: its dialog is over the line, which is then put in again.
+          if (live.current && setupRefusals.current !== before && isSetupDue()) setStatus((shown) => shown && { ...shown, underSetup: true });
           return;
         case 'stale':
           show(result.message, true);
@@ -379,8 +472,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           let observed = null;
           const [membersKind] = await readLists({ onMembers: (list) => { observed = list; } });
           if (!live.current) return;
-          // A newer read (a dialog's `refresh`) replaced it: the landed check is not run, so the second
-          // line shows, with Read again (whole-story review, finding 5).
+          // A newer read (a dialog's `refresh`) replaced it, or set-up holds it: the landed check is not
+          // run, so the second line shows, with Read again (whole-story review, finding 5).
           if (membersKind === null) {
             show(TEXT.noAnswerUnread, true);
             return;
@@ -458,7 +551,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       inFlight.current = false;
       if (live.current) setSending(null);
     }
-    if (!live.current) return;
+    // Not read (held for set-up, or replaced by a newer read): the line and its button stay.
+    if (!live.current || membersKind === null) return;
     setStatus(null);
     const answered = membersKind === 'members' || membersKind === 'projectGone' || membersKind === 'adminOnly';
     // A read that closed the Remove step sends focus to the status line instead (D-8).
@@ -529,12 +623,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   };
 
   // The Remove step's added line (D-8, D-9): oneself while the session's role is administrator; an
-  // active administrator the people read holds; otherwise none.
+  // active administrator the people read holds; while the people are not read, that another active
+  // member may be one (SCRUM-328); otherwise none.
   let stepExtra = null;
   if (removing) {
     const entry = peopleById.get(removing.accountId);
     if (removing.accountId === account.accountId && isAdministrator) stepExtra = TEXT.removeSelf;
     else if (entry?.role === 'administrator' && entry.active) stepExtra = TEXT.removeOtherAdministrator;
+    // Not for a deactivated member, who cannot open the project (SCRUM-328).
+    else if (people.state !== 'loaded' && removing.accountId !== account.accountId && members.state === 'loaded' && members.members.some((member) => member.accountId === removing.accountId && member.active)) stepExtra = TEXT.removeMayBeAdministrator;
   }
 
   let membersBody;
@@ -543,6 +640,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       ? <p className="projects-admin-quiet">{TEXT.empty}</p>
       : (
         <>
+          {peopleFailed && people.state !== 'loaded' && <p className="projects-admin-quiet">{TEXT.administratorsUnmarked}</p>}
           <MembersTable
             members={members.members} isAdministratorAccount={isAdministratorAccount} busy={busy}
             onChangeRole={changeRole} onRemove={openRemove} registerRemove={registerRemove}
@@ -713,7 +811,8 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
 /**
  * The Remove step (D-8; criterion 4; story 1.10's D-15 pattern), under the members table: a group
  * named by its question, which is its heading; the explanation that earlier entries stay; the added
- * line for oneself or another administrator (D-9); Remove (held while a change is out) and Cancel.
+ * line for oneself, another administrator or one who may be (D-9, SCRUM-328); Remove (held while a
+ * change is out) and Cancel.
  */
 function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) {
   const headingId = useId();
