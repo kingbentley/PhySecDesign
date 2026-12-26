@@ -72,7 +72,25 @@ const SCHEMA = [
      scope_started_at INTEGER NOT NULL,
      last_activity_at INTEGER NOT NULL
    )`,
+  `CREATE INDEX IF NOT EXISTS ${PROJECTS_TABLE}_creator ON ${PROJECTS_TABLE} (created_by, created_at)`,
 ];
+
+/**
+ * The most projects one account may create in a sliding hour: one every 18 seconds for the whole hour,
+ * which nobody types; well above an import of a customer's whole list; and the lists show 2,000.
+ */
+export const PROJECTS_CREATED_PER_HOUR = 200;
+const HOUR_MS = 60 * 60 * 1000;
+
+/**
+ * The creation time of the newest but PROJECTS_CREATED_PER_HOUR - 1 of an account's projects made in the
+ * hour up to a time: a row exactly when the account has made that many. A row dated ahead of the clock
+ * does not count. The count is exact because nothing deletes a project; a story that deletes rows would
+ * make this forget the deleted ones.
+ */
+export const CREATE_LIMIT_QUERY = `SELECT created_at FROM ${PROJECTS_TABLE}
+   WHERE created_by = ? AND created_at > ? AND created_at <= ?
+   ORDER BY created_at DESC LIMIT 1 OFFSET ${PROJECTS_CREATED_PER_HOUR - 1}`;
 
 /** The state a work scope starts in. */
 const FIRST_SCOPE_STATE: WorkScopeState = "in_progress";
@@ -241,7 +259,8 @@ export class ProjectStore {
    * time; a standard creator's Editor row in the same step (story 1.15, D-8). The first work scope is
    * in the same row (story 2.1): in progress, started by the same actor at the same time, which is the
    * project's last activity too. The gate refuses first, writing nothing. Answers the id, the name and
-   * the scope as stored.
+   * the scope as stored. An account, an administrator's too, that has created PROJECTS_CREATED_PER_HOUR
+   * projects in the last hour is refused `project_create_wait`, after the gate, writing nothing.
    * `decidingClock` as for `listProjects`.
    */
   async createProject(
@@ -258,6 +277,7 @@ export class ProjectStore {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       const { actor, seesAllProjects } = this.gate.decide(caller, decideAt, accepts);
+      this.checkCreateLimit(actor.accountId, decideAt);
       this.sql.exec(
         `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at,
            scope_id, scope_name, scope_state, scope_started_by, scope_started_by_name, scope_started_at, last_activity_at)
@@ -300,6 +320,13 @@ export class ProjectStore {
       );
       return { id, name: input.name, scope: { name: input.scopeName, state: FIRST_SCOPE_STATE } };
     });
+  }
+
+  /** Refuses `project_create_wait`, with the wait until the hour has room again (CREATE_LIMIT_QUERY). */
+  private checkCreateLimit(accountId: string, at: number): void {
+    const oldest = this.sql.exec<{ created_at: number }>(CREATE_LIMIT_QUERY, accountId, at - HOUR_MS, at).toArray()[0];
+    if (!oldest) return;
+    throw new OperationRefusal("project_create_wait", undefined, Math.max(1, Math.ceil((oldest.created_at + HOUR_MS - at) / 1000)));
   }
 
   /**

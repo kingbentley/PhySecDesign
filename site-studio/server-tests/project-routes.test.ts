@@ -10,7 +10,7 @@ import type { Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
-import { get, insertMembership, installationFor, post, refusalOf, seedAccount, signedIn, signOut, type Installed, type Wrap } from "./signin-helpers";
+import { get, insertMembership, insertProjectRow, installationFor, post, refusalOf, seedAccount, signedIn, signOut, type Installed, type Wrap } from "./signin-helpers";
 
 // The project routes (story 1.7, spec 1; D-2, D-3, D-14): the list, the create and the record read
 // through the router, with the origin rule, the input checks, use recording, the refusals in order,
@@ -377,5 +377,25 @@ describe("a bare reset (deferred-intake rows 1 and 11)", { timeout: 120_000 }, (
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: project.id, name: "Head office" });
     expect(admin.installed.calls.get("projectRecord")).toBe(2);
+  });
+});
+
+describe("the limit on creating projects, through the route", () => {
+  it("answers 429 project_create_wait with the wait in the body and in Retry-After", async () => {
+    const admin = await administrator("create-limit");
+    await runInDurableObject(admin.installed.stub, (_instance, state) => {
+      for (let index = 0; index < 200; index += 1) {
+        insertProjectRow(state.storage.sql, { id: crypto.randomUUID(), name: `Seeded ${index}`, createdAt: Date.now() - 60_000, createdBy: admin.accountId });
+      }
+    });
+    const response = await create(admin, "One more");
+    expect(response.status).toBe(429);
+    const error = await refusalOf(response, ["One more"]);
+    expect(error.code).toBe("project_create_wait");
+    expect(error.message).toBe(REFUSALS.project_create_wait.message);
+    expect(error.retryAfterSeconds).toBeGreaterThan(3400);
+    expect(error.retryAfterSeconds).toBeLessThanOrEqual(3540);
+    expect(response.headers.get("retry-after")).toBe(String(error.retryAfterSeconds));
+    expect(await projectCount(admin.installed)).toBe(200);
   });
 });

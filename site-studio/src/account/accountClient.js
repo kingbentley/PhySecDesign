@@ -10,6 +10,7 @@
 // server-tests/account-page-text.test.ts, not under `node --test`.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { normalisePassword, personNameField } from '../../shared/setup.ts';
+import { nameMessage } from '../../shared/showableName.ts';
 import { passwordRules } from '../../shared/invitation.ts';
 import { NO_ANSWER, appHeaders, postJson } from '../admin/postJson.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
@@ -61,6 +62,7 @@ export function passwordChangedLine(count) {
 
 /** The line after "Sign out everywhere else" (`wording.md`). */
 export function signedOutOthersLine(count) {
+  if (count === 0) return 'No other session was signed in.';
   return count === 1 ? 'Signed out of 1 other session.' : `Signed out of ${count} other sessions.`;
 }
 
@@ -112,7 +114,7 @@ export function addressLine({ address, city, country }) {
 
 /** The name field's check (story 1.2's rule, trimmed, 1 to 80 characters): the message, or ''. */
 export function checkName(name) {
-  return personNameField.safeParse(name).success ? '' : ACCOUNT_MESSAGES.nameField;
+  return personNameField.safeParse(name).success ? '' : nameMessage(name, ACCOUNT_MESSAGES.nameField);
 }
 
 /**

@@ -159,6 +159,8 @@ function isCodeSet(codes) {
  * Maps a refusal of one of the account actions to what the page shows. Returns one of
  * `{ kind: 'signedOut', message }` (as `stateOutcome`), `{ kind: 'field', field }` (`password` or `code`),
  * `{ kind: 'expired', message }` (`two_step_setup_expired`: back to the start),
+ * `{ kind: 'accountChanged', message }` (`account_changed`, SCRUM-298: shown, then the host goes to the account
+ * now signed in),
  * `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: the change may have been made) or
  * `{ kind: 'refused', message }` (shown in the alert).
  * @param {number} status
@@ -177,6 +179,9 @@ export function refusalOutcome(status, body, retryAfter = null) {
       return { kind: 'refused', message: SIGN_IN_MESSAGES.invalid_input };
     case 'two_step_setup_expired':
       return { kind: 'expired', message: REFUSALS.two_step_setup_expired.message };
+    // Another account signed in since the page was drawn: its binding was refused before anything was checked.
+    case 'account_changed':
+      return { kind: 'accountChanged', message: REFUSALS.account_changed.message };
     case 'signin_wait': {
       const seconds = Number.isFinite(error.retryAfterSeconds)
         ? error.retryAfterSeconds
@@ -286,13 +291,13 @@ async function post(fetcher, url, input, timeoutMs, loadHeaders, outcome) {
   return outcome(reply.status, reply.body, reply.retryAfter);
 }
 
-/** Starts turning on with `{ password }`; resolves as `startOutcome` does. */
+/** Starts turning on with `{ accountId, password }`, `accountId` the account the page shows; resolves as `startOutcome` does. */
 export function startTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   return post(fetcher, START_URL, input, timeoutMs, loadHeaders, startOutcome);
 }
 
 /**
- * Confirms a set-up with `{ setupId, code }`; resolves as `codesOutcome` does. A reply that is lost,
+ * Confirms a set-up with `{ accountId, setupId, code }`; resolves as `codesOutcome` does. A reply that is lost,
  * times out, is a success without the codes, is `internal_error`, or is a 5xx with no known refusal
  * code carries `noAnswer: true` besides its kind and message: the confirm may have been done, and a
  * set-up that was owed gives the session a new cookie (story 1.16, D-19), so the page reads the
@@ -312,12 +317,12 @@ export async function confirmTwoStep(input, fetcher = fetch, { timeoutMs = CONFI
   return outcome;
 }
 
-/** Turns off with `{ password }`; resolves as `turnOffOutcome` does. */
+/** Turns off with `{ accountId, password }`; resolves as `turnOffOutcome` does. */
 export function turnOffTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   return post(fetcher, TURN_OFF_URL, input, timeoutMs, loadHeaders, turnOffOutcome);
 }
 
-/** Makes fresh recovery codes with `{ password, code }`; resolves as `codesOutcome` does, `noAnswer` with its own message. */
+/** Makes fresh recovery codes with `{ accountId, password, code }`; resolves as `codesOutcome` does, `noAnswer` with its own message. */
 export async function freshRecoveryCodes(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const outcome = await post(fetcher, RECOVERY_CODES_URL, input, timeoutMs, loadHeaders, codesOutcome);
   return outcome.kind === 'noAnswer' ? { ...outcome, message: TWO_STEP_MESSAGES.mayHaveFreshCodes } : outcome;

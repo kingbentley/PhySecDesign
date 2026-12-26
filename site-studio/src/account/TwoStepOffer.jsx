@@ -24,7 +24,9 @@ function Bare({ children }) {
 }
 
 /**
- * The offer. `state` is the two-step state read for the account (`email` is used); `onContinue()`
+ * The offer. `state` is the two-step state read for the account (`email` is used); `accountId` and
+ * `onWrongAccount` are the set-up's (SCRUM-298: the app reads the session, the invitation page opens
+ * the app); `onContinue()`
  * is called by Skip for now, by the set-up's closing button, by a set-up whose code could not be
  * loaded, and, without `onSessionLost`, when the set-up's server answers that the session ended (the
  * invitation page's behaviour); `onSessionLost`, when given, takes that answer instead (story 1.6's
@@ -40,7 +42,7 @@ function Bare({ children }) {
  * set-up's confirm through the page's hold (the confirm may give the session a new cookie). `onMayBeOn`, when given, is
  * the set-up's (story 12.1).
  */
-export default function TwoStepOffer({ state, onContinue, onDone = onContinue, onHold, onMayBeOn, onSessionLost, runSetupConfirm, Frame = Bare, headingLevel = 1, headingRef }) {
+export default function TwoStepOffer({ accountId, onWrongAccount, state, onContinue, onDone = onContinue, onHold, onMayBeOn, onSessionLost, runSetupConfirm, Frame = Bare, headingLevel = 1, headingRef }) {
   const ownHeading = useRef(null);
   const heading = headingRef ?? ownHeading;
   const [settingUp, setSettingUp] = useState(false);
@@ -66,7 +68,7 @@ export default function TwoStepOffer({ state, onContinue, onDone = onContinue, o
     return (
       <Frame>
         <TwoStepSetup
-          email={state.email} headingLevel={headingLevel} doneLabel="Continue to Site Survey Design"
+          accountId={accountId} onWrongAccount={onWrongAccount} email={state.email} headingLevel={headingLevel} doneLabel="Continue to Site Survey Design"
           onDone={onDone} onCancel={() => { onHold?.(false); setSettingUp(false); }} onSignedOut={onContinue} onSessionLost={onSessionLost}
           onMayBeOn={onMayBeOn} runConfirm={runSetupConfirm}
         />

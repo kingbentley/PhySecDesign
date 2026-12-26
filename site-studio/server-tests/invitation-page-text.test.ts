@@ -10,6 +10,7 @@ import {
   ruleItems,
   signedInNotice,
 } from "../src/admin/invitationRules.js";
+import { HIDDEN_NAME_MESSAGE } from "../shared/showableName";
 
 // The invite panel's and the invitation page's text and checks (story 1.4, CAP-1, CAP-4, D-4,
 // D-11; review findings 8, 20, 24 and 28), and the requests the client sends, with a stub fetcher
@@ -76,6 +77,11 @@ describe("the invitation page's checks", () => {
 });
 
 describe("the invite panel's checks", () => {
+  it("says of a name with a hidden character to remove it, as the invitation page does (SCRUM-287)", () => {
+    expect(checkInviteFields({ email: "sam@harbourside.example", name: "Sam\u200BRivera", role: "standard" }).errors).toEqual({ name: HIDDEN_NAME_MESSAGE });
+    expect(checkAcceptFields({ name: "\u202E", password: "x".repeat(12), passwordAgain: "x".repeat(12) }, "sam@harbourside.example")).toEqual({ name: HIDDEN_NAME_MESSAGE });
+  });
+
   it("uses inviteInput: a bad email, an empty name and an unknown role are named", () => {
     expect(checkInviteFields({ email: "sam@harbourside.example", name: "Sam", role: "standard" }).errors).toEqual({});
     expect(Object.keys(checkInviteFields({ email: "not an email", name: "", role: "owner" }).errors).sort()).toEqual(["email", "name", "role"]);
@@ -119,8 +125,8 @@ describe("the client's requests", () => {
   it("sends the secret only in a JSON body, with the app's header, never in the address (D-1)", async () => {
     const { fetcher, sent } = stub(200, { inviterName: "R", installationName: "H", email: EMAIL, name: "Sam", role: "standard" });
     expect((await readInvitation(SECRET, fetcher)).kind).toBe("invitation");
-    const accept = stub(200, { name: "Sam" });
-    expect(await submitAccept({ secret: SECRET, name: "Sam", password: "a long and good passphrase" }, accept.fetcher)).toEqual({ kind: "accepted", name: "Sam" });
+    const accept = stub(200, { name: "Sam", accountId: "acc-1" });
+    expect(await submitAccept({ secret: SECRET, name: "Sam", password: "a long and good passphrase" }, accept.fetcher)).toEqual({ kind: "accepted", name: "Sam", accountId: "acc-1" });
     for (const [request, url] of [[sent[0]!, "/api/v1/invitations/read"], [accept.sent[0]!, "/api/v1/invitations/accept"]] as const) {
       expect(request.url).toBe(url);
       expect(request.init.method).toBe("POST");

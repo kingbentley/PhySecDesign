@@ -59,15 +59,16 @@ interface Browser {
   cookies: Record<string, string>;
   identifier: string;
   tokenHash: string;
+  accountId: string;
 }
 
 async function signedInBrowser(name: string, wrap?: Wrap): Promise<Browser> {
   const installed = installationFor(`session-use:${name}`, wrap);
-  await seedAccount(installed.stub, { email: EMAIL, hash });
+  const accountId = await seedAccount(installed.stub, { email: EMAIL, hash });
   const cookies = await signedIn(installed.env, EMAIL, PASSWORD);
   const identifier = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.identifier());
   const tokenHash = await sessionTokenHash(cookies[sessionCookieName(identifier)]!);
-  return { installed, cookies, identifier, tokenHash };
+  return { installed, cookies, identifier, tokenHash, accountId };
 }
 
 /** The session's `last_used_at`, or undefined when it has no row. */
@@ -275,7 +276,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     const browser = await signedInBrowser("counted-start");
     const before = await aged(browser);
     const sent = Date.now();
-    const response = await post(browser.installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies: browser.cookies });
+    const response = await post(browser.installed.env, TWO_STEP_START_PATH, { accountId: browser.accountId, password: WRONG }, { cookies: browser.cookies });
     expect(response.status).toBe(403);
     const after = (await lastUsed(browser))!;
     expect(after).toBeGreaterThan(before);
@@ -288,7 +289,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     const standard = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
     const identifier = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.signIn.identifier());
     const tokenHash = await sessionTokenHash(standard.cookies[sessionCookieName(identifier)]!);
-    const browser: Browser = { installed: admin.installed, cookies: standard.cookies, identifier, tokenHash };
+    const browser: Browser = { installed: admin.installed, cookies: standard.cookies, identifier, tokenHash, accountId: standard.accountId };
     const before = await aged(browser);
     admin.installed.calls.clear();
     const response = await post(admin.installed.env, INVITE_PATH, { accountId: standard.accountId, email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies: standard.cookies });
@@ -340,7 +341,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     const browser = await signedInBrowser("use-fails", failing("recordUse"));
     const before = await aged(browser);
     const { value: response, lines } = await errorLines(() =>
-      post(browser.installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies: browser.cookies, address: ADDRESS, userAgent: USER_AGENT }),
+      post(browser.installed.env, TWO_STEP_START_PATH, { accountId: browser.accountId, password: WRONG }, { cookies: browser.cookies, address: ADDRESS, userAgent: USER_AGENT }),
     );
     // The handler ran: the wrong password was checked and refused.
     expect(response.status).toBe(403);
@@ -361,7 +362,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     const browser = await signedInBrowser("counted-signed-out");
     for (const cookies of [{}, { [sessionCookieName(browser.identifier)]: "A".repeat(43) }]) {
       browser.installed.calls.clear();
-      const { value: response, lines } = await errorLines(() => post(browser.installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies }));
+      const { value: response, lines } = await errorLines(() => post(browser.installed.env, TWO_STEP_START_PATH, { accountId: browser.accountId, password: WRONG }, { cookies }));
       expect((await refusalOf(response, [WRONG])).code).toBe("not_signed_in");
       expect(browser.installed.calls.get("recordUse")).toBe(1);
       expect(lines).toEqual([]);
@@ -371,7 +372,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
   it("a use refused as updating is logged once with the refusal's code only, and the handler still answers (review round 1)", async () => {
     const browser = await signedInBrowser("use-updating-logged", updating("recordUse"));
     const { value: response, lines } = await errorLines(() =>
-      post(browser.installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies: browser.cookies, address: ADDRESS, userAgent: USER_AGENT }),
+      post(browser.installed.env, TWO_STEP_START_PATH, { accountId: browser.accountId, password: WRONG }, { cookies: browser.cookies, address: ADDRESS, userAgent: USER_AGENT }),
     );
     expect((await refusalOf(response, [WRONG])).code).toBe("two_step_password_wrong");
     expect(lines.map((line) => JSON.parse(line))).toEqual([{ event: "record_use_failed", route: "twoStepStart", code: "updating" }]);
@@ -380,7 +381,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
   it("a use after a bare reset is retried exactly once", async () => {
     const browser = await signedInBrowser("use-reset", resetFirst("recordUse", 1));
     const before = await aged(browser);
-    const response = await post(browser.installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies: browser.cookies });
+    const response = await post(browser.installed.env, TWO_STEP_START_PATH, { accountId: browser.accountId, password: WRONG }, { cookies: browser.cookies });
     expect(response.status).toBe(403);
     expect(browser.installed.calls.get("recordUse")).toBe(2);
     expect((await lastUsed(browser))!).toBeGreaterThan(before);
@@ -390,7 +391,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     const browser = await signedInBrowser("use-reset-twice", resetFirst("recordUse", 2));
     await aged(browser);
     const { value: response, lines } = await errorLines(() =>
-      post(browser.installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies: browser.cookies }),
+      post(browser.installed.env, TWO_STEP_START_PATH, { accountId: browser.accountId, password: WRONG }, { cookies: browser.cookies }),
     );
     expect(response.status).toBe(403);
     expect((await refusalOf(response, [WRONG])).code).toBe("two_step_password_wrong");

@@ -260,19 +260,19 @@ async function turnOnTwoStep(name: string, userId: string, key: string, at: numb
   const ticket = valueOf(
     await inObject(name, (i) =>
       i.twoStep.accountCheck(
-        accountCheckInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), address: "unknown", purpose: "turn_on", deploymentKey: key }),
+        accountCheckInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies, { account: userId }), address: "unknown", purpose: "turn_on", deploymentKey: key }),
         ACCOUNT_ROUTES.accountCheck,
         at,
       ),
     ),
   ).ticket;
   const started = valueOf(
-    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, at)),
+    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies, { account: userId }), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, at)),
   );
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(at));
   valueOf(
-    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, at)),
+    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies, { account: userId }), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, at)),
   );
   return { secret, setup };
 }
@@ -386,7 +386,7 @@ describe("ending the account's other sessions (D-7 store side; criterion 7, row 
     valueOf(
       await inObject(name, (i) =>
         i.twoStep.accountCheck(
-          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", current.cookies), address: "unknown", purpose: "turn_off", deploymentKey: key }),
+          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", current.cookies, { account: a }), address: "unknown", purpose: "turn_off", deploymentKey: key }),
           ACCOUNT_ROUTES.accountCheck,
           now - MINUTE,
         ),
@@ -398,7 +398,7 @@ describe("ending the account's other sessions (D-7 store side; criterion 7, row 
     valueOf(
       await inObject(name, (i) =>
         i.twoStep.accountCheck(
-          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", bSession.cookies), address: "unknown", purpose: "turn_off", deploymentKey: key }),
+          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", bSession.cookies, { account: b }), address: "unknown", purpose: "turn_off", deploymentKey: key }),
           ACCOUNT_ROUTES.accountCheck,
           now - MINUTE,
         ),

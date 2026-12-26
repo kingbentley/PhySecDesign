@@ -16,6 +16,8 @@ You need the installation's address and the set-up code from the end of the depl
 5. Choose a password of 12 to 128 characters that is not your email address. Type it in **Password** and again in **Password again**.
 6. Select **Create administrator and finish**.
 
+If you see "Remove the hidden characters from this name.", delete the name and type it by hand. Text copied from elsewhere can hold characters you cannot see.
+
 **It worked when** the page is headed "Set-up is complete" and shows the installation's name and your email address. Select **Sign in** and use the email and password you just chose.
 
 ![Set-up is complete](images/setup-complete.png)

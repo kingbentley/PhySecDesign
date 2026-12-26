@@ -7,6 +7,7 @@
 // rules; tested in server-tests/invitation-page-text.test.ts (review finding 8).
 import { inviteInput, passwordRules } from '../../shared/invitation.ts';
 import { EMAIL_MAX, PASSWORD_MAX, PASSWORD_MIN, PERSON_NAME_MAX, normalisePassword, personNameField } from '../../shared/setup.ts';
+import { nameMessage } from '../../shared/showableName.ts';
 
 export const INVITE_FIELD_MESSAGES = {
   email: `Enter an email address, such as name@example.com, of at most ${EMAIL_MAX} characters.`,
@@ -53,6 +54,7 @@ export function checkInviteFields(values) {
       if (typeof field === 'string' && INVITE_FIELD_MESSAGES[field]) errors[field] = INVITE_FIELD_MESSAGES[field];
     }
   }
+  if (errors.name) errors.name = nameMessage(values.name, errors.name);
   return { errors, input };
 }
 
@@ -62,7 +64,7 @@ export function checkInviteFields(values) {
  */
 export function checkAcceptFields(values, email) {
   const errors = {};
-  if (!personNameField.safeParse(values.name).success) errors.name = ACCEPT_FIELD_MESSAGES.name;
+  if (!personNameField.safeParse(values.name).success) errors.name = nameMessage(values.name, ACCEPT_FIELD_MESSAGES.name);
   const [length, notEmail] = passwordRules(values.password, email);
   if (!length.met) errors.password = ACCEPT_FIELD_MESSAGES.password;
   else if (!notEmail.met) errors.password = ACCEPT_FIELD_MESSAGES.passwordIsEmail;

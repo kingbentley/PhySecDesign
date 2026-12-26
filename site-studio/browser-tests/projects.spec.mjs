@@ -457,6 +457,25 @@ test("Create, bad: an empty name and one of 121 characters are refused by the fi
   await expect(createButton(page)).toBeFocused();
 });
 
+test("Create, too many: a create refused project_create_wait says how long to wait and keeps what was typed (mocked; axe)", async ({ page }, testInfo) => {
+  const [first] = servers(testInfo);
+  await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
+  await answerList(page, []);
+  const refused = { error: { code: "project_create_wait", message: "You have created many projects in a short time. Wait before creating another. Nothing was created.", retryAfterSeconds: 3300 } };
+  await page.route(isPath(PROJECTS_PATH), (route) => (route.request().method() === "POST" ? route.fulfill(jsonReply(refused, 429)) : route.fallback()));
+  await page.goto(`${first.origin}/projects`);
+  await createButton(page).click();
+  await nameField(page).fill("One More Project");
+  await scopeField(page).fill("Phase one");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.locator(".projects-form").getByRole("alert")).toHaveText("You have created many projects in a short time. Wait 55 minutes before creating another. Nothing was created.");
+  await expect(nameField(page)).toHaveValue("One More Project");
+  await expect(scopeField(page)).toHaveValue("Phase one");
+  await expect(page.getByRole("button", { name: "Create", exact: true })).toBeEnabled();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page, ".projects-form");
+});
+
 test("Create, first work scope: filled in with Initial design; an empty name and one of 81 characters are refused by the field and not sent; a refusal naming scopeName is shown by it (story 2.1: E01-REQ-01, 04; axe)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);

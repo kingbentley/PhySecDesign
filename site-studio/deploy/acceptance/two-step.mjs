@@ -815,14 +815,19 @@ export async function runAcceptance(effects, { signal } = {}) {
     const read = await page.get("/api/v1/session");
     return read.status === 200 && read.body?.signedIn === true;
   };
-  // The account the cookie jar `page` is signed in as, from the session read, or null when it is
-  // not: the invite is bound to the page's account (story 1.10, D-6), as the app sends it.
-  const pageAccountId = async (page) => {
-    const read = await page.get("/api/v1/session");
-    return read.status === 200 && read.body?.signedIn === true && typeof read.body.accountId === "string" ? read.body.accountId : null;
+  // The account the cookie jar `page` is signed in as, from the session read, or null when the read
+  // does not name one: the invite is bound to the page's account (story 1.10, D-6), as the app sends it.
+  const accountIdOf = (read) => (read.status === 200 && read.body?.signedIn === true && typeof read.body.accountId === "string" ? read.body.accountId : null);
+  const pageAccountId = async (page) => accountIdOf(await page.get("/api/v1/session"));
+  // What a session read that names no account says, and no more than that: only a 200 that says
+  // signed out found nobody signed in. Status 0 is a request that got no reply.
+  const unnamedReason = (read) => {
+    if (read.status === 0) return "the session read got no reply";
+    if (read.status !== 200) return `the session read answered ${read.status}`;
+    return read.body?.signedIn === false ? "the session read found nobody signed in" : "the session read named no account";
   };
-  // Invites the phone check's person as `page`'s account; null when the session read does not find
-  // `page` signed in, so no invite is sent.
+  // Invites the phone check's person as `page`'s account; null when the session read names no
+  // account for `page`, so no invite is sent.
   const invitePhonePerson = async (page) => {
     const accountId = await pageAccountId(page);
     if (accountId === null) return null;
@@ -851,11 +856,19 @@ export async function runAcceptance(effects, { signal } = {}) {
   };
   // Turns two-step verification on for the session `page` holds; answers the secret and codes.
   const turnOn = async (page, account, password) => {
+    // The two-step changes are bound to the account the page shows (SCRUM-298).
+    const read = await page.get("/api/v1/session");
+    const accountId = accountIdOf(read);
+    // No account named: nothing is sent, recorded as status 0, as for the invite, with the read's own status.
+    if (accountId === null) {
+      const out = { startStatus: 0, startRefusal: unnamedReason(read), sessionReadStatus: read.status, startRetries: 0, confirmStatus: null, confirmRefusal: null, recoveryCodes: 0 };
+      return { out, secret: null, codes: [] };
+    }
     const startedAt = now();
     let start;
     let startRetries = 0;
     for (;;) {
-      start = await page.post("/api/v1/account/two-step/start", { password });
+      start = await page.post("/api/v1/account/two-step/start", { accountId, password });
       if (start.status === 200 || start.refusal !== "deployment_key_missing" || now() - startedAt >= START_RETRY_LIMIT_MS) break;
       startRetries += 1;
       await sleep(RETRY_MS);
@@ -865,7 +878,7 @@ export async function runAcceptance(effects, { signal } = {}) {
     const setupId = typeof start.body?.setupId === "string" ? start.body.setupId : null;
     if (start.status !== 200 || !secret || !setupId) return { out, secret: null, codes: [] };
     const step = stepAt(now());
-    const confirm = await page.post("/api/v1/account/two-step/confirm", { setupId, code: totpCode(secret, step) });
+    const confirm = await page.post("/api/v1/account/two-step/confirm", { accountId, setupId, code: totpCode(secret, step) });
     const codes = Array.isArray(confirm.body?.recoveryCodes) ? confirm.body.recoveryCodes.filter((code) => typeof code === "string") : [];
     Object.assign(out, { confirmStatus: confirm.status, confirmRefusal: confirm.refusal, recoveryCodes: codes.length });
     if (confirm.status === 200) state.lastStep.set(account, step);

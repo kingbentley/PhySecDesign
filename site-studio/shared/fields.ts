@@ -9,5 +9,4 @@ export const projectIdField = z.string().regex(PROJECT_ID_PATTERN);
 /** An item's version: 1 when added, raised by one on every later change (AD-5). */
 export const itemVersion = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-/** A control character (Unicode category Cc, line breaks and tabs included) or a lone surrogate (Cs). */
-export const CONTROL_CHARACTER = /[\p{Cc}\p{Cs}]/u;
+export { CONTROL_CHARACTER } from "./showableName";

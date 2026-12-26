@@ -8,7 +8,7 @@ import { ACCOUNT_ROUTES, INVITATION_ROUTES, PROJECT_ROUTES, type Installation } 
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { callObject } from "../server/objects/call";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
-import { PROJECTS_TABLE, type ProjectsListed } from "../server/installation/projectStore";
+import { CREATE_LIMIT_QUERY, PROJECTS_CREATED_PER_HOUR, PROJECTS_TABLE, type ProjectsListed } from "../server/installation/projectStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
 import type { ObjectBase } from "../server/objects/ObjectBase";
@@ -16,7 +16,7 @@ import { PROJECT_ID_PATTERN, PROJECT_NAME_MAX, projectNameField, projectsReply, 
 import { checkInput, projectCreateInput, ROUTES } from "../shared/routes";
 import { SESSION_MAX_AGE_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
-import { gateAdministrator, gateInputFor, projectCreatedBy } from "./signin-helpers";
+import { gateAdministrator, gateInputFor, insertProjectRow, projectCreatedBy } from "./signin-helpers";
 
 // The installation object's project catalogue (story 1.7, spec 1): the I/O matrix's store rows for
 // creating, listing and reading projects, the shared name rule, the gate's refusals and page binding
@@ -312,6 +312,101 @@ describe("the gate's refusals and the page binding (criterion 9; story 1.8's D-3
     // A standard account's page showing another account is account_changed, not administrator_only.
     expect(await createAt(name, { cookies: standard.cookies, accountId: adminId, name: "Head office" }, T0)).toEqual({ ok: false, code: "account_changed" });
     expect(await rowsOf(name)).toEqual([]);
+  });
+});
+
+describe("the limit on creating projects", () => {
+  const HOUR = 3600 * SECOND;
+
+  /** Writes `count` projects of `createdBy`, a second apart from `from`, straight into the table. */
+  function seedProjects(name: string, createdBy: string, count: number, from = T0) {
+    return runInDurableObject(stubFor(name), (_instance, state) => {
+      for (let index = 0; index < count; index += 1) {
+        insertProjectRow(state.storage.sql, { id: crypto.randomUUID(), name: `Seeded ${index}`, createdAt: from + index * SECOND, createdBy });
+      }
+    });
+  }
+
+  /** A create's outcome with its wait, which `createAt` leaves out. */
+  function attempt(name: string, who: { cookies: Record<string, string>; accountId: string }, now: number) {
+    const gate = gateInputFor("projectCreate", who.cookies, { account: who.accountId });
+    return runInDurableObject(stubFor(name), async (instance: Installation) => {
+      try {
+        await instance.projects.createProject(gate, PROJECT_ROUTES.createProject, { name: "One more", scopeName: "Initial design" }, now);
+        return "created";
+      } catch (error) {
+        const { code, retryAfterSeconds } = error as { code?: string; retryAfterSeconds?: number };
+        if (!code) throw error;
+        return retryAfterSeconds === undefined ? code : `${code} ${retryAfterSeconds}`;
+      }
+    });
+  }
+
+  const written = (name: string) =>
+    runInDurableObject(stubFor(name), (_instance, state) =>
+      [PROJECTS_TABLE, PROJECT_MEMBERS_TABLE, "activity_log"].map((table) => state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n),
+    );
+
+  it("lets an administrator make the 200th of an hour and refuses the 201st with the wait, writing nothing, until the oldest leaves the hour", async () => {
+    const name = "create-limit";
+    const { adminId, cookies } = await withAdministrator(name);
+    const admin = { cookies, accountId: adminId };
+    expect(PROJECTS_CREATED_PER_HOUR).toBe(200);
+    await seedProjects(name, adminId, 199);
+    expect(await attempt(name, admin, T0 + 200 * SECOND)).toBe("created");
+    const before = await written(name);
+    expect(before[0]).toBe(200);
+    // 3,299.999 seconds are left, answered as whole ones.
+    expect(await attempt(name, admin, T0 + 300 * SECOND + 1)).toBe("project_create_wait 3300");
+    expect(await attempt(name, admin, T0 + HOUR - 1)).toBe("project_create_wait 1");
+    expect(await written(name)).toEqual(before);
+    expect(await attempt(name, admin, T0 + HOUR)).toBe("created");
+    // The next oldest, made a second later, is what the next create waits for.
+    expect(await attempt(name, admin, T0 + HOUR)).toBe("project_create_wait 1");
+  });
+
+  it("counts each account's own projects, and a standard account allowed to create is limited too, with no member row", async () => {
+    const name = "create-limit-accounts";
+    const { adminId, cookies } = await withAdministrator(name);
+    const standard = await withStandard(name);
+    await runInDurableObject(stubFor(name), (instance: Installation) => {
+      const { signIn } = instance.settings.read();
+      instance.settings.saveSignIn({ ...signIn, standardUsersCreate: true }, { accountId: adminId, name: "Dana Admin", via: null }, "ready", T0);
+    });
+    await seedProjects(name, standard.userId, 200);
+    const before = await written(name);
+    expect(await attempt(name, { cookies: standard.cookies, accountId: standard.userId }, T0 + 200 * SECOND)).toBe("project_create_wait 3400");
+    expect(await written(name)).toEqual(before);
+    expect(await attempt(name, { cookies, accountId: adminId }, T0 + 200 * SECOND)).toBe("created");
+  });
+
+  it("does not count a project dated ahead of the clock", async () => {
+    const name = "create-limit-ahead";
+    const { adminId, cookies } = await withAdministrator(name);
+    await seedProjects(name, adminId, 199);
+    await seedProjects(name, adminId, 1, T0 + 2 * HOUR);
+    expect(await attempt(name, { cookies, accountId: adminId }, T0 + 200 * SECOND)).toBe("created");
+  });
+
+  it("is judged after the gate's refusals", async () => {
+    const name = "create-limit-gate";
+    const { adminId, cookies } = await withAdministrator(name);
+    const standard = await withStandard(name);
+    await seedProjects(name, adminId, 200);
+    await seedProjects(name, standard.userId, 200);
+    const now = T0 + 300 * SECOND;
+    expect(await attempt(name, { cookies: standard.cookies, accountId: standard.userId }, now)).toBe("administrator_only");
+    expect(await attempt(name, { cookies, accountId: standard.userId }, now)).toBe("account_changed");
+    expect(await attempt(name, { cookies: {}, accountId: adminId }, now)).toBe("not_signed_in");
+  });
+
+  it("finds the hour's projects with the index on creator and time", async () => {
+    const name = "create-limit-plan";
+    await withAdministrator(name);
+    const plan = await runInDurableObject(stubFor(name), (_instance, state) =>
+      state.storage.sql.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${CREATE_LIMIT_QUERY}`, "a", 0, 1).toArray().map((row) => row.detail).join("; "),
+    );
+    expect(plan).toContain(`USING COVERING INDEX ${PROJECTS_TABLE}_creator (created_by=? AND created_at>? AND created_at<?)`);
   });
 });
 

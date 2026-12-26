@@ -12,6 +12,8 @@ This chapter is for administrators. Open **Administration** from the menu under 
 
 There is no button yet to rename or delete a project, so check the name before you create it.
 
+One account can create up to 200 projects in an hour. After that you see "You have created many projects in a short time." and how long to wait. The name you typed stays in the form.
+
 > Each project has one design, kept on your installation and shared by its members. This is a test version, which does not save floor drawings: do not use it for real project data.
 
 ## Choose who can open a project
@@ -52,6 +54,8 @@ A **Viewer** opens the project with **View only** at the top and can change noth
 **It worked when** you see "Saved." and what changed. "Nothing changed." means the values were the same as before.
 
 If you see "Enter an address such as https://survey.example.com, with no path. It must start with https://, except for localhost.", start the address with `https://` and remove everything after the host name.
+
+If you see "Remove the hidden characters from this name.", delete the name and type it by hand.
 
 Links you copied before the change keep the old address.
 

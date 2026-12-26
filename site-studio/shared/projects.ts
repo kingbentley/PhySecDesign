@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { enteredText } from "./enteredText";
-import { CONTROL_CHARACTER, itemVersion, projectIdField } from "./fields";
+import { itemVersion, projectIdField } from "./fields";
 import { savedItem } from "./savedItems";
 import { trimmedText } from "./setup";
+import { isShowableName } from "./showableName";
+
+export { isShowableName };
 
 export { PROJECT_ID_PATTERN, projectIdField } from "./fields";
 
@@ -20,17 +23,6 @@ export { PROJECT_ID_PATTERN, projectIdField } from "./fields";
 // after a visible letter is kept.
 
 export const PROJECT_NAME_MAX = 120;
-
-/**
- * A character that shows something on its own: not a space, a control, a surrogate, a
- * default-ignorable character (U+200B, bidirectional controls), a combining mark or U+2800.
- */
-const VISIBLE_CHARACTER = /[^\p{White_Space}\p{Cc}\p{Cs}\p{Default_Ignorable_Code_Point}\p{M}\u2800]/u;
-
-/** True when a normalised name has no control character and at least one visible character (D-13). */
-export function isShowableName(value: string): boolean {
-  return !CONTROL_CHARACTER.test(value) && VISIBLE_CHARACTER.test(value);
-}
 
 /** A project's name: 1 to 120 characters after trimming (CA-21), with no control character and something visible (D-13). */
 export const projectNameField = trimmedText(PROJECT_NAME_MAX).refine(isShowableName);

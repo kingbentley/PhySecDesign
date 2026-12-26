@@ -449,6 +449,32 @@ describe("resetting two-step verification (D-13, D-14, D-27; criteria 8, 9)", { 
     expect(await sessionOf(tess)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
   });
 
+  it("Reset impossible (SCRUM-321): a required account is not reset while the key is missing or another one, writing nothing, so its recovery codes still sign it in; with the requirement removed, which needs no key, it is", async () => {
+    const { ann, tess, installed } = await cast("reset-key");
+    const { recoveryCodes } = await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    expect((await answer(await requireFor(ann, tess.accountId, true, 1))).status).toBe(200);
+    const noKey = { ...installed.env, DEPLOYMENT_KEY: undefined } as unknown as Env;
+    const otherKey = { ...installed.env, DEPLOYMENT_KEY: newDeploymentKey() } as unknown as Env;
+    const before = await stable(installed);
+    for (const env of [noKey, otherKey]) expect(await answer(await reset(ann, tess.accountId, { env }))).toEqual({ status: 503, code: "deployment_key_mismatch" });
+    // The earlier refusals come first: an unknown account, one's own, and one with two-step off, required or not.
+    expect(await answer(await reset(ann, crypto.randomUUID(), { env: noKey }))).toEqual({ status: 404, code: "account_not_found" });
+    expect(await answer(await reset(ann, ann.accountId, { env: noKey }))).toEqual({ status: 403, code: "account_is_yours" });
+    expect(await stable(installed)).toBe(before);
+    const first = await signIn(noKey, tess.email, GATE_PASSWORD);
+    const second = await post(noKey, SECOND_STEP_PATH, { method: "recovery", code: recoveryCodes[0] }, { cookies: jarFrom(first) });
+    expect(second.status, "a recovery code still signs in").toBe(200);
+
+    // The way out: no key is needed to remove the requirement, nor then to reset.
+    expect(await answer(await requireFor(ann, tess.accountId, false, 2, { env: noKey }))).toMatchObject({ status: 200, body: { twoStepRequired: false } });
+    expect(await answer(await reset(ann, tess.accountId, { env: noKey }))).toMatchObject({ status: 200, body: { twoStep: false } });
+    const alone = await signIn(noKey, tess.email, GATE_PASSWORD);
+    expect(await alone.json(), "signed in with the password alone").toMatchObject({ name: "Tess Standard" });
+    expect(await sessionOf({ ...tess, cookies: jarFrom(alone) })).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
+    // Off now: that is said before the key.
+    expect(await answer(await reset(ann, tess.accountId, { env: noKey }))).toEqual({ status: 409, code: "two_step_off" });
+  });
+
   it("a confirmed set-up clears the offer a reset set, in a session kept open (D-14)", async () => {
     const { ann, tess, installed } = await cast("offer-cleared");
     await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
@@ -609,8 +635,8 @@ describe("set-up-only sessions (D-16; criterion 11)", { timeout: 600_000 }, () =
     const failuresBefore = await failureState(installed);
     expect(await answer(await get(installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     expect(await answer(await get(installed.env, ROUTES.account.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
-    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
-    expect(await answer(await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code: String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, "0") }, { cookies: tess.cookies }))).toEqual({
+    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await answer(await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: tess.accountId, password: GATE_PASSWORD, code: String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, "0") }, { cookies: tess.cookies }))).toEqual({
       status: 403,
       code: "two_step_setup_required",
     });
@@ -671,7 +697,7 @@ describe("turning off while required (D-18; criterion 19)", { timeout: 600_000 }
     expect((await answer(await requireFor(ann, tess.accountId, true, 1))).status).toBe(200);
     const before = await stable(installed);
     for (const password of [GATE_PASSWORD, `pw-${randomCode()}`]) {
-      expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
+      expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
     }
     // The router's counted use of the session moves its last use; nothing else changes.
     expect(await stable(installed)).toBe(before);
@@ -679,13 +705,13 @@ describe("turning off while required (D-18; criterion 19)", { timeout: 600_000 }
 
     // Remove: turning off is allowed again.
     expect((await answer(await requireFor(ann, tess.accountId, false, 2))).status).toBe(200);
-    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 200, body: { enabled: false } });
+    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 200, body: { enabled: false } });
   });
 
   it("turnOffTwoStep with a ticket made before the requirement is refused two_step_required before the ticket is consumed, the counts unchanged", async () => {
     const { ann, tess, installed } = await cast("turn-off-ticket");
     await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
-    const gate = gateInputFor("twoStepTurnOff", tess.cookies);
+    const gate = gateInputFor("twoStepTurnOff", tess.cookies, { account: tess.accountId });
     const ticket = await runInDurableObject(installed.stub, async (instance) =>
       (await instance.twoStep.accountCheck({ gate, address: "unknown", purpose: "turn_off" }, ["twoStepTurnOff"], Date.now())).ticket,
     );

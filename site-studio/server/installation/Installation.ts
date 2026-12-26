@@ -131,8 +131,8 @@ import {
   type SettingsInstallationReply,
   type SettingsMapsReply,
   type SettingsSignInReply,
+  sentInstallationNameField,
 } from "../../shared/settings";
-import { installationNameField } from "../../shared/setup";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -259,6 +259,9 @@ export const ACCOUNT_ADMIN_ROUTES = {
   revokeAccountToken: ["accountTokenRevoke"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
+/** What an email change or sign out everywhere answers the Worker (`withEndedSession`, SCRUM-307). */
+export type AccountEntryEnding = AccountEntry & { endedSession?: string };
+
 export const listAccountsInput = z.object({ gate: gateField }).strict();
 /** The detail read (story 1.10, D-2): the person. */
 export const accountDetailOperationInput = z.object({ gate: gateField, userId: accountIdField }).strict();
@@ -275,8 +278,11 @@ export const signAccountOutInput = z.object({ gate: gateField, userId: accountId
 export const issueResetLinkInput = z.object({ gate: gateField, userId: accountIdField }).strict();
 /** Cancelling a reset link or an invitation (story 1.11, D-10): its link id. */
 export const cancelLinkInput = z.object({ gate: gateField, linkId: linkIdField }).strict();
-/** Resetting an account's two-step verification (story 1.11, D-13): the person; no version (D-3). */
-export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: accountIdField }).strict();
+/**
+ * Resetting an account's two-step verification (story 1.11, D-13): the person; no version (D-3). And the Worker's
+ * key, whose state decides whether a required account could set it up again (SCRUM-321).
+ */
+export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: accountIdField, deploymentKey: deploymentKeyField }).strict();
 /**
  * Requiring two-step verification or removing the requirement (story 1.11, D-15): the person, the
  * value and the base version, and the Worker's key (story 1.5, D-22), whose state decides whether a
@@ -302,7 +308,7 @@ export const listAllProjectsInput = z.object({ gate: gateField }).strict();
  * spec 5). The profile serves My account's read and the password change's first read; the account
  * check serves the password change, the three two-step routes that check a password and, from story
  * 1.19, making an access token, each purpose only on its own route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`). The page binding of the name change,
- * the password change and sign-out-others is the gate input's `accountId` (D-9).
+ * the password change, sign-out-others and the two-step changes (SCRUM-298) is the gate input's `accountId` (D-9).
  */
 export const ACCOUNT_ROUTES = {
   accountProfile: ["account", "accountPassword"],
@@ -414,11 +420,11 @@ export const settingsReadInput = z.object({ gate: gateField }).strict();
 
 /**
  * The Installation save's operation input (spec 2; D-2, D-3, D-4): the gate input (which carries the
- * page's account), the version the page read, the name (set-up's field) and the public address as the
- * route normalised it (an origin by the loose rule; the strict rule is the save's).
+ * page's account), the version the page read, the name as sent and the public address as the route
+ * normalised it (an origin by the loose rule). The strict rules are the save's, for a changed value.
  */
 export const settingsInstallationOperationInput = z
-  .object({ gate: gateField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressValue })
+  .object({ gate: gateField, version: settingsVersionField, installationName: sentInstallationNameField, publicAddress: publicAddressValue })
   .strict();
 
 /**
@@ -988,20 +994,22 @@ export class Installation extends ObjectBase<Env> {
     });
 
     this.ops.set("changeAccountEmail", {
-      run: (raw): Promise<AccountEntry> => {
+      run: (raw): Promise<AccountEntryEnding> => {
         const input = parseOperationInput(changeAccountEmailInput, raw);
         const newEmailKey = () => this.signIn.emailKey(input.email);
-        const change = (admitted: Admitted, decideAt: number, emailKey: string) =>
-          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
+        const change = (admitted: Admitted, decideAt: number, emailKey: string) => {
+          const entry = this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
+          return this.withEndedSession(admitted, decideAt, entry);
+        };
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, newEmailKey);
       },
     });
 
     this.ops.set("signAccountOut", {
-      run: (raw): Promise<AccountEntry> => {
+      run: (raw): Promise<AccountEntryEnding> => {
         const input = parseOperationInput(signAccountOutInput, raw);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, (admitted, decideAt) =>
-          this.accountAdmin.signOut(input.userId, admitted.actor, decideAt),
+          this.withEndedSession(admitted, decideAt, this.accountAdmin.signOut(input.userId, admitted.actor, decideAt)),
         );
       },
     });
@@ -1047,15 +1055,15 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Story 1.11, spec 3 (D-3, D-13, D-15, D-28): an administrator's two-step reset and requirement,
-    // each a write, never retried after a bare reset, answering the detail entry. The requirement reads
-    // the deployment key's state in the gate's one await (it writes nothing), then decides, checks the
-    // version and writes in the one step.
+    // each a write, never retried after a bare reset, answering the detail entry. Each reads the
+    // deployment key's state in the gate's one await (it writes nothing), then decides, checks the
+    // version (the requirement's) and writes in the one step.
     this.ops.set("resetAccountTwoStep", {
       run: (raw): Promise<AccountDetailReply> => {
         const input = parseOperationInput(resetAccountTwoStepInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.resetAccountTwoStep, (admitted, decideAt) =>
-          this.accountAdmin.resetTwoStep(input.userId, admitted.actor, decideAt),
-        );
+        const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
+          this.accountAdmin.resetTwoStep(input.userId, admitted.actor, status, decideAt);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.resetAccountTwoStep, change, () => this.keyGuard.keyStatus(input.deploymentKey));
       },
     });
 
@@ -1388,7 +1396,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("resetLinkInfo", {
       run: (raw): ResetLinkInfo => {
         const input = parseOperationInput(resetLinkInfoInput, raw);
-        return this.resetLinks.info(input.secretHash, Date.now());
+        return this.resetLinks.info(input.secretHash, Date.now(), input.address);
       },
     });
 
@@ -1540,7 +1548,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("invitationInfo", {
       run: (raw): InvitationInfo => {
         const input = parseOperationInput(invitationInfoInput, raw);
-        return this.invitations.invitationInfo(input.secretHash, Date.now());
+        return this.invitations.invitationInfo(input.secretHash, Date.now(), input.address);
       },
     });
 
@@ -1631,6 +1639,25 @@ export class Installation extends ObjectBase<Env> {
     if (!TEST_ROUTES_ON) return [];
     const rows = this.ctx.storage.sql.exec<{ actor: string }>(`SELECT actor FROM ${TEST_CHANGES_TABLE} ORDER BY id`).toArray();
     return rows.map(({ actor }) => JSON.parse(actor) as Actor);
+  }
+
+  /**
+   * The entry, with `endedSession` (the installation's identifier) when the change just made ended the
+   * session that asked for it, so the Worker clears its cookie (SCRUM-307). The gate admitted it live in
+   * this same step, so a session no longer live was ended here. Synchronous: in the deciding step. A
+   * deactivation of oneself does not ask: its cookie is kept, so the next request answers `access_changed`.
+   *
+   * Other tabs: had one signed in meanwhile, its sign-in replaced this cookie's session, the gate refused
+   * this request and nothing is cleared (nor by the session read, for the tombstone's 60 seconds, story
+   * 1.6, C1). A sign-in can lose its cookie only when its reply reaches the browser between this request
+   * being sent and this reply: one that completes after this decision, or one that did not present this
+   * cookie (two sign-ins sent at once on the same older cookie). It loses the sign-in alone, and grants
+   * nothing. Unlike sign-out, a sign-in to another account under way on this cookie is not cancelled.
+   */
+  private withEndedSession(admitted: Admitted, decideAt: number, entry: AccountEntry): AccountEntryEnding {
+    const { session } = admitted;
+    if (session === null || this.signIn.liveSessionAccount(session.tokenHash, decideAt) !== null) return entry;
+    return { ...entry, endedSession: session.identifier };
   }
 
   /** The administrator the gate admitted, as an entry's actor, with their stored email. Synchronous: in the deciding step. */

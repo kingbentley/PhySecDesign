@@ -7,7 +7,7 @@ import { normalisePassword } from "../shared/setup";
 import { MARKER_MAX_AGE_SECONDS, SESSION_MAX_AGE_SECONDS } from "../shared/signin";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, type PasswordHash } from "../server/auth/password";
 import { markerCookieName } from "../server/auth/marker";
-import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
+import { MAX_COOKIE_VALUE, newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { HSTS_HEADER, HSTS_VALUE } from "../server/httpsRedirect";
 import type { Env } from "../server/env";
 import type { Installation } from "../server/installation/Installation";
@@ -18,6 +18,7 @@ import {
   gateAccountOn,
   gateAdministrator,
   GATE_PASSWORD,
+  get,
   installationFor,
   jarFrom,
   ORIGIN,
@@ -197,6 +198,28 @@ describe("GET /api/v1/session", { timeout: 60_000 }, () => {
     }
     // The other installation's session is untouched.
     expect(await (await readSession(other.env, { cookies: otherCookies })).json()).toMatchObject({ signedIn: true });
+  });
+
+  it("reads a session cookie longer than the bound as not signed in and clears it, under this installation's name only; other routes see no session (SCRUM-289)", async () => {
+    const installed = await seeded("read-overlong");
+    const identifier = await identifierOf(installed);
+    const overlong = "v".repeat(MAX_COOKIE_VALUE + 1);
+    const cookies = { [sessionCookieName(identifier)]: overlong };
+
+    const read = await readSession(installed.env, { cookies });
+    expect(read.status).toBe(200);
+    expectClearsSession(read, identifier);
+    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
+
+    const foreign = await readSession(installed.env, { cookies: { [sessionCookieName("f".repeat(32))]: overlong } });
+    expect(foreign.headers.getSetCookie()).toEqual([]);
+    expect(await foreign.json()).toMatchObject({ signedIn: false });
+
+    const gated = await get(installed.env, ROUTES.account.path, { cookies });
+    expect(gated.status).toBe(401);
+    expect(gated.headers.getSetCookie()).toEqual([]);
+    expect((await refusalOf(gated, [])).code).toBe("not_signed_in");
+    expectClearsSession(await signOut(installed.env, { cookies }), identifier);
   });
 
   it("ignores a cookie named with another installation's identifier and never clears it (criterion 17, CAP-10)", async () => {

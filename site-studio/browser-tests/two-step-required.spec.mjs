@@ -317,6 +317,44 @@ test("Required while open, Over My account, Sign out: a request refused while Cr
   expect(session.signedIn).toBe(false);
 });
 
+test("Try again and the sign-out warning (SCRUM-321): an answer that comes while the warning is open leaves it its focus, and Try again waits until the warning is answered", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "againwarned", "Agi Againwarned");
+  await signInThroughApi(page, server.origin, account);
+  await page.goto(`${server.origin}/projects`);
+  await expect(projectsHeading(page)).toBeVisible();
+  // An unsaved name, so that Sign out asks first; then the requirement, and a refused save opens the dialog.
+  const myAccount = await openMyAccount(page);
+  await myAccount.getByLabel("Name", { exact: true }).fill("A name typed and not yet saved");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  const state = (availability) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ enabled: false, recoveryCodesRemaining: 0, availability, email: account.email, required: true }) });
+  let answer = (route) => route.fulfill(state("no_key"));
+  await page.route((url) => url.pathname === "/api/v1/account/two-step", (route) => answer(route));
+  await myAccount.getByRole("button", { name: "Save name" }).click();
+  const dialog = setupDialog(page);
+  await expect(dialog.getByRole("alert")).toHaveText(REFUSALS.deployment_key_missing.message);
+
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let reads = 0;
+  answer = async (route) => { reads += 1; if (reads === 1) await held; await route.fulfill(state("available")); };
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await dialog.getByRole("button", { name: "Sign out" }).click();
+  const warning = dialog.getByRole("heading", { name: WARNING_HEADING });
+  await expect(warning).toBeFocused();
+  release();
+  const again = dialog.getByRole("button", { name: "Try again" });
+  await expect(again, "the answer has come").toBeVisible();
+  await expect(warning).toBeFocused();
+  await expect(again).toHaveAttribute("aria-disabled", "true");
+  await again.click({ force: true });
+  expect(reads, "nothing asked while the warning is open").toBe(1);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(again).not.toHaveAttribute("aria-disabled", "true");
+  await again.click();
+  await expect(dialog.getByLabel("Password", { exact: true })).toBeFocused();
+});
+
 test("Sign out not confirmed: the dialog says that the person may still be signed in and keeps Sign out, whatever the answer; one request each, and a confirmed one signs out (story 12.1, E01-REQ-21)", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const account = await newAccount(playwright, server.origin, testInfo, "notconfirmed", "Nico Notconfirmed");
@@ -939,7 +977,8 @@ test("Reset mid-set-up: a set-up whose row is replaced while the dialog is at st
   await expect(dialog.getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
   const key = await dialog.getByTestId("two-step-key").textContent();
   // Another set-up started for the same session replaces this one's row.
-  const replaced = await page.request.post(`${server.origin}${START_PATH}`, { headers: { origin: server.origin, ...APP }, data: { password: PASSWORD } });
+  const { accountId } = await (await page.request.get(`${server.origin}${SESSION_PATH}`)).json();
+  const replaced = await page.request.post(`${server.origin}${START_PATH}`, { headers: { origin: server.origin, ...APP }, data: { accountId, password: PASSWORD } });
   expect(replaced.status(), "another set-up's start").toBe(200);
   await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
   await dialog.getByRole("button", { name: "Turn on" }).click();
@@ -1145,4 +1184,55 @@ test("Story 1.21 spec 4: the set-up-only dialog opening over My account and over
   await expect(dialog).toBeVisible();
   await expect(page.locator(".invite-panel")).toHaveCount(0);
   await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+});
+
+test("Bound to the dialog's account (SCRUM-298): with the cookie now another account's, the set-up-only dialog's code is refused account_changed, the page reloads as that account without the key, and neither account has two-step verification", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "bound-shown", "Saga Shown");
+  const other = await newAccount(playwright, server.origin, testInfo, "bound-other", "Olof Other");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByTestId("two-step-key")).toBeVisible();
+  const key = await dialog.getByTestId("two-step-key").textContent();
+  await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
+  await signInThroughApi(page, server.origin, other);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  expect((await answered).status(), "refused for the other account").toBe(409);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("two-step-key")).toHaveCount(0);
+  const twoStepOf = async () => (await page.context().request.get(`${server.origin}/api/v1/account/two-step`)).json();
+  expect((await twoStepOf()).enabled, "the other account's two-step verification").toBe(false);
+  await signInThroughApi(page, server.origin, account);
+  expect((await twoStepOf()).enabled, "the dialog's account's two-step verification").toBe(false);
+});
+
+test("Offer, bound to its account (SCRUM-298): with the cookie now another account's, the code of the sign-in offer's set-up is refused account_changed, the page reloads as that account without the key, and neither account has two-step verification", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "bound-offer-shown", "Saga Shown", { twoStep: true });
+  const other = await newAccount(playwright, server.origin, testInfo, "bound-offer-other", "Olof Other");
+  await asAdministrator(playwright, server.origin, (admin) => admin.resetTwoStep(account.email));
+  const body = await signInOnPage(page, server.origin, account.email, PASSWORD);
+  expect(body.offerTwoStep).toBe(true);
+  await page.getByRole("button", { name: "Set up two-step verification" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByTestId("two-step-key")).toBeVisible();
+  const key = await page.getByTestId("two-step-key").textContent();
+  await page.getByLabel("Code from the app").fill(currentCode(key).code);
+  await signInThroughApi(page, server.origin, other);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  expect((await answered).status(), "refused for the other account").toBe(409);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(page.getByTestId("two-step-key")).toHaveCount(0);
+  const twoStepOf = async () => (await page.context().request.get(`${server.origin}/api/v1/account/two-step`)).json();
+  expect((await twoStepOf()).enabled, "the other account's two-step verification").toBe(false);
+  // Its two-step verification was reset, so the password alone signs it in.
+  await signInThroughApi(page, server.origin, { email: account.email, password: PASSWORD });
+  expect((await twoStepOf()).enabled, "the offer's account's two-step verification").toBe(false);
 });

@@ -1,8 +1,9 @@
 // The addresses of the projects list and of a project (story 1.7, D-1, D-5, D-6), and the page's own
-// replacements of its address. The page never adds an entry to the history: it only replaces the
-// address (`history.replaceState`), so Back never returns to an address it left this way. Whoever
-// shows a page by its address (`main.jsx`'s `Signed`) follows `currentPath` through
-// `observeAddress`, so a replacement shows the page the new address asks for.
+// replacements of its address. A replacement (`replaceAddress`, `history.replaceState`) adds no entry
+// to the history, so Back never returns to an address left this way. The one place that adds an entry
+// is Administration's `openInPage` (src/admin/openInPage.js, SCRUM-308), from which Back returns in the
+// same document. Whoever shows a page by its address (`main.jsx`'s `Signed`) follows `currentPath`
+// through `observeAddress`, so a replacement, Back and Forward show the page the address asks for.
 //
 // No imports, so `tests/` loads it under `node --test`.
 

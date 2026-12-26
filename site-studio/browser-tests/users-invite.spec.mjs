@@ -226,6 +226,16 @@ test("No projects; projects fail: an empty list and a failed read each show thei
   await page.unroute(pathIs(PROJECTS_PATH));
 });
 
+test("Projects refused as signed out: the session ended elsewhere before the panel opened brings the session-ended dialog, not only the projects line (SCRUM-308; story 1.6's E1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("outprojects", testInfo), name: "Ola Outside", role: "administrator" });
+  await openUsers(page, origin, admin);
+  await expect(usersTable(page)).toBeVisible();
+  await page.context().clearCookies();
+  await inviteButton(page).click();
+  await expect(endedDialog(page)).toBeVisible();
+});
+
 test("Projects cut (mocked): the panel says when the projects read was cut, and not otherwise (story 2.1: E01-REQ-08; axe)", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await openUsers(page, origin);
@@ -331,6 +341,21 @@ test("Load fails: when the panel's code cannot be loaded, Users says so beside I
   await expect(page.locator(".administration-main").getByRole("alert")).toHaveText(INVITE_NOT_LOADED);
   await expect(invitePanel(page)).toHaveCount(0);
   await page.unroute(chunk);
+});
+
+test("Hidden characters: a name with one is not sent and the Name field says to remove it (SCRUM-287; axe)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  const sent = watch(page, "POST", INVITE_PATH);
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  await fillInvite(page, { email: emailFor("hiddenname", testInfo), name: "Nat\u2060Hidden" });
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const name = invitePanel(page).getByLabel("Name", { exact: true });
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toHaveAccessibleDescription("Remove the hidden characters from this name.");
+  await expect(name).toBeFocused();
+  await expectAccessible(page);
+  expect(sent).toHaveLength(0);
 });
 
 test("Deactivated email: inviting a deactivated account's email shows its message by the Email field, with focus there, and no \"Not saved:\" (D-9, D-18)", async ({ page, playwright }, testInfo) => {

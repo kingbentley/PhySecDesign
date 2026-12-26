@@ -4,6 +4,7 @@ import { REFUSALS } from "../shared/refusal";
 import { ROUTES, ROUTE_LIST } from "../shared/routes";
 import { callObject } from "../server/objects/call";
 import { INSTALLATION_NAME } from "../server/env";
+import { clearSessionCookieLine } from "../server/auth/session";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
@@ -36,6 +37,7 @@ import {
   refusalOf,
   signedIn,
   signIn,
+  signOut,
   startedByRoutes,
   turnedOnByRoutes,
   type GateBrowser,
@@ -185,7 +187,7 @@ async function scene(name: string): Promise<Scene> {
 
   await startedByRoutes(installed.env, eve.cookies, GATE_PASSWORD);
   const turnOn = await call(installed, "accountCheck", {
-    gate: gateInputFor("twoStepStart", eve.cookies),
+    gate: gateInputFor("twoStepStart", eve.cookies, { account: eve.accountId }),
     address: "unknown",
     purpose: "turn_on",
     deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -349,7 +351,7 @@ describe("the administrator's email change (D-11, D-12, D-14; criteria 6 and 10;
     expect(check.ok, JSON.stringify(check)).toBe(true);
     const { ticket } = (check as { value: { ticket: string } }).value;
     const turnOn = await call(installed, "accountCheck", {
-      gate: gateInputFor("twoStepStart", tess.cookies),
+      gate: gateInputFor("twoStepStart", tess.cookies, { account: tess.accountId }),
       address: "unknown",
       purpose: "turn_on",
       deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -377,7 +379,7 @@ describe("the administrator's email change (D-11, D-12, D-14; criteria 6 and 10;
     });
     expect(completed).toMatchObject({ ok: false, status: 401, body: { error: { code: "not_signed_in" } } });
     const started = await call(installed, "startTwoStep", {
-      gate: gateInputFor("twoStepStart", tess.cookies),
+      gate: gateInputFor("twoStepStart", tess.cookies, { account: tess.accountId }),
       ticket: (turnOn as { value: { ticket: string } }).value.ticket,
       outcome: "success",
       deploymentKey: installed.env.DEPLOYMENT_KEY,
@@ -574,6 +576,71 @@ describe("acting on oneself (D-11, D-16)", { timeout: 600_000 }, () => {
     expect(await answer(await changeEmail(admin, admin.accountId, "ann.new@acme.test", 1))).toMatchObject({ status: 200, body: { email: "ann.new@acme.test", version: 2 } });
     expect(await cookieAnswer(admin.installed, admin.cookies)).toEqual({ status: 401, code: "not_signed_in" });
     expect((await signIn(admin.installed.env, "ann.new@acme.test", GATE_PASSWORD)).status).toBe(200);
+  });
+
+  // SCRUM-307: a change that ends the request's own session clears its cookie, as sign-out does.
+  async function ownAdmin(name: string) {
+    const admin = await gateAdministrator(`account-admin-changes-${name}`, undefined, { name: "Ann Admin", email: "ann@acme.test" });
+    const identifier = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.signIn.identifier());
+    return { admin, identifier, cleared: [clearSessionCookieLine(identifier)] };
+  }
+  const entry = (admin: GateBrowser, email: string, version: number) => ({ id: admin.accountId, name: "Ann Admin", email, role: "administrator", active: true, version });
+
+  it("clears the session cookie with sign-out's own line when the person's own email change ends the session", async () => {
+    const { admin, cleared } = await ownAdmin("own-email-cookie");
+    const response = await changeEmail(admin, admin.accountId, "ann.new@acme.test", 1);
+    expect(response.headers.getSetCookie()).toEqual(cleared);
+    // The body is the bare entry: the object's extra field never reaches the page.
+    expect(await response.json()).toEqual(entry(admin, "ann.new@acme.test", 2));
+    const out = await signOut(admin.installed.env, { cookies: admin.cookies });
+    expect(out.headers.getSetCookie()).toEqual(cleared);
+  });
+
+  it("clears the session cookie when the person signs themself out everywhere", async () => {
+    const { admin, cleared } = await ownAdmin("own-sign-out-cookie");
+    const response = await signOutEverywhere(admin, admin.accountId);
+    expect(response.headers.getSetCookie()).toEqual(cleared);
+    expect(await response.json()).toEqual(entry(admin, "ann@acme.test", 1));
+  });
+
+  it("sends no cookie for a change to another person, an unchanged own email or a refused change, and the session goes on", async () => {
+    const { admin } = await ownAdmin("cookie-kept");
+    const tess = await gateAccountOn(admin.installed, { email: "tess@acme.test", name: "Tess Standard" });
+    const changes: [string, () => Promise<Response>, number][] = [
+      ["another's email", () => changeEmail(admin, tess.accountId, "tess.new@acme.test", 1), 200],
+      ["another's sign out", () => signOutEverywhere(admin, tess.accountId), 200],
+      ["own email unchanged", () => changeEmail(admin, admin.accountId, "ann@acme.test", 1), 200],
+      ["a stale version", () => changeEmail(admin, admin.accountId, "ann.new@acme.test", 9), 409],
+      ["an email in use", () => changeEmail(admin, admin.accountId, "tess.new@acme.test", 1), 409],
+    ];
+    for (const [label, change, status] of changes) {
+      const response = await change();
+      expect(response.status, label).toBe(status);
+      expect(response.headers.getSetCookie(), label).toEqual([]);
+      await response.arrayBuffer();
+    }
+    expect(await cookieAnswer(admin.installed, admin.cookies)).toEqual({ status: 200 });
+  });
+
+  it("clears nothing for a request on a cookie that a newer sign-in of the browser replaced", async () => {
+    const { admin } = await ownAdmin("cookie-replaced");
+    const newer = await signedIn(admin.installed.env, "ann@acme.test", GATE_PASSWORD, { cookies: admin.cookies });
+    for (const change of [() => changeEmail(admin, admin.accountId, "ann.new@acme.test", 1), () => signOutEverywhere(admin, admin.accountId)]) {
+      const response = await change();
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(await answer(response)).toEqual({ status: 401, code: "not_signed_in" });
+    }
+    expect(await cookieAnswer(admin.installed, newer)).toEqual({ status: 200 });
+  });
+
+  it("keeps the cookie on the person's own deactivation, so the next request answers access_changed", async () => {
+    const { admin } = await ownAdmin("own-deactivation-cookie");
+    await gateAccountOn(admin.installed, { email: "ada@acme.test", name: "Ada Admin", role: "administrator" });
+    const response = await deactivate(admin, admin.accountId, 1);
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    await response.arrayBuffer();
+    expect(await cookieAnswer(admin.installed, admin.cookies)).toEqual({ status: 403, code: "access_changed" });
   });
 });
 

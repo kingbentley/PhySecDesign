@@ -4,6 +4,7 @@ import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
 import { dateTimeText } from '../dateTimeText.js';
 import { scopeText } from '../projects/projectsClient.js';
 import { projectAdminPath } from './administrationAddress.js';
+import { focusStayed } from './focusStayed.js';
 import {
   PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects, withCreatedProject,
 } from './projectsAdminClient.js';
@@ -200,13 +201,16 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   });
 
   async function retry() {
+    // The pressed button goes: the heading holds focus while the list is read (SCRUM-308).
+    const holder = heading.current;
+    holder?.focus();
     setStatus(null);
     setTable({ state: 'loading' });
     const outcome = await read();
     // Focus goes to the heading over what was read, or to the failure's Try again, which replaced the
     // one pressed. A read replaced by a newer one (null) gives focus to the heading, as the pressed
-    // Try again is gone.
-    if (!live.current) return;
+    // Try again is gone. Focus moved elsewhere meanwhile is left.
+    if (!live.current || !focusStayed(holder)) return;
     if (!outcome) requestFocus({ heading: true });
     else requestFocus(outcome.kind === 'projects' || outcome.kind === 'adminOnly' ? { heading: true } : { retry: true });
   }

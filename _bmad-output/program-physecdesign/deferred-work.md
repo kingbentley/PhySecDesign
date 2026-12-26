@@ -70,6 +70,7 @@
   summary: Self-hosted, a client can send its own `CF-Connecting-IP` header, and rotating it gives a fresh per-address wrong-code count for each value.
   evidence: Real if the bundled web server passes the header through. On Cloudflare the header is set by Cloudflare. The installation-wide cap of 100 per hour still holds, and self-hosted set-up is refused until story 2.21 issues a code. Stories 2.21/2.22 must make the web server set or strip the header (or add the configured-proxy rule).
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 34): deferred again to stories 2.21 and 2.22, owner unchanged. Story 1.6 adds a second place the address is shown: My account's session list (in canonical form). Until 2.21 and 2.22 make the web server set or strip the header, a self-hosted client can choose the address its session lists; the limit is recorded in story 1.6's D-4.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): overtaken by story 1.19 (D-11): self-hosted, the address is the connection's own, or a listed proxy's word, and the header is not read; only a configuration whose `TRUSTED_PROXIES` line was deleted still believes it, and logs `trusted_proxies_missing` (`clientAddress` in `site-studio/server/api/clientAddress.ts`; `server-tests/client-address.test.ts`; `npm run smoke:selfhost-address`). Status: closed (2026-12-25).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: The deploy command's own wiring (Wrangler's output file, `wrangler secret put SETUP_CODE --name <worker>` with the code on standard input, the `--url` option) runs in no automated test.
@@ -570,6 +571,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.11 (administration: reset links); its spec writer decides whether `changePassword` compares the ticket's `hash_identity` (refused `account_password_wrong`, as `checkedAccount` does) once a second writer of hashes exists.
   Status: open, deferred.
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R3; D-23): taken by story 1.11 spec 2: `changePassword` compares the ticket's `hash_identity` and refuses `account_password_wrong` on a difference; a reset link's use also ends every session and ticket in its step. Owner: story 1.11.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): built by story 1.11 spec 2: `changePassword` in `server/installation/accountStore.ts` compares them (`server-tests/account-store.test.ts` "Ticket identity"). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.6 spec 5 review (2026-11-27)
 
@@ -663,6 +665,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B6): taken by story 1.9 specs 1 and 2 as a constraint: the three account changes declare the page binding (`bindsAccount`); the person acted on is `userId`, never the binding field (D-4).
   update (2026-12-02, story 1.9 spec 1, built): `accountRole` declares `bindsAccount: true` and names the person `userId`; pinned in `route-classes.test.ts` "name the project field and the page binding exactly where D-3 does" and shown in `account-admin-routes.test.ts` "refuses a role change whose page shows another account account_changed, before the role, writing nothing".
   update (2026-12-02, story 1.9 spec 2, built): `accountDeactivate` and `accountReactivate` declare `bindsAccount: true` and name the person `userId`; pinned in `route-classes.test.ts` and shown in `account-admin-routes.test.ts` "refuses a standard user, an Editor of a project included, administrator_only; without a session or with an ended one not_signed_in; another page's account account_changed; writing nothing".
+  update (2026-12-25, SCRUM-298): the four signed-in two-step changes now declare the binding too (`two-step-routes.test.ts` "the page's account (SCRUM-298)"). The residue recorded here is the same for them: what was typed is sent, and refused before it is checked or counted.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-my-account-and-sessions/tickets/story-review-round-1-plan.md` (Review Triage Log, rows R7 and R8)
   summary: Four branches added this round have no browser test: My account's load when the session read names another account than the account read (only the two-step email arm is tested), the page's session read that `wrongAccount` starts on that mismatch, `refreshAccount` meeting a read of another account, and two of Save name's settle paths (an edit typed back to the saved name during a save that fails; a stored name that differs from the one sent).
@@ -716,6 +719,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter review and confirmed by reading `THIRD_PARTY_NOTICES.md` lines 13-14. The omission is older than this change. That file is outside the Codacy fix's scope.
   owner: none named.
   Status: open, deferred.
+  update (2026-12-25, SCRUM-309, row 11; Claude, accepted on the product owner's instruction): fixed: `THIRD_PARTY_NOTICES.md` lists the packages in the built application and those used only to develop, build, test and deploy in two tables, checked by `site-studio/tests/third-party-notices.test.mjs`. Status: closed (2026-12-25).
 
 ## Deferred from: CI speed-up (2026-11-29)
 
@@ -815,6 +819,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.15.
   Status: open, deferred.
   update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I1): taken by spec 4, D-7 ruled (a) by Kevin, 2026-12-10: `projectCreate` becomes person only; the gate refuses a standard account `administrator_only` while Settings does not allow standard users to create projects, and the projects list's `canCreate` follows the same rule; D-8 ruled (a) by Kevin: a standard creator becomes the project's Editor through `addCreator`, and member routes stay administrator only.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): built by story 1.15 spec 4: `projectCreate` is person only and `mayCreateProject` in `server/installation/gate.ts` follows the setting (`server-tests/project-creation-setting.test.ts`). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.8 spec 2 (2026-12-01)
 
@@ -917,6 +922,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-04, story 1.10 spec 1, built; recorded by the whole-story review, finding 5): (b) built and closed: each list is capped at 2,000 rows in SQL order and says when more exist; `server-tests/account-users-read.test.ts` "keeps the first 2,000 accounts by name and email …" and "keeps the first 2,000 live invitations by email …"; on the page, `browser-tests/administration.spec.mjs` "Columns, edge: … each list cut at the cap says so". (a), (c) and (d) stay open with their owners.
   update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): (d) has nothing to take: creating a token needs a session and deactivation revokes them all, so an inactive account holds no live token; story 1.19 build 4 tests it. (a) and (c) are not taken: tokens do not make them matter. Their owner is Epic 8.
   update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): (d) closed: an inactive account gets no live token, tested (story 1.19, build 4). (a) and (c) stay with Epic 8.
+  update (2026-12-25, SCRUM-306; Claude, accepted on the product owner's instruction): (a) closed without an index: only a demotion and a deactivation look invitations up by sender, and the invitations waiting are now capped at 2,000 (SCRUM-291). (c) stays with Epic 8; (d) was closed on 2026-12-23.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-installation-roles-deactivation/tickets/story-demotion-cancels-invitations-plan.md` (review finding 1; Kevin approved the proposal on 2026-12-03, merged into `story/1.9`)
   summary: With a demotion cancelling the invitations the account sent, D-10's invite panel that stays open after a demotion to show a just-made link (review finding E12, "the invitation is live") now shows a link that answers `invitation_unusable`; the panel should close, or say the link was cancelled, and `browser-tests/account-state.spec.mjs` "Demoted with link shown" (which still passes, as it never follows the link) should pin the new behaviour. Needs a page change and possibly wording, both outside the proposal.
@@ -939,6 +945,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.11.
   Status: open, deferred (2026-12-03; D-14 ruled by Kevin, "(a) for all six").
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R2; D-21, D-22): taken by story 1.11 spec 1: `accountEmail` marks the account's live reset links cancelled in its step, active or deactivated; story 1.11 spec 2 also cancels them on the person's own password change. Owner: story 1.11.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): built by story 1.11 spec 1: `AccountAdminStore.changeEmail` cancels the account's reset links in its step (`server-tests/reset-links.test.ts` "Email change"). Status: closed (2026-12-25).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/deferred-intake.md` (review finding A13; standing rule 2)
   summary: Story 1.10 adds or changes the administrator-only routes `accounts`, `accountDetail`, `accountRename`, `accountEmail`, `accountSignOut` and `invite`. No token exists yet, so none is tested with one. Story 1.19 tests each with tokens as standing rule 2 and its class require, including an administrator's token acting on the administrator's own account (a rename, an email change or signing out everywhere on oneself).
@@ -964,6 +971,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: a later story touching `UserDetail.jsx` (story 1.10's owner may take it in a later round).
   Status: open, deferred (2026-12-04).
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R12): taken by story 1.11 spec 5 (it changes `UserDetail.jsx`): the no-answer line clears once a read answers after it. Owner: story 1.11.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): built by story 1.11 spec 5: the line is cleared once a read answers with the new version (`browser-tests/user-detail.spec.mjs`, the "R12" tests). Status: closed (2026-12-25).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-administration-users/tickets/story-whole-story-review-1-plan.md` (story 1.10 whole-story review, 2026-12-04, review finding 16)
   summary: Choosing more than 200 projects in the invite panel is refused `invalid_input` and shown as "Not saved: The request is not valid." with no reason. The server's reply carries only that generic message, so naming the limit needs a wording ruling and a page change, not a one-line fix.
@@ -991,6 +999,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: a later story touching `UserDetail.jsx`, or a test-only round.
   Status: open, deferred (2026-12-04).
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R13): taken by story 1.11 spec 5: one browser test of a refused sign out everywhere. Owner: story 1.11.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): tested since story 1.11 spec 5 (`browser-tests/user-detail.spec.mjs` "R13"). Status: closed (2026-12-25).
 
 - source_spec: `_bmad-output/program-physecdesign/accepted-limits.md`
   summary: The known, accepted limits of stories 1.1 to 1.10 (about 295 rows, most not otherwise in this file) were gathered on 2026-12-04 into `accepted-limits.md`, each with its source file and line, and filed in Jira under SCRUM-311 ("Epic 12: Known limits to revisit after the proof of concept", label `post-PoC`, tasks SCRUM-270 to SCRUM-310). Story 1.10's own limits (`decisions.md`, "Limits recorded") are SCRUM-270 to SCRUM-275, SCRUM-307 and SCRUM-308.
@@ -1004,6 +1013,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: a later story touching `UserDetail.jsx`.
   Status: open, deferred (2026-12-04).
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R14): taken by story 1.11 spec 5: the detail reads Users again whenever it installs a person whose role or active state differs from the Users read's entry, before the last-administrator check is shown. Owner: story 1.11.
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): fixed by story 1.11 spec 5 (`usersAgree` and the second Users read in `src/admin/UserDetail.jsx`; `browser-tests/user-detail.spec.mjs`, both "R14" tests). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.11 spec, frozen (2026-12-04)
 
@@ -1037,6 +1047,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: review findings V2 and B2 of spec 1's build (verdict medium, regression gap); the fix is one test beside `browser-tests/invitation.spec.mjs`'s "an accept refused as unusable" mocking the accept as 410 `invitation_cancelled`, a file spec 1 may not change. Spec 6 owns criterion 16's browser part and is the natural place.
   owner: story 1.11 spec 6.
   Status: open, deferred (2026-12-04).
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): tested since story 12.1 (`browser-tests/invitation.spec.mjs` "after an accept that was not settled", which ends with the accept refused `invitation_cancelled`). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.11 whole-story review fix (2026-12-06)
 
@@ -1071,6 +1082,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The offer's own set-up can lose recovery codes that are still valid (2026-12-06, review round 3): an administrator requires two-step verification for the account while the person is setting it up from the offer after a sign-in; a visibility or message session read that the server answered before the confirmation turned two-step on comes back after the codes are shown, confines the account, and `main.jsx` clears the offer with its codes. The set-up-only dialog then opens, finds two-step verification already on, and closes. Separate from the session-ending loss above. The person's remedy: fresh recovery codes from My account.
   evidence: traced in `main.jsx`: the confirmation retires no session read (`checkSession`'s generation rule), `applyChecked` applies the differing `twoStepSetupRequired`, and the effect `if (confined && twoStepOffer !== null) setTwoStepOffer(null)` drops the offer. A fix would give the offer's set-up a hold like the set-up-only dialog's (`onHold`, from the sending of the code until its closing button): while held, confinement would not clear the offer and the set-up-only dialog would not be drawn over it, and the read after its closing button would decide. About ten to fifteen lines in `main.jsx` and `TwoStepOffer.jsx`, with a test needing a delayed session read.
   Status: open (2026-12-06).
+  update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): fixed by story 1.16 build 4: the offer's set-up has a hold of its own (`onHold` in `src/account/TwoStepOffer.jsx`, `offerHolding` in `src/main.jsx`; `browser-tests/two-step-everyone.spec.mjs` "Offer hold"). Status: closed (2026-12-25).
 
 ## Deferred from: story 1.12 spec, frozen (2026-12-06)
 
@@ -1965,3 +1977,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A field that still holds a number it sent keeps that number to compare with. When someone else's change is smaller than what the field shows (45.72 sent, theirs 45.721, shown 45.7 or 45.72), the field does not drop it, so typing 45.72 again sends nothing while the server holds the other person's value (`sent` in `site-studio/src/sync/typedValues.js`).
   owner: version 6 story 2.4.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+## Deferred from: SCRUM-301, a limit on creating projects (2026-12-25)
+
+- source_spec: `_bmad-output/program-physecdesign/accepted-limits.md` (story 1.7 row 7)
+  summary: The limit of 200 projects created by one account in an hour counts the stored project rows (`checkCreateLimit` in `site-studio/server/installation/projectStore.ts`). Nothing deletes such a row today. Once projects can be deleted for good, a deleted project would leave the count, and creating and deleting in turn would pass the limit.
+  owner: the story that deletes projects for good.
+  Status: open, deferred (2026-12-25; Claude, accepted on the product owner's instruction).

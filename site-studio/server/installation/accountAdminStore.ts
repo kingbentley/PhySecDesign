@@ -11,7 +11,7 @@ import { liveSessionBindings, liveSessionCondition, SESSIONS_TABLE, type SignInS
 import type { KeyStatus } from "./keyGuard";
 import { keyRefusal, TWO_STEP_TABLE, type TwoStepStore } from "./twoStepStore";
 import type { SettingsStore } from "./settingsStore";
-import { twoStepRequiredSql } from "./twoStepRule";
+import { TWO_STEP_RULE_ACCOUNT_SQL, twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityAppend, ActivityLog } from "./activityLog";
 import type { AgentAccessStore } from "./agentAccessStore";
@@ -87,7 +87,11 @@ import { ACCESS_TOKENS_TABLE, activeTokenCondition, type AccessTokenAnswered, ty
 // - Story 1.11, spec 3 (D-3, D-13, D-14, D-15, D-19, D-28): two-step verification. Each answers the
 //   detail entry (`detail`), and is allowed on a deactivated account.
 //   - `resetTwoStep` takes no version (D-3): `account_not_found`, then `account_is_yours` for the
-//     administrator's own account (D-28), then `two_step_off` when the account has no `two_step` row;
+//     administrator's own account (D-28), then `two_step_off` when the account has no `two_step` row,
+//     then, for an account required by its flag or the setting, the key's own refusal unless set-up is
+//     available (SCRUM-321): the reset would confine it to a set-up that cannot succeed, and take the
+//     recovery codes that still sign it in. The way on is to remove the requirement, or turn the setting
+//     off, which need no key, and then to reset. Administrator recovery (story 1.13) is not refused;
 //     then `TwoStepStore.resetForAccount` deletes its authenticator, set-ups, recovery codes, account
 //     checks and pending second steps, and the set-up offer is set (D-14). Sessions, the password,
 //     markers and the requirement are kept: a required account's kept sessions are confined by the
@@ -488,16 +492,20 @@ export class AccountAdminStore {
 
   /**
    * Resets `userId`'s two-step verification for `actor`, the gate's actor, at `now` (story 1.11, D-13,
-   * D-14), taking no version (D-3); answers the detail entry. Refuses, writing nothing,
-   * `account_not_found`, `account_is_yours` (D-28), then `two_step_off`. Synchronous: call it in the
-   * operation's deciding step, after the gate admitted it.
+   * D-14), taking no version (D-3); `keyStatus` is the deployment key's state, read before the step.
+   * Answers the detail entry. Refuses, writing nothing, in the order at the top of this file.
+   * Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
-  resetTwoStep(userId: string, actor: Actor, now: number): AccountDetailReply {
+  resetTwoStep(userId: string, actor: Actor, keyStatus: KeyStatus, now: number): AccountDetailReply {
     const current = this.row(userId);
     if (!current) throw new OperationRefusal("account_not_found");
     if (current.id === actor.accountId) throw new OperationRefusal("account_is_yours");
     const on = this.sql.exec(`SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, userId).toArray().length > 0;
     if (!on) throw new OperationRefusal("two_step_off");
+    // Nobody is confined to a set-up the installation cannot do (as `setTwoStepRequired`): without the
+    // requirement, which is removed without a key, the reset goes through.
+    const refusal = this.sql.exec<{ required: number }>(TWO_STEP_RULE_ACCOUNT_SQL, userId).one().required === 1 ? keyRefusal(keyStatus) : null;
+    if (refusal) throw refusal;
     this.twoStep.resetForAccount(userId);
     this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 1 WHERE id = ?`, userId);
     this.record({ kind: "two_step_reset", subject: subjectOf(current), detail: {} }, actor, now);

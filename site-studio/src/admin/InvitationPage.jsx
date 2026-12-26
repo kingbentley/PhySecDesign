@@ -91,9 +91,12 @@ function Field(props) {
  * here, asking for the password again (CA-13), or skip. Skipping or finishing loads the app in a
  * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting. The
  * offer itself is `TwoStepOffer`, shared with the sign-in's offer (story 1.11, spec 7; D-14).
+ * `accountId` is the accept reply's. A set-up refused for another account's cookie opens the app too,
+ * as the account now signed in, so no key of the invited account stays on screen (SCRUM-298).
  */
-function Offer({ state, runSetupConfirm }) {
-  return <TwoStepOffer state={state} Frame={Frame} headingLevel={1} onContinue={() => location.replace('/')} runSetupConfirm={runSetupConfirm}/>;
+function Offer({ accountId, state, runSetupConfirm }) {
+  const openApp = () => location.replace('/');
+  return <TwoStepOffer accountId={accountId} onWrongAccount={openApp} state={state} Frame={Frame} headingLevel={1} onContinue={openApp} runSetupConfirm={runSetupConfirm}/>;
 }
 
 function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
@@ -103,7 +106,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   // to sign in (story 12.1).
   const [general, setGeneral] = useState({ message: '', retry: false });
   // An accept may have made the account without this page being told: a later "no longer works" then
-  // says that the account may exist (story 12.1). Busy, updating and a refused field settle nothing,
+  // says that the account may exist (story 12.1). Busy, a wait, updating and a refused field settle nothing,
   // so it holds across them, as on the recovery page.
   const afterNoAnswer = useRef(false);
   const [sending, setSending] = useState(false);
@@ -147,7 +150,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       // The button stays busy while the state is read: the link is used now.
       inFlight.current = true;
       setSending(true);
-      await onAccepted();
+      await onAccepted(result.accountId);
       return;
     }
     if (result.kind === 'unusable') return onUnusable(result.message);
@@ -156,6 +159,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       refs.current[result.field]?.focus();
       return;
     }
+    if (result.kind === 'wait') return setGeneral({ message: result.message, retry: false });
     if (result.kind === 'busy') return setGeneral({ message: INVITATION_MESSAGES.busy, retry: false });
     if (result.kind === 'updating') return setGeneral({ message: INVITATION_MESSAGES.updating, retry: false });
     afterNoAnswer.current = true;
@@ -239,7 +243,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
 export default function InvitationPage({ secret, session, runSetupConfirm }) {
   usePageTitle('Invitation · Site Survey Design', 'invitation-open');
   const wellFormed = typeof secret === 'string' && isWellFormedInvitationSecret(secret);
-  // 'reopen', 'reading', 'unknown', 'updating', 'unusable' or 'form'.
+  // 'reopen', 'reading', 'unknown', 'updating', 'wait', 'unusable' or 'form'.
   const [view, setView] = useState(() => (secret === null || secret === undefined ? { kind: 'reopen' } : wellFormed ? { kind: 'reading' } : { kind: 'unusable' }));
   const live = useRef(true);
   useEffect(() => {
@@ -252,7 +256,7 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
     if (!live.current) return;
     if (result.kind === 'invitation') setView({ kind: 'form', invitation: result.invitation });
     else if (result.kind === 'unusable') setView({ kind: 'unusable', message: result.message });
-    else setView((current) => ({ kind: result.kind === 'updating' ? 'updating' : 'unknown', attempt: (current.attempt ?? 0) + 1 }));
+    else setView((current) => ({ ...result, attempt: (current.attempt ?? 0) + 1 }));
   }
 
   useEffect(() => {
@@ -267,11 +271,11 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
   // setting) goes straight to the app, where the session read answers that set-up is owed and the
   // set-up-only dialog opens; no offer and no "Skip for now". A failed read goes there too, and the
   // app's session read decides.
-  async function accepted() {
+  async function accepted(accountId) {
     const result = await readTwoStepState();
     if (!live.current) return;
     if (result.kind === 'state' && result.state.required !== true && result.state.availability === 'available' && !result.state.enabled) {
-      setView({ kind: 'offer', state: result.state });
+      setView({ kind: 'offer', accountId, state: result.state });
       return;
     }
     location.replace('/');
@@ -282,6 +286,8 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
   if (view.kind === 'unknown') return <CannotCheck key={view.attempt} onRetry={read}/>;
   // An update in progress: the sign-in page's updating wording, with Try again (Kevin, 2026-11-21).
   if (view.kind === 'updating') return <CannotCheck key={view.attempt} onRetry={read} heading="Invitation" message={INVITATION_MESSAGES.updating}/>;
+  // Too many looks at invitations from this address (SCRUM-291): the wait, with Try again.
+  if (view.kind === 'wait') return <CannotCheck key={view.attempt} onRetry={read} heading="Invitation" message={view.message}/>;
   if (view.kind === 'reading') {
     return (
       <Frame>
@@ -290,7 +296,7 @@ export default function InvitationPage({ secret, session, runSetupConfirm }) {
       </Frame>
     );
   }
-  if (view.kind === 'offer') return <Offer state={view.state} runSetupConfirm={runSetupConfirm}/>;
+  if (view.kind === 'offer') return <Offer accountId={view.accountId} state={view.state} runSetupConfirm={runSetupConfirm}/>;
   return (
     <AcceptForm
       secret={secret} invitation={view.invitation} session={session}

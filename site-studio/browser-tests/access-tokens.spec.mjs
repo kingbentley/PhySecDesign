@@ -1151,7 +1151,7 @@ tokenTest("A read of the tokens that this dialog's own change of the session cro
   });
   await openMyAccount(page, origin, person, { read: false });
   await page.getByRole("button", { name: "Sign out everywhere else" }).click();
-  await expect(page.getByTestId("account-sessions-status")).toHaveText(/^Signed out of/);
+  await expect(page.getByTestId("account-sessions-status")).toHaveText(/^(Signed out of|No other session)/);
   release();
   await expect(createButton(page)).toBeVisible();
   await expect(section(page).getByText(LOAD_FAILED)).toHaveCount(0);

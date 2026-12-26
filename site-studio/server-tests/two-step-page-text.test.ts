@@ -149,6 +149,8 @@ describe("the replies as the page shows them", () => {
     expect(refusalOutcome(503, { error: { code: "updating", message: "" } }).message).toBe("Site Survey Design is updating. Try again in a moment.");
     expect(refusalOutcome(401, { error: { code: "not_signed_in", message: "" } })).toEqual({ kind: "signedOut", message: REFUSALS.not_signed_in.message });
     expect(refusalOutcome(403, { error: { code: "access_changed", message: "" } })).toEqual({ kind: "signedOut", message: REFUSALS.access_changed.message });
+    // Another account's cookie (SCRUM-298): the message is shown and the page reads the session.
+    expect(refusalOutcome(409, { error: { code: "account_changed", message: "" } })).toEqual({ kind: "accountChanged", message: REFUSALS.account_changed.message });
     expect(refusalOutcome(502, null).message).toBe("The server could not be reached. Check the connection and try again.");
   });
 
@@ -196,10 +198,10 @@ describe("the client's requests", () => {
     // Each action's route, the call, the reply it gets, and the JSON body it must send (pull request
     // 13, review round 1: the body and its media type are checked, not only the method and header).
     const calls: [string, (fetcher: typeof fetch) => Promise<unknown>, unknown, unknown][] = [
-      ["/api/v1/account/two-step/start", (fetcher) => startTwoStep({ password: "a password" }, fetcher), SETUP, { password: "a password" }],
-      ["/api/v1/account/two-step/confirm", (fetcher) => confirmTwoStep({ setupId: SETUP.setupId, code: "123456" }, fetcher), { recoveryCodes: CODES }, { setupId: SETUP.setupId, code: "123456" }],
-      ["/api/v1/account/two-step/turn-off", (fetcher) => turnOffTwoStep({ password: "a password" }, fetcher), { enabled: false }, { password: "a password" }],
-      ["/api/v1/account/two-step/recovery-codes", (fetcher) => freshRecoveryCodes({ password: "a password", code: "123456" }, fetcher), { recoveryCodes: CODES }, { password: "a password", code: "123456" }],
+      ["/api/v1/account/two-step/start", (fetcher) => startTwoStep({ accountId: "acc-1", password: "a password" }, fetcher), SETUP, { accountId: "acc-1", password: "a password" }],
+      ["/api/v1/account/two-step/confirm", (fetcher) => confirmTwoStep({ accountId: "acc-1", setupId: SETUP.setupId, code: "123456" }, fetcher), { recoveryCodes: CODES }, { accountId: "acc-1", setupId: SETUP.setupId, code: "123456" }],
+      ["/api/v1/account/two-step/turn-off", (fetcher) => turnOffTwoStep({ accountId: "acc-1", password: "a password" }, fetcher), { enabled: false }, { accountId: "acc-1", password: "a password" }],
+      ["/api/v1/account/two-step/recovery-codes", (fetcher) => freshRecoveryCodes({ accountId: "acc-1", password: "a password", code: "123456" }, fetcher), { recoveryCodes: CODES }, { accountId: "acc-1", password: "a password", code: "123456" }],
     ];
     for (const [url, call, body, payload] of calls) {
       const { fetcher, sent } = stub(200, body);

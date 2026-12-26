@@ -17,6 +17,7 @@ import {
   personNameField,
   setupCodeField,
 } from '../../shared/setup.ts';
+import { nameMessage } from '../../shared/showableName.ts';
 import { APP_HEADER, APP_HEADER_VALUE } from '../../shared/routes.ts';
 import { waitWording } from './waitWording.js';
 
@@ -52,9 +53,9 @@ export function checkSetupFields(values) {
   const code = normaliseSetupCode(values.code);
   if (!setupCodeField.safeParse(code).success) errors.code = FIELD_MESSAGES.code;
   if (!installationNameField.safeParse(values.installationName).success) {
-    errors.installationName = FIELD_MESSAGES.installationName;
+    errors.installationName = nameMessage(values.installationName, FIELD_MESSAGES.installationName);
   }
-  if (!personNameField.safeParse(values.name).success) errors.name = FIELD_MESSAGES.name;
+  if (!personNameField.safeParse(values.name).success) errors.name = nameMessage(values.name, FIELD_MESSAGES.name);
   if (!emailField.safeParse(values.email).success) errors.email = FIELD_MESSAGES.email;
   // Measured after NFKC, as the server measures it (D-9).
   if (!passwordField.safeParse(values.password).success) errors.password = FIELD_MESSAGES.password;

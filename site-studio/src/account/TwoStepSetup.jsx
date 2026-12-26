@@ -188,7 +188,9 @@ export function RecoveryCodes({ codes, installationName, email, headingLevel, do
 const QUIET = { message: '', at: 0 };
 
 /**
- * The set-up. `email` is the state read's (for the password form's hidden user name; the downloaded
+ * The set-up. `accountId` is the account the page shows, sent with its requests (SCRUM-298): another account's
+ * cookie is refused `account_changed`, whose message is shown, and `onWrongAccount`, if given, has the host act (the app
+ * reads the session; the invitation page opens the app). `email` is the state read's (for the password form's hidden user name; the downloaded
  * file names the start reply's email); `headingLevel` the level of
  * each step's heading; `doneLabel` step 3's closing button; `onDone` closes it after step 3;
  * `onCancel` leaves steps 1 and 2; `onSignedOut` when the server answers that the session ended (the
@@ -212,7 +214,7 @@ const QUIET = { message: '', at: 0 };
  * arrive. It answers the request's result; the default just runs it. One mechanism for the three
  * places that set up (the set-up-only dialog, My account and the offer).
  */
-export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold, onMayBeOn, runConfirm = (request) => request() }) {
+export default function TwoStepSetup({ accountId, email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold, onMayBeOn, onWrongAccount, runConfirm = (request) => request() }) {
   // 'password', 'scan' or 'codes'.
   const [step, setStep] = useState('password');
   const [password, setPassword] = useState('');
@@ -293,6 +295,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
       return;
     }
     say(result.message);
+    if (result.kind === 'accountChanged') onWrongAccount?.();
     onRefused?.(result);
   }
 
@@ -304,7 +307,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
       return;
     }
     setErrors({});
-    const result = await send(() => startTwoStep({ password }));
+    const result = await send(() => startTwoStep({ accountId, password }));
     if (!result) return;
     if (result.kind === 'started') {
       setPassword('');
@@ -331,7 +334,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
     let result = null;
     try {
       result = await send(async () => {
-        const reply = await runConfirm(() => confirmTwoStep({ setupId: setup.setupId, code: normalised }));
+        const reply = await runConfirm(() => confirmTwoStep({ accountId, setupId: setup.setupId, code: normalised }));
         return reply.kind === 'noAnswer' && onMayBeOn ? { ...reply, message: await onMayBeOn(reply.message) } : reply;
       });
     } finally {

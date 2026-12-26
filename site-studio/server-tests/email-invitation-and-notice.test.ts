@@ -812,7 +812,7 @@ describe("Email off (14a)", { timeout: 120_000 }, () => {
       const robin = await invited(world);
       const password = madePassword();
       const accepted = await post(world.installed.env, ROUTES.acceptInvite.path, { secret: robin.secret, name: robin.name, password });
-      expect([accepted.status, await accepted.json()], state).toEqual([200, { name: robin.name }]);
+      expect([accepted.status, await accepted.json()], state).toEqual([200, { name: robin.name, accountId: expect.any(String) }]);
       const [account] = await rows(world, `SELECT id FROM ${USERS_TABLE} WHERE email = ?`, robin.email);
       const person = { accountId: String(account!.id), email: robin.email, name: robin.name };
       const response = await post(world.installed.env, ROUTES.accountResetLink.path, { accountId: world.admin.accountId, userId: person.accountId }, { cookies: world.admin.cookies });

@@ -509,7 +509,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 }
 
 /** "Make fresh recovery codes": the password and a current code (CAP-13). */
-function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
+function FreshCodesForm({ accountId, email, onCodes, onCancel, onSessionLost, onWrongAccount, onBusy }) {
   const passwordRef = useFocusOnMount();
   const codeRef = useRef(null);
   const [values, setValues] = useState({ password: '', code: '' });
@@ -541,7 +541,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
     let lost = null;
     const since = performance.now();
     try {
-      result = await freshRecoveryCodes({ password: values.password, code });
+      result = await freshRecoveryCodes({ accountId, password: values.password, code });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
       if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
@@ -561,6 +561,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
       return;
     }
     setAlert({ message: result.message, at: Date.now() });
+    if (result.kind === 'accountChanged') onWrongAccount();
   }
 
   return (
@@ -583,7 +584,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
 }
 
 /** "Turn off two-step verification": the password (CAP-7). */
-function TurnOffForm({ email, onOff, onUnsettled, onCancel, onSessionLost, onBusy }) {
+function TurnOffForm({ accountId, email, onOff, onUnsettled, onCancel, onSessionLost, onWrongAccount, onBusy }) {
   const passwordRef = useFocusOnMount();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -608,7 +609,7 @@ function TurnOffForm({ email, onOff, onUnsettled, onCancel, onSessionLost, onBus
     let lost = null;
     const since = performance.now();
     try {
-      result = await turnOffTwoStep({ password });
+      result = await turnOffTwoStep({ accountId, password });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
       if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
@@ -629,6 +630,7 @@ function TurnOffForm({ email, onOff, onUnsettled, onCancel, onSessionLost, onBus
       return;
     }
     setAlert({ message: result.message, at: Date.now() });
+    if (result.kind === 'accountChanged') onWrongAccount();
   }
 
   return (
@@ -1007,14 +1009,14 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   } else if (view === 'setup' && data) {
     body = (
       <TwoStepSetup
-        email={data.state.email} headingLevel={4} doneLabel="I have saved my codes"
+        accountId={account.accountId} onWrongAccount={wrongAccount} email={data.state.email} headingLevel={4} doneLabel="I have saved my codes"
         onDone={() => backToOverview()} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}
         onMayBeOn={(message) => { backToOverview(message); return null; }}
         runConfirm={runConfirm}
       />
     );
   } else if (view === 'fresh' && data) {
-    body = <FreshCodesForm email={data.state.email} onCodes={showFreshCodes} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
+    body = <FreshCodesForm accountId={account.accountId} onWrongAccount={wrongAccount} email={data.state.email} onCodes={showFreshCodes} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
   } else if (view === 'codes' && codes && data) {
     body = (
       <RecoveryCodes
@@ -1023,7 +1025,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       />
     );
   } else if (view === 'off' && data) {
-    body = <TurnOffForm email={data.state.email} onOff={turnedOff} onUnsettled={backToOverview} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
+    body = <TurnOffForm accountId={account.accountId} onWrongAccount={wrongAccount} email={data.state.email} onOff={turnedOff} onUnsettled={backToOverview} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
   }
 
   let content;

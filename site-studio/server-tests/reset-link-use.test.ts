@@ -10,7 +10,7 @@ import { sessionCookieName, sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
-import { PASSWORD_RESETS_TABLE, RESET_LINK_PRUNE_BATCH } from "../server/installation/resetLinkStore";
+import { PASSWORD_RESETS_TABLE, RESET_LINK_PRUNE_BATCH, RESET_LOOKS_PER_ADDRESS_PER_MINUTE } from "../server/installation/resetLinkStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { MARKER_FLOORS_TABLE, PENDING_TABLE, SESSIONS_TABLE, TICKETS_TABLE } from "../server/installation/signInStore";
 import {
@@ -66,11 +66,11 @@ async function answer(response: Response, entered: string[] = []): Promise<Answe
   return refusal.field === undefined ? { status: response.status, code: refusal.code } : { status: response.status, code: refusal.code, field: refusal.field };
 }
 
-function readLink(target: Env, secret: string, options: { origin?: string | null; header?: string | null; cookies?: Record<string, string> } = {}) {
+function readLink(target: Env, secret: string, options: { origin?: string | null; header?: string | null; cookies?: Record<string, string>; address?: string } = {}) {
   return post(target, READ_PATH, { secret }, options);
 }
 
-function useLink(target: Env, secret: string, password: string, options: { origin?: string | null; header?: string | null; cookies?: Record<string, string> } = {}) {
+function useLink(target: Env, secret: string, password: string, options: { origin?: string | null; header?: string | null; cookies?: Record<string, string>; address?: string } = {}) {
   return post(target, USE_PATH, { secret, password }, options);
 }
 
@@ -612,6 +612,82 @@ describe("using a reset link (D-4, D-5, D-24; criteria 3, 5, 14)", { timeout: 60
     });
     expect(outcome).toBe("reset_link_unusable");
     expect(await everything(installed)).toBe(before);
+  });
+});
+
+describe("the count of looks at links by address (SCRUM-322)", { timeout: 300_000 }, () => {
+  const [HERE, THERE] = ["192.0.2.10", "198.51.100.20"];
+  const UNKNOWN = "0".repeat(64);
+
+  /** Looks at a link no one has `times` times from `address` at `at`, straight in the object: what each answered. */
+  const looks = (installed: Installed, address: string | undefined, times: number, at = Date.now()) =>
+    runInDurableObject(installed.stub, (instance: Installation) =>
+      Array.from({ length: times }, () => {
+        try {
+          return instance.resetLinks.info(UNKNOWN, at, address);
+        } catch (error) {
+          const { code, retryAfterSeconds } = error as { code: string; retryAfterSeconds?: number };
+          return retryAfterSeconds === undefined ? code : `${code} ${retryAfterSeconds}`;
+        }
+      }));
+
+  it("Over the limit: the read and the use answer signin_wait with the seconds, for a live link and an unknown one alike, writing nothing and hashing nothing; another address and an unknown one go on", async () => {
+    const { ann, tess, installed } = await cast("looks");
+    const { secret } = await issued(ann, tess.accountId);
+    const before = await everything(installed);
+    expect(new Set(await looks(installed, HERE, RESET_LOOKS_PER_ADDRESS_PER_MINUTE))).toEqual(new Set(["reset_link_unusable"]));
+    installed.calls.clear();
+    const password = newPassword();
+    for (const asked of [secret, "B".repeat(43)]) {
+      for (const response of [await readLink(installed.env, asked, { address: HERE }), await useLink(installed.env, asked, password, { address: HERE })]) {
+        const body = (await response.clone().json()) as { error: { retryAfterSeconds: number } };
+        expect(body.error.retryAfterSeconds > 0 && body.error.retryAfterSeconds <= 60, "a wait of a minute at most").toBe(true);
+        expect(response.headers.get("retry-after")).toBe(String(body.error.retryAfterSeconds));
+        expect(await answer(response, [asked, password])).toEqual({ status: 429, code: "signin_wait" });
+      }
+    }
+    expect([...installed.calls.keys()], "the use stops at its look").toEqual(["resetLinkInfo"]);
+    // A malformed secret is still answered without the object, and so without the count.
+    expect(await answer(await readLink(installed.env, "A".repeat(42), { address: HERE }))).toEqual({ status: 410, code: "reset_link_unusable" });
+    expect((await readLink(installed.env, secret, { address: THERE })).status).toBe(200);
+    expect((await readLink(installed.env, secret)).status, "no address known").toBe(200);
+    expect(await everything(installed)).toBe(before);
+    await used(installed.env, secret, password);
+  });
+
+  it("Each read and each use counts one look, a refused password's included", async () => {
+    const { ann, tess, installed } = await cast("looks-counted");
+    const { secret } = await issued(ann, tess.accountId);
+    await looks(installed, HERE, RESET_LOOKS_PER_ADDRESS_PER_MINUTE - 2);
+    expect((await readLink(installed.env, secret, { address: HERE })).status).toBe(200);
+    expect(await answer(await useLink(installed.env, secret, "tess@acme.test", { address: HERE }))).toEqual({ status: 400, code: "invalid_input", field: "password" });
+    expect(await answer(await readLink(installed.env, secret, { address: HERE }))).toEqual({ status: 429, code: "signin_wait" });
+  });
+
+  it("The unknown address is never refused, however it is given, so no one can keep everyone else out", async () => {
+    const { installed } = await cast("looks-unknown");
+    for (const address of ["unknown", undefined]) {
+      expect(new Set(await looks(installed, address, RESET_LOOKS_PER_ADDRESS_PER_MINUTE * 2))).toEqual(new Set(["reset_link_unusable"]));
+    }
+  });
+
+  it("The wait ends a minute after the look that makes room; a refused look does not lengthen it", async () => {
+    const { installed } = await cast("looks-end");
+    const start = Date.now();
+    await looks(installed, HERE, 1, start);
+    await looks(installed, HERE, RESET_LOOKS_PER_ADDRESS_PER_MINUTE - 1, start + 20_000);
+    expect(await looks(installed, HERE, 3, start + 30_000)).toEqual(Array(3).fill("signin_wait 30"));
+    expect(await looks(installed, HERE, 2, start + 60_000)).toEqual(["reset_link_unusable", "signin_wait 20"]);
+  });
+
+  it("A person with a genuine link who reloads the page 20 times and mistypes 20 passwords in one minute never meets it", async () => {
+    const { ann, tess, installed } = await cast("looks-genuine");
+    const { secret } = await issued(ann, tess.accountId);
+    for (let time = 0; time < 20; time += 1) {
+      expect((await readLink(installed.env, secret, { address: HERE })).status).toBe(200);
+      expect((await useLink(installed.env, secret, "tess@acme.test", { address: HERE })).status).toBe(400);
+    }
+    expect((await useLink(installed.env, secret, newPassword(), { address: HERE })).status).toBe(200);
   });
 });
 

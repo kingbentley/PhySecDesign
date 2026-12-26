@@ -81,29 +81,36 @@ export function accessTokenFixtures(call: Call, cookies: () => Record<string, st
   };
 }
 
-export function twoStepFixtures(call: Call, cookies: () => Record<string, string>, deploymentKey: string): Record<TwoStepOperation, () => Promise<unknown>> {
+export function twoStepFixtures(
+  call: Call,
+  cookies: () => Record<string, string>,
+  deploymentKey: string,
+  accountId: () => string,
+): Record<TwoStepOperation, () => Promise<unknown>> {
+  // The routes that change something are bound to the page's account (SCRUM-298).
+  const bound = (route: string) => gateInputFor(route, cookies(), { account: accountId() });
   let secret: Uint8Array | null = null;
   const ticketFor = async (purpose: "turn_on" | "turn_off" | "fresh_codes") => {
     // Story 1.8 (spec 5): the gate input of the purpose's route.
-    const result = await call("accountCheck", { gate: gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies()), address: "unknown", purpose, deploymentKey });
+    const result = await call("accountCheck", { gate: bound(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose]), address: "unknown", purpose, deploymentKey });
     return result.ok ? (result.value as { ticket: string }).ticket : NO_TICKET;
   };
   return {
     twoStepState: async () => ({ gate: gateInputFor("twoStepState", cookies()), deploymentKey }),
-    accountCheck: async () => ({ gate: gateInputFor("twoStepStart", cookies()), address: "unknown", purpose: "turn_on", deploymentKey }),
-    startTwoStep: async () => ({ gate: gateInputFor("twoStepStart", cookies()), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey }),
+    accountCheck: async () => ({ gate: bound("twoStepStart"), address: "unknown", purpose: "turn_on", deploymentKey }),
+    startTwoStep: async () => ({ gate: bound("twoStepStart"), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey }),
     confirmTwoStep: async () => {
-      const started = await call("startTwoStep", { gate: gateInputFor("twoStepStart", cookies()), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey });
-      if (!started.ok) return { gate: gateInputFor("twoStepConfirm", cookies()), setupId: "0".repeat(32), code: "000000", deploymentKey };
+      const started = await call("startTwoStep", { gate: bound("twoStepStart"), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey });
+      if (!started.ok) return { gate: bound("twoStepConfirm"), setupId: "0".repeat(32), code: "000000", deploymentKey };
       const value = started.value as { setupId: string; secret: string };
       secret = base32Decode(value.secret);
-      return { gate: gateInputFor("twoStepConfirm", cookies()), setupId: value.setupId, code: await totpAt(secret!, stepAt(Date.now())), deploymentKey };
+      return { gate: bound("twoStepConfirm"), setupId: value.setupId, code: await totpAt(secret!, stepAt(Date.now())), deploymentKey };
     },
     renewRecoveryCodes: async () => {
       const ticket = await ticketFor("fresh_codes");
       // A step later than the one the confirm accepted (D-6), still within the window.
       const code = secret ? await totpAt(secret, stepAt(Date.now()) + 1) : "000000";
-      return { gate: gateInputFor("twoStepRecoveryCodes", cookies()), ticket, outcome: "success", code, deploymentKey };
+      return { gate: bound("twoStepRecoveryCodes"), ticket, outcome: "success", code, deploymentKey };
     },
     secondStep: async () => {
       // A code later than the last accepted step must be in the window, and renewRecoveryCodes has
@@ -117,13 +124,13 @@ export function twoStepFixtures(call: Call, cookies: () => Record<string, string
         return result.value;
       };
       const state = (await required("twoStepState", { gate: gateInputFor("twoStepState", cookies()), deploymentKey })) as { email: string };
-      await required("turnOffTwoStep", { gate: gateInputFor("twoStepTurnOff", cookies()), ticket: await ticketFor("turn_off"), outcome: "success" });
-      const started = (await required("startTwoStep", { gate: gateInputFor("twoStepStart", cookies()), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey })) as {
+      await required("turnOffTwoStep", { gate: bound("twoStepTurnOff"), ticket: await ticketFor("turn_off"), outcome: "success" });
+      const started = (await required("startTwoStep", { gate: bound("twoStepStart"), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey })) as {
         setupId: string;
         secret: string;
       };
       const fresh = base32Decode(started.secret)!;
-      await required("confirmTwoStep", { gate: gateInputFor("twoStepConfirm", cookies()), setupId: started.setupId, code: await totpAt(fresh, stepAt(Date.now())), deploymentKey });
+      await required("confirmTwoStep", { gate: bound("twoStepConfirm"), setupId: started.setupId, code: await totpAt(fresh, stepAt(Date.now())), deploymentKey });
       secret = fresh;
       // The password step with no session cookie, so the sweep's own session is not ended by the second step.
       const email = state.email;
@@ -134,6 +141,6 @@ export function twoStepFixtures(call: Call, cookies: () => Record<string, string
       const code = secret ? await totpAt(secret, stepAt(Date.now()) + 1) : "000000";
       return { cookies: pendingCookies, address: "unknown", method: "code", code, deploymentKey };
     },
-    turnOffTwoStep: async () => ({ gate: gateInputFor("twoStepTurnOff", cookies()), ticket: await ticketFor("turn_off"), outcome: "success" }),
+    turnOffTwoStep: async () => ({ gate: bound("twoStepTurnOff"), ticket: await ticketFor("turn_off"), outcome: "success" }),
   };
 }

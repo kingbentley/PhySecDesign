@@ -30,6 +30,15 @@ const loadRules = async () => RULES;
 
 const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
 
+describe("a create refused by the limit on creating projects", () => {
+  test("says how long to wait, and \"a few minutes\" when the reply carries no wait", () => {
+    const said = (wait) => `You have created many projects in a short time. Wait ${wait} before creating another. Nothing was created.`;
+    assert.deepEqual(createOutcome(429, refusal("project_create_wait", { retryAfterSeconds: 3300 }), CREATED), { kind: "refused", message: said("55 minutes") });
+    assert.deepEqual(createOutcome(429, refusal("project_create_wait", { retryAfterSeconds: 90 }), CREATED), { kind: "refused", message: said("1 minute 30 seconds") });
+    assert.deepEqual(createOutcome(429, refusal("project_create_wait"), CREATED), { kind: "refused", message: said("a few minutes") });
+  });
+});
+
 describe("the list read", () => {
   test("a declared reply answers the projects and whether the person may create", () => {
     const body = { canCreate: true, projects: [{ id: ID, name: "Harbour Building", createdAt: "2026-11-30T09:00:00.000Z", role: "editor", scope: { name: "Initial design", state: "in_progress" }, lastActivityAt: "2026-11-30T09:00:00.000Z" }], projectsTruncated: true };

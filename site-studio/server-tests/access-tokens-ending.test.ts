@@ -482,7 +482,7 @@ describe("what ends no token (D-3)", { timeout: 120_000 }, () => {
     await own(ROUTES.signOutOthers.path, { accountId });
     sam = { ...sam, cookies: (await turnedOnByRoutes(installed.env, sam.cookies, newPassword)).cookies };
     await kept("two-step on");
-    await own(ROUTES.twoStepTurnOff.path, { password: newPassword });
+    await own(ROUTES.twoStepTurnOff.path, { accountId, password: newPassword });
     await turnedOnByRoutes(installed.env, sam.cookies, newPassword);
     const changes: [string, Record<string, unknown>][] = [
       [ROUTES.accountRole.path, { role: "administrator", version: 1 }],

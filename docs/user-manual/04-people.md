@@ -51,8 +51,10 @@ The link works once, and lasts 7 days unless you changed this in [Settings](05-p
 | "That email belongs to a deactivated account. Reactivate it in Users instead." | See [Stop someone's access, or restore it](#stop-someones-access-or-restore-it). |
 | "Enter an email address, such as name@example.com, of at most 254 characters." | Correct the email address. |
 | "Enter the person's name, 1 to 80 characters." | Fill in the name. |
+| "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "Not saved: one of the chosen projects is no longer on this installation. The list was read again." | Check your choices and select **Create invitation** again. |
 | "Select the link and copy it." | Your browser did not allow **Copy link**. The link is already selected: press Ctrl+C (Cmd+C on a Mac). |
+| "2,000 invitations are waiting to be accepted, the most there can be. …" | Cancel some under **Unused links**, or wait until people accept them or they expire. Expired and cancelled invitations do not count. |
 | "Not sent: …" after **Email it** | The invitation exists, but the email did not go. Copy the link instead. |
 | "Not known whether it was sent: …" | Copy the link to be sure. |
 
@@ -78,15 +80,18 @@ The link works once, and lasts 7 days unless you changed this in [Settings](05-p
    - **Email:** change it, select **Change email**, and confirm. Their sessions end, and from now on they sign in with the new address.
    - **Installation role:** select **Change role** and confirm with **Make administrator** or **Make standard user**.
 
-**It worked when** you see "Name saved.", "Email changed. Their sessions have ended." or "Role changed."
+**It worked when** you see "Name saved.", "Email changed. Their sessions have ended." or "Role changed." On your own account the page says "Your sessions have ended.", and you sign in again with the new address.
 
 An administrator who becomes a standard user keeps only the projects they are a member of. Invitations and reset links they sent stop working.
 
 | Message | What it means and what to do |
 | --- | --- |
 | "This is the only active administrator. Make another person an administrator first." | You see this under **Change role** and **Deactivate**, which cannot be selected. An installation must always have an administrator. Make someone else an administrator first. |
-| "The request is not valid." | The name is empty or too long, or the email address is not complete. Correct it and try again. |
-| "That is already their email. Nothing was sent." | The address is the same as before. |
+| "Checking whether this is the only active administrator…" | **Change role** and **Deactivate** cannot be selected yet. Wait a moment. |
+| "Whether this is the only active administrator could not be checked." | **Change role** and **Deactivate** cannot be selected until the check succeeds. Select **Try again** beside them. |
+| "Enter the person's name, 1 to 80 characters.", or "Enter an email address, such as name@example.com…" | The name is empty or too long, or the email address is not complete. Nothing was sent. Correct it and try again. |
+| "Remove the hidden characters from this name." | Delete the name and type it by hand. |
+| "That is already their email. Nothing was sent.", or "your email" on your own account | The address is the same as before. |
 | "Another account already uses that email. Nothing was changed." | Use another address. |
 | "An invitation is waiting for that email. Cancel it in Users first. Nothing was changed." | Cancel it under **Unused links**, then try again. |
 | "This person's account was changed since this page read it. Nothing was changed. Read it again." | Another administrator was working on the same person. Select **Read again**, check, and try once more. |

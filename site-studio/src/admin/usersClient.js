@@ -23,6 +23,8 @@ export const USERS_MESSAGES = {
   usersHeading: 'Users',
   standardOnly: 'Only an administrator can open Administration.',
   toProjects: 'Go to Projects',
+  // SCRUM-308.
+  loading: 'Loading users…',
   loadFailed: 'Users could not be loaded. Check the connection and try again.',
   tryAgain: 'Try again',
   caption: 'People on this installation',
@@ -239,18 +241,24 @@ const KEPT_NAMED = 10;
  * The demotion step's added paragraph (story 1.12, D-10, Kevin's; its wording.md): each membership
  * as "‹project› (‹role›)", the first ten, then "and ‹n› more"; or none.
  */
-function keptText(projects) {
-  if (projects.length === 0) return 'They are not a member of any project, so they will see none until added.';
+function keptText(projects, self) {
+  if (projects.length === 0) return self ? 'You are not a member of any project, so you will see none until added.' : 'They are not a member of any project, so they will see none until added.';
   const named = projects.slice(0, KEPT_NAMED).map((project) => `${project.name} (${DETAIL_MESSAGES.memberRoles[project.role] ?? project.role})`).join(', ');
   const more = projects.length - KEPT_NAMED;
-  return more > 0 ? `They will keep: ${named} and ${more.toLocaleString('en-GB')} more.` : `They will keep: ${named}.`;
+  const all = more > 0 ? `${named} and ${more.toLocaleString('en-GB')} more` : named;
+  return self ? `You will keep: ${all}.` : `They will keep: ${all}.`;
 }
 
 /**
  * The detail's wording (story 1.10's `wording.md`, Page), word for word. A confirmation's text is
- * split only between its question, which is the step's heading, and the rest.
+ * split only between its question, which is the step's heading, and the rest. `own…`, and a step asked
+ * with `self`, are what is said on the administrator's own detail (SCRUM-296, SCRUM-308).
  */
 export const DETAIL_MESSAGES = {
+  // SCRUM-308: the person is being read; and, beside Change role and Deactivate, why they wait.
+  loading: 'Loading this person…',
+  checkingAdministrator: 'Checking whether this is the only active administrator…',
+  administratorUnchecked: 'Whether this is the only active administrator could not be checked.',
   backToUsers: 'Back to Users',
   loadFailed: "This person's details could not be loaded. Check the connection and try again.",
   tryAgain: 'Try again',
@@ -274,40 +282,47 @@ export const DETAIL_MESSAGES = {
     deactivate: 'Deactivated.',
     reactivate: 'Reactivated. They can sign in with their password.',
     email: 'Email changed. Their sessions have ended.',
+    ownEmail: 'Email changed. Your sessions have ended.',
     emailDeactivated: 'Email changed.',
     signOut: 'Signed out everywhere.',
   },
   emailUnchanged: 'That is already their email. Nothing was sent.',
+  ownEmailUnchanged: 'That is already your email. Nothing was sent.',
   /**
    * The role step for a change to `role` ('administrator' or 'standard'). A demotion given the
    * person's memberships as the detail read them (`projects`) adds `kept`, its own paragraph after
    * the detail (story 1.12, D-10, Kevin's): the projects they keep with their roles, at most ten
    * named, or that they are a member of none.
    */
-  confirmRole: (name, role, projects) => (role === 'administrator'
+  confirmRole: (name, role, projects, self = false) => (role === 'administrator'
     ? { question: `Make ${name} an administrator?`, detail: 'They will be able to open every project and manage every person.', confirm: 'Make administrator' }
     : {
       question: `Make ${name} a standard user?`,
-      detail: 'They keep only the projects they are a member of, and invitations they sent stop working.',
+      detail: self
+        ? 'You keep only the projects you are a member of, and invitations you sent stop working.'
+        : 'They keep only the projects they are a member of, and invitations they sent stop working.',
       confirm: 'Make standard user',
-      ...(Array.isArray(projects) ? { kept: keptText(projects) } : {}),
+      ...(Array.isArray(projects) ? { kept: keptText(projects, self) } : {}),
     }),
-  confirmDeactivate: (name) => ({
+  confirmDeactivate: (name, self = false) => ({
     question: `Deactivate ${name}?`,
-    detail: 'They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
+    detail: self
+      ? 'You can no longer sign in, every session you have ends now, your access tokens are revoked for good, and invitations you sent stop working. Your name stays on everything you did.'
+      : 'They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
     confirm: 'Deactivate',
   }),
   /** The email step; an account that is not active is told nothing about sessions (D-15), nor about tokens (story 1.19, build 12b). */
-  confirmEmail: (name, active) => ({
-    question: `Change ${name}'s email?`,
-    detail: active
-      ? 'Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.'
-      : 'When they are reactivated they sign in with the new email.',
-    confirm: 'Change email',
-  }),
-  confirmSignOut: (name) => ({
+  confirmEmail: (name, active, self = false) => {
+    let detail = 'When they are reactivated they sign in with the new email.';
+    if (self) detail = 'Every session you have ends now, and from now on you sign in with the new email. Your access tokens keep working; revoke them under Access tokens.';
+    else if (active) detail = 'Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.';
+    return { question: `Change ${name}'s email?`, detail, confirm: 'Change email' };
+  },
+  confirmSignOut: (name, self = false) => ({
     question: `Sign ${name} out everywhere?`,
-    detail: 'Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.',
+    detail: self
+      ? 'Every session you have ends now. Your password and two-step verification are unchanged. Your access tokens keep working; revoke them under Access tokens.'
+      : 'Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.',
     confirm: 'Sign out everywhere',
   }),
   selfDemotion: 'This is your account: you lose Administration as soon as you confirm.',
@@ -487,6 +502,7 @@ export const SECURITY_MESSAGES = {
     ownList: 'Your access tokens',
     off: 'Agent access is off, so none of these work now.',
     allProjects: 'All of their projects',
+    ownAllProjects: 'All of your projects',
     revokeDetail: 'It stops working at once and cannot be turned on again. They are not told.',
     ownRevokeDetail: 'It stops working at once and cannot be turned on again.',
     revoke: 'Revoke token',
@@ -521,9 +537,13 @@ export const SECURITY_MESSAGES = {
       : 'Their authenticator app and recovery codes stop working. They sign in with their password alone and are offered set-up again. Their sessions stay signed in.',
     confirm: 'Reset two-step verification',
   }),
-  confirmRequire: (name) => ({
+  // Added to the key's refusal of a reset (SCRUM-321): the way on, which needs no key.
+  removeRequirementFirst: 'To reset it now, first remove the requirement: here, and in Settings if it is required for everyone.',
+  confirmRequire: (name, self = false) => ({
     question: `Require two-step verification for ${name}?`,
-    detail: 'If they have not set it up, they must do so before anything else, from their next request.',
+    detail: self
+      ? 'If you have not set it up, you must do so before anything else, from your next request.'
+      : 'If they have not set it up, they must do so before anything else, from their next request.',
     confirm: 'Require',
   }),
   status: {
@@ -551,6 +571,9 @@ export function securityOutcome(change, status, body, schema) {
     return { kind: 'gone', message: `${NOT_SAVED}${REFUSALS[code].message}` };
   }
   const outcome = changeOutcome(status, body, schema);
+  if (outcome.message && change === 'twoStepReset' && (code === 'deployment_key_missing' || code === 'deployment_key_mismatch')) {
+    return { ...outcome, message: `${outcome.message} ${SECURITY_MESSAGES.removeRequirementFirst}` };
+  }
   if (outcome.kind === 'noAnswer' && change === 'resetLink') return { kind: 'noAnswer', message: SECURITY_MESSAGES.mayBeIssued, notShown: true };
   if (outcome.kind === 'changed') {
     if (change === 'resetLink') {
@@ -624,11 +647,12 @@ export const UNUSED_LINKS_MESSAGES = {
 };
 
 /**
- * A Cancel button's accessible name (D-10): "Cancel the ‹link kind› for ‹name›", the kind written
- * as the Link column writes it, in lower case inside the sentence.
+ * A Cancel button's accessible name (D-10): "Cancel the ‹link kind› for ‹name› (‹email›)", the kind
+ * written as the Link column writes it, in lower case inside the sentence, and the person as the For
+ * column does: two people can have one name (SCRUM-322).
  */
 export function cancelLabel(row) {
-  return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${row.name}`;
+  return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${UNUSED_LINKS_MESSAGES.forText(row.name, row.email)}`;
 }
 
 /** The change that cancels a row of `kind` ('invitation' or 'resetLink'). */

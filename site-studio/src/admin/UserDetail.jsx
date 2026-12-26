@@ -7,7 +7,9 @@ import {
 } from './usersClient.js';
 import { RoleChip, StateChip, TwoStepChip } from './UsersTable.jsx';
 import { ResetLinkPanel } from './ResetLinkPanel.jsx';
+import { checkInviteFields } from './invitationRules.js';
 import { AccessTokenList, CreatedText, RevokedText } from '../account/AccessTokenList.jsx';
+import { focusStayed } from './focusStayed.js';
 
 // A user's detail (S-30; story 1.10, spec 6; CAP-4, CAP-6; D-1, D-5, D-10, D-15, D-17 to D-20), at
 // /administration/users/<id>, drawn by AdministrationPage in place of the table. It reads the person
@@ -26,13 +28,22 @@ import { AccessTokenList, CreatedText, RevokedText } from '../account/AccessToke
 // (`mergeEntry` keeps the read's other fields), shows its status line and moves focus there by
 // script; one on the signed-in account brings the session read (the menu's name and role). After an
 // email change or a sign out everywhere the person and the Users read are read again; on one's own
-// account they are not, as that session has ended too: the session read finds it ended (the server
-// keeps the cookie until then) and brings the session-ended dialog.
+// account they are not, as that session has ended too (the reply has cleared its cookie, SCRUM-307):
+// the session read finds it ended and brings the session-ended dialog.
 //
 // The last administrator (D-19): when the person is an active administrator and the Users read's
 // `activeAdministrators` (the page's read, passed in) is 1, Change role and Deactivate are
 // aria-disabled, still focusable, with the reason beside each (aria-describedby); the server's
-// `last_administrator` stays the guard.
+// `last_administrator` stays the guard. While that read is out, or once it has failed (SCRUM-308), the
+// count is not known: an active administrator's two controls are aria-disabled with a line saying so,
+// after a failure with Try again, which reads Users again and leaves focus on the control.
+//
+// Before anything is sent (SCRUM-308), an empty or unusable name or email is said on the section's
+// line, the field marked invalid and focused, by the invite panel's own check and wording.
+//
+// Loading and arrival (SCRUM-308): while the person is read the page says so. Opened from the Users
+// table in the page (`arrived`), focus goes to that line and then to the person's heading, or to the
+// failure's Try again or Back to Users, unless it was moved elsewhere meanwhile.
 //
 // Outcomes (D-17, D-18): every refusal keeps what was typed and is never sent again; its line ("Not
 // saved: …") is shown in the control's section; an email refusal also marks the Email field invalid
@@ -117,15 +128,25 @@ function landedCheck(change, person, extra) {
 /**
  * A section's line (`{ message, readAgain, field, notice, noAnswer }`), beside its control; Read again after
  * `user_changed`, after a Revoke without an answer, and kept when that reading fails; `notice` for a
- * line that refuses nothing (the unchanged email); `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
+ * line that refuses nothing (the unchanged email), which is a status, not an alert; `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
+ * `notices` keeps the status in the page, empty and out of the layout, so that a notice put in it is announced.
  */
-function Line({ line, lineRef, id, onReadAgain }) {
-  if (!line) return null;
+function Line({ line, lineRef, id, onReadAgain, notices = false }) {
+  const notice = line?.notice ? line : null;
   return (
-    <div className={line.notice ? 'user-detail-line notice' : 'user-detail-line'}>
-      <p role="alert" ref={lineRef} id={id} tabIndex={-1} className="ui-focus-target">{line.message}</p>
-      {line.readAgain && <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
-    </div>
+    <>
+      {notices && (
+        <div className={notice ? 'user-detail-line notice' : 'sr-only'}>
+          <p role="status" ref={notice ? lineRef : undefined} tabIndex={-1} className="ui-focus-target">{notice?.message}</p>
+        </div>
+      )}
+      {line && !notice && (
+        <div className="user-detail-line">
+          <p role="alert" ref={lineRef} id={id} tabIndex={-1} className="ui-focus-target">{line.message}</p>
+          {line.readAgain && <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -200,9 +221,11 @@ function Memberships({ person }) {
  * reads Users again after a change of role or state; `refresh` rises when the session-ended dialog
  * closes as the same account, or the set-up-only dialog closes (story 1.11), to read the person
  * again; `standardOnly` is the standard user's text; `usersEntry` is the Users read's entry for this
- * person, or null (not read, or beyond its cap).
+ * person, or null (not read, or beyond its cap); `countState` is 'loading' or 'failed' while the page
+ * has no count for that reason, else null, and `onCountAgain` reads Users again; `arrived` is whether
+ * the page was reached without a load.
  */
-export function UserDetail({ userId, account, activeAdministrators, usersEntry = null, onCountMayChange, onSessionLost, onAccountChanged, refresh = 0, standardOnly }) {
+export function UserDetail({ userId, account, activeAdministrators, usersEntry = null, countState = null, onCountAgain, arrived = false, onCountMayChange, onSessionLost, onAccountChanged, refresh = 0, standardOnly }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'adminOnly' } | { state: 'loaded' }
   const [view, setView] = useState({ state: 'loading' });
   const [person, setPerson] = useState(null);
@@ -246,6 +269,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const signOutButton = useRef(null);
   const accountButton = useRef(null);
   const retryButton = useRef(null);
+  const loadingLine = useRef(null);
+  const backLink = useRef(null);
+  const standardArea = useRef(null);
   const resetButton = useRef(null);
   const requireButton = useRef(null);
   const linkFieldRef = useRef(null);
@@ -441,6 +467,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     }
     let element = null;
     if (target === 'heading') element = headingRef.current;
+    else if (target === 'loading') element = loadingLine.current;
+    else if (target === 'back') element = backLink.current;
+    else if (target === 'standard') element = standardArea.current;
     else if (target === 'retry') element = retryButton.current;
     else if (target === 'status') element = statusRef.current;
     else if (target === 'step') element = stepHeadingRef.current;
@@ -453,7 +482,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     else if (target.control === 'tokens') element = tokensHeadingRef.current;
     else if (target.control === 'twoStep') element = requireButton.current ?? resetButton.current;
     else if (target.control) element = (target.control === 'role' ? roleButton : accountButton).current;
-    // A request whose element this view does not have (Try again ending in the unknown person) is
+    // A request whose element this view does not have (a control its section no longer draws) is
     // dropped, so it cannot fire on a later view.
     focusAfter.current = null;
     element?.focus();
@@ -461,18 +490,42 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     if (target === 'linkField') linkFieldRef.current?.select();
   });
 
+  // Opened in the page, or read again by Try again (SCRUM-308): focus on the loading line, then on
+  // what replaces it. The line's going leaves focus on the body; focus moved elsewhere meanwhile is left.
+  const arriving = useRef(arrived);
+  useLayoutEffect(() => {
+    if (arrived) requestFocus('loading');
+  }, [arrived, requestFocus]);
+  useLayoutEffect(() => {
+    if (view.state === 'loading' || !arriving.current) return;
+    arriving.current = false;
+    if (!focusStayed()) return;
+    let target = 'back';
+    if (view.state === 'loaded') target = 'heading';
+    else if (view.state === 'failed') target = 'retry';
+    else if (view.state === 'adminOnly') target = 'standard';
+    requestFocus(target);
+  }, [view.state, requestFocus]);
+
   async function retry() {
+    // The pressed button goes: the loading line holds focus while the person is read (SCRUM-308), and
+    // what answers takes it as after an arrival.
+    arriving.current = true;
     setView({ state: 'loading' });
-    const found = await read();
-    if (live.current) requestFocus(found ? 'heading' : 'retry');
+    requestFocus('loading');
+    await read();
   }
 
   const isSelf = person !== null && person.id === account.accountId;
+  const emailUnchangedText = isSelf ? TEXT.ownEmailUnchanged : TEXT.emailUnchanged;
   // Deferred row R14: while the Users read's entry disagrees with the person on role or state, its
   // count is not applied (it is being read again; the server's last_administrator stays the guard).
   const usersAgree = person === null || usersEntry === null || usersEntry.id !== person.id
     || (usersEntry.role === person.role && usersEntry.active === person.active);
   const lastAdministrator = person !== null && person.active && person.role === 'administrator' && activeAdministrators === 1 && usersAgree;
+  // Whether an active administrator is the only one is not known without the count (SCRUM-308).
+  const uncounted = person !== null && person.active && person.role === 'administrator' ? countState : null;
+  const administratorHeld = lastAdministrator || uncounted !== null;
 
   function showLine(section, line, { focus = false } = {}) {
     setLines((current) => ({ ...current, [section]: line }));
@@ -583,7 +636,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         if (change === 'deactivate') {
           setTokens((tokens) => tokens.map((token) => (token.state === 'active' ? { ...token, state: 'revoked', reason: 'deactivated' } : token)));
         }
-        if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
+        if (change === 'email' && selfChanged) setStatus(TEXT.status.ownEmail);
+        else if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
         else setStatus(TEXT.status[change]);
         requestFocus('status');
         // The person is read again after an email change, a sign out everywhere (D-18) or a deactivation,
@@ -789,14 +843,39 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
 
   function rename(event) {
     event.preventDefault();
+    if (inFlight.current) return;
+    // An unusable name, one with a hidden character (SCRUM-287) included, is said before anything is sent.
+    const wrong = checkInviteFields({ email: person.email, name: nameValue, role: person.role }).errors.name;
+    if (wrong) {
+      setStatus('');
+      showLine('name', { message: wrong, field: 'name', refused: nameValue });
+      requestFocus('nameField');
+      return;
+    }
     send('rename', 'name', { name: nameValue });
   }
 
   function openStep(kind) {
-    if (sending || ((kind === 'role' || kind === 'deactivate') && lastAdministrator)) return;
+    if (sending || ((kind === 'role' || kind === 'deactivate') && administratorHeld)) return;
     setStatus('');
     setStep(kind);
     requestFocus('step');
+  }
+
+  /** Reads Users again from beside a control, which keeps focus as the line changes (SCRUM-308). */
+  function countAgain(control) {
+    onCountAgain?.();
+    requestFocus({ control });
+  }
+
+  /** Says on the Email line what is wrong with the typed email, if anything, with focus on the field. */
+  function refuseEmail() {
+    const wrong = checkInviteFields({ email: emailValue, name: person.name, role: person.role }).errors.email;
+    if (!wrong) return false;
+    setStatus('');
+    showLine('email', { message: wrong, field: 'email', refused: emailValue });
+    requestFocus('emailField');
+    return true;
   }
 
   /** Change email: an email equal to the stored one opens no step and sends nothing (D-18). */
@@ -806,7 +885,11 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     if (emailUnchanged(emailValue, person.email)) {
       setStatus('');
       setStep(null);
-      showLine('email', { message: TEXT.emailUnchanged, notice: true });
+      showLine('email', { message: emailUnchangedText, notice: true });
+      return;
+    }
+    if (refuseEmail()) {
+      setStep(null);
       return;
     }
     showLine('email', null);
@@ -846,18 +929,26 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     else if (kind === 'deactivate') await send('deactivate', 'account', {}, { focusLine: true });
     else if (kind === 'email') {
       // The field may have been edited back while the step was open: nothing is sent then either.
-      if (emailUnchanged(emailValue, person.email)) showLine('email', { message: TEXT.emailUnchanged, notice: true }, { focus: true });
-      else await send('email', 'email', { email: emailValue }, { focusLine: true });
+      if (emailUnchanged(emailValue, person.email)) showLine('email', { message: emailUnchangedText, notice: true }, { focus: true });
+      // It may have been emptied or spoilt meanwhile (SCRUM-308).
+      else if (!refuseEmail()) await send('email', 'email', { email: emailValue }, { focusLine: true });
     } else if (kind === 'signOut') await send('signOut', 'sessions', {}, { focusLine: true });
     else if (kind === 'tokenRevoke') await sendSecurity('tokenRevoke', 'tokens', { tokenId: askedToken.id }, { focusLine: true });
     else if (kind === 'twoStepReset') await sendSecurity('twoStepReset', 'twoStep', {}, { focusLine: true });
     else if (kind === 'require') await sendSecurity('twoStepRequire', 'twoStep', { required: true }, { focusLine: true });
   }
 
-  const back = <p className="user-detail-back"><a href={USERS_PATH} className="ui-focus-ring">{TEXT.backToUsers}</a></p>;
+  const back = <p className="user-detail-back"><a ref={backLink} href={USERS_PATH} className="ui-focus-ring">{TEXT.backToUsers}</a></p>;
 
-  if (view.state === 'loading') return <div className="user-detail"><div className="users-loading" aria-busy="true"/></div>;
-  if (view.state === 'adminOnly') return <div className="user-detail" role="status">{standardOnly}</div>;
+  if (view.state === 'loading') {
+    // Keyed, so the line is removed, not reused for what replaces it: focus then falls to the body.
+    return (
+      <div className="user-detail">
+        <div key="loading" className="users-loading"><p ref={loadingLine} tabIndex={-1} className="ui-focus-target projects-admin-quiet">{TEXT.loading}</p></div>
+      </div>
+    );
+  }
+  if (view.state === 'adminOnly') return <div ref={standardArea} tabIndex={-1} className="ui-focus-target user-detail" role="status">{standardOnly}</div>;
   if (view.state === 'notFound') {
     return (
       <div className="user-detail">
@@ -889,7 +980,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       {person.accessTokens.length > 0 && !person.agentAccessEnabled && <p className="user-detail-note">{SEC.tokens.off}</p>}
       {person.accessTokens.length > 0 && (
         <AccessTokenList
-          tokens={person.accessTokens} label={isSelf ? SEC.tokens.ownList : SEC.tokens.list} allProjects={SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
+          tokens={person.accessTokens} label={isSelf ? SEC.tokens.ownList : SEC.tokens.list} allProjects={isSelf ? SEC.tokens.ownAllProjects : SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
           buttonRef={(id, button) => { if (button) revokeButtons.current.set(id, button); else revokeButtons.current.delete(id); }}
         />
       )}
@@ -906,7 +997,19 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       <Line line={lines.tokens} lineRef={lineRefs.tokens} onReadAgain={() => readAgain('tokens')}/>
     </section>
   );
-  const reason = (id) => lastAdministrator && <p id={id} className="user-detail-reason">{TEXT.lastAdministrator}</p>;
+  // Why `control`'s button is disabled, if it is.
+  const reason = (id, control) => {
+    if (lastAdministrator) return <p id={id} className="user-detail-reason">{TEXT.lastAdministrator}</p>;
+    if (!uncounted) return null;
+    return (
+      <>
+        <p id={id} className="user-detail-reason">{uncounted === 'failed' ? TEXT.administratorUnchecked : TEXT.checkingAdministrator}</p>
+        {uncounted === 'failed' && (
+          <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => countAgain(control)}>{USERS_MESSAGES.tryAgain}</button>
+        )}
+      </>
+    );
+  };
 
   return (
     <div className="user-detail" role="region" aria-labelledby={headingId} aria-busy={sending || undefined}>
@@ -950,23 +1053,23 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         </form>
         {confirm === 'email' && (
           <Step
-            text={TEXT.confirmEmail(person.name, person.active)} self={isSelf ? TEXT.selfSignedOut : null}
+            text={TEXT.confirmEmail(person.name, person.active, isSelf)} self={isSelf ? TEXT.selfSignedOut : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(emailButton)}
           />
         )}
-        <Line line={lines.email} lineRef={lineRefs.email} id={emailLineId} onReadAgain={() => readAgain('email')}/>
+        <Line line={lines.email} lineRef={lineRefs.email} id={emailLineId} onReadAgain={() => readAgain('email')} notices/>
       </section>
 
       <section className="user-detail-section" aria-labelledby={roleHeadingId}>
         <h3 id={roleHeadingId}>{TEXT.sections.role}</h3>
         <button
           ref={roleButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('role')}
-          aria-disabled={lastAdministrator || undefined} aria-describedby={lastAdministrator ? roleReasonId : undefined}
+          aria-disabled={administratorHeld || undefined} aria-describedby={administratorHeld ? roleReasonId : undefined}
         >{TEXT.changeRole}</button>
-        {reason(roleReasonId)}
+        {reason(roleReasonId, 'role')}
         {confirm === 'role' && (
           <Step
-            text={TEXT.confirmRole(person.name, roleTarget, person.projects)} self={isSelf && roleTarget === 'standard' ? TEXT.selfDemotion : null}
+            text={TEXT.confirmRole(person.name, roleTarget, person.projects, isSelf)} self={isSelf && roleTarget === 'standard' ? TEXT.selfDemotion : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(roleButton)}
           />
         )}
@@ -979,7 +1082,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           <button ref={signOutButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('signOut')}>{TEXT.signOutEverywhere}</button>
           {confirm === 'signOut' && (
             <Step
-              text={TEXT.confirmSignOut(person.name)} self={isSelf ? TEXT.selfSignedOut : null}
+              text={TEXT.confirmSignOut(person.name, isSelf)} self={isSelf ? TEXT.selfSignedOut : null}
               headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(signOutButton)}
             />
           )}
@@ -1035,7 +1138,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           />
         )}
         {confirm === 'require' && (
-          <Step text={SEC.confirmRequire(person.name)} headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(requireButton)}/>
+          <Step text={SEC.confirmRequire(person.name, isSelf)} headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(requireButton)}/>
         )}
         <Line line={lines.twoStep} lineRef={lineRefs.twoStep} onReadAgain={() => readAgain('twoStep')}/>
       </section>
@@ -1048,14 +1151,14 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           ? (
             <button
               ref={accountButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('deactivate')}
-              aria-disabled={lastAdministrator || undefined} aria-describedby={lastAdministrator ? accountReasonId : undefined}
+              aria-disabled={administratorHeld || undefined} aria-describedby={administratorHeld ? accountReasonId : undefined}
             >{TEXT.deactivate}</button>
           )
           : <button ref={accountButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => send('reactivate', 'account')}>{TEXT.reactivate}</button>}
-        {person.active && reason(accountReasonId)}
+        {person.active && reason(accountReasonId, 'account')}
         {confirm === 'deactivate' && (
           <Step
-            text={TEXT.confirmDeactivate(person.name)} self={isSelf ? TEXT.selfDeactivate : null}
+            text={TEXT.confirmDeactivate(person.name, isSelf)} self={isSelf ? TEXT.selfDeactivate : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(accountButton)}
           />
         )}

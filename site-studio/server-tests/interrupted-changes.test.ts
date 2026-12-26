@@ -347,7 +347,7 @@ describe("a stop after the save, for nine more changes (E01-REQ-02)", { timeout:
       };
     },
     startTwoStep: async (world) => ({
-      send: byAdmin(world, ROUTES.twoStepStart.path, { password: GATE_PASSWORD }),
+      send: byAdmin(world, ROUTES.twoStepStart.path, { accountId: world.admin.accountId, password: GATE_PASSWORD }),
       entry: null,
       made: async () => expect(await countOf(world, TWO_STEP_SETUPS_TABLE, "account_id = ?", world.admin.accountId)).toBe(1),
     }),
@@ -356,7 +356,7 @@ describe("a stop after the save, for nine more changes (E01-REQ-02)", { timeout:
       await awayFromStepEnd();
       const code = await totpAt(started.secret, stepAt(Date.now()));
       return {
-        send: byAdmin(world, ROUTES.twoStepConfirm.path, { setupId: started.setupId, code }),
+        send: byAdmin(world, ROUTES.twoStepConfirm.path, { accountId: world.admin.accountId, setupId: started.setupId, code }),
         entry: ["two_step_on", 1],
         made: async () => {
           expect(await countOf(world, TWO_STEP_TABLE, "account_id = ?", world.admin.accountId)).toBe(1);
@@ -367,7 +367,7 @@ describe("a stop after the save, for nine more changes (E01-REQ-02)", { timeout:
     turnOffTwoStep: async (world) => {
       const on = await turnedOn(world);
       return {
-        send: byAdmin(world, ROUTES.twoStepTurnOff.path, { password: GATE_PASSWORD }, on.cookies),
+        send: byAdmin(world, ROUTES.twoStepTurnOff.path, { accountId: world.admin.accountId, password: GATE_PASSWORD }, on.cookies),
         entry: ["two_step_off", 1],
         made: async () => expect([await countOf(world, TWO_STEP_TABLE, "1 = 1"), await codeHashes(world)]).toEqual([0, []]),
       };
@@ -377,7 +377,7 @@ describe("a stop after the save, for nine more changes (E01-REQ-02)", { timeout:
       const old = await codeHashes(world);
       const code = await on.codes.next();
       return {
-        send: byAdmin(world, ROUTES.twoStepRecoveryCodes.path, { password: GATE_PASSWORD, code }, on.cookies),
+        send: byAdmin(world, ROUTES.twoStepRecoveryCodes.path, { accountId: world.admin.accountId, password: GATE_PASSWORD, code }, on.cookies),
         entry: ["recovery_codes_renewed", 1],
         made: async () => {
           const now = await codeHashes(world);

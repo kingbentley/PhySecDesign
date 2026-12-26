@@ -7,6 +7,7 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { addressField, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
+import { AddressRate } from "./tokenRates";
 import { TWO_STEP_TABLE } from "./twoStepStore";
 import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
@@ -83,11 +84,23 @@ import type { TokenStore } from "./tokenStore";
 // Story 1.19 (build 4; D-3): the use of a link, issued or emailed, also ends every access token of the account,
 // in its step and after its own entry, the link's holder acting. A refused use ends none.
 //
+// SCRUM-322: every look at a link, which both public routes begin with, is counted by network address in memory
+// (`AddressRate`, tokenRates.ts), so it still writes nothing. Over RESET_LOOKS_PER_ADDRESS_PER_MINUTE it is refused as sign-in's
+// wait, before the link is looked for, so the refusal says nothing of the link. As at sign-in, an unknown address
+// raises no count and meets no wait: everyone would share it, and one person could then keep all the others out.
+//
 // No refusal carries a value; nothing here logs.
 
 export const PASSWORD_RESETS_TABLE = "password_resets";
 /** The most expired reset link rows one issue (or, from spec 2, one use) deletes (D-24). */
 export const RESET_LINK_PRUNE_BATCH = 20;
+/**
+ * How often one address may ask about reset links in a minute (SCRUM-322): two a second, for a minute. Opening the
+ * page asks once, and so does each password sent, so one person needs a few a minute, and an office of 30 people behind
+ * one address, all resetting at once, about 100. It does not protect the secret, which no one can guess (32 random
+ * bytes); it bounds the work a stranger can cause.
+ */
+export const RESET_LOOKS_PER_ADDRESS_PER_MINUTE = 120;
 const SECRET_BYTES = 32;
 const LINK_ID_BYTES = 16;
 
@@ -154,8 +167,11 @@ export interface ResetLinkIssued {
   publicAddress: string;
 }
 
-/** The read operation's input: the SHA-256 of the secret, as the Worker computed it (spec 2). */
-export const resetLinkInfoInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+/**
+ * The read operation's input: the SHA-256 of the secret, as the Worker computed it (spec 2), and the request's network
+ * address key, by which it is counted (SCRUM-322; `unknown` when omitted, as the use's).
+ */
+export const resetLinkInfoInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/), address: addressField.optional() }).strict();
 
 /**
  * The use's input: the secret's hash, the new password's hash made by the Worker and, from story 1.14
@@ -188,6 +204,9 @@ interface DecidedLink {
 }
 
 export class ResetLinkStore {
+  /** The looks at links in the last minute, by address, in memory (SCRUM-322). */
+  private readonly looks = new AddressRate(RESET_LOOKS_PER_ADDRESS_PER_MINUTE);
+
   /** `email` is the Email group's store, built before this one, whose waiting requests a cancel drops (story 1.17, D-26). */
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -425,9 +444,12 @@ export class ResetLinkStore {
   /**
    * Reads a live reset link by its secret's hash at `now` (D-4): the issuer's name at issue (null for an
    * emailed link), the installation's name, and the account's current email and name; refuses as
-   * `decided` does. Writes nothing and never prunes.
+   * `decided` does. First counts the look by `address` and refuses `signin_wait`, with its wait, over the limit
+   * (SCRUM-322). Writes nothing and never prunes.
    */
-  info(secretHash: string, now: number): ResetLinkInfo {
+  info(secretHash: string, now: number, address: string = UNKNOWN_ADDRESS): ResetLinkInfo {
+    const wait = address === UNKNOWN_ADDRESS ? null : this.looks.count(address, now);
+    if (wait !== null) throw new OperationRefusal("signin_wait", undefined, wait);
     const link = this.decided(secretHash, now);
     const settings = this.sql.exec<{ installation_name: string }>(`SELECT installation_name FROM ${SETTINGS_TABLE} WHERE id = 1`).toArray()[0];
     if (!settings) throw new Error("The installation has an account but no settings row.");

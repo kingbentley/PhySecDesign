@@ -265,6 +265,11 @@ describe("the route classes (story 1.8, D-3)", () => {
       // Story 1.15, spec 3 (D-2): the Sign-in group's save is bound to the page's account.
       "settingsSignIn",
       "signOutOthers",
+      // SCRUM-298: the two-step changes are bound to the page's account.
+      "twoStepConfirm",
+      "twoStepRecoveryCodes",
+      "twoStepStart",
+      "twoStepTurnOff",
     ]);
     expect(misplacedFields(ROUTE_LIST)).toEqual([]);
   });

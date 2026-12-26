@@ -25,8 +25,8 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 
 | Message | What it means | What to do |
 | --- | --- | --- |
-| "Two-step verification is not available on this installation yet: it has no deployment key. Ask an administrator." | The deployment key was never supplied. | On Cloudflare, run the deploy command again and read what it says about the key. |
-| "Two-step verification cannot be checked on this installation: its deployment key does not match the one its secrets were saved with. …" | The key was changed. Recovery codes still work. | Deploy again with the original key: see [Supply an existing deployment key](02-install.md#supply-an-existing-deployment-key). |
+| "Two-step verification is not available on this installation yet: it has no deployment key. Ask an administrator." | The deployment key was never supplied. Until it is, you cannot reset two-step verification for someone who is required to use it: remove the requirement first. | On Cloudflare, run the deploy command again and read what it says about the key. |
+| "Two-step verification cannot be checked on this installation: its deployment key does not match the one its secrets were saved with. …" | The key was changed. Recovery codes still work. Until the key is right, you cannot reset two-step verification for someone who is required to use it: remove the requirement first. | Deploy again with the original key: see [Supply an existing deployment key](02-install.md#supply-an-existing-deployment-key). |
 | "This installation holds data from a newer release of Site Survey Design than the one running here. …" | An older version was put over a newer one. | Deploy the newer version again. |
 | "An update of this installation was not completed, so sign-in cannot run. …" | The last update stopped half way. | Deploy the newest version again. |
 

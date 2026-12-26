@@ -9,6 +9,7 @@ import { hashTicket } from "../server/auth/ticket";
 import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { ACCOUNT_ADMIN_ROUTES, MEMBERSHIP_ROUTES, TOKEN_ROUTES, type Installation } from "../server/installation/Installation";
 import {
+  hashIdentity,
   ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
   IDENTITY_TABLE,
@@ -186,6 +187,17 @@ describe("the tables and the identifier", () => {
   });
 });
 
+describe("the identity of a stored hash", () => {
+  it("is the same digest for the same salt and value, and another when either changes", () => {
+    const stored = { password_salt: "c2FsdA==", password_hash: "dmFsdWU=" };
+    const identity = hashIdentity(stored);
+    expect(identity).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashIdentity({ ...stored })).toBe(identity);
+    expect(hashIdentity({ ...stored, password_salt: "b3RoZXI=" })).not.toBe(identity);
+    expect(hashIdentity({ ...stored, password_hash: "b3RoZXI=" })).not.toBe(identity);
+  });
+});
+
 describe("an attempt", () => {
   it("for a known email under the limits is counted for the email and the address and answers the stored hash and a bound ticket", async () => {
     const name = "attempt-known";
@@ -219,7 +231,7 @@ describe("an attempt", () => {
       email_key: emailKey,
       address_failure_id: expect.any(Number),
       marker_id: null,
-      hash_identity: `${stored.password_salt}.${stored.password_hash}`,
+      hash_identity: await sha256Hex(`${stored.password_salt}.${stored.password_hash}`),
       presented_session_hash: await sessionTokenHash(presented),
       expires_at: T0 + SIGNIN_TICKET_TTL_MS,
     });
@@ -1014,7 +1026,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       },
       // Two-step verification (story 1.5, specs 2 and 3): of these only secondStep changes the
       // sessions table (D-10, CA-47).
-      ...twoStepFixtures(call, () => live.cookies, sweepKey),
+      ...twoStepFixtures(call, () => live.cookies, sweepKey, () => live.done.account.id),
       // The project catalogue (story 1.7, spec 1), for the live administrator: none changes the
       // sessions table; only createProject changes the projects table. The record read gets a
       // project of its own, made before the snapshot.

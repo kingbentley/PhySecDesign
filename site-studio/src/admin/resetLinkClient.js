@@ -8,6 +8,7 @@
 // shared/routes.ts when a request is sent (`postJson.js`).
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders, postJson } from './postJson.js';
+import { waitWording } from './waitWording.js';
 
 const READ_URL = '/api/v1/reset-links/read';
 const USE_URL = '/api/v1/reset-links/use';
@@ -22,6 +23,8 @@ export const RESET_MESSAGES = {
   cancelled: REFUSALS.reset_link_cancelled.message,
   busy: REFUSALS.signin_busy.message,
   noAnswer: 'The password may have been changed. Try signing in with the new one; if it does not work, ask an administrator for a new link.',
+  /** Too many looks at links from this address (SCRUM-322), worded as sign-in's wait. */
+  wait: (seconds) => `Too many attempts. Wait ${waitWording(seconds)} before trying again.`,
   reopen: 'Open the reset link again to continue.',
   reading: 'Checking the reset link…',
   goToSignIn: 'Go to sign in',
@@ -54,7 +57,7 @@ function linkRefusal(error) {
  * `{ kind: 'link', link }` (`{ issuerName, installationName, email, name }`; a null `issuerName` is an
  * emailed link's, story 1.17, D-9),
  * `{ kind: 'refused', message }` (a used, expired, unknown, malformed or cancelled link, D-8: the
- * message's first sentence as the heading, the rest below), `{ kind: 'updating' }` or
+ * message's first sentence as the heading, the rest below), `{ kind: 'updating' }`, `{ kind: 'wait', message }` or
  * `{ kind: 'unknown' }` (the link could not be checked).
  */
 export function resetReadOutcome(status, body) {
@@ -70,12 +73,14 @@ export function resetReadOutcome(status, body) {
   const refused = linkRefusal(error);
   if (refused) return refused;
   if (error.code === 'updating') return { kind: 'updating' };
+  if (error.code === 'signin_wait') return { kind: 'wait', message: RESET_MESSAGES.wait(error.retryAfterSeconds) };
   return { kind: 'unknown' };
 }
 
 /**
  * Maps a reset link use's reply to what the page shows. Returns one of `{ kind: 'done' }`,
  * `{ kind: 'refused', message }` (D-8), `{ kind: 'busy' }` (`signin_busy`: the form stays),
+ * `{ kind: 'wait', message }` (too many attempts: nothing was changed, the form stays),
  * `{ kind: 'field', field: 'password' }` (the server refused the password), `{ kind: 'updating' }`
  * (nothing was changed: the form stays) or `{ kind: 'noAnswer' }` (no answer, or any other reply:
  * the password may have been changed, D-4). With `afterNoAnswer` (an earlier use of this link ended
@@ -91,6 +96,7 @@ export function resetUseOutcome(status, body, { afterNoAnswer = false } = {}) {
   const refused = linkRefusal(error);
   if (refused) return refused;
   if (error.code === 'signin_busy') return { kind: 'busy' };
+  if (error.code === 'signin_wait') return { kind: 'wait', message: RESET_MESSAGES.wait(error.retryAfterSeconds) };
   if (error.code === 'invalid_input' && error.field === 'password') return { kind: 'field', field: 'password' };
   if (error.code === 'updating') return { kind: 'updating' };
   return { kind: 'noAnswer' };

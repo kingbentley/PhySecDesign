@@ -78,13 +78,13 @@ function Done() {
 }
 
 function ResetForm({ secret, link, onRefused, onDone }) {
-  // A failure that belongs to no field (no answer, busy, updating), shown by the form: `{ message,
+  // A failure that belongs to no field (no answer, busy, a wait, updating), shown by the form: `{ message,
   // signIn? }`, a new object each time, so the same message again moves focus again.
   const [general, setGeneral] = useState(null);
   const generalRef = useRef(null);
   useLayoutEffect(() => { if (general) generalRef.current?.focus(); }, [general]);
   // A use may have changed the password without this page being told: a later "no longer works" then
-  // still says so (story 12.1). Busy, updating and a refused password settle nothing, so it holds
+  // still says so (story 12.1). Busy, a wait, updating and a refused password settle nothing, so it holds
   // across them, as on the recovery page.
   const afterNoAnswer = useRef(false);
 
@@ -93,6 +93,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
   function outcome(result) {
     if (result.kind === 'done') return onDone();
     if (result.kind === 'refused') return onRefused(result.message);
+    if (result.kind === 'wait') return setGeneral({ message: result.message });
     if (result.kind === 'busy') return setGeneral({ message: RESET_MESSAGES.busy });
     if (result.kind === 'updating') return setGeneral({ message: RESET_MESSAGES.updating });
     afterNoAnswer.current = true;
@@ -130,7 +131,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
 export default function ResetPasswordPage({ secret }) {
   usePageTitle(TITLE, 'invitation-open');
   const wellFormed = typeof secret === 'string' && isWellFormedResetLinkSecret(secret);
-  // 'reopen', 'reading', 'unknown', 'updating', 'refused', 'form' or 'done'.
+  // 'reopen', 'reading', 'unknown', 'updating', 'wait', 'refused', 'form' or 'done'.
   const [view, setView] = useState(() => {
     if (secret === null || secret === undefined) return { kind: 'reopen' };
     return wellFormed ? { kind: 'reading' } : { kind: 'refused', message: RESET_MESSAGES.unusable };
@@ -146,7 +147,7 @@ export default function ResetPasswordPage({ secret }) {
     if (!live.current) return;
     if (result.kind === 'link') setView({ kind: 'form', link: result.link });
     else if (result.kind === 'refused') setView({ kind: 'refused', message: result.message });
-    else setView((current) => ({ kind: result.kind === 'updating' ? 'updating' : 'unknown', attempt: (current.attempt ?? 0) + 1 }));
+    else setView((current) => ({ ...result, attempt: (current.attempt ?? 0) + 1 }));
   }
 
   useEffect(() => {
@@ -157,6 +158,7 @@ export default function ResetPasswordPage({ secret }) {
   if (view.kind === 'reopen') return <Reopen/>;
   if (view.kind === 'refused') return <Refused message={view.message}/>;
   if (view.kind === 'unknown') return <CannotCheck key={view.attempt} onRetry={read} message={RESET_MESSAGES.cannotCheck}/>;
+  if (view.kind === 'wait') return <CannotCheck key={view.attempt} onRetry={read} message={view.message}/>;
   if (view.kind === 'updating') return <CannotCheck key={view.attempt} onRetry={read} message={RESET_MESSAGES.updating}/>;
   if (view.kind === 'reading') {
     return (

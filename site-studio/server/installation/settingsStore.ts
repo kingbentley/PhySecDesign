@@ -21,6 +21,7 @@ import {
   type SettingsSignInReply,
   type SignInGroup,
 } from "../../shared/settings";
+import { installationNameField } from "../../shared/setup";
 import type { Actor } from "../../shared/actor";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ActivityLog } from "./activityLog";
@@ -238,10 +239,13 @@ export class SettingsStore {
   ): SettingsInstallationReply {
     const current = this.installationGroup();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    const nameChanged = input.installationName !== current.installationName;
+    // Set-up's rule for a changed name only (SCRUM-287): the stored one is always sent back.
+    if (nameChanged && !installationNameField.safeParse(input.installationName).success) throw new OperationRefusal("invalid_input", "installationName");
     const addressChanged = input.publicAddress !== current.publicAddress;
     if (addressChanged && !isStrictPublicAddress(input.publicAddress)) throw new OperationRefusal("invalid_input", "publicAddress");
     const changes: SettingChange[] = [];
-    if (input.installationName !== current.installationName) {
+    if (nameChanged) {
       changes.push({ setting: "installation_name", from: current.installationName, to: input.installationName });
     }
     if (addressChanged) changes.push({ setting: "public_address", from: current.publicAddress, to: input.publicAddress });

@@ -575,16 +575,16 @@ describe("no details row without its session (D-3)", () => {
     const ticket = valueOf(
       await inObject(name, (i) =>
         i.twoStep.accountCheck(
-          accountCheckInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), address: "unknown", purpose: "turn_on", deploymentKey: key }),
+          accountCheckInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies, { account: userId }), address: "unknown", purpose: "turn_on", deploymentKey: key }),
           ACCOUNT_ROUTES.accountCheck,
           T0,
         ),
       ),
     ).ticket;
-    const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, T0)));
+    const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies, { account: userId }), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, T0)));
     const secret = base32Decode(started.secret)!;
     const confirmCode = await totpAt(secret, stepAt(T0));
-    valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies), setupId: started.setupId, code: confirmCode, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, T0)));
+    valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies, { account: userId }), setupId: started.setupId, code: confirmCode, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, T0)));
 
     // The browser presents session A at the password step and session B at the second step; both
     // have details rows (made by a use, as for sessions made before story 1.6).

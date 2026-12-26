@@ -2,6 +2,9 @@
 // `nodejs_compat` flag on both hosts). Declared here rather than adding @types/node, whose
 // globals would clash with the Workers types.
 declare module "node:crypto" {
+  export function createHash(algorithm: "sha256"): {
+    update(data: string): { digest(encoding: "hex"): string };
+  };
   export interface ScryptOptions {
     N?: number;
     r?: number;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountIdField } from "./accounts";
 import { signInPasswordField } from "./signin";
 
 // The two-step verification rules (story 1.5), written once for the browser and the server
@@ -142,14 +143,17 @@ export const recoveryCodeField = z
 /** A set-up's identifier: 16 random bytes as lower-case hex (not secret). */
 export const setupIdField = z.string().regex(/^[0-9a-f]{32}$/);
 
+// The three inputs below carry `accountId`, the account the page shows: the access gate refuses
+// `account_changed` before the password or the code is looked at or counted (SCRUM-298).
+
 /** Turning on (start) and turning off: the password only (CA-13). */
-export const twoStepPasswordInput = z.object({ password: signInPasswordField }).strict();
+export const twoStepPasswordInput = z.object({ accountId: accountIdField, password: signInPasswordField }).strict();
 
 /** Confirming a set-up: its identifier and a current code from the app (D-10). */
-export const twoStepConfirmInput = z.object({ setupId: setupIdField, code: codeField }).strict();
+export const twoStepConfirmInput = z.object({ accountId: accountIdField, setupId: setupIdField, code: codeField }).strict();
 
 /** Making fresh recovery codes: the password and a current code (CA-13). */
-export const twoStepRecoveryCodesInput = z.object({ password: signInPasswordField, code: codeField }).strict();
+export const twoStepRecoveryCodesInput = z.object({ accountId: accountIdField, password: signInPasswordField, code: codeField }).strict();
 
 /** The second sign-in step: a code from the app or a recovery code, in the field `code`. */
 export const secondStepInput = z.discriminatedUnion("method", [

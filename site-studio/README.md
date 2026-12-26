@@ -77,9 +77,9 @@ Run self-hosted after a build (Linux in production, inside the Docker image of a
 
 An installation made before story 1.17, or before story 2.1 saved buildings and floors, must be created again here too, for the same reasons and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
 
-Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
+Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Meanwhile an administrator cannot reset the two-step verification of a person who is required to use it, since that person could not set it up again: remove the requirement first (on their page in **Users**, and in **Settings** if it is required for everyone), then reset. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
 
-**Proxies in front of the server (`TRUSTED_PROXIES`).** The server counts failed sign-ins and access tokens that are not accepted by the client's network address, and shows that address in sessions and in Activity. It takes the address from the connection itself. Only when the connection comes from a proxy named in `TRUSTED_PROXIES`, a line in the `bindings` list of `deploy/selfhost/config.capnp`, does it take the address from the `X-Forwarded-For` header, to which the proxy must add the address it sees, at the end and without a port. As delivered the line names no proxy:
+**Proxies in front of the server (`TRUSTED_PROXIES`).** The server counts failed sign-ins, access tokens that are not accepted and requests about password reset links and invitations by the client's network address, and shows that address in sessions and in Activity. It takes the address from the connection itself. Only when the connection comes from a proxy named in `TRUSTED_PROXIES`, a line in the `bindings` list of `deploy/selfhost/config.capnp`, does it take the address from the `X-Forwarded-For` header, to which the proxy must add the address it sees, at the end and without a port. As delivered the line names no proxy:
 
     (name = "TRUSTED_PROXIES", text = ""),
 
@@ -127,6 +127,10 @@ The setting holds for every connection the installation makes, not only for emai
 If the page says that the mail server could not be reached, look in the same log for `not allowed`. It means that the installation may not connect to that address until the setting above is turned on. The log says it once after each start.
 
 **On Cloudflare** an installation cannot use a mail server on a private network, one at Cloudflare's own addresses, or port 25, and the setting above does not exist. The reason for a failed secure connection is not shown there, not even in the log. A server whose certificate names another host shows as a connection that closed while the secure connection was being set up.
+
+## Creating projects
+
+One account, an administrator's too, can create at most 200 projects in a sliding hour. One more is refused with `project_create_wait` (429), and the `Retry-After` header says how many seconds to wait. An access token cannot create a project.
 
 ## Access tokens
 

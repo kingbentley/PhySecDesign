@@ -69,6 +69,11 @@ export const REFUSALS = {
   // Inviting the email of a deactivated account (story 1.10, D-9; CA-10; wording.md): names the field
   // `email` and writes nothing. An active account's email keeps `invitation_email_taken`.
   invitation_account_deactivated: { status: 409, message: "That email belongs to a deactivated account. Reactivate it in Users instead." },
+  // SCRUM-291: the most invitations there can be are waiting; creating one more writes nothing.
+  invitations_full: {
+    status: 409,
+    message: "2,000 invitations are waiting to be accepted, the most there can be. Cancel some in Users, or wait until they are accepted or expire.",
+  },
   invitation_unusable: {
     status: 410,
     message:
@@ -194,6 +199,9 @@ export const REFUSALS = {
   // Projects (story 1.7, D-3): an unknown identifier, another installation's project, or a read of a
   // project by a standard account that is not its member (story 1.8's gate, D-3), all one refusal.
   project_not_found: { status: 404, message: "This project is not on this installation, or you do not have access to it." },
+  // A limit on creating projects: an account that has made as many as it may in an hour. Writes nothing; carries its
+  // wait as `Retry-After`.
+  project_create_wait: { status: 429, message: "You have created many projects in a short time. Wait before creating another. Nothing was created." },
   // Project membership (story 1.8, D-10; wording.md): an add of a person who is already a member, an
   // add of an account the installation does not have, and a role change or removal whose base version
   // differs or whose membership is gone. Each writes nothing.

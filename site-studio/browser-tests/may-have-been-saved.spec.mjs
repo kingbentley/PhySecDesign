@@ -822,7 +822,7 @@ test("Unused links: a Cancel not made keeps the row and the line; one made, the 
   const sent = await answerInTurn(page, "/api/v1/invitations/cancel", [NOT_MADE, madeButNotKnown()]);
   const row = page.locator(".users-links-table tbody tr").filter({ hasText: email });
   const line = page.locator(".users-links-status");
-  const cancel = row.getByRole("button", { name: "Cancel the invitation for Lon Linked", exact: true });
+  const cancel = row.getByRole("button", { name: `Cancel the invitation for Lon Linked (${email})`, exact: true });
   const read = nextRead(page, "/api/v1/accounts");
   await cancel.click();
   await expect(line).toHaveText("Not known whether this was saved: there was no answer from the server. Check the list before trying once more.");

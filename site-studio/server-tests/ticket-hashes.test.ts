@@ -60,7 +60,7 @@ async function underAnotherCode(installed: Installed): Promise<string> {
 }
 
 const passwordCheck = (who: GateBrowser) => ({ gate: gateInputFor("accountPassword", who.cookies, { account: who.accountId }), address: ADDRESS, purpose: "change_password" });
-const setUpCheck = (who: GateBrowser) => ({ gate: gateInputFor("twoStepStart", who.cookies), address: ADDRESS, purpose: "turn_on", deploymentKey: who.installed.env.DEPLOYMENT_KEY });
+const setUpCheck = (who: GateBrowser) => ({ gate: gateInputFor("twoStepStart", who.cookies, { account: who.accountId }), address: ADDRESS, purpose: "turn_on", deploymentKey: who.installed.env.DEPLOYMENT_KEY });
 
 const KINDS: Record<string, (test: string) => Promise<Kind>> = {
   "set-up": async (test) => {
@@ -123,7 +123,7 @@ const KINDS: Record<string, (test: string) => Promise<Kind>> = {
       refused: "two_step_password_wrong",
       issue: () => issued(installed, "accountCheck", setUpCheck(who)),
       issueOther: () => issued(installed, "accountCheck", passwordCheck(who)),
-      complete: (ticket) => outcome(installed, "startTwoStep", { gate: gateInputFor("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: installed.env.DEPLOYMENT_KEY }),
+      complete: (ticket) => outcome(installed, "startTwoStep", { gate: gateInputFor("twoStepStart", cookies, { account: who.accountId }), ticket, outcome: "success", deploymentKey: installed.env.DEPLOYMENT_KEY }),
     };
   },
   "password change": async (test) => {

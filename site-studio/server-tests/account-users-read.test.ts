@@ -366,7 +366,7 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect((await entryOf(admin, tara.accountId))!.twoStep).toBe(false);
     await turnedOnByRoutes(admin.installed.env, tara.cookies, GATE_PASSWORD);
     expect((await entryOf(admin, tara.accountId))!.twoStep).toBe(true);
-    const off = await post(admin.installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: tara.cookies });
+    const off = await post(admin.installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tara.accountId, password: GATE_PASSWORD }, { cookies: tara.cookies });
     expect(off.status, await off.clone().text()).toBe(200);
     expect((await entryOf(admin, tara.accountId))!.twoStep).toBe(false);
   });

@@ -13,7 +13,7 @@
 //   whether it has one, or a regular expression that picks one out. Stores scope by the gate's
 //   `seesAllProjects` (D-2);
 // - `liveSessionAccount` by any name: only the sign-in store's own session functions find a session
-//   themselves (D-7, D-13).
+//   themselves (D-7, D-13), and `withEndedSession` asks whether a change ended the request's own (SCRUM-307).
 // What remains is named below in `ALLOWED`, each with its reason and the exact number of uses in its
 // function, so a new check in a listed function fails as surely as one in an unlisted file, and a
 // listed use that is gone fails too (the list never outlives the code).
@@ -167,6 +167,14 @@ export const ALLOWED = [
     rule: "gate code",
     count: 1,
     reason: "An integrity check after the gate's decision: the admitted account is the one whose set-up was decrypted before the awaits.",
+  },
+  {
+    file: "server/installation/Installation.ts",
+    within: "withEndedSession",
+    rule: "live session read",
+    count: 1,
+    reason:
+      "Asked after an email change or sign out everywhere the gate admitted, only whether that change ended the request's own session, so the Worker clears its cookie (SCRUM-307); it refuses nothing.",
   },
   {
     file: "server/installation/signInStore.ts",

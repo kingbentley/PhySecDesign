@@ -14,6 +14,8 @@ import { ActivityPage } from './ActivityPage.jsx';
 import { ACTIVITY_MESSAGES } from './activityClient.js';
 import { SettingsPage } from './SettingsPage.jsx';
 import { SETTINGS_MESSAGES } from './settingsClient.js';
+import { arrivalAt, noteShown, openInPage } from './openInPage.js';
+import { focusStayed } from './focusStayed.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
 import './administration.css';
 
@@ -56,9 +58,14 @@ import './administration.css';
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
 // session read shows the table at once; a role drop leaves the page as it is (the menu loses
 // Administration, the rows already read stay); a move to another Administration address mounts it
-// afresh (`Signed` keys it by the address, and links are full page loads), which then shows the
-// standard user's page. Mounted for a standard user it shows only that text and its link, and sends
-// no Administration request.
+// afresh (`Signed` keys it by the address), which then shows the standard user's page. Mounted for a
+// standard user it shows only the heading, that text and its link, and sends no Administration
+// request.
+//
+// Moving between addresses (SCRUM-308, `openInPage.js`): a plain click on a name in the Users table
+// opens the person in the page, and Back and Forward then move within it; focus goes to the person's
+// heading, or back to the Users heading. Every other link here is a full page load. While an unsaved
+// name is held (My account, story 1.6), these too are loads, since a load is what offers it again.
 //
 // Inviting (spec 5, D-8): "Invite a person" above the table loads and opens the invite panel, as the
 // account menu did (same dialog, fields, focus, Escape and load-failure text); closing it returns
@@ -111,10 +118,34 @@ export default function AdministrationPage({
     if (replacement) replaceAddress(replacement);
   }, [replacement]);
 
+  // Whether this page was reached without a load (SCRUM-308), and whether the address must be loaded
+  // after all, as before these history entries were the page's own: with an unsaved name held, or
+  // with a dialog open over the page left (only Back and Forward move then). A load holds no name and
+  // is no arrival, so it does not load again.
+  const unsavedName = pendingInput?.value != null;
+  const [arrival] = useState(() => arrivalAt(path, unsavedName));
+  // Lowered by a promotion seen after focus was moved elsewhere (below), so nothing is taken from there.
+  const [arrived, setArrived] = useState(arrival.inPage);
+  useEffect(() => {
+    if (arrival.load) location.reload();
+  }, [arrival]);
+  useEffect(() => {
+    if (!replacing) noteShown(path);
+  }, [path, replacing]);
+
+  // The standard user's page and its heading (SCRUM-308).
+  const standardMain = useRef(null);
+  const standardHeading = useRef(null);
+
   // The latch (D-17): set as the page mounts, raised by a promotion, never lowered while mounted.
   const isAdministrator = account.role === 'administrator';
   const [asAdministrator, setAsAdministrator] = useState(isAdministrator);
-  if (isAdministrator && !asAdministrator) setAsAdministrator(true);
+  if (isAdministrator && !asAdministrator) {
+    setAsAdministrator(true);
+    // Read while the standard user's page is still drawn: after an arrival its focus, or the body's,
+    // is carried to the new view; focus elsewhere stays (SCRUM-308).
+    if (arrived) setArrived(focusStayed(standardHeading.current) || Boolean(standardMain.current?.contains(document.activeElement)));
+  }
 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
   // | { state: 'loaded', accounts, invitations, resetLinks, activeAdministrators, accountsTruncated,
@@ -261,11 +292,30 @@ export default function AdministrationPage({
       focusAfter.current = null;
       return;
     }
-    const element = target.retry ? retryButton.current : target.linksStatus ? linksStatus.current : usersHeading.current;
+    let element = usersHeading.current;
+    if (target.retry) element = retryButton.current;
+    else if (target.linksStatus) element = linksStatus.current;
+    else if (target.standard) element = standardHeading.current;
     if (!element) return;
     focusAfter.current = null;
     element.focus();
   });
+
+  // Back or Forward to the table (SCRUM-308), or a promotion seen there after an arrival: focus on its
+  // heading. A standard user's page, however it was reached in the page, takes focus on its own. After
+  // a load none is moved.
+  useLayoutEffect(() => {
+    if (!arrived || replacing) return;
+    if (!asAdministrator) requestFocus({ standard: true });
+    else if (view.view === 'users') requestFocus({ heading: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the page mounts, and on a promotion
+  }, [asAdministrator]);
+
+  function openPerson(address) {
+    // A load sent the use ping; opening in the page is as deliberate.
+    onDeliberateOpening?.();
+    openInPage(address);
+  }
 
   // Unused links' status line and the link id being cancelled (null when none is out).
   const [linksMessage, setLinksMessage] = useState('');
@@ -319,14 +369,23 @@ export default function AdministrationPage({
     }
   }
 
+  // A person's detail asks for the count again (SCRUM-308): 'loading' while it is read.
+  function readAgainForDetail() {
+    setUsers({ state: 'loading' });
+    read();
+  }
+
   async function retry() {
+    // The pressed button goes: the heading holds focus while the table is read (SCRUM-308).
+    const holder = usersHeading.current;
+    holder?.focus();
     // A line about an earlier Cancel does not stay over what is read now.
     setLinksMessage('');
     setUsers({ state: 'loading' });
     const kind = await read();
     // Focus goes to the Users heading over what was read, or to the failure's Try again, which
-    // replaced the one pressed.
-    if (live.current && kind) requestFocus(kind === 'users' || kind === 'adminOnly' ? { heading: true } : { retry: true });
+    // replaced the one pressed; focus moved elsewhere meanwhile is left.
+    if (live.current && kind && focusStayed(holder)) requestFocus(kind === 'users' || kind === 'adminOnly' ? { heading: true } : { retry: true });
   }
 
   const standardOnly = (
@@ -340,7 +399,12 @@ export default function AdministrationPage({
   if (replacing) {
     main = null;
   } else if (!asAdministrator) {
-    main = <main className="administration-main">{standardOnly}</main>;
+    main = (
+      <main ref={standardMain} className="administration-main">
+        <h1 ref={standardHeading} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
+        {standardOnly}
+      </main>
+    );
   } else {
     main = (
       <main className="administration-main">
@@ -390,7 +454,9 @@ export default function AdministrationPage({
             <div className="administration-section">
               <UserDetail
                 key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+                arrived={arrived}
                 activeAdministrators={users.state === 'loaded' ? users.activeAdministrators : null}
+                countState={users.state === 'loading' || users.state === 'failed' ? users.state : null} onCountAgain={readAgainForDetail}
                 usersEntry={users.state === 'loaded' ? users.accounts.find((entry) => entry.id === detailId) ?? null : null}
                 onCountMayChange={read} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
               />
@@ -406,7 +472,7 @@ export default function AdministrationPage({
                       <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" onClick={openInvite}>{INVITE_LABEL}</button>
                       {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
                     </div>
-                    <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>
+                    <UsersTable users={users} onRetry={retry} retryRef={retryButton} onOpen={unsavedName ? null : openPerson}/>
                     {users.state === 'loaded' && (
                       <UnusedLinks users={users} status={linksMessage} statusRef={linksStatus} sending={cancelling} onCancel={cancelLink}/>
                     )}

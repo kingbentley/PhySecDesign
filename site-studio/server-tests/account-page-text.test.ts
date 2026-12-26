@@ -21,6 +21,7 @@ import {
   signedOutOthersLine,
 } from "../src/account/accountClient.js";
 import { recoveryCodesLeftLine } from "../src/account/twoStepClient.js";
+import { HIDDEN_NAME_MESSAGE } from "../shared/showableName";
 
 // My account's page rules for the account itself (story 1.6, spec 6; D-4, D-5, D-7, D-8, D-17):
 // the session list's device, place, address and count wording, the field checks, and each reply
@@ -93,7 +94,7 @@ describe("the session list's wording (D-4, wording.md)", () => {
     expect(passwordChangedLine(0)).toBe("Password changed.");
     expect(passwordChangedLine(1)).toBe("Password changed. You were signed out of 1 other session.");
     expect(passwordChangedLine(3)).toBe("Password changed. You were signed out of 3 other sessions.");
-    expect(signedOutOthersLine(0)).toBe("Signed out of 0 other sessions.");
+    expect(signedOutOthersLine(0)).toBe("No other session was signed in.");
     expect(signedOutOthersLine(1)).toBe("Signed out of 1 other session.");
     expect(signedOutOthersLine(2)).toBe("Signed out of 2 other sessions.");
   });
@@ -120,6 +121,10 @@ describe("the field checks", () => {
     expect(checkName("")).toBe(ACCOUNT_MESSAGES.nameField);
     expect(checkName("   ")).toBe(ACCOUNT_MESSAGES.nameField);
     expect(checkName("x".repeat(81))).toBe(ACCOUNT_MESSAGES.nameField);
+  });
+
+  it("says of a name with a hidden character to remove it (SCRUM-287)", () => {
+    expect(checkName("Sam\u200BRivera")).toBe(HIDDEN_NAME_MESSAGE);
   });
 
   it("names every fault of the password form at once: no current password, a short or email new password, a mismatch", () => {
