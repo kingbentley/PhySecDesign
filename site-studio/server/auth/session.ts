@@ -110,11 +110,13 @@ const PASSED_COOKIE_NAME = new RegExp(`^${COOKIE_PREFIX}(?:m-|p-)?${IDENTIFIER_P
 
 /**
  * The session, marker and pending cookies of a `Cookie` header, the last 64, for the installation
- * object, which uses the ones named with its own identifier.
+ * object, which uses the ones named with its own identifier. A value over the bound is passed on as
+ * the empty string, present and naming nothing, so the session read clears such a cookie (SCRUM-289);
+ * a cookie that is kept (tombstoned, or of a deactivated account) holds a 43-character token.
  */
 export function prefixedCookies(header: string | null): Record<string, string> {
   if (!header) return {};
-  const matches: [string, string][] = [];
+  const matches = new Map<string, string>();
   const seen = new Set<string>();
   for (const part of header.split(";")) {
     const equals = part.indexOf("=");
@@ -123,11 +125,17 @@ export function prefixedCookies(header: string | null): Record<string, string> {
     // The first occurrence of a repeated name wins.
     if (!PASSED_COOKIE_NAME.test(name) || seen.has(name)) continue;
     const value = part.slice(equals + 1).trim();
-    if (value.length > MAX_COOKIE_VALUE) continue;
+    if (value.length > MAX_COOKIE_VALUE) {
+      // Not yet seen, so a later usable value of the name still takes its place.
+      matches.set(name, "");
+      continue;
+    }
     seen.add(name);
-    matches.push([name, value]);
+    // Deleted first, so the value stands in the order of its own occurrence.
+    matches.delete(name);
+    matches.set(name, value);
   }
   // Browsers send older cookies first, so the last ones are kept: stale cookies of re-created
   // installations cannot push out this installation's live session and marker.
-  return Object.fromEntries(matches.slice(-MAX_PASSED_COOKIES));
+  return Object.fromEntries([...matches].slice(-MAX_PASSED_COOKIES));
 }

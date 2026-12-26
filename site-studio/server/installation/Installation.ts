@@ -259,6 +259,9 @@ export const ACCOUNT_ADMIN_ROUTES = {
   revokeAccountToken: ["accountTokenRevoke"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
+/** What an email change or sign out everywhere answers the Worker (`withEndedSession`, SCRUM-307). */
+export type AccountEntryEnding = AccountEntry & { endedSession?: string };
+
 export const listAccountsInput = z.object({ gate: gateField }).strict();
 /** The detail read (story 1.10, D-2): the person. */
 export const accountDetailOperationInput = z.object({ gate: gateField, userId: accountIdField }).strict();
@@ -991,20 +994,22 @@ export class Installation extends ObjectBase<Env> {
     });
 
     this.ops.set("changeAccountEmail", {
-      run: (raw): Promise<AccountEntry> => {
+      run: (raw): Promise<AccountEntryEnding> => {
         const input = parseOperationInput(changeAccountEmailInput, raw);
         const newEmailKey = () => this.signIn.emailKey(input.email);
-        const change = (admitted: Admitted, decideAt: number, emailKey: string) =>
-          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
+        const change = (admitted: Admitted, decideAt: number, emailKey: string) => {
+          const entry = this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
+          return this.withEndedSession(admitted, decideAt, entry);
+        };
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, newEmailKey);
       },
     });
 
     this.ops.set("signAccountOut", {
-      run: (raw): Promise<AccountEntry> => {
+      run: (raw): Promise<AccountEntryEnding> => {
         const input = parseOperationInput(signAccountOutInput, raw);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, (admitted, decideAt) =>
-          this.accountAdmin.signOut(input.userId, admitted.actor, decideAt),
+          this.withEndedSession(admitted, decideAt, this.accountAdmin.signOut(input.userId, admitted.actor, decideAt)),
         );
       },
     });
@@ -1634,6 +1639,25 @@ export class Installation extends ObjectBase<Env> {
     if (!TEST_ROUTES_ON) return [];
     const rows = this.ctx.storage.sql.exec<{ actor: string }>(`SELECT actor FROM ${TEST_CHANGES_TABLE} ORDER BY id`).toArray();
     return rows.map(({ actor }) => JSON.parse(actor) as Actor);
+  }
+
+  /**
+   * The entry, with `endedSession` (the installation's identifier) when the change just made ended the
+   * session that asked for it, so the Worker clears its cookie (SCRUM-307). The gate admitted it live in
+   * this same step, so a session no longer live was ended here. Synchronous: in the deciding step. A
+   * deactivation of oneself does not ask: its cookie is kept, so the next request answers `access_changed`.
+   *
+   * Other tabs: had one signed in meanwhile, its sign-in replaced this cookie's session, the gate refused
+   * this request and nothing is cleared (nor by the session read, for the tombstone's 60 seconds, story
+   * 1.6, C1). A sign-in can lose its cookie only when its reply reaches the browser between this request
+   * being sent and this reply: one that completes after this decision, or one that did not present this
+   * cookie (two sign-ins sent at once on the same older cookie). It loses the sign-in alone, and grants
+   * nothing. Unlike sign-out, a sign-in to another account under way on this cookie is not cancelled.
+   */
+  private withEndedSession(admitted: Admitted, decideAt: number, entry: AccountEntry): AccountEntryEnding {
+    const { session } = admitted;
+    if (session === null || this.signIn.liveSessionAccount(session.tokenHash, decideAt) !== null) return entry;
+    return { ...entry, endedSession: session.identifier };
   }
 
   /** The administrator the gate admitted, as an entry's actor, with their stored email. Synchronous: in the deciding step. */

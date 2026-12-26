@@ -5,6 +5,7 @@ import {
   COOKIE_PREFIX,
   fromBase64Url,
   isWellFormedToken,
+  MAX_COOKIE_VALUE,
   MAX_PASSED_COOKIES,
   newSessionToken,
   prefixedCookies,
@@ -73,17 +74,31 @@ describe("the session cookie", () => {
     expect(clearSessionCookieLine(ID)).toBe(`__Host-ssd-${ID}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`);
   });
 
-  it("is found among a request's cookies by its prefix and an identifier; others and overlong values are dropped", () => {
+  it("is found among a request's cookies by its prefix and an identifier; others are dropped and an overlong value is passed on empty", () => {
     const other = "1".repeat(32);
     const header = `theme=dark; __Host-ssd-${ID}=tok; __Host-ssd-m-${ID}=mark; __Host-ssd-${other}=other; __Host-ssd-${"2".repeat(32)}=${"v".repeat(600)}`;
     expect(prefixedCookies(header)).toEqual({
       [`__Host-ssd-${ID}`]: "tok",
       [`__Host-ssd-m-${ID}`]: "mark",
       [`__Host-ssd-${other}`]: "other",
+      // SCRUM-289: present and naming nothing, so the session read clears it.
+      [`__Host-ssd-${"2".repeat(32)}`]: "",
     });
     expect(prefixedCookies(null)).toEqual({});
     // A repeated name keeps its first value.
     expect(prefixedCookies(`__Host-ssd-${ID}=1; __Host-ssd-${ID}=2`)).toEqual({ [`__Host-ssd-${ID}`]: "1" });
+  });
+
+  it("passes a value of the bound as it is, and a longer one as empty, which no later usable value of the name gives way to", () => {
+    const name = `__Host-ssd-${ID}`;
+    const atBound = "v".repeat(MAX_COOKIE_VALUE);
+    expect(prefixedCookies(`${name}=${atBound}`)).toEqual({ [name]: atBound });
+    expect(prefixedCookies(`${name}=${atBound}v`)).toEqual({ [name]: "" });
+    // An overlong first occurrence does not hide a later usable one, and a usable one is not lost to a later overlong one.
+    expect(prefixedCookies(`${name}=${atBound}v; ${name}=tok`)).toEqual({ [name]: "tok" });
+    expect(prefixedCookies(`${name}=tok; ${name}=${atBound}v`)).toEqual({ [name]: "tok" });
+    // An empty value is a value: the first occurrence wins, as ever.
+    expect(prefixedCookies(`${name}=; ${name}=tok`)).toEqual({ [name]: "" });
   });
 
   it("drops a prefixed name that is long or malformed", () => {

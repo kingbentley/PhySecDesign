@@ -27,8 +27,8 @@ import { AccessTokenList, CreatedText, RevokedText } from '../account/AccessToke
 // (`mergeEntry` keeps the read's other fields), shows its status line and moves focus there by
 // script; one on the signed-in account brings the session read (the menu's name and role). After an
 // email change or a sign out everywhere the person and the Users read are read again; on one's own
-// account they are not, as that session has ended too: the session read finds it ended (the server
-// keeps the cookie until then) and brings the session-ended dialog.
+// account they are not, as that session has ended too (the reply has cleared its cookie, SCRUM-307):
+// the session read finds it ended and brings the session-ended dialog.
 //
 // The last administrator (D-19): when the person is an active administrator and the Users read's
 // `activeAdministrators` (the page's read, passed in) is 1, Change role and Deactivate are

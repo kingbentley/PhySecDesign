@@ -29,7 +29,7 @@ import {
 import { deviceLabel } from "../auth/device";
 import { adminRecoveryCodeMatches, setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { hostKind, INSTALLATION_NAME, type Env } from "../env";
-import type { InstallationStatus } from "../installation/Installation";
+import type { AccountEntryEnding, InstallationStatus } from "../installation/Installation";
 import type { Admitted, GateInput } from "../installation/gate";
 import type { AccountProfile, NameChanged, PasswordChanged } from "../installation/accountStore";
 import type { DeploymentKeyState } from "../installation/keyGuard";
@@ -272,6 +272,11 @@ function memberReply(member: ProjectMember): ProjectMember {
 /** One account as the account administration routes answer it (story 1.9, D-4), field by field. */
 function accountEntryReply(account: AccountEntry): AccountEntry {
   return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
+}
+
+/** Clears the request's session cookie when an own email change or sign out everywhere ended it (SCRUM-307). */
+function endedSessionLines({ endedSession }: AccountEntryEnding): string[] {
+  return endedSession === undefined ? [] : [clearSessionCookieLine(endedSession)];
 }
 
 /** The Users read's entry (story 1.10, D-2; story 1.11's `twoStepRequired`, D-19), copied field by field. */
@@ -1398,18 +1403,18 @@ export const HANDLERS: RouteHandlers = {
   // reset (a retry would be refused user_changed, or not_signed_in for one's own email).
   async accountEmail(input, env, context) {
     const { namespace, id } = installation(env);
-    const changed = await callObject<AccountEntry>(namespace, id, "changeAccountEmail", { gate: context.gate, userId: input.userId, email: input.email, version: input.version });
+    const changed = await callObject<AccountEntryEnding>(namespace, id, "changeAccountEmail", { gate: context.gate, userId: input.userId, email: input.email, version: input.version });
     if (!changed.ok) return changed;
-    return { ok: true, value: accountEntryReply(changed.value) };
+    return { ok: true, value: accountEntryReply(changed.value), cookies: endedSessionLines(changed.value) };
   },
 
   // The administrator's sign out everywhere (story 1.10, D-16): a write, never retried after a bare
   // reset (a retry of one's own sign-out would be refused not_signed_in for a change that was made).
   async accountSignOut(input, env, context) {
     const { namespace, id } = installation(env);
-    const changed = await callObject<AccountEntry>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
+    const changed = await callObject<AccountEntryEnding>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
     if (!changed.ok) return changed;
-    return { ok: true, value: accountEntryReply(changed.value) };
+    return { ok: true, value: accountEntryReply(changed.value), cookies: endedSessionLines(changed.value) };
   },
 
   // Issuing a password reset link (story 1.11, D-2): a write, never retried after a bare reset (a
