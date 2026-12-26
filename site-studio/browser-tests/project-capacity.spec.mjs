@@ -208,6 +208,9 @@ test("Materials lists what is proposed and existing and the cable, with no price
     const words = (await window_.textContent()).replace(COSTS, "");
     expect(words, "no word of a price").not.toMatch(PRICE_WORDS);
     await expect(window_.locator("input, select, textarea")).toHaveCount(0);
+    // Every column is on screen, at a phone's width too.
+    const table = window_.locator(".poc-table-wrap");
+    if (await table.count()) expect(await table.evaluate((wrap) => wrap.scrollWidth - wrap.clientWidth), "no column out of sight").toBeLessThanOrEqual(0);
     return window_;
   };
   // Empty first.
