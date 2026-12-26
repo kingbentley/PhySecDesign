@@ -195,6 +195,8 @@ describe("the route declarations", () => {
       "invitationEmail",
       "invitationRead",
       "invite",
+      // SCRUM-293: leaving a second step, by its run and not by cookie.
+      "leaveSignIn",
       // Story 1.17, spec 5: "Forgot password".
       "passwordForgot",
       "projectChange",
@@ -337,6 +339,8 @@ describe("the request context", () => {
       "adminRecoveryUse",
       "deploymentKeyState",
       "invitationRead",
+      // SCRUM-293: leaving a second step, by its run and not by cookie.
+      "leaveSignIn",
       // Story 1.17, spec 5: "Forgot password".
       "passwordForgot",
       "resetLinkRead",

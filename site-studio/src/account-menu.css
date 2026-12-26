@@ -22,12 +22,16 @@ a.account-item[aria-current=page]{border-color:var(--color-accent);background:va
 @media(max-width:850px){
  .account-trigger,.account-signout,.account-item{min-height:var(--target-field)}
  .account-trigger{max-width:140px;padding:0 8px}
+ /* The projects list and Administration have room for more of the name (the project page has none). */
+ :is(.projects-header,.administration-header) .account-trigger{max-width:180px}
 }
 @media(max-width:500px){
  /* Room for the menu on a phone: a tighter header and a shorter name. */
  .app-header:has(.account-menu){gap:6px}
  .account-trigger{max-width:76px;gap:3px;padding:0 6px}
  .account-trigger>svg:last-child{display:none}
+ :is(.projects-header,.administration-header) .account-menu{flex-shrink:1;max-width:180px}
+ :is(.projects-header,.administration-header) .account-trigger{max-width:100%}
 }
 
 /* Story 1.6, spec 8 (D-14, CA-48): the warning before a sign-out with pending input, in the account

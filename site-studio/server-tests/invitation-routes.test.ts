@@ -451,7 +451,7 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
     expect(await verifyPassword(normalisePassword(NEW_PASSWORD), stored)).toBe(true);
     const signin = await signIn(admin.installed.env, INVITEE, NEW_PASSWORD);
     expect(signin.status).toBe(200);
-    expect(await signin.json()).toEqual({ name: INVITEE_NAME });
+    expect(await signin.json()).toEqual({ name: INVITEE_NAME, accountId: expect.any(String) });
   });
 
   it("of an administrator invitation answers role administrator in the session read", async () => {
@@ -836,6 +836,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       session: () => ({}),
       signIn: () => ({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
       signOut: () => ({}),
+      leaveSignIn: () => ({ run: "0".repeat(32) }),
       invite: (_secret, _installed, two) => ({ accountId: two.accountId, email: "sweep-new@acme.test", name: INVITEE_NAME, role: "standard" }),
       invitationRead: (secret) => ({ secret }),
       acceptInvite: (secret) => ({ secret, name: INVITEE_NAME, password: NEW_PASSWORD }),

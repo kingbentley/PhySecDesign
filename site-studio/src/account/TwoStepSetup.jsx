@@ -11,6 +11,8 @@ import {
   recoveryCodesFile,
   startTwoStep,
 } from './twoStepClient.js';
+import { readSession } from '../admin/setupState.js';
+import { subscribeRecoveryCodesEnded } from '../sessionChannel.js';
 import { Field } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
 import { copyText } from '../ui/copyText.js';
@@ -153,12 +155,45 @@ function download(text, name) {
 
 /**
  * Step 3: the recovery codes, shown once (CAP-2), with Copy codes, Download codes and the closing
- * button (`doneLabel`). `installationName` and `email` go into the downloaded file.
+ * button (`doneLabel`). `installationName` and `email` go into the downloaded file. `accountId` is the
+ * account the codes are for: when another tab says codes ended (SCRUM-294), an alert says so if the
+ * session is still that account's, and the closing button reads "Done" (not "Close", which in My
+ * account is the header's button that closes the dialog). A message that codes may have ended, or a
+ * session that cannot be read or is signed out, says they may no longer work; another account's session
+ * says nothing. A hidden tab reads as the message comes and shows the line once it is visible.
  */
-export function RecoveryCodes({ codes, installationName, email, headingLevel, doneLabel, onDone }) {
+export function RecoveryCodes({ codes, accountId, installationName, email, headingLevel, doneLabel, onDone }) {
   const heading = useFocusOnMount();
   const list = useRef(null);
   const copy = useCopy(TWO_STEP_MESSAGES.copyCodesFailed);
+  // Null, 'maybe' or 'yes'.
+  const [ended, setEnded] = useState(null);
+  useEffect(() => {
+    let shown = true;
+    // What the reads have found, 'yes' over 'maybe'; kept while the tab is hidden, where the alert would not be heard.
+    let found = null;
+    function show() {
+      if (found && document.visibilityState !== 'hidden') setEnded(found);
+    }
+    // Read as the message comes: it is judged by whose session it was then.
+    async function read(kind) {
+      // Only read: the page's own session state is left as it is.
+      const session = await readSession();
+      if (!shown) return;
+      // Another account: the codes shown may still work. Signed out: the same account may sign in again in place.
+      if (session.kind === 'signedIn' && session.accountId !== accountId) return;
+      if (kind === 'recovery-codes-ended' && session.kind === 'signedIn') found = 'yes';
+      else found ??= 'maybe';
+      show();
+    }
+    document.addEventListener('visibilitychange', show);
+    const unsubscribe = subscribeRecoveryCodesEnded(read);
+    return () => {
+      shown = false;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', show);
+    };
+  }, [accountId]);
 
   function save() {
     download(recoveryCodesFile({ installationName, email, made: new Date(), codes }), RECOVERY_CODES_FILE_NAME);
@@ -167,9 +202,14 @@ export function RecoveryCodes({ codes, installationName, email, headingLevel, do
   return (
     <div className="two-step-step" data-step="codes">
       <Heading level={headingLevel} headingRef={heading} className="ui-focus-target two-step-heading">Save your recovery codes</Heading>
-      <p className="two-step-text">
-        Each code signs you in once if you cannot use your authenticator app. Keep them somewhere safe, such as a password manager. They are shown only now.
-      </p>
+      {ended !== 'yes' && (
+        <p className="two-step-text">
+          Each code signs you in once if you cannot use your authenticator app. Keep them somewhere safe, such as a password manager. They are shown only now.
+        </p>
+      )}
+      <Message className="two-step-alert" empty={!ended}>
+        {ended && (ended === 'yes' ? TWO_STEP_MESSAGES.codesEnded : TWO_STEP_MESSAGES.codesMayHaveEnded)}
+      </Message>
       <ol ref={list} className="two-step-codes" data-testid="two-step-codes" aria-label="Recovery codes">
         {codes.map((code) => <li key={code}><code>{code}</code></li>)}
       </ol>
@@ -180,7 +220,7 @@ export function RecoveryCodes({ codes, installationName, email, headingLevel, do
       <p role="status" className={copy.failed ? 'two-step-copy-status two-step-copy-failed' : 'two-step-copy-status'} data-testid="two-step-codes-copy-status">
         {copy.status}
       </p>
-      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={onDone}>{doneLabel}</button>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={onDone}>{ended === 'yes' ? 'Done' : doneLabel}</button>
     </div>
   );
 }
@@ -203,7 +243,8 @@ const QUIET = { message: '', at: 0 };
  * `onHold(false)` when the reply carries none (the set-up-only dialog stays open while the codes are
  * on screen, pull request 23, review round 1); the host releases held codes itself, from `onDone`.
  * A reply that comes after this set-up unmounted releases nothing (review round 2).
- * `onMayBeOn(message)`, if given, takes a confirm answered `may_have_been_saved` (story 12.1): it reads the state
+ * `onMayBeOn(message)`, if given, takes a confirm of kind `noAnswer` (`may_have_been_saved`, story 12.1; a success
+ * without the codes; a 5xx with no known refusal code): it reads the state
  * again and resolves to the line this step shows, or null when the host shows its own. It is the one given when the code
  * was sent: the reply may come after this set-up unmounted, with another account at the page.
  *
@@ -360,7 +401,7 @@ export default function TwoStepSetup({ accountId, email, headingLevel, doneLabel
     // earlier (pull request 13, review round 1).
     return (
       <RecoveryCodes
-        codes={codes} installationName={setup.installationName} email={setup.email}
+        codes={codes} accountId={accountId} installationName={setup.installationName} email={setup.email}
         headingLevel={headingLevel} doneLabel={doneLabel} onDone={onDone}
       />
     );

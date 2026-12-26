@@ -98,10 +98,13 @@ test("the channel's name, and the confirming read's window of 2 seconds", () => 
   assert.equal(CONFIRM_WINDOW_MS, 2_000);
 });
 
-test("a message is exactly { kind: 'session-changed' } or { kind: 'signed-out' }; anything else is not acted on", () => {
+test("a message is exactly a known kind, two of the session and two of recovery codes; anything else is not acted on", () => {
   assert.equal(messageKind({ kind: "session-changed" }), "session-changed");
   assert.equal(messageKind({ kind: "signed-out" }), "signed-out");
   assert.equal(messageKind({ kind: "signed-out", accountId: "x" }), null);
+  assert.equal(messageKind({ kind: "recovery-codes-ended" }), "recovery-codes-ended");
+  assert.equal(messageKind({ kind: "recovery-codes-ended", accountId: "x" }), null);
+  assert.equal(messageKind({ kind: "recovery-codes-may-have-ended" }), "recovery-codes-may-have-ended");
   assert.equal(messageKind({ kind: "other" }), null);
   assert.equal(messageKind("signed-out"), null);
   assert.equal(messageKind(null), null);
@@ -159,6 +162,22 @@ test("with a channel: one object for the module, posts carry only the kind, and 
   unsubscribe();
   made[0].deliver({ kind: "signed-out" });
   assert.deepEqual(heard, ["signed-out", "session-changed"]);
+
+  // Recovery codes that ended (SCRUM-294): posted with the kind alone, heard only by who asks for them,
+  // and never by the session's listener, which would read the session.
+  channel.postSessionChange("recovery-codes-ended");
+  assert.deepEqual(made[0].posted.at(-1), { kind: "recovery-codes-ended" });
+  const session = [];
+  const codes = [];
+  const stopSession = channel.subscribeSessionChanges((kind) => session.push(kind));
+  const stopCodes = channel.subscribeRecoveryCodesEnded((kind) => codes.push(kind));
+  made[0].deliver({ kind: "recovery-codes-ended" });
+  made[0].deliver({ kind: "signed-out" });
+  stopCodes();
+  made[0].deliver({ kind: "recovery-codes-ended" });
+  stopSession();
+  assert.deepEqual(session, ["signed-out"]);
+  assert.deepEqual(codes, ["recovery-codes-ended"]);
   assert.equal(made.length, 1, "no further channel object");
 });
 

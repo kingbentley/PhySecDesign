@@ -989,7 +989,7 @@ test("Offer state read (D-15): the requirement turned on while the offer's state
   expect(await seenTestId(page, "two-step-offer"), "the offer never showed").toBe(false);
 });
 
-test("Invitation offer post (story 1.16, ruling 1): a set-up completed on the invitation page's offer posts session-changed exactly once", async ({ page }, testInfo) => {
+test("Invitation offer post (story 1.16, ruling 1): after the accept's own message, a set-up completed on the invitation page's offer posts session-changed exactly once", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await page.addInitScript(() => {
     window.__posts = [];
@@ -1003,6 +1003,9 @@ test("Invitation offer post (story 1.16, ruling 1): a set-up completed on the in
   const link = await invite(origin, { email: emailFor("invoffer", testInfo), name: nameFor("invoffer", testInfo), role: "standard" });
   await acceptOnPage(page, origin, link);
   await expect(page.getByRole("heading", { name: OFFER })).toBeVisible();
+  // The accept's own (SCRUM-297).
+  const changed = JSON.stringify({ kind: "session-changed" });
+  expect(await page.evaluate(() => window.__posts)).toEqual([changed]);
   await page.getByRole("button", { name: "Set up two-step verification" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -1011,7 +1014,7 @@ test("Invitation offer post (story 1.16, ruling 1): a set-up completed on the in
   await page.getByLabel("Code from the app").fill(currentCode(key).code);
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.__posts)).toEqual([JSON.stringify({ kind: "session-changed" })]);
+  await expect.poll(() => page.evaluate(() => window.__posts)).toEqual([changed, changed]);
   await page.waitForTimeout(500);
-  expect(await page.evaluate(() => window.__posts)).toHaveLength(1);
+  expect(await page.evaluate(() => window.__posts)).toHaveLength(2);
 });

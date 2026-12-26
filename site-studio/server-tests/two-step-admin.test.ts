@@ -384,10 +384,10 @@ describe("resetting two-step verification (D-13, D-14, D-27; criteria 8, 9)", { 
 
     const alone = await signIn(installed.env, tess.email, GATE_PASSWORD);
     expect(alone.status).toBe(200);
-    expect(await alone.json()).toEqual({ name: "Tess Standard", offerTwoStep: true });
+    expect(await alone.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String), offerTwoStep: true });
     expect((await flags(installed, tess.accountId)).two_step_offer).toBe(0);
     const again = await signIn(installed.env, tess.email, GATE_PASSWORD);
-    expect(await again.json()).toEqual({ name: "Tess Standard" });
+    expect(await again.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
 
     // Turned on again: a new set, and each old code refused at the second step.
     const second = await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
@@ -407,7 +407,7 @@ describe("resetting two-step verification (D-13, D-14, D-27; criteria 8, 9)", { 
     await exec(installed, `UPDATE ${USERS_TABLE} SET two_step_offer = 1 WHERE id = ?`, tess.accountId);
     const completed = await post(installed.env, SECOND_STEP_PATH, { method: "recovery", code: second.recoveryCodes[0]! }, { cookies: pendingJar });
     expect(completed.status).toBe(200);
-    expect(await completed.json()).toEqual({ name: "Tess Standard" });
+    expect(await completed.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
     expect((await flags(installed, tess.accountId)).two_step_offer).toBe(0);
   });
 
@@ -521,7 +521,7 @@ describe("the requirement (D-3, D-15; criterion 10)", { timeout: 600_000 }, () =
     expect((await flags(installed, tess.accountId)).two_step_offer).toBe(0);
     const signedIn = await signIn(installed.env, tess.email, password);
     expect(signedIn.status).toBe(200);
-    expect(await signedIn.json()).toEqual({ name: "Tess Standard", passwordReset: { by: "Ann Admin", at: expect.any(String) } });
+    expect(await signedIn.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String), passwordReset: { by: "Ann Admin", at: expect.any(String) } });
     expect(await sessionOf({ ...tess, cookies: jarFrom(signedIn) })).toMatchObject({ twoStepSetupRequired: true });
   });
 
@@ -574,7 +574,7 @@ describe("the requirement (D-3, D-15; criterion 10)", { timeout: 600_000 }, () =
     expect((await answer(await reset(ann, tess.accountId))).status).toBe(200);
     const signedIn = await signIn(installed.env, tess.email, GATE_PASSWORD);
     expect(signedIn.status).toBe(200);
-    expect(await signedIn.json()).toEqual({ name: "Tess Standard" });
+    expect(await signedIn.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
     expect((await flags(installed, tess.accountId)).two_step_offer).toBe(0);
     expect(await sessionOf({ ...tess, cookies: jarFrom(signedIn) })).toMatchObject({ twoStepSetupRequired: true });
   });
@@ -655,7 +655,7 @@ describe("set-up-only sessions (D-16; criterion 11)", { timeout: 600_000 }, () =
     // A new sign-in completes with the password alone and its session is confined too.
     const fresh = await signIn(installed.env, tess.email, GATE_PASSWORD);
     expect(fresh.status).toBe(200);
-    expect(await fresh.json()).toEqual({ name: "Tess Standard" });
+    expect(await fresh.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
     const freshJar = jarFrom(fresh);
     expect(await answer(await get(installed.env, ROUTES.projects.path, { cookies: freshJar }))).toEqual({ status: 403, code: "two_step_setup_required" });
     // Sign-out works.

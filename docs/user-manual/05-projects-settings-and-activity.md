@@ -40,6 +40,7 @@ Administrators can open every project. A standard user can open only the project
 | "Everyone who can be added is already a member." | Invite the person first: see [Invite a person](04-people.md#invite-a-person). |
 | "This person is already a member of this project. Nothing was changed." | Another administrator added them a moment ago. |
 | "This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again." | Select **Read again**, check, and try once more. |
+| "Administrators are not marked, because the people could not be loaded." | The members are shown, but not which of them are administrators, who can open every project. Select **Try again** under **Add a member**. |
 
 ## Name the installation and set its address
 

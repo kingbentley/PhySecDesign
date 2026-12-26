@@ -45,6 +45,9 @@ export const TWO_STEP_MESSAGES = {
   // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
   mayBeOn: 'Two-step verification may be on, but its recovery codes cannot be shown. Sign in with your authenticator app, then make new codes in My account.',
   mayHaveFreshCodes: 'New recovery codes may have been made, but they cannot be shown. The old ones may no longer work. Make new ones.',
+  // SCRUM-294: shown codes that another tab may have replaced.
+  codesEnded: 'These recovery codes no longer work. They were replaced, or two-step verification was turned off, in another tab.',
+  codesMayHaveEnded: 'These recovery codes may no longer work. They may have been replaced, or two-step verification turned off, in another tab.',
 };
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -162,7 +165,7 @@ function isCodeSet(codes) {
  * `{ kind: 'accountChanged', message }` (`account_changed`, SCRUM-298: shown, then the host goes to the account
  * now signed in),
  * `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: the change may have been made) or
- * `{ kind: 'refused', message }` (shown in the alert).
+ * `{ kind: 'refused', message }` (shown in the alert; a code this page does not know is worded as a server fault).
  * @param {number} status
  * @param {unknown} body
  * @param {string | null} [retryAfter]
@@ -195,11 +198,20 @@ export function refusalOutcome(status, body, retryAfter = null) {
     case 'may_have_been_saved':
       return { kind: 'noAnswer', message: REFUSALS.may_have_been_saved.message };
     default:
-      if (typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code)) {
-        return { kind: 'refused', message: REFUSALS[error.code].message };
-      }
-      return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
+      if (isRefusalCode(error.code)) return { kind: 'refused', message: REFUSALS[error.code].message };
+      return { kind: 'refused', message: REFUSALS.internal_error.message };
   }
+}
+
+const isRefusalCode = (code) => typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
+
+/** A change whose reply does not say what happened: it may have been made. */
+const maybeSaved = () => ({ kind: 'noAnswer', message: REFUSALS.may_have_been_saved.message });
+
+/** `refusalOutcome` for a change: a server fault of no known code leaves it unknown too. */
+function changeRefusal(status, body, retryAfter) {
+  if (status >= 500 && !isRefusalCode(refusalOf(body).code)) return maybeSaved();
+  return refusalOutcome(status, body, retryAfter);
 }
 
 /**
@@ -214,7 +226,7 @@ export function startOutcome(status, body, retryAfter = null) {
       const { setupId, secret, otpauthUri, installationName, email } = body;
       return { kind: 'started', setup: { setupId, secret, otpauthUri, installationName, email } };
     }
-    return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
+    return { kind: 'refused', message: REFUSALS.internal_error.message };
   }
   return refusalOutcome(status, body, retryAfter);
 }
@@ -222,7 +234,8 @@ export function startOutcome(status, body, retryAfter = null) {
 /**
  * Maps a confirm or fresh-codes reply: `{ kind: 'codes', codes }` for confirm's `{ recoveryCodes }`,
  * and `{ kind: 'codes', codes, email }` for fresh codes' `{ recoveryCodes, email }` (story 1.6, D-9:
- * the email of the account whose password and code were checked); otherwise as `refusalOutcome`.
+ * the email of the account whose password and code were checked); otherwise as `changeRefusal`, and a
+ * success of another shape is `noAnswer`.
  */
 export function codesOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
@@ -231,21 +244,21 @@ export function codesOutcome(status, body, retryAfter = null) {
       if (!('email' in body)) return { kind: 'codes', codes };
       if (typeof body.email === 'string') return { kind: 'codes', codes, email: body.email };
     }
-    return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
+    return maybeSaved();
   }
-  return refusalOutcome(status, body, retryAfter);
+  return changeRefusal(status, body, retryAfter);
 }
 
 /**
- * Maps the turn-off reply: `{ kind: 'off' }`, or as `refusalOutcome`.
+ * Maps the turn-off reply: `{ kind: 'off' }`, `noAnswer` for a success of another shape, or as `changeRefusal`.
  * @returns {{ kind: string, message?: string, field?: string }}
  */
 export function turnOffOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
     if (isObject(body) && body.enabled === false) return { kind: 'off' };
-    return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
+    return maybeSaved();
   }
-  return refusalOutcome(status, body, retryAfter);
+  return changeRefusal(status, body, retryAfter);
 }
 
 const NO_ANSWER_OUTCOME = { kind: 'refused', message: SIGN_IN_MESSAGES.network };
@@ -291,39 +304,41 @@ async function post(fetcher, url, input, timeoutMs, loadHeaders, outcome) {
   return outcome(reply.status, reply.body, reply.retryAfter);
 }
 
+/**
+ * A change's request: `noAnswer: true` is added when the outcome is not known (a reply that is lost, times out or
+ * is `internal_error`, and one of kind `noAnswer`), so the change may have been made.
+ */
+async function change(fetcher, url, input, timeoutMs, loadHeaders, outcome) {
+  const reply = await postJson(fetcher, url, JSON.stringify(input), { timeoutMs, loadHeaders });
+  if (reply === NO_ANSWER) return { ...NO_ANSWER_OUTCOME, noAnswer: true };
+  const result = outcome(reply.status, reply.body, reply.retryAfter);
+  return result.kind === 'noAnswer' || refusalOf(reply.body).code === 'internal_error' ? { ...result, noAnswer: true } : result;
+}
+
 /** Starts turning on with `{ accountId, password }`, `accountId` the account the page shows; resolves as `startOutcome` does. */
 export function startTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   return post(fetcher, START_URL, input, timeoutMs, loadHeaders, startOutcome);
 }
 
 /**
- * Confirms a set-up with `{ accountId, setupId, code }`; resolves as `codesOutcome` does. A reply that is lost,
- * times out, is a success without the codes, is `internal_error`, or is a 5xx with no known refusal
- * code carries `noAnswer: true` besides its kind and message: the confirm may have been done, and a
- * set-up that was owed gives the session a new cookie (story 1.16, D-19), so the page reads the
- * session once more. So does `may_have_been_saved` (story 12.1), whose kind is `noAnswer` and whose
- * message says that the codes cannot be shown. Any other known refusal (any status, a busy or updating
- * reply too) does not carry it.
+ * Confirms a set-up with `{ accountId, setupId, code }`; resolves as `codesOutcome` does, a reply of kind
+ * `noAnswer` (`may_have_been_saved`, story 12.1; a success without the codes; a 5xx with no known refusal code)
+ * saying that the codes cannot be shown. `noAnswer: true` (as `change` adds it) has the page read the session once
+ * more: a set-up that was owed gives the session a new cookie (story 1.16, D-19). Any other known refusal (any
+ * status, a busy or updating reply too) does not carry it.
  */
 export async function confirmTwoStep(input, fetcher = fetch, { timeoutMs = CONFIRM_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  const reply = await postJson(fetcher, CONFIRM_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
-  if (reply === NO_ANSWER) return { ...NO_ANSWER_OUTCOME, noAnswer: true };
-  const outcome = codesOutcome(reply.status, reply.body, reply.retryAfter);
-  if (outcome.kind === 'noAnswer') return { ...outcome, message: TWO_STEP_MESSAGES.mayBeOn, noAnswer: true };
-  if (reply.status >= 200 && reply.status < 300 && outcome.kind !== 'codes') return { ...outcome, noAnswer: true };
-  const { code } = refusalOf(reply.body);
-  const known = typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
-  if (code === 'internal_error' || (reply.status >= 500 && !known)) return { ...outcome, noAnswer: true };
-  return outcome;
+  const outcome = await change(fetcher, CONFIRM_URL, input, timeoutMs, loadHeaders, codesOutcome);
+  return outcome.kind === 'noAnswer' ? { ...outcome, message: TWO_STEP_MESSAGES.mayBeOn } : outcome;
 }
 
-/** Turns off with `{ accountId, password }`; resolves as `turnOffOutcome` does. */
+/** Turns off with `{ accountId, password }`; resolves as `turnOffOutcome` does, with `noAnswer: true` as `change` adds it. */
 export function turnOffTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  return post(fetcher, TURN_OFF_URL, input, timeoutMs, loadHeaders, turnOffOutcome);
+  return change(fetcher, TURN_OFF_URL, input, timeoutMs, loadHeaders, turnOffOutcome);
 }
 
-/** Makes fresh recovery codes with `{ accountId, password, code }`; resolves as `codesOutcome` does, `noAnswer` with its own message. */
+/** Makes fresh recovery codes with `{ accountId, password, code }`; resolves as turning off does, `noAnswer: true` with its own message. */
 export async function freshRecoveryCodes(input, fetcher = fetch, { timeoutMs = PASSWORD_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  const outcome = await post(fetcher, RECOVERY_CODES_URL, input, timeoutMs, loadHeaders, codesOutcome);
-  return outcome.kind === 'noAnswer' ? { ...outcome, message: TWO_STEP_MESSAGES.mayHaveFreshCodes } : outcome;
+  const outcome = await change(fetcher, RECOVERY_CODES_URL, input, timeoutMs, loadHeaders, codesOutcome);
+  return outcome.noAnswer ? { ...outcome, message: TWO_STEP_MESSAGES.mayHaveFreshCodes } : outcome;
 }

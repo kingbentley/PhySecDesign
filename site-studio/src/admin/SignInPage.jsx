@@ -3,7 +3,7 @@ import { BrandMark } from '../BrandMark.jsx';
 import { EMAIL_MAX, emailField } from '../../shared/setup.ts';
 import { SIGNIN_PASSWORD_MAX_UNITS, signInEmailField, signInPasswordField } from '../../shared/signin.ts';
 import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
-import { FORGOT_MESSAGES, SIGN_IN_FIELDS, createSecondStepRun, requestPasswordReset, requestSignOut, submitSignIn } from './signInClient.js';
+import { FORGOT_MESSAGES, SIGN_IN_FIELDS, createSecondStepRun, newSignInRun, requestLeaveSignIn, requestPasswordReset, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
 import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
 import { postSessionChange } from '../sessionChannel.js';
@@ -101,32 +101,33 @@ export function SignInUnknown({ onRetry, variant = 'page' }) {
 
 /**
  * What `onSignedIn` is told of a completed sign-in: the name and, when the reply carried them, the
- * notice (D-6) and the two-step offer (story 1.11, spec 7; D-14).
+ * account's identifier (SCRUM-321), the notice (D-6) and the two-step offer (story 1.11, spec 7; D-14).
  */
 function signedInInfo(result) {
   const info = { name: result.name };
+  if (result.accountId) info.accountId = result.accountId;
   if (result.passwordReset) info.passwordReset = result.passwordReset;
   if (result.offerTwoStep === true) info.offerTwoStep = true;
   return info;
 }
 
 /**
- * The sign-in page. `onSignedIn({ name, passwordReset?, offerTwoStep? })` opens the app once the
+ * The sign-in page. `onSignedIn({ name, accountId?, passwordReset?, offerTwoStep? })` opens the app once the
  * server has signed the person in, with the once-only password-reset notice and two-step offer when
  * the reply carried them (story 1.11, spec 4, D-6; spec 7, D-14), on the page and in the
  * session-ended dialog alike;
- * `onSessionEnded()` is told when `endAbandonedSession` or `endLeftSession` confirms a sign-out
- * (review round 5; story 1.6, D-13); `onSessionChanging()` is told when a sign-in, a second step or
- * a sign-out is sent, and again when a sign-in's or a second step's reply is applied, so a session
- * read in flight across them is not applied (story 1.6, spec 5, ruling 1). A sign-out's reply tells
- * `onSessionEnded` only when it confirms the sign-out; an unconfirmed reply tells neither callback.
+ * `onSessionEnded()` is told when `endAbandonedSession` or `endLeftSession` learns that the left
+ * sign-in had made a session, now ended (review round 5; story 1.6, D-13); `onSessionChanging()` is told
+ * when a sign-in, a second step, a leave or a sign-out is sent, and again when a sign-in's or a second
+ * step's reply is applied, so a session read in flight across them is not applied (story 1.6, spec 5,
+ * ruling 1). Any other leave reply tells no callback more.
  *
  * Story 1.6, spec 7a1 (D-10, D-13): with `variant="dialog"` the same forms, second step and
  * sign-out paths are shown inside the session-ended dialog, without the page's title, side panel or
  * heading, and with a "Sign out" button: a deliberate sign-out, which calls `onSignedOut()` once
  * the server confirms it and otherwise says `SIGN_OUT_NOT_CONFIRMED`. Nothing here
- * reloads the page, in either variant; the dialog is given an `onSessionEnded` that only retires
- * the session reads in flight. `onInFlight(busy)` is told when a sign-in, a second step or a
+ * reloads the page, in either variant; the dialog is given an `onSessionEnded` that retires
+ * the session reads in flight and, if the dialog has closed signed in, reads the session again. `onInFlight(busy)` is told when a sign-in, a second step or a
  * sign-out this page sends starts and stops being in flight, so the reads the page would start
  * meanwhile wait for it.
  *
@@ -179,7 +180,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     signOutButton.current?.focus();
   }, [signOutWarning]);
   // What `onInFlight` was last told: true while a sign-in, a second step, the dialog's sign-out, or
-  // a sign-out of a left second step (`endAbandonedSession`) is in flight, so a session read the
+  // the leaving of a second step (`endAbandonedSession`) is in flight, so a session read the
   // page would start meanwhile cannot find a session that is about to end (spec 7a1, review).
   const reportedBusy = useRef(false);
   function reportBusy() {
@@ -203,12 +204,18 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   // aborted, so a reply whose headers have not arrived never sets a cookie (pull request 13, review
   // round 2; orchestrator ruling of 2026-11-24).
   const secondStepRequest = useRef(null);
-  // True when a success's session was being ended (the person went back, or a failed session read;
-  // review round 4) and the sign-out was not confirmed: the next submit, of either form, first tries
-  // the sign-out once more.
-  const leftSessionUnended = useRef(false);
-  // That sign-out while it runs: the next submit waits for it, so its reply (which clears the session
-  // cookie) can never land after, and clear, the newer sign-in's (review rounds 2 and 4).
+  // The name of the latest password submit (SCRUM-293): its second step is sent with it, and leaving
+  // it ends only what it made. Held in memory only.
+  const signInRun = useRef(null);
+  // That run while a second step of it got no answer: it may have made a session no page shows. Left when the
+  // person leaves that sign-in, not before, so the same code can be tried again. A failed session read leaves it
+  // too (`endAbandonedSession`).
+  const unansweredRun = useRef(null);
+  // The names of left sign-ins whose leaving the server has not confirmed (the person went back, or a
+  // failed session read; review round 4): each later submit or leave tries each once more.
+  const unconfirmedRuns = useRef(new Set());
+  // A leaving while it runs: the next submit waits for it, so its answer cannot reload the app a newer
+  // sign-in has opened (`sessionEnded`, main.jsx), and no session read starts meanwhile (rounds 2 and 4).
   const leftSessionEnding = useRef(null);
   // False once the page has gone (the app opened, for example because someone signed in meanwhile).
   const mounted = useRef(true);
@@ -216,14 +223,16 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     mounted.current = true;
     return () => {
       mounted.current = false;
-      // The page going while a second step is in flight leaves it as "Back to sign in" does: abandoned
-      // and signed out (`endLeftSession`; the app reloads only if it holds a signed-in session, D-13).
+      // The page going while a second step is in flight, or after one went unanswered, leaves it as "Back to sign
+      // in" does: abandoned and ended (`endLeftSession`; the app reloads, or in the dialog reads the session again, only if it
+      // holds a signed-in session, D-13).
       const request = secondStepRequest.current;
       secondStepRequest.current = null;
       if (request && inFlight.current) {
         request.abandon();
-        endLeftSession();
+        unansweredRun.current = signInRun.current;
       }
+      if (unansweredRun.current) endLeftSession(unansweredRun.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
   }, []);
@@ -264,13 +273,16 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     setSending(true);
     let result;
     try {
-      await finishLeftSignOut();
-      // The page went while that sign-out ran (the app opened, for example): no sign-in is sent
+      await finishLeftSignIn();
+      // The page went while that leaving ran (the app opened, for example): no sign-in is sent
       // (story 1.6, spec 5; story 1.5 review round 5, T7).
       if (!mounted.current) return;
       onSessionChanging?.();
       // The values as typed: the server trims and lower-cases the email and normalises the password.
-      result = await submitSignIn({ email: values.email, password: values.password });
+      signInRun.current = newSignInRun();
+      // An earlier run put back stays in `unconfirmedRuns` only: left as this page goes, it would reload the app.
+      unansweredRun.current = null;
+      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current });
     } finally {
       setInFlight(false);
       setSending(false);
@@ -315,21 +327,23 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   /**
    * "Back to sign in": the pending cookie simply expires or is replaced (D-3). A second step in
    * flight is abandoned: aborted, so a reply whose headers have not arrived cannot land a cookie
-   * later (findings 1 and 2 of review round 2), and the browser's session is ended with the sign-out
-   * route in case a success's cookies were already stored; the next submit waits for that sign-out
-   * (`finishLeftSignOut`; each try is bounded by its own 15-second deadline). Nothing is shown about it. Cost,
-   * accepted: a sign-in made in another tab while this second step was in flight is signed out too.
+   * later (findings 1 and 2 of review round 2). Whatever that sign-in made or would still make is then
+   * ended (SCRUM-293), as it is after a second step that went unanswered: its pending sign-in and its
+   * session, never one from another sign-in; the next
+   * submit waits (`finishLeftSignIn`; each try is bounded by its own 15-second deadline). Nothing is
+   * shown about it.
    */
   function backToSignIn() {
     secondStepRun.current += 1;
     const request = secondStepRequest.current;
     secondStepRequest.current = null;
-    // Signed out whether or not a success was seen: the browser can store a reply's cookies a task
-    // before the page sees the reply (orchestrator ruling of 2026-11-24, option (a)).
+    // Sent whether or not a success was seen: the server may have made the session, and the browser
+    // can store a reply's cookies a task before the page sees the reply.
     if (request && inFlight.current) {
       request.abandon();
-      endAbandonedSession();
+      unansweredRun.current = signInRun.current;
     }
+    leaveUnansweredRun();
     // The abandoned request no longer holds the page: the password form can be sent at once.
     setInFlight(false);
     setSending(false);
@@ -337,82 +351,93 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   }
 
   /**
-   * Before a sign-in or a second step is sent: a sign-out still running from `endAbandonedSession`
-   * finishes first, so its reply (which clears the session cookie) can never land after, and clear,
-   * the newer sign-in's; then a session whose sign-out was not confirmed gets one more try. The
-   * request is sent whatever the outcome (never blocked; review round 2, and since review round 4
-   * also before a second step, as a failed session read now signs out with the code form still shown).
+   * Before a sign-in or a second step is sent: a leaving still running from `endAbandonedSession`
+   * finishes first; then those not confirmed get one more try each. The request is sent whatever the
+   * outcome (never blocked; review round 2, and since review round 4 also before a second step, as a
+   * failed session read leaves with the code form still shown).
    */
-  async function finishLeftSignOut() {
+  async function finishLeftSignIn() {
     // A loop: while this submit waited, another one (a code submit that "Back to sign in" then left)
     // may have started the retry below (review round 4).
     while (leftSessionEnding.current) await leftSessionEnding.current;
-    if (leftSessionUnended.current) {
-      leftSessionUnended.current = false;
-      // Tracked like the first try, so a submit started after "Back to sign in" interrupts this
-      // wait waits for it too (review round 4's review layers); tried once, not flagged again.
-      await endAbandonedSession({ retry: true });
-    }
+    // Tracked like the first try, so a submit started after "Back to sign in" interrupts this wait
+    // waits for it too (review round 4's review layers).
+    if (unconfirmedRuns.current.size > 0) await endAbandonedSession();
   }
 
   /**
-   * Ends the browser's session as the person leaves a second step in flight (see `backToSignIn`), or
-   * when a second step's 200 could not be settled because the session read failed (review round 4).
-   * With `retry`, it is `finishLeftSignOut`'s one more try: not flagged again if unconfirmed.
-   * Returns the sign-out's promise, which never rejects.
+   * Ends what the sign-in named `run` made, and tries again each leaving not yet confirmed; a run is
+   * kept until the server confirms it. Returns a promise that never rejects.
    */
-  function endAbandonedSession({ retry = false } = {}) {
-    const ending = (async () => {
-      let confirmed = false;
+  function leaveRuns(run) {
+    if (run) unconfirmedRuns.current.add(run);
+    return Promise.all([...unconfirmedRuns.current].map(async (name) => {
+      let ended = null;
       onSessionChanging?.();
       try {
-        confirmed = await requestSignOut();
+        ended = await requestLeaveSignIn(name);
       } catch {
-        confirmed = false;
+        ended = null;
       }
-      if (!confirmed) { if (!retry) leftSessionUnended.current = true; return; }
-      // A visibility read started before this confirmation may have found the session: it is not
+      if (ended === null) return;
+      unconfirmedRuns.current.delete(name);
+      // A visibility read started before this answer may have found the session: it is not
       // applied (pull request 13, review round 5). If the app opened meanwhile (the visibility check
-      // found the session), `onSessionEnded` reloads it so it shows the truth; after any other
+      // found the session), `onSessionEnded` reloads it, or in the dialog reads the session again, so it shows the truth; after any other
       // unmount (a reviewer link arriving by a hash change, for example) nothing reloads (story 1.6,
       // D-13).
-      onSessionEnded?.();
-    })();
+      if (ended) onSessionEnded?.();
+    }));
+  }
+
+  /**
+   * `leaveRuns`, tracked so that submits wait for it: as the person leaves a second step in flight or unanswered (see
+   * `backToSignIn`), when a second step's 200 could not be settled because the session read failed
+   * (review round 4), and as `finishLeftSignIn`'s retry.
+   */
+  function endAbandonedSession(run) {
+    // Cleared while its run is being left, so no second leave is sent meanwhile: Back's would be tracked in place
+    // of this one, the page going's would duplicate it.
+    const held = unansweredRun.current;
+    if (held && (held === run || unconfirmedRuns.current.has(held))) unansweredRun.current = null;
+    const ending = leaveRuns(run);
     leftSessionEnding.current = ending;
     reportBusy();
-    ending.finally(() => {
+    return ending.finally(() => {
       if (leftSessionEnding.current === ending) leftSessionEnding.current = null;
+      // Not confirmed, and no later password submit: Back or the page going tries it once more. A leave that Back
+      // itself started is not put back (`leaveUnansweredRun`): only a later submit or leave tries that again.
+      if (unconfirmedRuns.current.has(held) && signInRun.current === held && unansweredRun.current === null) unansweredRun.current = held;
       reportBusy();
     });
-    return ending;
+  }
+
+  /** `endAbandonedSession` for the run a second step left unanswered, if there is one. */
+  function leaveUnansweredRun() {
+    const run = unansweredRun.current;
+    unansweredRun.current = null;
+    if (run) endAbandonedSession(run);
   }
 
   /**
    * A fallback since review round 2 (the request is now aborted when the person goes back, so a
    * success can reach here only if its body was already read when the abort came): a second step
    * that succeeded after the person went back: the server has signed that account in
-   * and the browser holds its session, which no page shows. It is ended with the sign-out route and
-   * nothing changes on screen. Also run when the page goes while a second step is in flight. A
-   * confirmed sign-out tells `onSessionEnded`, which retires the session reads already started and
-   * reloads the app if it holds a signed-in session (someone signed in meanwhile), so it shows the
-   * truth; nothing else reloads (story 1.6, D-13). A sign-out that is not confirmed leaves things as
+   * and the browser holds its session, which no page shows. That session is ended and
+   * nothing changes on screen. Also run when the page goes while a second step is in flight or unanswered. An
+   * answer that it had made one tells `onSessionEnded`, which retires the session reads already
+   * started and reloads the app (in the dialog, reads the session again) if it holds a signed-in session, so it
+   * shows the truth; nothing else reloads (story 1.6, D-13). Any other reply leaves things as
    * they are (pull request 13, review round 1; orchestrator ruling of 2026-11-24).
    */
-  async function endLeftSession() {
-    let confirmed = false;
-    onSessionChanging?.();
-    try {
-      confirmed = await requestSignOut();
-    } catch {
-      confirmed = false;
-    }
-    if (confirmed) onSessionEnded?.();
+  function endLeftSession(run) {
+    leaveRuns(run);
   }
 
   /**
    * The dialog's "Sign out" (story 1.6, spec 7a1, E7): a deliberate sign-out, not while a sign-in
-   * or a second step is in flight. A sign-out still running from `endAbandonedSession` finishes
-   * first, so the two replies cannot cross. Confirmed: `onSignedOut()` shows the full sign-in page.
+   * or a second step is in flight. A left sign-in is finished first (`finishLeftSignIn`): the
+   * sign-out ends only the session of the browser's cookie. Confirmed: `onSignedOut()` shows the full sign-in page.
    * Not confirmed: the dialog stays and says so; nothing retries (D-12).
    */
   function askSignOut() {
@@ -449,8 +474,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     setGeneral({ message: '' });
     let confirmed = false;
     try {
-      while (leftSessionEnding.current) await leftSessionEnding.current;
-      leftSessionUnended.current = false;
+      await finishLeftSignIn();
       onSessionChanging?.();
       confirmed = await requestSignOut();
     } catch {
@@ -582,19 +606,22 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     }
     setErrors({});
     const run = secondStepRun.current;
+    // The password submit this code belongs to: a later submit names another.
+    const signIn = signInRun.current;
     setInFlight(true);
     setSending(true);
     let request = null;
     let result;
     try {
-      // A sign-out from a failed session read (below) or from Back finishes first (review round 4).
-      await finishLeftSignOut();
-      // Back to sign in, or the page going, while that sign-out ran: the code is not sent.
+      // A leaving after a failed session read (below) or from Back finishes first (review round 4).
+      await finishLeftSignIn();
+      // Back to sign in, or the page going, while that ran: the code is not sent.
       if (run !== secondStepRun.current || !mounted.current) return;
       onSessionChanging?.();
       request = createSecondStepRun();
       secondStepRequest.current = request;
-      result = await request.send({ method, code: checked.code });
+      // With the run (SCRUM-293): another tab's later password step has replaced the pending cookie.
+      result = await request.send({ method, code: checked.code, run: signIn });
     } finally {
       if (request && secondStepRequest.current === request) secondStepRequest.current = null;
       // After "Back to sign in" this request no longer owns the page's sending state.
@@ -604,20 +631,23 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       }
     }
     if (run !== secondStepRun.current) {
-      if (result.kind === 'signedIn') endLeftSession();
+      if (result.kind === 'signedIn') endLeftSession(signIn);
       return;
     }
-    // The page went while the code was checked: its clean-up abandoned the request and ended the
-    // session (`endLeftSession`); nothing more is done here.
+    // The page went while the code was checked: its clean-up abandoned the request and left the
+    // sign-in (`endLeftSession`); nothing more is done here.
     if (!mounted.current) return;
     onSessionChanging?.();
+    if (request.unanswered) unansweredRun.current = signIn;
     if (result.kind === 'signedIn') {
+      unansweredRun.current = null;
       // As for the password sign-in: this tab's own sign-in is told to the other tabs (spec 7b).
       postSessionChange('session-changed');
       return onSignedIn(signedInInfo(result));
     }
     switch (result.kind) {
       case 'restart':
+        leaveUnansweredRun();
         showPasswordForm(result.message);
         return;
       case 'keyMismatch':
@@ -633,9 +663,9 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
         return;
       default:
         // A 200 that could not be settled because the session read failed: the browser may hold
-        // that session, so it is ended as "Back to sign in" ends it; the refusal is the same
+        // this sign-in's session, so it is ended as "Back to sign in" ends it; the refusal is the same
         // (pull request 13, review round 4; orchestrator ruling of 2026-11-25).
-        if (result.endSession) endAbandonedSession();
+        if (result.endSession) endAbandonedSession(signIn);
         // A wrong code or any other refusal: the field keeps its value for correction.
         setGeneral({ message: result.message });
     }

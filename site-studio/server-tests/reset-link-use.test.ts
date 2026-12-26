@@ -266,13 +266,13 @@ describe("the declarations and wording (D-4, D-8; wording.md)", () => {
 
   it("let the sign-in and second-step replies carry the notice and the offer, and nothing else new", () => {
     const at = new Date().toISOString();
-    for (const body of [{ name: "Tess" }, { name: "Tess", passwordReset: { by: "Ann", at } }, { name: "Tess", offerTwoStep: true }, { name: "Tess", passwordReset: { by: "Ann", at }, offerTwoStep: true }]) {
+    for (const body of [{}, { passwordReset: { by: "Ann", at } }, { offerTwoStep: true }, { passwordReset: { by: "Ann", at }, offerTwoStep: true }].map((extra) => ({ name: "Tess", accountId: "a1", ...extra }))) {
       expect(signInReply.parse(body)).toEqual(body);
       expect(secondStepReply.parse(body)).toEqual(body);
     }
     expect(signInReply.safeParse({ secondStep: true, passwordReset: { by: "Ann", at } }).success).toBe(false);
-    expect(signInReply.safeParse({ name: "Tess", offerTwoStep: false }).success).toBe(false);
-    expect(secondStepReply.safeParse({ name: "Tess", passwordReset: { by: "Ann" } }).success).toBe(false);
+    expect(signInReply.safeParse({ name: "Tess", accountId: "a1", offerTwoStep: false }).success).toBe(false);
+    expect(secondStepReply.safeParse({ name: "Tess", accountId: "a1", passwordReset: { by: "Ann" } }).success).toBe(false);
   });
 });
 
@@ -736,12 +736,12 @@ describe("two-step, the notice and the offer after a use (D-4, D-6, D-14; criter
     const first = await signIn(installed.env, tess.email, password);
     expect(first.status).toBe(200);
     const body = (await first.json()) as { name: string; passwordReset: { by: string; at: string }; offerTwoStep: boolean };
-    expect(body).toEqual({ name: "Tess Standard", passwordReset: { by: "Ann Admin", at: new Date(Number(stored.reset_notice_at)).toISOString() }, offerTwoStep: true });
+    expect(body).toEqual({ name: "Tess Standard", accountId: expect.any(String), passwordReset: { by: "Ann Admin", at: new Date(Number(stored.reset_notice_at)).toISOString() }, offerTwoStep: true });
     expect(signInReply.parse(body)).toEqual(body);
     expect(await noticeColumns(installed, tess.accountId)).toEqual({ reset_notice_by: null, reset_notice_at: null, two_step_offer: 0 });
 
     const again = await signIn(installed.env, tess.email, password);
-    expect(await again.json()).toEqual({ name: "Tess Standard" });
+    expect(await again.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
   });
 
   it("Two-step kept, Notice pending, Notice with a code: two-step stays on; the password step answers only secondStep and keeps the notice; a code completes it with the notice once; recovery codes unchanged; no offer", async () => {
@@ -766,14 +766,14 @@ describe("two-step, the notice and the offer after a use (D-4, D-6, D-14; criter
     const done = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: jar });
     expect(done.status, await done.clone().text()).toBe(200);
     const body = (await done.json()) as Record<string, unknown>;
-    expect(body).toEqual({ name: "Tess Standard", passwordReset: { by: "Ann Admin", at: expect.any(String) } });
+    expect(body).toEqual({ name: "Tess Standard", accountId: expect.any(String), passwordReset: { by: "Ann Admin", at: expect.any(String) } });
     expect(secondStepReply.parse(body)).toEqual(body);
     expect(await noticeColumns(installed, tess.accountId)).toEqual({ reset_notice_by: null, reset_notice_at: null, two_step_offer: 0 });
     expect(await rows(installed, `SELECT * FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ? ORDER BY code_hash`, tess.accountId)).toEqual(codesBefore);
 
     const again = await signIn(installed.env, tess.email, password);
     const done2 = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: jarFrom(again) });
-    expect(await done2.json()).toEqual({ name: "Tess Standard" });
+    expect(await done2.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
   });
 
   it("Notice, recovery code: a second step with a recovery code answers the notice once, then it is cleared", async () => {
@@ -785,10 +785,10 @@ describe("two-step, the notice and the offer after a use (D-4, D-6, D-14; criter
     const first = await signIn(installed.env, tess.email, password);
     const done = await post(installed.env, SECOND_STEP_PATH, { method: "recovery", code: on.recoveryCodes[0] }, { cookies: jarFrom(first) });
     expect(done.status, await done.clone().text()).toBe(200);
-    expect(await done.json()).toEqual({ name: "Tess Standard", passwordReset: { by: "Ann Admin", at: expect.any(String) } });
+    expect(await done.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String), passwordReset: { by: "Ann Admin", at: expect.any(String) } });
     const second = await signIn(installed.env, tess.email, password);
     const done2 = await post(installed.env, SECOND_STEP_PATH, { method: "recovery", code: on.recoveryCodes[1] }, { cookies: jarFrom(second) });
-    expect(await done2.json()).toEqual({ name: "Tess Standard" });
+    expect(await done2.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
   });
 
   it("an account that never had a reset answers neither field, and its notice columns are null with no offer", async () => {
@@ -797,7 +797,7 @@ describe("two-step, the notice and the offer after a use (D-4, D-6, D-14; criter
     const accountId = await seedAccount(installed.stub, { email: "plain@acme.test", hash, name: "Plain" });
     expect(await noticeColumns(installed, accountId)).toEqual({ reset_notice_by: null, reset_notice_at: null, two_step_offer: 0 });
     const response = await signIn(installed.env, "plain@acme.test", GATE_PASSWORD);
-    expect(await response.json()).toEqual({ name: "Plain" });
+    expect(await response.json()).toEqual({ name: "Plain", accountId: expect.any(String) });
     // Its session cookie is set as before.
     const identifier = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.identifier());
     expect(jarFrom(response)[sessionCookieName(identifier)]).toBeTruthy();

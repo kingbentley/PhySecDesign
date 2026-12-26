@@ -13,6 +13,7 @@ import {
   MARKER_MAX_AGE_MS,
   SESSION_MAX_AGE_MS,
   signInEmailField,
+  signInRunField,
   SIGNIN_TICKET_TTL_MS,
 } from "../../shared/signin";
 import { normaliseCode, normaliseRecoveryCode, PENDING_SIGNIN_TTL_MS, RECOVERY_CODE_FIELD_MAX_LENGTH } from "../../shared/twoStep";
@@ -142,6 +143,11 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // two-step rows are reached through `TwoStepAccess`, which the two-step store implements and the
 // installation object attaches, so this module imports nothing at run time from twoStepStore.ts.
 //
+// Leaving a second step (SCRUM-293, SCRUM-297): a password step given the page's run identifier writes, with
+// its pending row, a `signin_runs` row holding the SHA-256 of the run and of the pending token; the completing
+// second step adds the session's hash. `leaveSignIn` ends what that run made and nothing else. A run sent again
+// replaces its row, so it reaches only its newest pending sign-in.
+//
 // The activity log (story 1.14, spec 2; D-2 to D-6): each sign-in event is written through
 // `activityLog.ts` in the step that decides it, with that step's deciding clock (D-1):
 // - `attempt`: in its `transactionSync`, after counting, an email matching no account is a failure
@@ -186,6 +192,10 @@ export const MARKER_FLOORS_TABLE = "marker_floors";
  * that cookie would have stopped working anyway, so the access gate answers it `access_changed`.
  */
 export const SESSIONS_DEACTIVATED_TABLE = "sessions_deactivated";
+/** What each password step's run made (SCRUM-293): hashes only, of the run, the pending token and the session. */
+export const SIGNIN_RUNS_TABLE = "signin_runs";
+/** How long a run is kept after its password step, and again after its second step completes. */
+export const SIGNIN_RUN_TTL_MS = 60 * 60_000;
 export const SIGNIN_TABLES = [
   SESSIONS_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -198,6 +208,7 @@ export const SIGNIN_TABLES = [
   SESSION_ROTATIONS_TABLE,
   MARKER_FLOORS_TABLE,
   SESSIONS_DEACTIVATED_TABLE,
+  SIGNIN_RUNS_TABLE,
 ] as const;
 
 /** How long a replaced or rotated-away session's hash is kept in `session_rotations` (C1 as ruled). */
@@ -322,6 +333,15 @@ const SCHEMA = [
    )`,
   `CREATE INDEX IF NOT EXISTS signin_pending_expires_at ON ${PENDING_TABLE} (expires_at)`,
   `CREATE INDEX IF NOT EXISTS signin_pending_presented_session_hash ON ${PENDING_TABLE} (presented_session_hash)`,
+  // SCRUM-293: a new table, created if absent under data format 1 (standing rule 8); it grants nothing.
+  `CREATE TABLE IF NOT EXISTS ${SIGNIN_RUNS_TABLE} (
+     run_hash TEXT PRIMARY KEY,
+     pending_hash TEXT NOT NULL,
+     session_hash TEXT,
+     expires_at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS signin_runs_pending_hash ON ${SIGNIN_RUNS_TABLE} (pending_hash)`,
+  `CREATE INDEX IF NOT EXISTS signin_runs_expires_at ON ${SIGNIN_RUNS_TABLE} (expires_at)`,
 ];
 
 const addressField = z.string().min(1).max(100);
@@ -390,9 +410,14 @@ export const completeSignInInput = z
     outcome: z.enum(["success", "failure"]),
     client: sessionClientField.optional(),
     address: addressField.optional(),
+    run: signInRunField.optional(),
   })
   .strict();
+/** The discard of a presented pending sign-in; with `onlyUnusable`, only of one the second step would refuse. */
+export const discardPendingInput = z.object({ cookies: cookiesField, onlyUnusable: z.boolean().optional() }).strict();
 export const cookiesInput = z.object({ cookies: cookiesField }).strict();
+/** A sign-out by its cookies, or leaving a second step (SCRUM-293) by the run the page named at the password step. */
+export const endSessionInput = z.union([cookiesInput, z.object({ run: signInRunField }).strict()]);
 /**
  * The second step as the Worker passes it (story 1.5): the request's cookies and address, the
  * method, the code as sent (the route's schema has refused a malformed one; here a value that does
@@ -408,6 +433,8 @@ export const secondStepOperationInput = z
     deploymentKey: deploymentKeyField,
     /** The new session's details (story 1.6, D-3): passed by the route from spec 4a; without them, none ("Unknown device"). */
     client: sessionClientField.optional(),
+    /** The page's name for its password step (SCRUM-293), when it sends one. */
+    run: signInRunField.optional(),
   })
   .strict();
 
@@ -629,7 +656,10 @@ interface CountState {
 }
 
 /** A second step's refusal, decided in its synchronous step and raised after that step commits. */
-type SecondStepRefusal = { code: "second_step_expired" | "second_step_code_wrong" | "second_step_recovery_code_wrong" } | { code: "signin_wait"; seconds: number };
+type SecondStepRefusal =
+  | { code: "second_step_expired"; otherRun?: true }
+  | { code: "second_step_code_wrong" | "second_step_recovery_code_wrong" }
+  | { code: "signin_wait"; seconds: number };
 
 /**
  * The identity of a stored hash, kept in a short-lived record: the SHA-256, in hex, of its salt and its
@@ -821,6 +851,7 @@ export class SignInStore {
     const batches: [string, string][] = [
       [TICKETS_TABLE, "expires_at"],
       [PENDING_TABLE, "expires_at"],
+      [SIGNIN_RUNS_TABLE, "expires_at"],
       [EMAIL_FAILURES_TABLE, "clears_at"],
       [MARKER_FAILURES_TABLE, "clears_at"],
       [ADDRESS_FAILURES_TABLE, "clears_at"],
@@ -1127,6 +1158,7 @@ export class SignInStore {
     decidingClock: () => number = () => now,
     client: SessionDetails | null = null,
     address: string = UNKNOWN_ADDRESS,
+    run?: string,
   ): Promise<SignInCompletion> {
     this.work = { rowsRead: 0, rowsWritten: 0 };
     const session = await this.prepareSession();
@@ -1134,6 +1166,7 @@ export class SignInStore {
     const pendingToken = newSessionToken();
     const pendingHash = await sessionTokenHash(pendingToken);
     const ticketHash = await hashTicket(ticket);
+    const runHash = run === undefined ? null : await sha256Hex(run);
 
     // From here to the end of the write there is no await: the ticket's consumption, the account
     // check and the session or pending row are one synchronous step (finding 22), decided with one
@@ -1185,6 +1218,14 @@ export class SignInStore {
           row.presented_session_hash,
           decideAt + PENDING_SIGNIN_TTL_MS,
         );
+        if (runHash !== null) {
+          this.exec(
+            `INSERT OR REPLACE INTO ${SIGNIN_RUNS_TABLE} (run_hash, pending_hash, session_hash, expires_at) VALUES (?, ?, NULL, ?)`,
+            runHash,
+            pendingHash,
+            decideAt + SIGNIN_RUN_TTL_MS,
+          );
+        }
       });
       return { kind: "pending", identifier: session.identifier, pendingToken };
     }
@@ -1245,12 +1286,17 @@ export class SignInStore {
    * Discards the pending sign-in of the pending cookie this browser presents, and nothing else: no
    * pruning, no count, no ticket. For a sign-in refused as busy before it is counted, which must
    * still discard the pending sign-in it presents (D-3; CodeRabbit review of pull request 13).
-   * Answers the identifier, for the line clearing the cookie.
+   * With `onlyUnusable` (SCRUM-297, a request refused `invalid_input`), one the second step would still take is
+   * left, nothing written, and answered `kept`. Answers the identifier, for the line clearing the cookie.
    */
-  async discardPending(cookies: Record<string, string>): Promise<{ identifier: string }> {
+  async discardPending(cookies: Record<string, string>, onlyUnusable = false): Promise<{ identifier: string; kept?: true }> {
     this.work = { rowsRead: 0, rowsWritten: 0 };
     const keys = await this.loadKeys();
     const pendingHash = await this.presentedPendingHash(keys.identifier, cookies);
+    if (onlyUnusable && pendingHash !== null) {
+      const row = this.livePending(pendingHash, Date.now());
+      if (row && this.pendingAccount(row)) return { identifier: keys.identifier, kept: true };
+    }
     if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
     return { identifier: keys.identifier };
   }
@@ -1273,7 +1319,9 @@ export class SignInStore {
    * Then one synchronous step:
    * 1. no live pending row, an inactive account or a replaced hash, no `two_step` row any more
    *    (either method; orchestrator ruling, 2026-11-22), or (for a code) a `two_step` row other
-   *    than the one decrypted (finding 18): `second_step_expired`, the row deleted, nothing counted;
+   *    than the one decrypted (finding 18): `second_step_expired`, the row deleted, nothing counted.
+   *    Except: a run that does not own the live row (SCRUM-293) is refused `second_step_expired` with
+   *    the row kept, before the account is looked at;
    * 2. a wait applies (the email's unless the row has a usable marker, and the address's): the row
    *    deleted, `signin_wait` (D-4);
    * 3. a code is right when its step is later than the last accepted step read in this step (D-6);
@@ -1300,6 +1348,7 @@ export class SignInStore {
     const { tokenHash: presentedNow } = await this.presentedSession(input.cookies);
     const session = await this.prepareSession();
     const freshMarkerId = newMarkerId();
+    const runHash = input.run === undefined ? null : await sha256Hex(input.run);
     const before = pendingHash !== null ? this.livePending(pendingHash, now) : null;
 
     let decrypted: string | null = null;
@@ -1336,22 +1385,16 @@ export class SignInStore {
         discard();
         return { refusal: { code: "second_step_expired" } };
       }
-      const user = this.exec<{ id: string; name: string; email: string; active: number; password_salt: string; password_hash: string }>(
-        `SELECT id, name, email, active, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
-        row.user_id,
-      )[0];
-      // Two-step verification must still be on, for either method (orchestrator ruling, 2026-11-22).
-      const current = access.secretRow(row.user_id);
-      if (
-        !user ||
-        user.active !== 1 ||
-        hashIdentity(user) !== row.hash_identity ||
-        current === null ||
-        (input.method === "code" && current.secretCiphertext !== decrypted)
-      ) {
+      // The pending cookie is every tab's, a run one tab's (SCRUM-293): another tab's pending sign-in is left as it is.
+      if (runHash !== null && this.exec(`SELECT 1 FROM ${SIGNIN_RUNS_TABLE} WHERE run_hash = ? AND pending_hash = ?`, runHash, pendingHash).length === 0) {
+        return { refusal: { code: "second_step_expired", otherRun: true } };
+      }
+      const pending = this.pendingAccount(row);
+      if (!pending || (input.method === "code" && pending.current.secretCiphertext !== decrypted)) {
         discard();
         return { refusal: { code: "second_step_expired" } };
       }
+      const { user, current } = pending;
 
       const counting = { emailKey: row.email_key, markerId: row.marker_id, address: input.address };
       // The account a failure here names (story 1.14, D-3): the pending sign-in's, active and unchanged.
@@ -1385,6 +1428,8 @@ export class SignInStore {
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
       if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt, session.tokenHash);
       this.writeSession(row.user_id, row.presented_session_hash, session.tokenHash, decideAt, input.client ?? null);
+      // SCRUM-293: the run of this pending sign-in, if any, now names the session.
+      this.exec(`UPDATE ${SIGNIN_RUNS_TABLE} SET session_hash = ?, expires_at = ? WHERE pending_hash = ?`, session.tokenHash, decideAt + SIGNIN_RUN_TTL_MS, pendingHash);
       // Story 1.14 (D-2, D-5): the sign-in, in the step that writes its session.
       this.recordSignedIn(row.user_id, input.method === "code" ? "password_and_code" : "password_and_recovery_code", input.address, decideAt);
       // Story 1.11 (D-6, D-14): the notice and the offer, read and cleared in the step that writes the session.
@@ -1393,7 +1438,9 @@ export class SignInStore {
 
     if ("refusal" in decided) {
       const { refusal } = decided;
-      throw refusal.code === "signin_wait" ? new OperationRefusal("signin_wait", undefined, refusal.seconds) : new OperationRefusal(refusal.code);
+      if (refusal.code === "signin_wait") throw new OperationRefusal("signin_wait", undefined, refusal.seconds);
+      // The field tells the route to keep the pending cookie.
+      throw new OperationRefusal(refusal.code, "otherRun" in refusal ? "run" : undefined);
     }
     return {
       kind: "signedIn",
@@ -1416,6 +1463,47 @@ export class SignInStore {
         now,
       )[0] ?? null
     );
+  }
+
+  /**
+   * The account of a live pending row and its `two_step` row, or null when the second step would refuse the row as
+   * expired: an inactive account, a replaced password, or two-step verification off (for either method;
+   * orchestrator ruling, 2026-11-22). Synchronous and read-only.
+   */
+  private pendingAccount(row: PendingRow) {
+    const user = this.exec<{ id: string; name: string; email: string; active: number; password_salt: string; password_hash: string }>(
+      `SELECT id, name, email, active, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
+      row.user_id,
+    )[0];
+    const current = this.twoStep?.secretRow(row.user_id) ?? null;
+    if (!user || user.active !== 1 || hashIdentity(user) !== row.hash_identity || current === null) return null;
+    return { user, current };
+  }
+
+  /**
+   * Leaving a second step (SCRUM-293, SCRUM-297): in one step, deletes the run's own pending sign-in, so a second
+   * step still being decided answers `second_step_expired`, and ends the session that sign-in made if it is still
+   * stored, with one `signed_out` entry when it was live. Nothing else is touched; an unknown or expired run writes
+   * nothing. Answers whether the run had made a session, also on a repeat.
+   */
+  async leaveSignIn(run: string, now: number = Date.now(), decidingClock: () => number = () => now): Promise<{ sessionEnded: boolean }> {
+    const runHash = await sha256Hex(run);
+    const decideAt = Math.max(now, decidingClock());
+    return this.storage.transactionSync(() => {
+      const row = this.exec<{ pending_hash: string; session_hash: string | null }>(
+        `SELECT pending_hash, session_hash FROM ${SIGNIN_RUNS_TABLE} WHERE run_hash = ? AND expires_at > ?`,
+        runHash,
+        decideAt,
+      )[0];
+      if (!row) return { sessionEnded: false };
+      this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, row.pending_hash);
+      if (row.session_hash === null) return { sessionEnded: false };
+      const live = this.liveSessionAccount(row.session_hash, decideAt);
+      if (this.endSessionByHash(row.session_hash) && live) {
+        this.activityLog.append({ kind: "signed_out", actor: this.accountActor(live.id), detail: {} }, decideAt);
+      }
+      return { sessionEnded: true };
+    });
   }
 
   /** The number of pending sign-ins stored, for tests. */
@@ -1615,7 +1703,7 @@ export class SignInStore {
 
   /**
    * Deletes the account's pending second steps (story 1.11, D-13): an administrator's two-step reset,
-   * through the two-step store's `resetForAccount`, so a second step under way answers
+   * through the two-step store's `resetForAccount`, and turning one's own verification off, so a second step under way answers
    * `second_step_expired`. Synchronous: call it inside the caller's `transactionSync`.
    */
   deletePendingSignIns(accountId: string): void {
@@ -1925,8 +2013,8 @@ export class SignInStore {
     const presented = cookies[sessionCookieName(keys.identifier)];
     const pendingHash = await this.presentedPendingHash(keys.identifier, cookies);
     if (presented === undefined || !isWellFormedToken(presented)) {
-      // No session to end, but the browser's pending sign-in still goes: "Back to sign in" with a
-      // second step in flight sends this sign-out holding only the pending cookie (review round 3).
+      // No session to end, but the browser's pending sign-in still goes, so it cannot complete after this
+      // sign-out (review round 3).
       if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
       return { identifier: keys.identifier, ended: false };
     }

@@ -482,7 +482,7 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     await setEveryone(ann.installed, true);
     const signed = await signIn(ann.installed.env, tess.email, GATE_PASSWORD);
     expect(signed.status).toBe(200);
-    expect(await signed.json()).toEqual({ name: "Tess Standard" });
+    expect(await signed.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
     expect(await offerOf(ann.installed, tess.accountId)).toBe(0);
     const jar = jarFrom(signed);
     expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
@@ -1066,7 +1066,7 @@ describe("an administrator's reset under the setting (criterion 8)", { timeout: 
     expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     const signed = await signIn(ann.installed.env, tess.email, GATE_PASSWORD);
     expect(signed.status).toBe(200);
-    expect(await signed.json()).toEqual({ name: "Tess Standard" });
+    expect(await signed.json()).toEqual({ name: "Tess Standard", accountId: expect.any(String) });
     expect(await sessionOf(ann.installed, jarFrom(signed))).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
   });
 });
@@ -1106,7 +1106,7 @@ describe("recovery under the setting (D-6; criterion 13)", { timeout: 600_000 },
     expect(await offerOf(ann.installed, ann.accountId)).toBe(0);
     const signed = await signIn(ann.installed.env, ann.email, password);
     expect(signed.status).toBe(200);
-    expect(await signed.json()).toEqual({ name: "Ann Admin" });
+    expect(await signed.json()).toEqual({ name: "Ann Admin", accountId: expect.any(String) });
     const jar = jarFrom(signed);
     expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
     for (const path of [ROUTES.settings.path, ROUTES.accounts.path]) {

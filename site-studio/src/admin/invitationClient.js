@@ -376,10 +376,13 @@ export async function readInvitation(secret, fetcher = fetch, { timeoutMs = READ
 
 /**
  * Sends the accept request (`{ secret, name, password }`); resolves as `acceptOutcome` does.
- * `afterNoAnswer` says that an earlier accept of this link may have made the account.
+ * `afterNoAnswer` says that an earlier accept of this link may have made the account. `failed` after a 2xx
+ * carries `sessionMayBeSet: true`: the reply's cookie may be stored.
  */
 export async function submitAccept({ afterNoAnswer = false, ...input }, fetcher = fetch, { timeoutMs = ACCEPT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  const reply = await post(fetcher, ACCEPT_URL, input, timeoutMs, loadHeaders);
-  if (reply === NO_ANSWER) return { kind: 'failed' };
-  return acceptOutcome(reply.status, reply.body, { afterNoAnswer });
+  let succeeded = false;
+  const onResponse = ({ status }) => { succeeded = status >= 200 && status < 300; };
+  const reply = await postJson(fetcher, ACCEPT_URL, JSON.stringify(input), { timeoutMs, loadHeaders, onResponse });
+  const outcome = reply === NO_ANSWER ? { kind: 'failed' } : acceptOutcome(reply.status, reply.body, { afterNoAnswer });
+  return succeeded && outcome.kind === 'failed' ? { ...outcome, sessionMayBeSet: true } : outcome;
 }

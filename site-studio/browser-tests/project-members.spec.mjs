@@ -152,6 +152,11 @@ async function secondApi(playwright, origin) {
       const reply = await api.post(`${origin}/api/v1/accounts/sign-out`, { headers, data: { accountId, userId: id } });
       expect(reply.status(), "signing out everywhere through the API").toBe(200);
     },
+    async require(email, required) {
+      const { id, version } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/two-step/require`, { headers, data: { accountId, userId: id, required, version } });
+      expect(reply.status(), "the requirement through the API").toBe(200);
+    },
     async setMemberRole(projectId, email, role) {
       const { accountId: memberId, version } = await member(projectId, email);
       const reply = await api.post(`${origin}${ROLE_API}`, { headers, data: { accountId, projectId, memberId, role, version } });
@@ -1539,6 +1544,566 @@ test("Guard: a change's reply arriving while My account is open moves no focus; 
   await expect(page.locator(".project-members [aria-disabled=\"true\"]")).toHaveCount(0);
   expect(await focusInDialog(page), "focus stays in My account").toBe(true);
   await page.unroute(pathIs(ROLE_API));
+});
+
+// SCRUM-328: the page under a dialog, and without the people.
+const PROJECT_API = "/api/v1/project";
+const SETUP_REQUIRED = "Set up two-step verification to continue. An administrator requires it for your account.";
+const UNMARKED = "Administrators are not marked, because the people could not be loaded.";
+const MAY_BE_ADMINISTRATOR = "They may be an administrator, who could still open this project as an Editor.";
+const IS_ADMINISTRATOR = "They are an administrator, so they can still open this project as an Editor.";
+const LOADING_LINES = ["Loading the project…", "Loading members…", "Loading people…"];
+const setupDialog = (page) => page.getByRole("dialog", { name: "Set up two-step verification" });
+const myAccountDialog = (page) => page.getByRole("dialog", { name: "My account" });
+const refusedForSetup = () => jsonReply({ error: { code: "two_step_setup_required", message: SETUP_REQUIRED } }, 403);
+
+/** Records, from now on, every failure line drawn, and every line put into the status region. */
+const watchDrawn = (page) => page.evaluate(() => {
+  window.__failures = [];
+  window.__statusLines = [];
+  new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.addedNodes])) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches(".users-failure") || node.querySelector(".users-failure")) window.__failures.push(node.textContent);
+      if (node.parentElement?.matches(".project-members-status")) {
+        const covered = Boolean(document.querySelector('[aria-modal="true"]')) || Boolean(node.closest("[inert], [aria-hidden='true']"));
+        window.__statusLines.push({ text: node.textContent, covered });
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+});
+const failuresDrawn = (page) => page.evaluate(() => window.__failures);
+const statusLines = (page) => page.evaluate(() => window.__statusLines);
+
+/** Holds the page's GET of `path`, then lets it through to the server; answers the release. */
+async function holdRead(page, path) {
+  const { held, release } = gate();
+  await page.route(pathIs(path), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await held;
+    return route.continue();
+  });
+  return release;
+}
+
+async function openMyAccountDialog(page) {
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "My account" }).click();
+  await expect.poll(() => focusInDialog(page), { message: "focus in My account" }).toBe(true);
+}
+
+/** Closes My account by keyboard: focus goes to the menu's button, as the dialog puts it. */
+async function closeMyAccount(page) {
+  await page.keyboard.press("Escape");
+  await expect(myAccountDialog(page)).toHaveCount(0);
+  await expect(menuButton(page)).toBeFocused();
+}
+
+/** With the set-up dialog over `line`: once it closes, and the page is read again, the line is put in once more. */
+async function expectAnnouncedOnce(page, api, admin, member, line, role = "Editor") {
+  const beneath = (await statusLines(page)).length;
+  await api.require(admin.email, false);
+  const members = page.waitForResponse((response) => new URL(response.url()).pathname === MEMBERS_API);
+  await reread(page);
+  await expect(setupDialog(page)).toHaveCount(0);
+  expect((await members).status(), "the members read again").toBe(200);
+  await expectRow(page, member, { role, state: "Active" });
+  await expect.poll(async () => (await statusLines(page)).slice(beneath)).toEqual([{ text: line, covered: false }]);
+  // A check that no second one follows has to wait.
+  await page.waitForTimeout(500);
+  expect(await statusLines(page)).toHaveLength(beneath + 1);
+  await expect(membersStatus(page)).toHaveText(line);
+}
+
+test("Set-up due: reads refused two_step_setup_required draw no failure and keep their loading lines under the set-up dialog; once it closes the parts show what is read then; a change refused so keeps its Not saved line (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "setupdue", testInfo, "Sed Setup Due");
+  const member = await standardFor(playwright, origin, "setupduemember", testInfo, "Sdm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Setup Due"], testInfo));
+  // Signed in before the reads are held: each read gives up after 10 seconds.
+  const api = await secondApi(playwright, origin);
+  await api.addMember(project.id, member.email, "editor");
+  const releases = [];
+  for (const path of [PROJECT_API, MEMBERS_API, ACCOUNTS_API]) releases.push(await holdRead(page, path));
+  await openAt(page, origin, admin, membersPath(project.id));
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toBeVisible();
+  await watchDrawn(page);
+  await api.require(admin.email, true);
+  const refusals = [PROJECT_API, MEMBERS_API, ACCOUNTS_API].map((path) => page.waitForResponse((response) => new URL(response.url()).pathname === path));
+  releases.forEach((release) => release());
+  for (const reply of await Promise.all(refusals)) expect(reply.status(), "the read refused").toBe(403);
+  await expect(setupDialog(page)).toBeVisible();
+  // Beneath the dialog, so found by text, not role.
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toHaveCount(1);
+  for (const path of [PROJECT_API, MEMBERS_API, ACCOUNTS_API]) await page.unroute(pathIs(path));
+  await api.require(admin.email, false);
+  await reread(page);
+  await expect(setupDialog(page)).toHaveCount(0);
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  await expect(personField(page)).toBeVisible();
+  expect(await failuresDrawn(page), "no failure line, even for a moment").toEqual([]);
+
+  await api.require(admin.email, true);
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(setupDialog(page)).toBeVisible();
+  const refused = `Not saved: ${SETUP_REQUIRED}`;
+  await expect(page.locator(".project-members-status")).toHaveText(refused);
+  await expectAnnouncedOnce(page, api, admin, member, refused);
+
+  // A change with no answer, then found to be due by the read after it: the same.
+  await api.require(admin.email, true);
+  await page.route(pathIs(ROLE_API), (route) => route.abort());
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(setupDialog(page)).toBeVisible();
+  await expect(page.locator(".project-members-status")).toHaveText(NO_ANSWER_UNREAD);
+  await expectAnnouncedOnce(page, api, admin, member, NO_ANSWER_UNREAD);
+  await page.unroute(pathIs(ROLE_API));
+  await api.dispose();
+});
+
+test("Set-up due, one refusal late: a read refused two_step_setup_required whose reply arrives under the set-up dialog, after the requirement was lifted, draws no failure (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "late", testInfo, "Lat Late");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Late"], testInfo));
+  const api = await secondApi(playwright, origin);
+  const releases = [await holdRead(page, PROJECT_API), await holdRead(page, MEMBERS_API)];
+  // The people read reaches the server with the others, and its reply is held.
+  const ask = gate();
+  const give = gate();
+  let refused = null;
+  await page.route(pathIs(ACCOUNTS_API), async (route) => {
+    await ask.held;
+    const response = await route.fetch();
+    refused = response.status();
+    await give.held;
+    return route.fulfill({ response });
+  });
+  await openAt(page, origin, admin, membersPath(project.id));
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toBeVisible();
+  await watchDrawn(page);
+  await api.require(admin.email, true);
+  releases.forEach((release) => release());
+  ask.release();
+  await expect.poll(() => refused, { message: "the people read refused" }).toBe(403);
+  await expect(setupDialog(page)).toBeVisible();
+  await api.require(admin.email, false);
+  const arrived = page.waitForResponse((response) => new URL(response.url()).pathname === ACCOUNTS_API);
+  give.release();
+  await arrived;
+  // A check that nothing is drawn has to wait.
+  await page.waitForTimeout(1000);
+  expect(await failuresDrawn(page), "no failure line, even for a moment").toEqual([]);
+  await expect(setupDialog(page)).toBeVisible();
+  await expect(page.getByText(LOADING_LINES[2], { exact: true })).toHaveCount(1);
+  for (const path of [PROJECT_API, MEMBERS_API, ACCOUNTS_API]) await page.unroute(pathIs(path));
+  await reread(page);
+  await expect(setupDialog(page)).toHaveCount(0);
+  await expect(personField(page)).toBeVisible();
+  expect(await failuresDrawn(page)).toEqual([]);
+  await api.dispose();
+});
+
+test("Set-up held after a change: a role change saved, then its reads refused two_step_setup_required, shows the loading lines and no old row, a failed part included, until the page reads again, the success line then put in once more (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "heldchange", testInfo, "Hel Held Change");
+  const member = await standardFor(playwright, origin, "heldchangemember", testInfo, "Hcm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Held Change"], testInfo));
+  const api = await secondApi(playwright, origin);
+  await api.addMember(project.id, member.email, "editor");
+  // The people read has failed already.
+  await page.route(pathIs(ACCOUNTS_API), (route) => route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)));
+  await openAt(page, origin, admin, membersPath(project.id));
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  await expect(page.getByText(UNMARKED, { exact: true })).toBeVisible();
+  await page.unroute(pathIs(ACCOUNTS_API));
+  // The requirement comes between the change and the reads after it.
+  await page.route(pathIs(ROLE_API), async (route) => {
+    const response = await route.fetch();
+    await api.require(admin.email, true);
+    return route.fulfill({ response });
+  });
+  await watchDrawn(page);
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(setupDialog(page)).toBeVisible();
+  for (const line of LOADING_LINES.slice(1)) await expect(page.getByText(line, { exact: true })).toHaveCount(1);
+  await expect(page.locator(".project-members-table")).toHaveCount(0);
+  await expect(page.locator(".project-members .users-failure")).toHaveCount(0);
+  await expect(page.getByText(UNMARKED)).toHaveCount(0);
+  await page.unroute(pathIs(ROLE_API));
+  await expectAnnouncedOnce(page, api, admin, member, `${member.name} is now a Viewer.`, "Viewer");
+  await expect(page.getByText(UNMARKED)).toHaveCount(0);
+  // The same when the change got no answer: it was made, and the read after it is held.
+  await page.route(pathIs(ROLE_API), async (route) => {
+    await route.fetch();
+    await api.require(admin.email, true);
+    return route.abort();
+  });
+  await rowButton(page, "Make Editor", member).click();
+  await expect(setupDialog(page)).toBeVisible();
+  await expect(page.getByText(LOADING_LINES[1], { exact: true })).toHaveCount(1);
+  await expect(page.locator(".project-members-table")).toHaveCount(0);
+  await api.require(admin.email, false);
+  await reread(page);
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  await api.dispose();
+});
+
+test("Set-up held Read again: a Read again refused two_step_setup_required keeps the Not saved line and its button (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "heldread", testInfo, "Her Held Read");
+  const member = await standardFor(playwright, origin, "heldreadmember", testInfo, "Hrm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Held Read"], testInfo));
+  const api = await secondApi(playwright, origin);
+  await api.addMember(project.id, member.email, "editor");
+  await openMembers(page, origin, admin, project);
+  await api.setMemberRole(project.id, member.email, "viewer");
+  await rowButton(page, "Make Viewer", member).click();
+  const stale = `Not saved: ${MEMBERSHIP_CHANGED}`;
+  await expect(membersStatus(page)).toHaveText(stale);
+  await api.require(admin.email, true);
+  await readAgainButton(page).click();
+  await expect(setupDialog(page)).toBeVisible();
+  await settled(page);
+  await expect(page.locator(".project-members-status")).toHaveText(stale);
+  await api.require(admin.email, false);
+  await reread(page);
+  await expect(setupDialog(page)).toHaveCount(0);
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  await expect(membersStatus(page)).toHaveText(stale);
+  await expect(readAgainButton(page)).toBeVisible();
+  await api.dispose();
+});
+
+test("Set-up held, the read after a change replaced: the read a closing dialog raises, refused two_step_setup_required, shows the loading line and no old row (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "heldreplaced", testInfo, "Hrp Held Replaced");
+  const member = await standardFor(playwright, origin, "heldreplacedmember", testInfo, "Hrq Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Held Replaced"], testInfo));
+  const api = await secondApi(playwright, origin);
+  await api.addMember(project.id, member.email, "editor");
+  await openMembers(page, origin, admin, project);
+  // The read after the change is held; the next, the closing dialog's, finds set-up required.
+  const followUp = gate();
+  let reads = 0;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    reads += 1;
+    if (reads === 1) {
+      await followUp.held;
+      try { await route.abort("failed"); } catch { /* the page has moved on */ }
+      return undefined;
+    }
+    if (reads === 2) await api.require(admin.email, true);
+    return route.continue();
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await expect.poll(() => reads, { message: "the read after the change is held" }).toBe(1);
+  // The session ends under the page; signing in again as the same account raises the page's refresh.
+  await asSecond(playwright, origin, (second) => second.signOutEverywhere(admin.email));
+  await reread(page);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(setupDialog(page)).toBeVisible();
+  await expect(page.getByText(LOADING_LINES[1], { exact: true })).toHaveCount(1);
+  await expect(page.locator(".project-members-table")).toHaveCount(0);
+  followUp.release();
+  await api.require(admin.email, false);
+  await reread(page);
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  // That list was read after the change: a closing dialog's next read, held so, keeps the table.
+  await page.unroute(pathIs(MEMBERS_API));
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    await api.require(admin.email, true);
+    return route.continue();
+  });
+  await asSecond(playwright, origin, (second) => second.signOutEverywhere(admin.email));
+  await reread(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  const refused = page.waitForResponse((response) => new URL(response.url()).pathname === MEMBERS_API);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  expect((await refused).status()).toBe(403);
+  await expect(setupDialog(page)).toBeVisible();
+  await settled(page);
+  await expect(page.locator(".project-members-table")).toHaveCount(1);
+  await expect(page.getByText(LOADING_LINES[1], { exact: true })).toHaveCount(0);
+  await api.dispose();
+});
+
+test("Set-up dialog not loaded: with its code failing to load, the parts held for set-up read again and show their failure lines with Try again; once set-up is no longer required the page reads again (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "nochunk", testInfo, "Noc No Chunk");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["No Chunk"], testInfo));
+  const api = await secondApi(playwright, origin);
+  // The dialogs' chunk, and its retry (the same address with a query), fail once let go.
+  const chunk = gate();
+  const loads = [];
+  await page.route(/\/assets\/TwoStepRequiredDialog-[^/?]*\.js(\?.*)?$/, async (route) => {
+    loads.push(new URL(route.request().url()).search);
+    await chunk.held;
+    return route.abort("connectionrefused");
+  });
+  const releases = [];
+  for (const path of [PROJECT_API, MEMBERS_API, ACCOUNTS_API]) releases.push(await holdRead(page, path));
+  await openAt(page, origin, admin, membersPath(project.id));
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toBeVisible();
+  await api.require(admin.email, true);
+  const refusals = [PROJECT_API, MEMBERS_API, ACCOUNTS_API].map((path) => page.waitForResponse((response) => new URL(response.url()).pathname === path));
+  releases.forEach((release) => release());
+  await Promise.all(refusals);
+  await expect.poll(() => loads.length, { message: "the dialog's code asked for" }).toBeGreaterThan(0);
+  for (const path of [PROJECT_API, MEMBERS_API, ACCOUNTS_API]) await page.unroute(pathIs(path));
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toBeVisible();
+  chunk.release();
+  for (const text of [PROJECT_FAILED, MEMBERS_FAILED, PEOPLE_FAILED]) {
+    await expect(page.getByRole("alert").filter({ hasText: text })).toHaveText(`${text}Try again`);
+  }
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toHaveCount(0);
+  expect(loads, "asked for, and once more").toContain("?retry=1");
+  await expect(setupDialog(page)).toHaveCount(0);
+  const again = page.waitForResponse((response) => new URL(response.url()).pathname === MEMBERS_API);
+  await page.getByRole("alert").filter({ hasText: MEMBERS_FAILED }).getByRole("button", { name: "Try again" }).click();
+  expect((await again).status()).toBe(403);
+  await expect(page.getByRole("alert").filter({ hasText: MEMBERS_FAILED })).toHaveText(`${MEMBERS_FAILED}Try again`);
+  await api.require(admin.email, false);
+  await reread(page);
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await expect(personField(page)).toBeVisible();
+  await api.dispose();
+});
+
+test("Set-up dialog not loaded, a refused change: its line is put in once, and opening and closing My account does not repeat it (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "nochunkline", testInfo, "Nol No Line");
+  const member = await standardFor(playwright, origin, "nochunklinemember", testInfo, "Nlm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["No Line"], testInfo));
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  const api = await secondApi(playwright, origin);
+  await page.route(/\/assets\/TwoStepRequiredDialog-[^/?]*\.js(\?.*)?$/, (route) => route.abort("connectionrefused"));
+  await openMembers(page, origin, admin, project);
+  await watchDrawn(page);
+  await api.require(admin.email, true);
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(membersStatus(page)).toHaveText(`Not saved: ${SETUP_REQUIRED}`);
+  // The members read again, and shown to be refused: the page knows the dialog cannot be drawn.
+  await expect(page.getByRole("alert").filter({ hasText: MEMBERS_FAILED })).toBeVisible();
+  const lines = (await statusLines(page)).length;
+  await openMyAccountDialog(page);
+  await closeMyAccount(page);
+  // A check that nothing is put in has to wait.
+  await page.waitForTimeout(500);
+  expect(await statusLines(page)).toHaveLength(lines);
+  await api.require(admin.email, false);
+  await api.dispose();
+});
+
+test("Own row, not an administrator: once the session shows a standard user, one's own Remove step says nothing about being an administrator (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "ownrow", testInfo, "Own Row");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Own Row"], testInfo));
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, admin.email, "editor"));
+  await page.route(pathIs(ACCOUNTS_API), (route) => route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)));
+  await openAt(page, origin, admin, membersPath(project.id));
+  await expect(page.getByText(UNMARKED, { exact: true })).toBeVisible();
+  await rowButton(page, "Remove", admin).click();
+  const step = page.locator(".project-members-step");
+  await expect(step.getByText(REMOVE_SELF, { exact: true })).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await expect(step.getByText(REMOVE_SELF)).toHaveCount(0);
+  await expect(step).toBeVisible();
+  await expect(step.getByText(MAY_BE_ADMINISTRATOR)).toHaveCount(0);
+});
+
+test("Under two dialogs: a status shown under My account with the session-ended dialog over it is put in again only once no dialog is open, once (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "two", testInfo, "Twd Two Dialogs");
+  const member = await standardFor(playwright, origin, "twomember", testInfo, "Twm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Two Dialogs"], testInfo));
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  const change = gate();
+  await page.route(pathIs(ROLE_API), async (route) => {
+    await change.held;
+    return route.continue();
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await openMyAccountDialog(page);
+  await watchDrawn(page);
+  change.release();
+  const done = `${member.name} is now a Viewer.`;
+  await expect(page.locator(".project-members-status")).toHaveText(done);
+  await settled(page);
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  await reread(page);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  // A check that nothing is put in has to wait.
+  await page.waitForTimeout(500);
+  expect(await statusLines(page)).toHaveLength(1);
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(myAccountDialog(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await statusLines(page), "My account still open").toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(myAccountDialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await statusLines(page)).slice(1)).toEqual([{ text: done, covered: false }]);
+  await page.waitForTimeout(500);
+  expect(await statusLines(page)).toHaveLength(2);
+  await page.unroute(pathIs(ROLE_API));
+});
+
+test("Set-up not due: reads refused two_step_setup_required while the session read finds none due, or cannot be checked, show their failure lines with Try again, never a loading line that stays (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "notdue", testInfo, "Ned Not Due");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Not Due"], testInfo));
+  for (const path of [PROJECT_API, MEMBERS_API, ACCOUNTS_API]) await page.route(pathIs(path), (route) => route.fulfill(refusedForSetup()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  for (const text of [PROJECT_FAILED, MEMBERS_FAILED, PEOPLE_FAILED]) {
+    await expect(page.getByRole("alert").filter({ hasText: text })).toHaveText(`${text}Try again`);
+  }
+  for (const line of LOADING_LINES) await expect(page.getByText(line, { exact: true })).toHaveCount(0);
+  await expect(setupDialog(page)).toHaveCount(0);
+
+  await page.route(pathIs(SESSION_PATH), (route) => route.fulfill({ status: 500, body: "" }));
+  const tryProject = page.getByRole("alert").filter({ hasText: PROJECT_FAILED }).getByRole("button", { name: "Try again" });
+  const unchecked = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH);
+  await tryProject.focus();
+  await page.keyboard.press("Enter");
+  expect((await unchecked).status(), "the session not checked").toBe(500);
+  await expect(tryProject).toBeFocused();
+  await expect(page.getByText(LOADING_LINES[0], { exact: true })).toHaveCount(0);
+});
+
+test("Announced after the dialog: a status shown while My account covers the page is put into the status region again once it is closed, once, as its last text only, focus staying where the dialog put it (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "announce", testInfo, "Ann Announce");
+  const member = await standardFor(playwright, origin, "announcemember", testInfo, "Anm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Announce"], testInfo));
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  const { held, release } = gate();
+  // The change lands and its reply is lost: the no-answer line, then, once read, the success.
+  await page.route(pathIs(ROLE_API), async (route) => {
+    await held;
+    await route.fetch();
+    return route.abort();
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await openMyAccountDialog(page);
+  await watchDrawn(page);
+  release();
+  const done = `${member.name} is now a Viewer.`;
+  await expect(page.locator(".project-members-status")).toHaveText(done);
+  await settled(page);
+  const beneath = await statusLines(page);
+  expect(beneath, "two lines beneath the dialog").toHaveLength(2);
+  expect(beneath.map((line) => line.covered)).toEqual([true, true]);
+  await closeMyAccount(page);
+  await expect.poll(async () => (await statusLines(page)).slice(2)).toEqual([{ text: done, covered: false }]);
+  await expect(membersStatus(page)).toHaveText(done);
+  await expect(menuButton(page)).toBeFocused();
+
+  // Announced already: another opening and closing puts nothing in.
+  await openMyAccountDialog(page);
+  await closeMyAccount(page);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  expect(await statusLines(page)).toHaveLength(3);
+  await page.unroute(pathIs(ROLE_API));
+});
+
+test("Cleared under the dialog: a status cleared while My account covers the page is not announced when it closes (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "cleared", testInfo, "Cle Cleared");
+  const member = await standardFor(playwright, origin, "clearedmember", testInfo, "Clm Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Cleared"], testInfo));
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  const change = gate();
+  await page.route(pathIs(ROLE_API), async (route) => {
+    await change.held;
+    return route.continue();
+  });
+  // The read after the change clears the line: it answers that the reader is no administrator.
+  const read = gate();
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    await read.held;
+    return route.fulfill(jsonReply({ error: { code: "administrator_only", message: "x" } }, 403));
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await openMyAccountDialog(page);
+  await watchDrawn(page);
+  change.release();
+  await expect(page.locator(".project-members-status")).toHaveText(`${member.name} is now a Viewer.`);
+  read.release();
+  await expect(page.locator(".project-members-standard")).toHaveCount(1);
+  await closeMyAccount(page);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  expect((await statusLines(page)).filter((line) => !line.covered)).toEqual([]);
+  await expect(page.locator(".project-members-status")).toHaveText("");
+  await page.unroute(pathIs(ROLE_API));
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("Without the people: the Remove step says an administrator could still open the project until they are read; once their read fails the page says beside the table that administrators are not marked; both go when they are read (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "unmarked", testInfo, "Unm Unmarked");
+  const other = await administratorFor(playwright, origin, "unmarkedadmin", testInfo, "Una Administrator Member");
+  const gone = await standardFor(playwright, origin, "unmarkedgone", testInfo, "Ung Deactivated");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Unmarked"], testInfo));
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, other.email, "editor");
+    await api.addMember(project.id, gone.email, "editor");
+    await api.addMember(project.id, admin.email, "editor");
+    await api.deactivate(gone.email);
+  });
+  let answer = gate();
+  let fails = true;
+  await page.route(pathIs(ACCOUNTS_API), async (route) => {
+    await answer.held;
+    return fails ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)) : route.continue();
+  });
+  const step = page.locator(".project-members-step");
+  const remove = async (person) => {
+    await rowButton(page, "Remove", person).click();
+    await expect(step).toBeVisible();
+  };
+  await openAt(page, origin, admin, membersPath(project.id));
+  await expectRow(page, other, { role: "Editor", state: "Active" });
+  await expect(page.getByText(UNMARKED, { exact: true }), "the first read still running").toHaveCount(0);
+  await remove(other);
+  await expect(step.getByText(MAY_BE_ADMINISTRATOR, { exact: true })).toBeVisible();
+
+  answer.release();
+  await expect(page.getByText(UNMARKED, { exact: true })).toBeVisible();
+  await expect(step.getByText(MAY_BE_ADMINISTRATOR, { exact: true })).toBeVisible();
+  await remove(gone);
+  await expect(step.getByText(MAY_BE_ADMINISTRATOR), "a deactivated member cannot open it").toHaveCount(0);
+  await remove(admin);
+  await expect(step.getByText(REMOVE_SELF, { exact: true })).toBeVisible();
+  await expect(step.getByText(MAY_BE_ADMINISTRATOR)).toHaveCount(0);
+  await remove(other);
+
+  answer = gate();
+  fails = false;
+  await page.getByRole("alert").filter({ hasText: PEOPLE_FAILED }).getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Loading people…", { exact: true })).toBeVisible();
+  await expect(page.getByText(UNMARKED, { exact: true }), "read again, not yet answered").toBeVisible();
+  await expect(step.getByText(MAY_BE_ADMINISTRATOR, { exact: true })).toBeVisible();
+  answer.release();
+  await expect(step.getByText(IS_ADMINISTRATOR, { exact: true })).toBeVisible();
+  await expect(page.getByText(UNMARKED)).toHaveCount(0);
+  await expect(page.getByText(MAY_BE_ADMINISTRATOR)).toHaveCount(0);
+  await page.unroute(pathIs(ACCOUNTS_API));
 });
 
 test("Standard Editor: a standard user who is a project's Editor sees the standard user's text and Go to Projects at /administration/projects and the members address, with no request to the Projects, members or accounts reads; /projects and the project's page offer no members control (criterion 5; D-14; axe)", async ({ page, playwright }, testInfo) => {

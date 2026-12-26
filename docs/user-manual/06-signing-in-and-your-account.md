@@ -58,7 +58,8 @@ Each recovery code works once. If you have none left either, ask an administrato
 | "Too many attempts. Wait … before trying again." | After five wrong attempts in a row you must wait: one minute at first, then longer, up to 15 minutes. Trying during the wait does not help. |
 | "That code does not match or was already used. Wait for the next code in your authenticator app and try again." | Use the newest code. If it keeps failing, check that your phone sets its clock automatically. |
 | "That recovery code does not match, or it has already been used." | Try another of your codes. |
-| "This sign-in has expired. Sign in again with your email and password." | You waited more than five minutes. Start again. |
+| "Sign-in could not be completed. Try again." or "Some of the details were not accepted. Check each field and try again.", with the right details | The page was open while Site Survey Design was updated. Reload the page, then sign in. |
+| "This sign-in has expired. Sign in again with your email and password." | You waited more than five minutes, or began signing in again in another tab. Start again. |
 
 ## Reset a forgotten password
 
@@ -117,7 +118,7 @@ If you see "An administrator requires two-step verification for your account. Se
 
 Both are in **My account**.
 
-- **Make fresh recovery codes** asks for your password and for a code from your authenticator app. Select **Make fresh codes** to get 10 new codes. The old ones stop working. Do this when you have few left, or if someone may have seen them.
+- **Make fresh recovery codes** asks for your password and for a code from your authenticator app. Select **Make fresh codes** to get 10 new codes. The old ones stop working. If another tab still shows old codes, it says "These recovery codes no longer work." Do this when you have few left, or if someone may have seen them.
 - **Turn off two-step verification** asks for your password. It is refused if an administrator requires it for your account.
 
 To move to a new phone, turn two-step verification off, then on again with the new phone. If an administrator requires it, ask them to reset it for you.

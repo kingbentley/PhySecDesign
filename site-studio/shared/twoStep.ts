@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { accountIdField } from "./accounts";
-import { signInPasswordField } from "./signin";
+import { signInPasswordField, signInRunField } from "./signin";
 
 // The two-step verification rules (story 1.5), written once for the browser and the server
 // (standing rule 6).
@@ -155,10 +155,13 @@ export const twoStepConfirmInput = z.object({ accountId: accountIdField, setupId
 /** Making fresh recovery codes: the password and a current code (CA-13). */
 export const twoStepRecoveryCodesInput = z.object({ accountId: accountIdField, password: signInPasswordField, code: codeField }).strict();
 
-/** The second sign-in step: a code from the app or a recovery code, in the field `code`. */
+/**
+ * The second sign-in step: a code from the app or a recovery code, in the field `code`. `run` is the name the page
+ * gave the password step (SCRUM-293); an older page sends none.
+ */
 export const secondStepInput = z.discriminatedUnion("method", [
-  z.object({ method: z.literal("code"), code: codeField }).strict(),
-  z.object({ method: z.literal("recovery"), code: recoveryCodeField }).strict(),
+  z.object({ method: z.literal("code"), code: codeField, run: signInRunField.optional() }).strict(),
+  z.object({ method: z.literal("recovery"), code: recoveryCodeField, run: signInRunField.optional() }).strict(),
 ]);
 
 export type SecondStepInput = z.infer<typeof secondStepInput>;

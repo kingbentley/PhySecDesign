@@ -441,7 +441,7 @@ describe("reading and using an emailed link (D-9; criteria 9, 17, 18)", { timeou
     expect(await first.json()).toEqual({ secondStep: true });
     const done = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: jarFrom(first) });
     expect(await outcome(done.clone())).toEqual(OK);
-    expect(await done.json()).toEqual({ name: tess.name });
+    expect(await done.json()).toEqual({ name: tess.name, accountId: expect.any(String) });
     // A new wait: the marker from before the use no longer skips it.
     await emailWait(installed, tess.email);
     expect(await outcome(await signIn(installed.env, tess.email, password, { cookies: oldMarker }))).toEqual({ status: 429, code: "signin_wait" });
@@ -477,7 +477,7 @@ describe("reading and using an emailed link (D-9; criteria 9, 17, 18)", { timeou
     expect(await noticeOf(installed, tess.accountId)).toEqual({ reset_notice_by: null, reset_notice_at: null, two_step_offer: 0 });
     const response = await signIn(installed.env, tess.email, password);
     expect(await outcome(response.clone())).toEqual(OK);
-    expect(await response.json()).toEqual({ name: tess.name });
+    expect(await response.json()).toEqual({ name: tess.name, accountId: expect.any(String) });
     const cookies = jarFrom(response);
     expect(await (await readSession(installed.env, { cookies })).json()).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
     expect(await outcome(await get(installed.env, ROUTES.projects.path, { cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
@@ -495,8 +495,8 @@ describe("reading and using an emailed link (D-9; criteria 9, 17, 18)", { timeou
     const password = await used(installed, await emailed(installed, tess.accountId));
     expect(await noticeOf(installed, tess.accountId)).toEqual({ reset_notice_by: "Ann Admin", reset_notice_at: firstAt, two_step_offer: 1 });
     const shown = await signIn(installed.env, tess.email, password);
-    expect(await shown.json()).toEqual({ name: tess.name, passwordReset: { by: "Ann Admin", at: new Date(firstAt).toISOString() }, offerTwoStep: true });
-    expect(await (await signIn(installed.env, tess.email, password)).json()).toEqual({ name: tess.name });
+    expect(await shown.json()).toEqual({ name: tess.name, accountId: expect.any(String), passwordReset: { by: "Ann Admin", at: new Date(firstAt).toISOString() }, offerTwoStep: true });
+    expect(await (await signIn(installed.env, tess.email, password)).json()).toEqual({ name: tess.name, accountId: expect.any(String) });
   });
 
   it("Earlier unread notice, two-step on: shown only after the code, once", async () => {
@@ -514,15 +514,15 @@ describe("reading and using an emailed link (D-9; criteria 9, 17, 18)", { timeou
       expect(await outcome(done.clone())).toEqual(OK);
       return done.json();
     };
-    expect(await complete()).toEqual({ name: tess.name, passwordReset: { by: "Ann Admin", at: new Date(firstAt).toISOString() } });
-    expect(await complete()).toEqual({ name: tess.name });
+    expect(await complete()).toEqual({ name: tess.name, accountId: expect.any(String), passwordReset: { by: "Ann Admin", at: new Date(firstAt).toISOString() } });
+    expect(await complete()).toEqual({ name: tess.name, accountId: expect.any(String) });
   });
 
   it("No earlier notice: after an emailed use the next sign-in shows none, and offers set-up as after any use", async () => {
     const { tess, installed } = await cast("no-notice");
     const password = await used(installed, await emailed(installed, tess.accountId));
     expect(await noticeOf(installed, tess.accountId)).toEqual({ reset_notice_by: null, reset_notice_at: null, two_step_offer: 1 });
-    expect(await (await signIn(installed.env, tess.email, password)).json()).toEqual({ name: tess.name, offerTwoStep: true });
+    expect(await (await signIn(installed.env, tess.email, password)).json()).toEqual({ name: tess.name, accountId: expect.any(String), offerTwoStep: true });
   });
 
   it("Recovery after an emailed reset: an administrator's unread notice, kept by the emailed use, is cleared by the recovery", async () => {
@@ -533,7 +533,7 @@ describe("reading and using an emailed link (D-9; criteria 9, 17, 18)", { timeou
     expect(await noticeOf(installed, bea.accountId)).toMatchObject({ reset_notice_by: "Ann Admin" });
     const password = await recovered(installed, bea.email);
     expect(await noticeOf(installed, bea.accountId)).toMatchObject({ reset_notice_by: null, reset_notice_at: null });
-    expect(await (await signIn(installed.env, bea.email, password)).json()).toEqual({ name: bea.name, offerTwoStep: true });
+    expect(await (await signIn(installed.env, bea.email, password)).json()).toEqual({ name: bea.name, accountId: expect.any(String), offerTwoStep: true });
   });
 
   it("Busy hash queue: the use is refused signin_busy, uncounted and without asking the object, and the link still works", async () => {

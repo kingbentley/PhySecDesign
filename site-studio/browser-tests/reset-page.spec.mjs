@@ -346,7 +346,7 @@ test("Notice (criterion 6): the next sign-in after the use shows the issuer's na
   await expect(notice(page)).toHaveCount(0);
 });
 
-test("Notice gone on reload: the notice lives in memory only, so a reload shows none", async ({ page, playwright }, testInfo) => {
+test("Notice gone on reload: a reload after the notice is shown shows none, and storage holds no handover entry and no issuer's name", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "reload", "Rhea Reload");
   const link = await issueResetLink(playwright, server.origin, account.email);
@@ -356,8 +356,9 @@ test("Notice gone on reload: the notice lives in memory only, so a reload shows 
   await skipOffer(page);
   await expect(notice(page)).toContainText("Your password was reset by");
   await expect(page.getByTestId("reset-notice")).toBeVisible();
+  expect(await handover(page), "no handover entry").toBeNull();
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }));
-  expect(stored.includes("was reset by"), "the notice is in no storage").toBe(false);
+  expect(stored.includes(SIGN_IN_ADMIN.name), "the issuer's name is in no storage").toBe(false);
   await page.reload();
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   await expect(notice(page)).toHaveCount(0);
@@ -430,6 +431,261 @@ test("Notice in place: a link used while another tab is signed in ends its sessi
   // Spec 7: the offer closed over My account, so focus goes back to My account's heading.
   await expect(myAccount.getByRole("heading", { name: "My account" })).toBeFocused();
   await expect(notice(page)).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
+});
+
+const HANDOVER_KEY = "site-survey-design:sign-in-handover";
+const handover = (page) => page.evaluate((key) => sessionStorage.getItem(key), HANDOVER_KEY);
+const offerHeading = (page) => page.getByRole("heading", { name: "Protect your account" });
+const isSignIn = (url) => new URL(url).pathname === "/api/v1/session/sign-in";
+const isSessionRead = (url) => new URL(url).pathname === "/api/v1/session";
+
+/** The server's sign-in reply, without `fields`. */
+async function withoutReplyFields(page, fields) {
+  await page.route(isSignIn, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const field of fields) delete body[field];
+    await route.fulfill({ response, json: body });
+  });
+}
+
+/** Resolves once what the page has been told so far is on screen: two frames, then a request of its own. */
+const drawn = (page) => page.evaluate(async () => {
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await (await fetch("/api/v1/setup")).text();
+});
+
+test("Another account signs in from the session-ended dialog: after the reload it sees its offer, then its notice, and storage is empty (SCRUM-321)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const first = await newAccount(playwright, server, testInfo, "first", "Fern First");
+  const other = await newAccount(playwright, server, testInfo, "other", "Otto Other");
+  const link = await issueResetLink(playwright, server.origin, other.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+  await page.goto(`${server.origin}/`);
+  await passwordStep(page, first.email, PASSWORD);
+  await expect(page.getByTestId("account-name")).toHaveText(first.name);
+  // Something done in the app, so an ended session asks to sign in again in place.
+  await page.locator(".account-trigger").click();
+  await setVisibility(page, "hidden");
+  await page.context().clearCookies();
+  await setVisibility(page, "visible");
+  const dialog = page.getByRole("dialog", { name: ENDED_HEADING });
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => { window.__beforeReload = true; });
+  await dialog.getByLabel("Email").fill(other.email);
+  await dialog.getByLabel("Password").fill(NEW_PASSWORD);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-in");
+  // The read after the sign-in fails, so the reload waits for Try again and the reply's body is read before it.
+  await page.route(isSessionRead, (route) => route.fulfill({ status: 500, body: "" }), { times: 1 });
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  const { passwordReset } = await (await reply).json();
+  await dialog.getByRole("button", { name: "Try again" }).click();
+  await expect(offerHeading(page)).toBeVisible();
+  expect(await page.evaluate(() => window.__beforeReload), "the page was reloaded").toBeUndefined();
+  expect(await handover(page), "nothing is left in storage").toBeNull();
+  await skipOffer(page);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(notice(page)).toContainText(noticeText(await noticeDate(page, passwordReset.at)));
+});
+
+test("A handed-over notice arrives in a status region already on the page, so it is announced (SCRUM-321)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "announced", "Anne Announced");
+  await page.goto(`${server.origin}/`);
+  const { accountId } = await passwordStep(page, account.email, PASSWORD);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  // Notes content added to the region after the region itself; one mounted with its text adds nothing to it.
+  await page.addInitScript(() => new MutationObserver((records) => {
+    if (records.some((record) => record.target.classList?.contains("reset-notice-region") && record.addedNodes.length > 0)) window.__noticeAdded = true;
+  }).observe(document, { childList: true, subtree: true }));
+  await page.evaluate(([key, id]) => sessionStorage.setItem(key, JSON.stringify({ accountId: id, at: Date.now(), passwordReset: { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" } })), [HANDOVER_KEY, accountId]);
+  await page.reload();
+  await expect(notice(page)).toContainText("Your password was reset by Ann Admin");
+  expect(await page.evaluate(() => window.__noticeAdded), "the text was added to the mounted region").toBe(true);
+});
+
+test("Another account found by the read: after a sign-in whose session read finds another account, that account is not shown the notice, which is dropped, and neither is it a handed-over entry of a third (SCRUM-321)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const shown = await newAccount(playwright, server, testInfo, "shown", "Shona Shown");
+  const signing = await newAccount(playwright, server, testInfo, "signing", "Sid Signing");
+  const link = await issueResetLink(playwright, server.origin, signing.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+  const apiSignIn = async (email, password) => {
+    const reply = await page.request.post(`${server.origin}/api/v1/session/sign-in`, { headers: { origin: server.origin, ...APP }, data: { email, password } });
+    expect(reply.status()).toBe(200);
+  };
+  // The notice without the offer, so it is drawn in the same render as the account.
+  await withoutReplyFields(page, ["offerTwoStep"]);
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  // Before the read after the sign-in goes out, the browser's cookie becomes another account's.
+  await page.route(isSessionRead, async (route) => {
+    await apiSignIn(shown.email, PASSWORD);
+    await route.fulfill({ response: await page.request.get(`${server.origin}/api/v1/session`, { headers: APP }) });
+  }, { times: 1 });
+  expect((await passwordStep(page, signing.email, NEW_PASSWORD)).passwordReset).toBeTruthy();
+  await expect(page.getByTestId("account-name")).toHaveText(shown.name);
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  // Dropped, not waiting: the session turning out to be the signed-in account's again shows none either.
+  await apiSignIn(signing.email, NEW_PASSWORD);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(page.getByTestId("account-name")).toHaveText(signing.name);
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+
+  await page.evaluate((key) => sessionStorage.setItem(key, JSON.stringify({ accountId: "another-account", at: Date.now(), passwordReset: { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" } })), HANDOVER_KEY);
+  await page.reload();
+  await expect(page.getByTestId("account-name")).toHaveText(signing.name);
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  expect(await handover(page), "the load removed the entry").toBeNull();
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("A sign-in answering after the page already shows another account shows that account neither the notice nor the offer (SCRUM-321)", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const shown = await newAccount(playwright, server, testInfo, "early", "Erin Early");
+  const late = await newAccount(playwright, server, testInfo, "late", "Lars Late");
+  const notified = await newAccount(playwright, server, testInfo, "latenotice", "Nola Notified");
+  for (const account of [late, notified]) {
+    const link = await issueResetLink(playwright, server.origin, account.email);
+    await useThroughApi(playwright, server.origin, link.secret);
+  }
+  const other = await context.newPage();
+  const offerReads = countRequests(page, "/api/v1/account/two-step");
+  // The offer, then (without it) the notice alone, which is drawn with no read of its own.
+  // For the second, the read after the late sign-in fails first, so the page leaves the first account for "cannot be
+  // checked" holding what is not its own.
+  for (const { account, without, fails } of [{ account: late, without: [] }, { account: notified, without: ["offerTwoStep"], fails: true }]) {
+    await context.clearCookies();
+    await page.goto(`${server.origin}/`);
+    await expect(signInHeading(page)).toBeVisible();
+    await other.goto(`${server.origin}/`);
+    await expect(signInHeading(other)).toBeVisible();
+    let held;
+    await page.route(isSignIn, (route) => { held = route; }, { times: 1 });
+    await page.getByLabel("Email").fill(account.email);
+    await page.getByLabel("Password", { exact: true }).fill(NEW_PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect.poll(() => Boolean(held), "the sign-in is out").toBe(true);
+    await passwordStep(other, shown.email, PASSWORD);
+    await expect(page.getByTestId("account-name")).toHaveText(shown.name);
+    await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+    // The late sign-in answers; the read after it is held, so the page still shows the first account.
+    let read;
+    await page.route(isSessionRead, (route) => { read ??= route; });
+    const response = await held.fetch();
+    const body = await response.json();
+    for (const field of without) delete body[field];
+    await held.fulfill({ response, json: body });
+    await expect.poll(() => Boolean(read), "the read after the late sign-in is out").toBe(true);
+    await drawn(page);
+    // Counted once, not waited for: the held read gives up after a few seconds, which would take a notice away.
+    expect([await offerHeading(page).count(), await notice(page).count()], "no offer and no notice").toEqual([0, 0]);
+    await expect(page.getByTestId("account-name")).toHaveText(shown.name);
+    expect(offerReads, "no two-step state is read for the offer").toEqual([]);
+    // Its own account, once found, is shown them.
+    if (fails) await read.fulfill({ status: 500, body: "" });
+    else await read.continue();
+    await page.unroute(isSessionRead);
+    if (fails) await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("account-name")).toHaveText(account.name);
+    if (without.length === 0) await skipOffer(page);
+    await expect(notice(page)).toContainText("Your password was reset by");
+    offerReads.length = 0;
+  }
+});
+
+test("A sign-in reply that names no account completes the sign-in and shows neither the notice nor the offer (SCRUM-321)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const offered = await newAccount(playwright, server, testInfo, "unnamed", "Una Unnamed");
+  const notified = await newAccount(playwright, server, testInfo, "unnamednotice", "Ned Unnamed");
+  for (const account of [offered, notified]) {
+    const link = await issueResetLink(playwright, server.origin, account.email);
+    await useThroughApi(playwright, server.origin, link.secret);
+  }
+  const offerReads = countRequests(page, "/api/v1/account/two-step");
+  for (const { account, without } of [{ account: offered, without: ["accountId"] }, { account: notified, without: ["accountId", "offerTwoStep"] }]) {
+    await page.context().clearCookies();
+    await page.unroute(isSignIn);
+    await withoutReplyFields(page, without);
+    await page.goto(`${server.origin}/`);
+    const body = await passwordStep(page, account.email, NEW_PASSWORD);
+    expect(body.passwordReset, "the reply carried the notice").toBeTruthy();
+    expect(body.accountId).toBeUndefined();
+    await expect(page.getByTestId("account-name")).toHaveText(account.name);
+    await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await drawn(page);
+    await expect(offerHeading(page)).toHaveCount(0);
+    await expect(notice(page)).toHaveCount(0);
+    expect(offerReads, "no two-step state is read for the offer").toEqual([]);
+  }
+});
+
+test("A handed-over entry is dropped by a reload that finds the session signed out: no later sign-in or session shows it (SCRUM-321)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const owner = await newAccount(playwright, server, testInfo, "owner", "Orla Owner");
+  const someone = await newAccount(playwright, server, testInfo, "someone", "Sam Someone");
+  const signIn = (email) => page.request.post(`${server.origin}/api/v1/session/sign-in`, { headers: { origin: server.origin, ...APP }, data: { email, password: PASSWORD } });
+  expect((await signIn(owner.email)).status()).toBe(200);
+  const { accountId } = await (await page.request.get(`${server.origin}/api/v1/session`, { headers: APP })).json();
+  const reloadSignedOut = async () => {
+    await page.context().clearCookies();
+    await page.goto(`${server.origin}/`);
+    await expect(signInHeading(page)).toBeVisible();
+    await page.evaluate(([key, id]) => sessionStorage.setItem(key, JSON.stringify({ accountId: id, at: Date.now(), passwordReset: { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" }, offerTwoStep: true })), [HANDOVER_KEY, accountId]);
+    await page.reload();
+    await expect(signInHeading(page)).toBeVisible();
+    expect(await handover(page), "the load removed the entry").toBeNull();
+  };
+  const offerReads = countRequests(page, "/api/v1/account/two-step");
+  const shows = async (account) => {
+    await expect(page.getByTestId("account-name")).toHaveText(account.name);
+    await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+    await drawn(page);
+    await expect(offerHeading(page)).toHaveCount(0);
+    await expect(notice(page)).toHaveCount(0);
+    expect(offerReads, "no two-step state is read for the offer").toEqual([]);
+  };
+
+  await reloadSignedOut();
+  await passwordStep(page, someone.email, PASSWORD);
+  await shows(someone);
+  // The entry's own account, arriving without a sign-in on this page.
+  await reloadSignedOut();
+  expect((await signIn(owner.email)).status()).toBe(200);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await shows(owner);
+});
+
+test("A session-changed message between the sign-in and its read drops neither the offer nor the notice (SCRUM-321)", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "message", "Mel Message");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  await expect(signInHeading(other)).toBeVisible();
+  const held = [];
+  await page.route((url) => new URL(url).pathname === "/api/v1/session", (route) => { held.push(route); });
+  await passwordStep(page, account.email, NEW_PASSWORD);
+  await expect.poll(() => held.length, "the read after the sign-in is out").toBe(1);
+  await other.evaluate(() => {
+    const channel = new BroadcastChannel("site-survey-design-session");
+    channel.postMessage({ kind: "session-changed" });
+    channel.close();
+  });
+  await expect.poll(() => held.length, "the message's read is out").toBe(2);
+  // The message's read is answered first, so it is the one that finds the account signed in.
+  await held[1].continue();
+  await expect(offerHeading(page)).toBeVisible();
+  await held[0].continue();
+  await skipOffer(page);
+  await expect(notice(page)).toContainText("Your password was reset by");
 });
 
 test("Used (supporting 14): a link opened again after its use shows reset_link_unusable's heading and text (axe on the refused view)", async ({ page, playwright }, testInfo) => {

@@ -100,7 +100,7 @@ export const ADMINISTRATION_TITLE = 'Administration · Site Survey Design';
  * (main.jsx's `Signed`).
  */
 export default function AdministrationPage({
-  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm,
+  path, account, ended = false, confined = false, isSetupDue, setupUndrawn = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm,
   pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const view = administrationView(path);
@@ -282,6 +282,14 @@ export default function AdministrationPage({
     wasHeld.current = held;
   }, [held, asAdministrator, replacing, readsUsers, read]);
 
+  // The set-up dialog could not be loaded: a project's members page, which held its reads for it,
+  // reads again and shows what they answer (SCRUM-328).
+  const wasUndrawn = useRef(setupUndrawn);
+  useEffect(() => {
+    if (setupUndrawn && !wasUndrawn.current && view.view === 'members') setDetailRefresh((count) => count + 1);
+    wasUndrawn.current = setupUndrawn;
+  }, [setupUndrawn, view.view]);
+
   // Focus after a reply (deferred row A7: a layout effect, as the element appears). Never behind an
   // open dialog (the invite panel, My account, or a dialog over the page): the request is dropped, and
   // the dialog sets focus when it closes (pull request 23, review round 1).
@@ -448,6 +456,7 @@ export default function AdministrationPage({
             // address mounts it afresh; it reads again when a dialog over it closes (spec 3b; D-1).
             <ProjectMembers
               key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+              isSetupDue={isSetupDue} setupUndrawn={setupUndrawn}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : detailId !== null ? (

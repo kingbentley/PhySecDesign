@@ -3,9 +3,10 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { accountThroughApi, emailFor, focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
-import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer } from "./project-test-helpers.mjs";
+import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { countHandledReplies } from "./handled-replies.mjs";
 
 // The sign-in page (S-26), the account menu and sign-out (story 1.3, CAP-1, CAP-4, CAP-5, CAP-14)
 // against the real built Worker. Each project has its own pair of servers: the first holds the
@@ -39,8 +40,9 @@ const ONE_MESSAGE = "That email and password do not match.";
 const servers = (testInfo) => signInServers(testInfo.project.name);
 
 /** Fails on any serious or critical axe violation (standing rule 15). */
-async function expectAccessible(page, include) {
+async function expectAccessible(page, include, { legacy = false } = {}) {
   let builder = new AxeBuilder({ page });
+  if (legacy) builder = builder.setLegacyMode();
   if (include) builder = builder.include(include);
   const results = await builder.analyze();
   const serious = results.violations
@@ -143,6 +145,19 @@ test("the set-up done page says to sign in, with a plain Sign in link (D-9)", as
   expect(await link.evaluate((element) => element.outerHTML)).toBe('<a href="/" class="ui-focus-ring">Sign in</a>');
   await expect(page.getByRole("link", { name: "Open Site Survey Design" })).toHaveCount(0);
   await expectAccessible(page);
+  // SCRUM-290: a target of full height, with the line where the card's 18 px gap puts it.
+  const targets = testInfo.project.name === "webkit-iphone" ? [[null, 44]] : [[null, 32], [{ width: 375, height: 700 }, 44]];
+  for (const [viewport, minimum] of targets) {
+    if (viewport) await page.setViewportSize(viewport);
+    const box = await link.boundingBox();
+    expect(box.height, `target height at ${page.viewportSize().width}`).toBeGreaterThanOrEqual(minimum);
+    // As wide as its words, so the ring and the click stay on them.
+    const words = await link.evaluate((element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().width; });
+    expect(Math.abs(box.width - words), `target width at ${page.viewportSize().width}`).toBeLessThan(1);
+    const above = await page.getByTestId("setup-done-next").boundingBox();
+    const line = await link.evaluate((element) => Number.parseFloat(getComputedStyle(element).lineHeight));
+    expect(Math.abs(box.y + box.height / 2 - (above.y + above.height + 18 + line / 2))).toBeLessThan(1);
+  }
 });
 
 test("signed out, the sign-in page names the installation and asks only for email and password, with no prototype", async ({ page }, testInfo) => {
@@ -913,4 +928,521 @@ test("After a deliberate sign-out with email on: the forgot request answered {} 
   await sendButton(page).click();
   await expect(lineOf(page)).toHaveText(FORGOT_REPLY);
   await expect(lineOf(page)).toBeFocused();
+});
+
+// SCRUM-290: the first reads' line, and the account menu.
+const OPENING = "Opening Site Survey Design…";
+
+/** Records, from the page's start, each change of the opening region: `[which element, its text]`, or null. */
+async function recordOpening(page) {
+  await page.addInitScript(() => {
+    const seen = new Map();
+    const log = [null];
+    window.openingLog = log;
+    new MutationObserver(() => {
+      const element = document.querySelector('.opening[role="status"]');
+      if (element && !seen.has(element)) seen.set(element, seen.size + 1);
+      const state = element ? [seen.get(element), element.textContent] : null;
+      if (JSON.stringify(state) !== JSON.stringify(log.at(-1))) log.push(state);
+    }).observe(document, { childList: true, characterData: true, subtree: true });
+  });
+}
+const openingLog = (page) => page.evaluate(() => window.openingLog);
+
+/** Holds every request for a page's code: the build may preload it before the import asks. */
+const holdCode = (page, pattern, reply) => holdOnce(page, pattern, reply, { times: Infinity });
+
+/** Holds the first request to a path (or `times` of them) until the returned function is called, which answers it (or lets it through). */
+async function holdOnce(page, pattern, reply, { times = 1 } = {}) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let arrived;
+  const asked = new Promise((resolve) => { arrived = resolve; });
+  await page.route(pattern, async (route) => {
+    arrived(route.request().url());
+    await held;
+    if (reply) await route.fulfill(reply);
+    else await route.continue();
+  }, { times });
+  return {
+    release,
+    /** The first request's address; fails, naming the pattern, when none comes within 20 s of being waited for. */
+    get asked() {
+      let timer;
+      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no request for ${pattern} in 20 s`)), 20_000); });
+      return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+    },
+  };
+}
+
+/** Pauses the page's timers, so only `page.clock.runFor` makes time pass. */
+async function pauseClock(page) {
+  await page.clock.install({ time: new Date("2026-06-01T12:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-06-01T12:00:10Z"));
+}
+
+const SIGN_IN_CODE = /\/assets\/SignInPage-[^/]*\.js$/;
+const MY_ACCOUNT_CODE = /\/assets\/MyAccount-[^/]*\.js$/;
+
+/** Lets the paused page's timers run until `check` passes: React shows loaded code only after one. */
+async function runUntil(page, check) {
+  await expect(async () => {
+    await page.clock.runFor(100);
+    await check();
+  }).toPass();
+}
+const showSignIn = (page) => runUntil(page, () => expect(signInHeading(page)).toBeVisible({ timeout: 100 }));
+
+/** Once the page's own import of the code at `address` has settled and been acted on. */
+async function codeHandled(page, address) {
+  await page.evaluate(async (url) => {
+    await import(url);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }, address);
+}
+
+/** Waits two frames and a task, by when the menu just drawn takes the keys. */
+async function drawn(page) {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))));
+}
+
+/** Puts an element of the page's own, outside the account menu, at the start of main. */
+async function addToPage(page, html) {
+  await page.evaluate((markup) => document.querySelector("main").insertAdjacentHTML("afterbegin", markup), html);
+}
+
+/** Counts the Escapes that get past the menu to listeners placed as a dialog's and the app's are. */
+async function countEscapes(page) {
+  await page.evaluate(() => {
+    window.passed = 0;
+    const count = (event) => { if (event.key === "Escape") window.passed += 1; };
+    document.addEventListener("keydown", count, true);
+    window.addEventListener("keydown", count);
+  });
+  return () => page.evaluate(() => window.passed);
+}
+
+test("a slow set-up read and session read show one line after half a second, in one status region that takes no focus (SCRUM-290)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await recordOpening(page);
+  await pauseClock(page);
+  const setup = await holdOnce(page, "**/api/v1/setup/state");
+  const session = await holdOnce(page, "**/api/v1/session");
+  const code = await holdCode(page, SIGN_IN_CODE);
+  await page.goto(`${server.origin}/`);
+  await setup.asked;
+  const status = page.getByRole("status");
+  await expect(status).toBeAttached();
+  await page.clock.runFor(499);
+  await expect(status).toHaveText("");
+  await page.clock.runFor(1);
+  await expect(status).toHaveText(OPENING);
+  await expect(status).toBeInViewport();
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  // axe waits on timers, so the paused clock is stepped while it works. In legacy mode it opens no
+  // second page, which that clock would hold too.
+  let checked = false;
+  const check = expectAccessible(page, undefined, { legacy: true }).finally(() => { checked = true; });
+  while (!checked) await page.clock.runFor(1);
+  await check;
+  if (testInfo.project.name === "chromium") {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expectNoSidewaysScroll(page);
+  }
+  setup.release();
+  await session.asked;
+  await expect(status).toHaveText(OPENING);
+  session.release();
+  // The page's code is still on its way: the line stays, in the region that takes the first one's place.
+  await code.asked;
+  await expect.poll(() => openingLog(page)).toContainEqual([2, OPENING]);
+  await page.clock.runFor(2000);
+  await expect(page.locator('.opening[role="status"]')).toHaveText(OPENING);
+  code.release();
+  await showSignIn(page);
+  expect(await openingLog(page)).toEqual([null, [1, ""], [1, OPENING], [2, OPENING], null]);
+});
+
+test("the half second counts from the first wait, not anew for the page's code, and a later page's wait counts anew (SCRUM-290)", async ({ page, request }, testInfo) => {
+  const [, second] = servers(testInfo);
+  await setUpSecondServer(request, second);
+  // Through the API, so that the browser has loaded no page's code: WebKit serves loaded code from memory, past the route.
+  await signInThroughApi(page, second.origin, SECOND);
+  await recordOpening(page);
+  await pauseClock(page);
+  const session = await holdOnce(page, "**/api/v1/session");
+  const code = await holdCode(page, /\/assets\/AdministrationPage-[^/]*\.js$/);
+  await page.goto(`${second.origin}/administration/users`);
+  await session.asked;
+  await page.clock.runFor(300);
+  session.release();
+  await code.asked;
+  await expect.poll(() => openingLog(page)).toContainEqual([2, ""]);
+  const status = page.locator('.opening[role="status"]');
+  await page.clock.runFor(199);
+  await expect(status).toHaveText("");
+  await page.clock.runFor(1);
+  await expect(status).toHaveText(OPENING);
+  code.release();
+  await runUntil(page, () => expect(page.getByRole("button", { name: "Invite a person" })).toBeVisible({ timeout: 100 }));
+  // Another address's code, asked for once a page has been shown.
+  const later = await holdCode(page, /\/assets\/ProjectsPage-[^/]*\.js$/);
+  await page.evaluate(() => { history.pushState(null, "", "/projects"); window.dispatchEvent(new PopStateEvent("popstate")); });
+  await later.asked;
+  await expect(status).toBeAttached();
+  await page.clock.runFor(499);
+  await expect(status).toHaveText("");
+  await page.clock.runFor(1);
+  await expect(status).toHaveText(OPENING);
+  later.release();
+});
+
+test("a load whose reads answer before half a second never shows the line (SCRUM-290)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await recordOpening(page);
+  await pauseClock(page);
+  const code = page.waitForResponse(SIGN_IN_CODE);
+  await page.goto(`${server.origin}/`);
+  await (await code).finished();
+  await showSignIn(page);
+  // The second region is the one shown while the page's code loads.
+  expect(await openingLog(page)).toEqual([null, [1, ""], [2, ""], null]);
+});
+
+test("the set-up and invitation addresses show the same line while the set-up read is pending (SCRUM-290)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await pauseClock(page);
+  for (const path of ["/setup", "/invite"]) {
+    const setup = await holdOnce(page, "**/api/v1/setup/state");
+    await page.goto(`${server.origin}${path}`);
+    await setup.asked;
+    await expect(page.getByRole("status")).toBeAttached();
+    await page.clock.runFor(500);
+    await expect(page.getByRole("status"), path).toHaveText(OPENING);
+    setup.release();
+    await runUntil(page, () => expect(page.locator(".opening"), path).toHaveCount(0, { timeout: 100 }));
+  }
+});
+
+test("where there is no server a slow set-up read shows the line, then the page (SCRUM-290)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await pauseClock(page);
+  const setup = await holdOnce(page, "**/api/v1/setup/state", { status: 404, body: "" });
+  await page.goto(`${server.origin}/`);
+  await setup.asked;
+  await expect(page.getByRole("status")).toBeAttached();
+  await page.clock.runFor(500);
+  await expect(page.getByRole("status")).toHaveText(OPENING);
+  setup.release();
+  await runUntil(page, () => expect(page.locator(".studio-label")).toHaveText("Site Survey Design", { timeout: 100 }));
+  await expect(page.locator(".opening")).toHaveCount(0);
+});
+
+/** The second server's projects list, signed in as its administrator. */
+async function openProjectsList(page, request, testInfo) {
+  const [, second] = servers(testInfo);
+  await setUpSecondServer(request, second);
+  await signIn(page, second.origin, SECOND);
+  await page.goto(`${second.origin}/projects`);
+  await expect(page.getByRole("heading", { name: "Projects", exact: true, level: 1 })).toBeVisible();
+  return second;
+}
+
+test("the account menu closes when focus moves outside it, moving no focus, and stays for focus inside it or lost to nothing (SCRUM-290)", async ({ page, request }, testInfo) => {
+  await openProjectsList(page, request, testInfo);
+  const menu = page.getByRole("group", { name: "Account" });
+  const trigger = page.locator(".account-trigger");
+  await openAccountMenu(page);
+  await menu.getByRole("link", { name: "Projects" }).focus();
+  await trigger.focus();
+  await menu.getByRole("button", { name: "Sign out" }).focus();
+  await page.evaluate(() => document.activeElement.blur());
+  await expect(menu).toBeVisible();
+  await menu.getByRole("button", { name: "Sign out" }).focus();
+  // Something outside the menu to take focus, after it in the document.
+  await page.evaluate(() => document.querySelector("main").insertAdjacentHTML("afterbegin", '<button type="button" id="elsewhere">Elsewhere</button>'));
+  if (testInfo.project.name === "chromium") await page.keyboard.press("Tab");
+  else await page.locator("#elsewhere").focus();
+  await expect(menu).toHaveCount(0);
+  expect(await page.evaluate(() => Boolean(document.activeElement) && !document.activeElement.closest(".account-menu") && document.activeElement !== document.body)).toBe(true);
+  // From the trigger too.
+  await openAccountMenu(page);
+  await trigger.focus();
+  await page.locator("#elsewhere").focus();
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator("#elsewhere")).toBeFocused();
+});
+
+test("focus leaving the menu while My account's code is loading does not cancel it (SCRUM-290)", async ({ page, request }, testInfo) => {
+  await openProjectsList(page, request, testInfo);
+  const code = await holdCode(page, MY_ACCOUNT_CODE);
+  await openAccountMenu(page);
+  const menu = page.getByRole("group", { name: "Account" });
+  await menu.getByRole("button", { name: "My account" }).click();
+  await code.asked;
+  await menu.getByRole("button", { name: "My account" }).focus();
+  await page.evaluate(() => document.querySelector("main").insertAdjacentHTML("afterbegin", '<button type="button" id="elsewhere">Elsewhere</button>'));
+  await page.locator("#elsewhere").focus();
+  await expect(menu).toHaveCount(0);
+  code.release();
+  await expect(page.locator(".my-account-panel")).toBeVisible();
+});
+
+test("a press outside the menu that focus closed cancels My account's loading (SCRUM-290)", async ({ page, request }, testInfo) => {
+  await openProjectsList(page, request, testInfo);
+  const code = await holdCode(page, MY_ACCOUNT_CODE);
+  await openAccountMenu(page);
+  const menu = page.getByRole("group", { name: "Account" });
+  await menu.getByRole("button", { name: "My account" }).click();
+  const address = await code.asked;
+  await addToPage(page, '<button type="button" id="elsewhere">Elsewhere</button>');
+  // Safari's click focuses no button: focus is put in the menu, to be moved out of it.
+  await menu.getByRole("button", { name: "My account" }).focus();
+  await page.locator("#elsewhere").focus();
+  await expect(menu).toHaveCount(0);
+  await page.mouse.click(2, 2);
+  code.release();
+  await codeHandled(page, address);
+  await expect(page.locator(".my-account-panel")).toHaveCount(0);
+  await openAccountMenu(page);
+  await menu.getByRole("button", { name: "My account" }).click();
+  await expect(page.locator(".my-account-panel")).toBeVisible();
+});
+
+test("My account does not open beneath one of the workspace's dialogs (SCRUM-290)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await answerPrototypeProject(page);
+  await signIn(page, server.origin, ADMIN, PROTOTYPE_PATH);
+  const exportButton = page.getByRole("button", { name: "Export", exact: true });
+  await expect(exportButton).toBeVisible();
+  const code = await holdCode(page, MY_ACCOUNT_CODE);
+  await openAccountMenu(page);
+  const menu = page.getByRole("group", { name: "Account" });
+  await menu.getByRole("button", { name: "My account" }).click();
+  const address = await code.asked;
+  // By the keyboard: a press would cancel the request. Safari's click focuses no button, so focus is put in the menu first.
+  await page.locator(".account-trigger").focus();
+  await exportButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  code.release();
+  await codeHandled(page, address);
+  await expect(page.locator(".my-account-panel")).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+});
+
+test("Escape closes one of the workspace's dialogs and leaves the open menu (SCRUM-290)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await answerPrototypeProject(page);
+  await signIn(page, server.origin, ADMIN, PROTOTYPE_PATH);
+  const exportButton = page.getByRole("button", { name: "Export", exact: true });
+  await expect(exportButton).toBeVisible();
+  await openAccountMenu(page);
+  const menu = page.getByRole("group", { name: "Account" });
+  await page.evaluate(() => document.activeElement?.blur());
+  // A click with no press before it, which would close the menu.
+  await exportButton.evaluate((button) => button.click());
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  await expect(menu).toBeVisible();
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+});
+
+test("opening the menu focuses its button, also where a click does not, so that focus leaving closes it (SCRUM-290)", async ({ page, request }, testInfo) => {
+  await openProjectsList(page, request, testInfo);
+  const menu = page.getByRole("group", { name: "Account" });
+  const trigger = page.locator(".account-trigger");
+  await addToPage(page, '<button type="button" id="elsewhere">Elsewhere</button>');
+  await page.locator("#elsewhere").focus();
+  // As Safari's click: the event, with focus left where it was.
+  await trigger.dispatchEvent("click");
+  await expect(menu).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await page.locator("#elsewhere").focus();
+  await expect(menu).toHaveCount(0);
+});
+
+for (const [what, path, reply, button, message] of [
+  ["an unconfirmed sign-out", "**/api/v1/session/sign-out", { status: 500, body: "" }, "Sign out", "You may still be signed in. Sign out again."],
+  ["a My account that failed to load", MY_ACCOUNT_CODE, { status: 404, body: "" }, "My account", "My account could not be loaded. Check the connection and try again."],
+]) {
+  test(`Escape closes the menu that ${what} opened again, with focus left in a page field (SCRUM-290)`, async ({ page, request }, testInfo) => {
+    await openProjectsList(page, request, testInfo);
+    const held = await (path === MY_ACCOUNT_CODE ? holdCode : holdOnce)(page, path, reply);
+    await openAccountMenu(page);
+    const menu = page.getByRole("group", { name: "Account" });
+    await menu.getByRole("button", { name: button }).click();
+    await held.asked;
+    await addToPage(page, '<input id="field" aria-label="Field">');
+    const field = page.locator("#field");
+    // Safari's click focuses no button: focus is put in the menu, to be moved out of it.
+    await page.locator(".account-trigger").focus();
+    await field.focus();
+    await expect(menu).toHaveCount(0);
+    held.release();
+    await expect(menu.getByRole("alert")).toHaveText(message);
+    await expect(field).toBeFocused();
+    const passed = await countEscapes(page);
+    await drawn(page);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(field).toBeFocused();
+    expect(await passed()).toBe(0);
+  });
+}
+
+test("a sign-out not confirmed after the menu closed opens it again with the message, or once My account over it closes (SCRUM-290)", async ({ page, request }, testInfo) => {
+  const replies = await countHandledReplies(page, "/api/v1/session/sign-out");
+  await openProjectsList(page, request, testInfo);
+  const menu = page.getByRole("group", { name: "Account" });
+  const askAndClose = async () => {
+    const reply = await holdOnce(page, "**/api/v1/session/sign-out", { status: 500, body: "" });
+    await openAccountMenu(page);
+    await menu.getByRole("button", { name: "Sign out" }).click();
+    await reply.asked;
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    return reply;
+  };
+  (await askAndClose()).release();
+  await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+  await drawn(page);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  const reply = await askAndClose();
+  await openAccountMenu(page);
+  await menu.getByRole("button", { name: "My account" }).click();
+  await expect(page.locator(".my-account-panel")).toBeVisible();
+  reply.release();
+  await replies.atLeast(2);
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".my-account-panel")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".my-account-panel")).toHaveCount(0);
+  await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+  await expect(page.locator(".account-trigger")).toBeFocused();
+  // Once a menu has held it, closing clears it.
+  await page.keyboard.press("Escape");
+  await openAccountMenu(page);
+  await expect(menu.getByRole("alert")).toHaveCount(0);
+});
+
+test("a sign-out not confirmed while My account's code is loading shows again once My account closes (SCRUM-290)", async ({ page, request }, testInfo) => {
+  await openProjectsList(page, request, testInfo);
+  const code = await holdCode(page, MY_ACCOUNT_CODE);
+  const reply = await holdOnce(page, "**/api/v1/session/sign-out", { status: 500, body: "" });
+  await openAccountMenu(page);
+  const menu = page.getByRole("group", { name: "Account" });
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await reply.asked;
+  await menu.getByRole("button", { name: "My account" }).click();
+  await code.asked;
+  reply.release();
+  await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+  code.release();
+  await expect(page.locator(".my-account-panel")).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".my-account-panel")).toHaveCount(0);
+  await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+});
+
+test("a sign-out not confirmed under another dialog shows when the menu is next opened (SCRUM-290)", async ({ page, request }, testInfo) => {
+  const replies = await countHandledReplies(page, "/api/v1/session/sign-out");
+  const second = await openProjectsList(page, request, testInfo);
+  await page.goto(`${second.origin}/administration/users`);
+  const menu = page.getByRole("group", { name: "Account" });
+  const reply = await holdOnce(page, "**/api/v1/session/sign-out", { status: 500, body: "" });
+  await openAccountMenu(page);
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await reply.asked;
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Invite a person" }).click();
+  const dialog = page.getByRole("dialog", { name: "Invite a person" });
+  await expect(dialog).toBeVisible();
+  reply.release();
+  await replies.atLeast(1);
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(menu).toHaveCount(0);
+  await openAccountMenu(page);
+  await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+  await page.keyboard.press("Escape");
+  await openAccountMenu(page);
+  await expect(menu.getByRole("alert")).toHaveCount(0);
+});
+
+test("one Escape closes one thing: the open menu wherever focus is, and a dialog above it first (SCRUM-290)", async ({ page, request }, testInfo) => {
+  const second = await openProjectsList(page, request, testInfo);
+  await page.goto(`${second.origin}/administration/users`);
+  const menu = page.getByRole("group", { name: "Account" });
+  const trigger = page.locator(".account-trigger");
+  await expect(trigger).toBeVisible();
+  const passed = await countEscapes(page);
+  for (const place of ["in the menu", "nowhere"]) {
+    await openAccountMenu(page);
+    if (place === "nowhere") await page.evaluate(() => document.activeElement?.blur());
+    else await menu.getByRole("button", { name: "My account" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(menu, place).toHaveCount(0);
+    await expect(trigger, place).toBeFocused();
+    expect(await passed(), place).toBe(0);
+  }
+  // With focus elsewhere (reached from nowhere, so the menu stays) the key is the menu's, and focus stays.
+  await openAccountMenu(page);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.getByRole("button", { name: "Invite a person" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Invite a person" })).toBeFocused();
+  expect(await passed()).toBe(0);
+  // With the menu closed the key gets to both listeners.
+  await page.keyboard.press("Escape");
+  expect(await passed()).toBe(2);
+  // A dialog over the open menu, taking the focus from in it, leaves it open; Escape is the dialog's.
+  await openAccountMenu(page);
+  await menu.getByRole("button", { name: "My account" }).focus();
+  await page.evaluate(() => {
+    [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Invite a person").click();
+  });
+  const dialog = page.getByRole("dialog", { name: "Invite a person" });
+  await expect(dialog).toBeVisible();
+  await expect(menu).toBeVisible();
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(menu).toBeVisible();
+});
+
+test("a long name has the header's room on the projects list and in Administration at narrow widths, and no more on the project page (SCRUM-290)", async ({ page, request }, testInfo) => {
+  const second = await openProjectsList(page, request, testInfo);
+  await answerPrototypeProject(page);
+  for (const [width, least] of [[700, 180], [501, 180], [500, 180], [375, 180], [320, 140]]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const path of ["/projects", "/administration/users"]) {
+      await page.goto(`${second.origin}${path}`);
+      const trigger = page.locator(".account-trigger");
+      await expect(trigger).toBeVisible();
+      const box = await trigger.boundingBox();
+      expect(box.width, `${path} at ${width}`).toBeGreaterThanOrEqual(least);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      // The button ends at the header's content edge and leaves the logo clear.
+      const edge = await page.locator(".app-header").evaluate((element) => element.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(element).paddingRight));
+      expect(Math.abs(box.x + box.width - edge), `${path} at ${width}: right edge`).toBeLessThan(1);
+      const brand = await page.locator(".app-header .brand").boundingBox();
+      expect(box.x - (brand.x + brand.width), `${path} at ${width}: gap to the logo`).toBeGreaterThanOrEqual(width === 375 ? 24 : 0);
+      expect(await page.locator(".app-header").evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(`${second.origin}${PROTOTYPE_PATH}`);
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
+  await expect(page.locator(".account-trigger")).toBeVisible();
+  expect((await page.locator(".account-trigger").boundingBox()).width).toBeLessThanOrEqual(76);
 });

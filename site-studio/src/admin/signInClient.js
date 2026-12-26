@@ -14,6 +14,7 @@ import { waitWording } from './waitWording.js';
 const SIGN_IN_URL = '/api/v1/session/sign-in';
 const SECOND_STEP_URL = '/api/v1/session/second-step';
 const SIGN_OUT_URL = '/api/v1/session/sign-out';
+const LEAVE_URL = '/api/v1/session/leave-sign-in';
 
 /** The fields in page order: the order a refusal's focus follows. */
 export const SIGN_IN_FIELDS = ['email', 'password'];
@@ -53,20 +54,16 @@ function refusalMessage(error, code) {
 }
 
 /**
- * The keys a completed sign-in's reply may carry beside `name` (story 1.11, spec 2; review A3): the
- * once-only password-reset notice and two-step offer. The notice is returned with the name (spec 4,
- * D-6), and so is the offer when it is true (spec 7, D-14).
+ * Whether a 2xx body is a completed sign-in: it has a name. `signedIn` takes only the fields it knows, so a
+ * field a newer server adds does not break a page already open.
  */
-const SIGNED_IN_EXTRAS = ['passwordReset', 'offerTwoStep'];
-
-/** Whether a 2xx body is a completed sign-in: a name, with nothing else but the optional extras. */
 function isSignedInBody(body) {
-  if (!body || typeof body !== 'object' || typeof body.name !== 'string') return false;
-  return Object.keys(body).every((key) => key === 'name' || SIGNED_IN_EXTRAS.includes(key));
+  return Boolean(body) && typeof body === 'object' && typeof body.name === 'string';
 }
 
 /**
  * The completed sign-in for a body `isSignedInBody` accepted: `{ kind: 'signedIn', name }`, with
+ * `accountId` when the reply names it as a string (an older server does not),
  * `passwordReset: { by, at }` (who issued the reset link, by their name at issue, and when it was
  * used) when the reply carries a notice of that shape (D-6), and `offerTwoStep: true` when the reply
  * offers two-step set-up (story 1.11, spec 7; D-14). A notice of any other shape, or an offer other
@@ -74,6 +71,7 @@ function isSignedInBody(body) {
  */
 function signedIn(body) {
   const result = { kind: 'signedIn', name: body.name };
+  if (typeof body.accountId === 'string') result.accountId = body.accountId;
   const notice = body.passwordReset;
   if (notice && typeof notice === 'object' && typeof notice.by === 'string' && typeof notice.at === 'string' && !Number.isNaN(Date.parse(notice.at))) {
     result.passwordReset = { by: notice.by, at: notice.at };
@@ -85,7 +83,7 @@ function signedIn(body) {
 /**
  * Maps a sign-in reply to what the page shows. `body` is the parsed JSON or `null`;
  * `retryAfter` is the `Retry-After` header or `null`. Returns one of
- * `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }` (the notice, D-6; the offer, D-14), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
+ * `{ kind: 'signedIn', name, accountId?, passwordReset?, offerTwoStep? }` (the notice, D-6; the offer, D-14), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
  * verification on, and the page asks for a code), `{ kind: 'field', field }` (the page words the
  * field's message) or `{ kind: 'refused', message }`.
  */
@@ -128,7 +126,7 @@ export function signInOutcome(status, body, retryAfter = null) {
 /**
  * Maps a second-step reply (story 1.5, D-13) to what the page shows, as `signInOutcome` does.
  * Returns one of
- * - `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }`: the code was right, a session is set
+ * - `{ kind: 'signedIn', name, accountId?, passwordReset?, offerTwoStep? }`: the code was right, a session is set
  *   (with the notice and the offer when the reply carries them, D-6, D-14);
  * - `{ kind: 'refused', message }`: a wrong or used code or recovery code, or any other failure;
  *   the page stays on the second step and keeps the field's value;
@@ -204,7 +202,7 @@ export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN
  * One second-step request that the page can abandon (pull request 13, review round 2; orchestrator
  * ruling of 2026-11-24): `send(input)` resolves to the outcomes `secondStepOutcome` gives, except
  * that a 200 whose body did not arrive is settled by a session read (see below), and a refusal from a
- * read that failed carries `endSession: true` (the page then ends the session the browser may hold,
+ * read that failed carries `endSession: true` (the page then ends the session this sign-in may have made,
  * as "Back to sign in" does; review round 4); `abandon()` aborts
  * it, so a reply whose headers have not arrived is dropped by the browser with its cookies, and
  * answers true only when a success's headers had already arrived (the browser then holds the
@@ -215,25 +213,33 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
   const controller = new AbortController();
   let status = null;
   let settled = false;
+  let unanswered = false;
   async function send(input) {
-    const reply = await postJson(fetcher, SECOND_STEP_URL, JSON.stringify({ method: input.method, code: input.code }), {
+    const reply = await postJson(fetcher, SECOND_STEP_URL, JSON.stringify({ method: input.method, code: input.code, run: input.run }), {
       timeoutMs,
       loadHeaders,
       signal: controller.signal,
       onResponse: (response) => { status = response.status; },
     });
     const bodyMissing = reply === NO_ANSWER ? status === 200 && !controller.signal.aborted : reply.status === 200 && reply.bodyUnreadable;
+    // No answer to go by: the server may have done the step all the same.
+    const code = reply === NO_ANSWER ? undefined : reply.body?.error?.code;
+    unanswered = reply === NO_ANSWER || bodyMissing || code === 'may_have_been_saved' || code === 'internal_error'
+      || (reply.status >= 500 && !Object.hasOwn(REFUSALS, code))
+      // A success that is not the declared one may have made the session too.
+      || (reply.status >= 200 && reply.status < 300 && !isSignedInBody(reply.body));
     if (reply !== NO_ANSWER && !bodyMissing) return secondStepOutcome(reply.status, reply.body, reply.retryAfter);
     if (!bodyMissing) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
     // A 200 whose body did not arrive (the time limit passed, or it was cut off): its headers may
     // have set the session, or may be an intermediary's. The session read tells: signed in is a
-    // sign-in (the name from the session); signed out, or a read that fails, is the existing
+    // sign-in (the name and account from the session); signed out, or a read that fails, is the existing
     // refusal. A complete body of the wrong shape stays a refusal (pull request 13, review round 3;
     // orchestrator ruling of 2026-11-25). A read that fails (or throws) cannot rule out that the
     // browser holds the session, so its refusal asks the page to end it (`endSession`; review round
-    // 4, orchestrator ruling of 2026-11-25); signed out needs no sign-out. The read runs inside this
+    // 4, orchestrator ruling of 2026-11-25); signed out needs no `endSession`, and the step, being unanswered, is
+    // left when the person leaves it. The read runs inside this
     // run but takes no signal (it has its own deadline): leaving the second step meanwhile discards
-    // its result, and the page signs out as on any abandon.
+    // its result, and the page leaves it as on any abandon.
     let session;
     try {
       session = await sessionReader(fetcher);
@@ -241,12 +247,14 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
       session = { kind: 'unknown' };
     }
     if (controller.signal.aborted) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
-    if (session.kind === 'signedIn') return { kind: 'signedIn', name: session.name };
+    if (session.kind === 'signedIn') return { kind: 'signedIn', name: session.name, accountId: session.accountId };
     if (session.kind === 'signedOut') return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
     return { kind: 'refused', message: SIGN_IN_MESSAGES.other, endSession: true };
   }
   return {
     send: (input) => send(input).finally(() => { settled = true; }),
+    /** After `send`: whether the server may have done the step without the page learning it. */
+    get unanswered() { return unanswered; },
     abandon() {
       if (settled) return false;
       controller.abort();
@@ -316,4 +324,19 @@ export async function requestSignOut(fetcher = fetch, { timeoutMs = SIGN_OUT_TIM
   const reply = await postJson(fetcher, SIGN_OUT_URL, '{}', { timeoutMs, loadHeaders });
   if (reply === NO_ANSWER) return false;
   return signOutConfirmed(reply.status, reply.body);
+}
+
+/** A name for one password submit (SCRUM-293): 16 random bytes as hex, kept in memory only. */
+export function newSignInRun() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Ends only what the password submit named `run` made (SCRUM-293). Resolves to whether that sign-in had
+ * made a session, or to null when the server did not confirm.
+ */
+export async function requestLeaveSignIn(run, fetcher = fetch, { timeoutMs = SIGN_OUT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  const reply = await postJson(fetcher, LEAVE_URL, JSON.stringify({ run }), { timeoutMs, loadHeaders });
+  if (reply === NO_ANSWER || reply.status < 200 || reply.status >= 300) return null;
+  return typeof reply.body?.sessionEnded === 'boolean' ? reply.body.sessionEnded : null;
 }
