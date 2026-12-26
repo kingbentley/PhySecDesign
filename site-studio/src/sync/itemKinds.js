@@ -21,7 +21,7 @@ import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
 import {
   COMMON_TARGET_HEIGHT, NOTES_CALLED, NOTES_PER_FLOOR, NOTE_TEXT_MAX, NOTE_TITLE_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR,
-  OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, ROUTES_CALLED, ROUTES_PER_FLOOR, ROUTE_NAME_MAX, SLACK_PERCENT, ZONES_CALLED, ZONES_PER_FLOOR,
+  OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, ROUTES_CALLED, ROUTES_PER_FLOOR, ROUTE_NAME_MAX, ROUTE_WAYPOINTS_MAX, SLACK_PERCENT, ZONES_CALLED, ZONES_PER_FLOOR,
   ZONE_NAME_MAX, ZONE_PERCENT,
 } from '../../shared/itemLimits.ts';
 import { outlineProblem } from '../../shared/outline.ts';
@@ -146,7 +146,7 @@ export const ITEM_KINDS = {
       name: { called: 'the name', wrong: noLonger(ROUTE_NAME_MAX) },
       fromDeviceId: { called: 'the first device', wrong: () => NOT_ON_FLOOR },
       toDeviceId: { called: 'the second device', wrong: (value, { fromDeviceId } = {}) => (value === fromDeviceId ? 'it joins a device to itself.' : NOT_ON_FLOOR) },
-      via: { called: 'the path' },
+      via: { called: 'the path', wrong: via => (via?.length > ROUTE_WAYPOINTS_MAX ? `use ${ROUTE_WAYPOINTS_MAX} waypoints or fewer.` : undefined) },
       cableType: { called: 'the cable type' },
       slackPercent: { called: 'the slack', wrong: between('the slack', SLACK_PERCENT) },
     },

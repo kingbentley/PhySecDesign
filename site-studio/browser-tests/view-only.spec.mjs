@@ -123,8 +123,6 @@ async function drawDesign(page) {
   await pressIn(inspector(page), "Add measurement");
   await fillHidden(field(inspector(page), "Measurement 1"), "Ceiling");
   await fillHidden(field(inspector(page), "Value"), "3.4");
-  await inspector(page).locator("input[type=file]").setInputFiles(await drawingFile(page, "Ceiling.png"));
-  await expect(inspector(page).locator(".survey-photo")).toHaveCount(1);
   await pressIn(inspector(page), "Save survey note");
   await chooseDevice(page, "C-01");
   await pressIn(inspector(page), "Add device survey note");
@@ -172,10 +170,6 @@ async function visitAll(page, look) {
       await chooseDevice(page, "C-01");
       await look("a camera, with a zone shown");
       await press(page.getByRole("button", { name: "Close zone overlay", includeHidden: true }));
-    }
-    if (name === "Site visit") {
-      await pressIn(inspector(page), "Preview photo 1, Ceiling.png");
-      await look("a survey photo");
     }
   }
   for (const id of ["C-01", "R-01", "SW-01"]) { await chooseDevice(page, id); await look(id); }
@@ -302,8 +296,7 @@ async function visitEditing(page, look) {
   await look("drawing the analysis boundary");
   await pressIn(inspector(page), "Cancel");
   await press(sidebar(page).locator(".survey-note-list button", { hasText: "Site visit" }));
-  await pressIn(inspector(page), "Delete note");
-  await look("deleting a survey note");
+  await look("a saved survey note's form");
   await chooseDevice(page, "C-01");
   await fillHidden(inspector(page).getByLabel("Camera aspect ratio"), "custom");
   await look("a custom aspect ratio");
@@ -332,7 +325,7 @@ const OLDER_FAULTS = {
     ".leaflet-control-attribution", ".plan-select small", ".plan-opacity", ".combined-sidebar-button small", ".workspace-label small",
     ".eyebrow", ".combined-eyebrow", ".inspector-header > p", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
-    ".combined-metric-detail > span", ".combined-common-plane-note", ".combined-boundary-note", ".survey-photo-preview figcaption",
+    ".combined-metric-detail > span", ".combined-common-plane-note", ".combined-boundary-note", 
     ".source-menu small", ".address-results small", ".search-credit", ".search-credit a", ".property-found > p", ".measurement > span",
   ],
   "label-content-name-mismatch": [".floor-select", ".map-source"],

@@ -42,7 +42,8 @@ function SavedZoneInput({ of, name, value, read, refusal, onCommit, onRefused, .
     of, name, value, read, onCommit,
     leave: typed => { const next = read(typed); onRefused(next === undefined ? refusal : ''); return next; },
   });
-  return <input {...props} value={text} onChange={onChange} onBlur={onBlur}/>;
+  // What was refused is gone as soon as something else is typed.
+  return <input {...props} value={text} onChange={event => { onRefused(''); onChange(event); }} onBlur={onBlur}/>;
 }
 
 /**

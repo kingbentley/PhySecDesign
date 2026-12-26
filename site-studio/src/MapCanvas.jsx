@@ -400,12 +400,14 @@ function makeLeaflet(host, current, viewport) {
         const handle = L.marker(position, { icon, draggable: selected && props.tool === 'select', interactive: selected && props.tool === 'select', keyboard: selected && props.tool === 'select', title: 'Route bend ' + (index + 1), zIndexOffset: 800, bubblingMouseEvents: false }).addTo(scene);
         if (selected && props.tool === 'select') {
           handle.on('click', L.DomEvent.stopPropagation);
+          handle.on('dragstart', () => current.current.onDeviceHeld?.(route.id));
           handle.on('drag', () => {
             const via = route.via.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
             const nextPath = unwrappedRoutePoints(routePoints({ ...route, via }, props.devices));
             line.setLatLngs(nextPath); halo.setLatLngs(nextPath);
           });
           handle.on('dragend', () => {
+            current.current.onDeviceHeld?.(null);
             const via = route.via.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : { ...point });
             current.current.onRouteChange?.(route.id, { via });
           });
@@ -505,12 +507,13 @@ function makeLeaflet(host, current, viewport) {
       const handle = L.marker(position, { icon, draggable: canEdit, interactive: canEdit, keyboard: canEdit, title: label + ' corner ' + (index + 1), zIndexOffset: 875, bubblingMouseEvents: false }).addTo(scene);
       if (canEdit) {
         handle.on('click', L.DomEvent.stopPropagation);
-        handle.on('dragstart', () => hideAnalysis());
+        handle.on('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(zone ? area.id : 'analysis'); });
         handle.on('drag', () => {
           const moved = area.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
           shape?.setLatLngs(unwrappedRoutePoints(moved));
         });
         handle.on('dragend', () => {
+          current.current.onDeviceHeld?.(null);
           const moved = area.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : { ...point });
           if (zone) current.current.onZoneBoundaryChange?.(area.id, moved);
           else current.current.onCoverageAreaChange?.(moved);
@@ -545,12 +548,13 @@ function makeLeaflet(host, current, viewport) {
         const handle = L.marker(position, { icon, draggable: canEdit, interactive: canEdit, keyboard: canEdit, title: (obstacle ? 'Obstacle vertex ' : 'Wall vertex ') + (index + 1), zIndexOffset: 850, bubblingMouseEvents: false }).addTo(scene);
         if (canEdit) {
           handle.on('click', L.DomEvent.stopPropagation);
-          handle.on('dragstart', () => hideAnalysis());
+          handle.on('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(barrier.id); });
           handle.on('drag', () => {
             const moved = barrier.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
             shape?.setLatLngs(unwrappedRoutePoints(moved));
           });
           handle.on('dragend', () => {
+            current.current.onDeviceHeld?.(null);
             const moved = barrier.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : { ...point });
             current.current.onBarrierChange?.(barrier.id, { points: moved });
           });
@@ -783,12 +787,14 @@ function makeGoogle(host, maps, current, viewport) {
           label: { text: String(index + 1), color: tint, fontSize: '11px', fontWeight: '700' },
         });
         if (selected && props.tool === 'select') {
+          handle.addListener('dragstart', () => current.current.onDeviceHeld?.(route.id));
           handle.addListener('drag', (event) => {
             const via = route.via.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : item);
             const nextPath = routePoints({ ...route, via }, props.devices);
             line.setPath(nextPath); halo.setPath(nextPath);
           });
           handle.addListener('dragend', (event) => {
+            current.current.onDeviceHeld?.(null);
             const via = route.via.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : { ...item });
             current.current.onRouteChange?.(route.id, { via });
           });
@@ -884,13 +890,14 @@ function makeGoogle(host, maps, current, viewport) {
         label: { text: String(index + 1), color: tint, fontSize: '11px', fontWeight: '700' },
       });
       if (canEdit) {
-        handle.addListener('dragstart', () => hideAnalysis());
+        handle.addListener('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(zone ? area.id : 'analysis'); });
         handle.addListener('drag', event => {
           const moved = area.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : item);
           areaShape?.setPath(moved);
           outline?.setPath([...moved, moved[0]]);
         });
         handle.addListener('dragend', event => {
+          current.current.onDeviceHeld?.(null);
           const moved = area.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : { ...item });
           if (zone) current.current.onZoneBoundaryChange?.(area.id, moved);
           else current.current.onCoverageAreaChange?.(moved);
@@ -923,12 +930,13 @@ function makeGoogle(host, maps, current, viewport) {
           label: { text: String(index + 1), color: tint, fontSize: '11px', fontWeight: '700' },
         });
         if (canEdit) {
-          handle.addListener('dragstart', () => hideAnalysis());
+          handle.addListener('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(barrier.id); });
           handle.addListener('drag', (event) => {
             const moved = barrier.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : item);
             shape?.setPath(moved);
           });
           handle.addListener('dragend', (event) => {
+            current.current.onDeviceHeld?.(null);
             const moved = barrier.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : { ...item });
             current.current.onBarrierChange?.(barrier.id, { points: moved });
           });

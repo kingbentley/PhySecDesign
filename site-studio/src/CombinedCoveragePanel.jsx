@@ -83,7 +83,7 @@ export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCou
   return <section className="combined-coverage-panel" aria-label="Combined coverage">
     <div className="combined-panel-heading"><span className="combined-eyebrow">COVERAGE ANALYSIS</span><h2 tabIndex={-1} className="ui-focus-target">Combined coverage</h2>{saveState && <SaveMark state={saveState}/>}<p>{number(totalCameras, 0)} {totalCameras === 1 ? 'camera' : 'cameras'} considered · Active floor</p>{reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}</div>
     <CoverageStyleControl dori={dori} onChange={onOverlayChange}/>
-    {mayEdit ? typed !== null && item ? <SavedTargetPlaneField of={item} value={targetHeight} onCommit={onTargetHeightChange}/> : <TargetPlaneField value={targetHeight} onCommit={onTargetHeightChange}/> : <><ItemValues items={[['Common target height', `${targetHeight} m`]]}/><p className="view-only-note">{PLANE_NOTE}</p></>}
+    {mayEdit ? typed !== null && item ? <SavedTargetPlaneField key={item.id} of={item} value={targetHeight} onCommit={onTargetHeightChange}/> : <TargetPlaneField value={targetHeight} onCommit={onTargetHeightChange}/> : <><ItemValues items={[['Common target height', `${targetHeight} m`]]}/><p className="view-only-note">{PLANE_NOTE}</p></>}
     <p className="combined-common-plane-note">Includes all cameras on this floor, even hidden camera layers. This analysis overrides their individual target heights with the common plane above.</p>
     {dori && mayEdit && <p className="combined-common-plane-note">Set the plane to the height of the detail you want to assess, such as face height.</p>}
 

@@ -108,7 +108,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
       {mayEdit ? <>
       <label className="route-field">
         <span>Route name</span>
-        {heldBack ? <SavedText of={item} name="Route name" value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onCommit={name => onChange({ name })}/>
+        {heldBack ? <SavedText key={route.id} of={item} name="Route name" value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onCommit={name => onChange({ name })}/>
           : <input value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onChange={event => onChange({ name: event.target.value })}/>}
       </label>
 
@@ -125,7 +125,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
           {Object.entries(CABLE_TYPES).map(([key, type]) => <option key={key} value={key}>{type.label}</option>)}
         </select>
       </label>
-      {heldBack ? <SavedSlackField of={item} value={slack} onChange={value => onChange({ slackPercent: value })}/>
+      {heldBack ? <SavedSlackField key={route.id} of={item} value={slack} onChange={value => onChange({ slackPercent: value })}/>
         : <SlackField value={slack} onChange={value => onChange({ slackPercent: value })}/>}
       </> : <ItemValues items={[['From device', deviceText(fromId)], ['To device', deviceText(toId)], ['Slack allowance', `${slack}%`]]}/>}
 

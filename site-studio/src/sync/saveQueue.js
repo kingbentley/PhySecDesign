@@ -177,6 +177,15 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     : undefined);
   /** Whether `values` names a device that the page does not have. */
   const namesMissing = (item, values) => Boolean(ITEM_KINDS[item].names?.(values).some(id => !device(id)?.object));
+  /**
+   * The values that the store holds of the item, or may come to hold: what is on its way or unanswered, what it held when
+   * last heard of, or an addition left open, the latest first. Of these, one that names only devices that the page has:
+   * someone else may have pointed the item at a device that this page does not show.
+   */
+  const keptValues = entry => {
+    const known = [entry === onItsWay ? entry.sending?.sent : entry.asked?.sent, entry.held?.values, ...entry.openAdditions.toReversed()].filter(Boolean);
+    return known.find(values => !namesMissing(entry.item, values)) ?? known[0] ?? null;
+  };
 
   /**
    * How an item stands: null when the page shows what the store holds, SAVING while its edit is on its way or waits its
@@ -241,7 +250,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (reason === null) continue;
       // What the store refused of its values stays refused.
       // A device that was removed since is no longer named: it goes back to those the store holds.
-      const object = entry.held && namesMissing(entry.item, ITEM_KINDS[entry.item].values(last)) ? ITEM_KINDS[entry.item].withDevicesOf(last, entry.held.values) : last;
+      const kept = namesMissing(entry.item, ITEM_KINDS[entry.item].values(last)) ? keptValues(entry) : null;
+      const object = kept ? ITEM_KINDS[entry.item].withDevicesOf(last, kept) : last;
       Object.assign(entry, { object, last: object, wanted: ITEM_KINDS[entry.item].values(object), refused: refused?.values === null ? undefined : refused, kept: reason, comingBack: true });
       // An edit made before the deletion, which went in its place, is still to be sent.
       if (!entry.stuck && !isRefused(entry) && changeOf(entry)) waiting.add(key);
@@ -364,7 +374,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // operation is kept only once it is made, so one that is kept for another request, as a build before may have, was. An
     // addition once left open may also have arrived after the store refused it, for room that has been made since.
     const isUsed = outcome.code === 'item_exists' && change.action === 'add';
-    if (!saved && (outcome.expired || (outcome.code === 'operation_reused' && entry.asked) || (isUsed && (entry.triesBefore || entry.openAdditions.length)) || ((entry.triesBefore || entry.sentBefore.length) && outcome.code === 'item_changed'))) {
+    if (!saved && (outcome.expired || (outcome.code === 'operation_reused' && entry.asked) || (isUsed && (entry.triesBefore || entry.openAdditions.length)) || ((entry.triesBefore || entry.sentBefore.length || (change.action === 'add' && entry.openAdditions.length)) && outcome.code === 'item_changed'))) {
       leftOpen(entry, sending, { byLooking: true, isUsed });
       return false;
     }
@@ -633,7 +643,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     stored(item) {
       const entry = entries.get(itemKey(item));
       if (isUnsent(entry)) return null;
-      return (entry === onItsWay ? entry.sending?.sent : entry.asked?.sent) ?? entry.held?.values ?? entry.openAdditions.at(-1) ?? null;
+      return keptValues(entry);
     },
     /** Goes on if it was `reason`, one of the names in `REASONS`, that stopped it. */
     resumeFrom(reason) {

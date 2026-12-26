@@ -606,6 +606,101 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
     expect([member.rows(), run.problems]).toEqual([[], []]);
   });
 
+  const refusedCamera = () => refused("invalid_input", { field: "changes.0.values.lng" });
+
+  it("a saved route that someone else pointed at a device this page does not show goes back to what it last sent, not to that device, when a refused camera is removed", async () => {
+    const { run, member, one, two } = await alone();
+    const route = member.route(one, two);
+    await settled();
+    const first = member.requests.shift()!;
+    member.handle(first.body);
+    first.answer(NO_ANSWER);
+    await settled();
+    // Someone else points it at a device of their own.
+    const theirs = uuid();
+    run.store.items.set(run.keyOf("device", theirs), { item: "device", version: 1, by: 1, values: { ...cameraValues, label: "C-09" } });
+    const held = run.store.items.get(run.keyOf("route", route))!;
+    run.store.items.set(run.keyOf("route", route), { ...held, version: 2, by: 1, values: { ...held.values, toDeviceId: theirs } });
+    member.place();
+    await settled();
+    const camera = member.floor().devices[2]!.id;
+    member.editIn("routes", route, { toDeviceId: camera });
+    await settled();
+    member.requests.shift()!.answer(refusedCamera());
+    await settled();
+    run.store.now += DAY + 60_000;
+    await member.pass();
+    member.readings.shift()!(member.read());
+    await settled();
+    expect(rowOf(member, route)!.reason).toBe(REASONS.changed);
+    expect(member.remove(camera)).toBe(true);
+    await settled();
+    expect(member.floor().routes.find(({ id }) => id === route)).toMatchObject({ fromDeviceId: one, toDeviceId: two });
+    expect([member.requests, run.problems]).toEqual([[], []]);
+  });
+
+  it("a deletion taken back after its camera was removed shows the route with the ends that it was sent with, and nothing waits for the camera", async () => {
+    const { run, member, one, two } = await alone();
+    const route = member.route(one, two);
+    await settled();
+    member.requests.shift()!.answer(NO_ANSWER);
+    await settled();
+    member.place();
+    await settled();
+    const camera = member.floor().devices[2]!.id;
+    member.requests.shift()!.answer(refusedCamera());
+    await settled();
+    member.editIn("routes", route, { toDeviceId: camera });
+    member.delete("routes", route);
+    expect(member.remove(camera)).toBe(true);
+    await settled();
+    member.state.role = "viewer";
+    member.state.may = false;
+    void member.queue.mayEditChanged();
+    await settled();
+    expect(member.floor().routes.find(({ id }) => id === route)).toMatchObject({ fromDeviceId: one, toDeviceId: two });
+    member.state.role = "editor";
+    member.state.may = true;
+    void member.queue.resume();
+    await settled();
+    expect(member.rows().map(({ reason }) => reason).filter((reason) => reason?.startsWith("Waiting"))).toEqual([]);
+    expect(run.problems).toEqual([]);
+  });
+
+  it("settings whose first addition arrives after a later one was refused are found to be this page's own, not another's", async () => {
+    const run = world(1);
+    const member = run.members[0]!;
+    await settled();
+    member.settings({ coverageTargetHeight: 1 });
+    await settled();
+    const first = member.requests.shift()!;
+    // Four answers that the page cannot read have it read the project, which does not hold them.
+    let request = first;
+    for (let turn = 0; turn < 4; turn += 1) {
+      request.answer({ status: 200, body: "saved" });
+      await settled();
+      if (turn < 3) {
+        await member.pass();
+        request = member.requests.shift()!;
+      }
+    }
+    member.readings.shift()!(member.read());
+    await settled();
+    member.requests.shift()!.answer(refused("invalid_input", { field: "changes.0.values.targetHeight" }));
+    await settled();
+    member.handle(first.body, true);
+    member.settings({ coverageTargetHeight: 2 });
+    await settled();
+    for (let turn = 0; turn < 3; turn += 1) {
+      await answerAll(member);
+      while (member.readings.length > 0) {
+        member.readings.shift()!(member.read());
+        await settled();
+      }
+    }
+    expect([member.rows(), [...run.store.items.values()].map(({ values }) => values.targetHeight), run.problems]).toEqual([[], [2], []]);
+  });
+
   it("a note is offered for removal only while the store has nothing of it", async () => {
     const { member, camera, first } = await placed();
     const note = member.note({ kind: "device", deviceId: camera });

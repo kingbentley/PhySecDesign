@@ -5,7 +5,11 @@ import { ZONE_DORI_LEVELS, ZONE_TYPES } from './securityZones.js';
 import { MEASUREMENT_UNITS, SURVEY_LIMITS, SURVEY_PHOTO_LIMIT_MESSAGE, surveyPhotoSize } from './survey.js';
 import { normalizeCapacity, normalizeDeviceCapacity } from './capacity.js';
 import { ESTIMATE_LINE_LIMIT, ESTIMATE_UNITS } from './materials.js';
-import { LATITUDE_LIMIT, LONGITUDE_LIMIT, OBSTRUCTION_HEIGHT, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from '../shared/itemLimits.ts';
+import {
+  COMMON_TARGET_HEIGHT, LATITUDE_LIMIT, LONGITUDE_LIMIT, MEASUREMENT_LABEL_MAX, MEASUREMENT_VALUE, NOTE_TEXT_MAX, NOTE_TITLE_MAX,
+  OBSTRUCTION_HEIGHT, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX, ROUTE_WAYPOINTS_MAX, ROUTES_PER_FLOOR, SLACK_PERCENT, ZONE_NAME_MAX,
+  ZONE_PERCENT, ZONES_PER_FLOOR,
+} from '../shared/itemLimits.ts';
 import { lineProblem, openRing, outlineProblem } from '../shared/outline.ts';
 
 export const DEVICE_TYPES = Object.freeze(['camera', 'reader', 'light', 'door', 'sensor', 'intercom', 'switch', 'cabinet']);
@@ -176,8 +180,8 @@ function normalizeRoute(raw, floorDevices, routeIds) {
   return {
     id: uniqueId(r.id, 'Cable route', routeIds), name: text(r.name, 'Cable route'),
     fromDeviceId, toDeviceId,
-    via: list(r.via ?? [], 'Cable waypoints', 500).map(p => coordinate(object(p, 'Waypoint'), 'Waypoint')),
-    cableType: r.cableType, slackPercent: number(r.slackPercent, 'Cable slack', 0, 100, 10),
+    via: list(r.via ?? [], 'Cable waypoints', ROUTE_WAYPOINTS_MAX).map(p => coordinate(object(p, 'Waypoint'), 'Waypoint')),
+    cableType: r.cableType, slackPercent: number(r.slackPercent, 'Cable slack', SLACK_PERCENT.min, SLACK_PERCENT.max, 10),
   };
 }
 function canonicalPolygonPoints(input, label, crossingMessage) {
@@ -217,7 +221,7 @@ export const normalizeBarrier = raw => normalizedBarrier(raw, new Set());
 function normalizeCoverageArea(raw) {
   if (raw === undefined || raw === null) return null;
   const area = object(raw, 'Coverage area');
-  const points = list(area.points, 'Coverage area points', 100).map(p => coordinate(object(p, 'Coverage area point'), 'Coverage area point'));
+  const points = list(area.points, 'Coverage area points', POINTS_MAX).map(p => coordinate(object(p, 'Coverage area point'), 'Coverage area point'));
   return {
     points: canonicalPolygonPoints(points, 'The coverage area', 'Draw the coverage area outline without crossing its edges.'),
   };
@@ -226,22 +230,22 @@ function normalizeCoverageArea(raw) {
 /** One drawn analysis area, checked as the areas of a whole project are. */
 export const normalizeArea = normalizeCoverageArea;
 
-export const MAX_FLOOR_ZONES = 100;
+export const MAX_FLOOR_ZONES = ZONES_PER_FLOOR;
 
 export function normalizeSecurityZone(raw) {
   const zone = object(raw, 'Security zone');
-  const name = text(zone.name, '', 80);
+  const name = text(zone.name, '', ZONE_NAME_MAX);
   if (!name) throw new Error('Enter a name for the security zone.');
   if (!Object.hasOwn(ZONE_TYPES, zone.type)) throw new Error('Choose a valid zone type.');
   if (zone.targetLevel !== null && !ZONE_DORI_LEVELS.some(level => level.id === zone.targetLevel)) {
     throw new Error('Choose a valid DORI target for the zone.');
   }
-  const points = list(zone.points, 'Zone points', 100).map(point =>
+  const points = list(zone.points, 'Zone points', POINTS_MAX).map(point =>
     coordinate(object(point, 'Zone point'), 'Zone point'));
   return {
     id: id(zone.id, 'Zone'), name, type: zone.type,
     targetLevel: zone.targetLevel,
-    targetPercent: number(zone.targetPercent, 'Required zone coverage', 0.1, 100),
+    targetPercent: number(zone.targetPercent, 'Required zone coverage', ZONE_PERCENT.min, ZONE_PERCENT.max),
     points: canonicalPolygonPoints(points, 'The security zone', 'Draw the zone outline without crossing its edges.'),
   };
 }
@@ -257,17 +261,17 @@ export function normalizeSurveyNote(raw, floorDevices) {
   } else {
     throw new Error('A device survey note must refer to a device on the same floor.');
   }
-  const title = text(note.title, '', 100);
+  const title = text(note.title, '', NOTE_TITLE_MAX);
   if (!title) throw new Error('Enter a title for the survey note.');
   const notes = typeof note.notes === 'string'
-    ? note.notes.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 5000)
+    ? note.notes.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, NOTE_TEXT_MAX)
     : '';
   const measurements = list(note.measurements ?? [], 'Survey measurements', SURVEY_LIMITS.measurementsPerNote).map(rawMeasurement => {
     const measurement = object(rawMeasurement, 'Survey measurement');
-    const label = text(measurement.label, '', 80);
+    const label = text(measurement.label, '', MEASUREMENT_LABEL_MAX);
     if (!label) throw new Error('Give each measurement a label.');
     if (!MEASUREMENT_UNITS.includes(measurement.unit)) throw new Error('Choose a supported measurement unit.');
-    return { label, value: number(measurement.value, 'Measurement', 0, 1000000), unit: measurement.unit };
+    return { label, value: number(measurement.value, 'Measurement', MEASUREMENT_VALUE.min, MEASUREMENT_VALUE.max), unit: measurement.unit };
   });
   const photos = list(note.photos ?? [], 'Survey photos', SURVEY_LIMITS.photosPerNote).map(rawPhoto => {
     const photo = object(rawPhoto, 'Survey photo');
@@ -365,12 +369,12 @@ function normalizeDesign(data, allowLocalAssets, labels = true, keepsBreaks = fa
     return {
       id: floorId, buildingId: f.buildingId, name: text(f.name, 'Floor'),
       plan: normalizePlan(f.plan, allowLocalAssets), devices,
-      routes: list(f.routes ?? [], 'Cable routes', 5000).map(r => normalizeRoute(r, floorDevices, routeIds)),
+      routes: list(f.routes ?? [], 'Cable routes', ROUTES_PER_FLOOR).map(r => normalizeRoute(r, floorDevices, routeIds)),
       barriers: list(f.barriers ?? [], 'Barriers', OBSTRUCTIONS_PER_FLOOR).map(b => normalizedBarrier(b, barrierIds)),
       zones,
       surveyNotes,
       coverageArea: normalizeCoverageArea(f.coverageArea),
-      coverageTargetHeight: number(f.coverageTargetHeight, 'Coverage target height', 0, 10, 0),
+      coverageTargetHeight: number(f.coverageTargetHeight, 'Coverage target height', COMMON_TARGET_HEIGHT.min, COMMON_TARGET_HEIGHT.max, 0),
     };
   });
   if (!floors.length || !floorIds.has(p.activeFloorId)) throw new Error('The active floor is missing from the project.');

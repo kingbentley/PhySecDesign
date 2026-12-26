@@ -13,6 +13,7 @@
 .route-sidebar-list button:has(.save-row),.survey-note-list button:has(.save-row){flex-wrap:wrap}
 .route-sidebar-list button>.save-row,.survey-note-list button>.save-row{flex-basis:100%;padding-left:25px;line-height:1}
 .survey-note-list button:has(.save-row)>span{flex-basis:calc(100% - 25px)}
+.route-sidebar-list button:has(.save-row)>span{flex:1;min-width:0}
 /* In the heading of a zone's and of the combined coverage's properties, on a line of its own. */
 .combined-panel-heading>.save-state{display:inline-flex;margin-bottom:6px}
 .combined-panel-heading>.save-reason,.route-inspector-header .save-reason,.survey-inspector .inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}

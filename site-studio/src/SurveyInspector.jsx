@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Check, Crosshair, MapPin, NotePencil, Plus, Ruler, Trash, X } from '@phosphor-icons/react';
 import { makeId } from './projectModel.js';
 import { deviceLabel, labelById } from './deviceLabel.js';
@@ -48,10 +48,10 @@ function SurveyPhotoPreview({ photo }) {
 }
 
 /** A survey note to read, for a person who may not change it (story 2.1). */
-export function SurveyNoteView({ note, device, floorName, onClose, onLocate }) {
+export function SurveyNoteView({ note, device, floorName, onClose, onLocate, saveState, reasons }) {
   const [preview, setPreview] = useState(null);
   return <section className="survey-inspector" aria-label="Survey note">
-    <SurveyHeading title={note.title} device={device} floorName={floorName} onClose={onClose}/>
+    <SurveyHeading title={note.title} device={device} floorName={floorName} onClose={onClose} saveState={saveState} reasons={reasons}/>
     <div className="inspector-body survey-body">
       <ItemValues items={[['Installation notes', note.notes]]}/>
       {note.measurements.length > 0 && <>
@@ -73,16 +73,30 @@ export function SurveyNoteView({ note, device, floorName, onClose, onLocate }) {
   </section>;
 }
 
+/** A note's values as the form holds them. */
+const draftOf = note => ({
+  ...note, measurements: note.measurements.map(row => ({ ...row, rowId: makeId('measurement'), value: String(row.value) })),
+  photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
+});
+
 /**
  * The form of a survey note. `shared` is a note of a shared project, which takes no photos (E01-REQ-45), and whose
  * `saveState` and `reasons` say how it stands there. `onRemove` is left out for a note that may not be removed.
+ * `onEdited(id)` hears of the note whose form holds an edit not saved, and of null. Such a form of a shared project takes
+ * the note as the page has it while it holds none, so that it never writes back what another person has changed since.
  */
-export default function SurveyInspector({ note, isNew, device, floorName, shared = false, saveState, reasons, onSave, onClose, onLocate, onRemove }) {
-  const [draft, setDraft] = useState(() => ({
-    ...note, measurements: note.measurements.map(row => ({ ...row, rowId: makeId('measurement'), value: String(row.value) })),
-    photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
-  }));
+export default function SurveyInspector({ note, isNew, device, floorName, shared = false, saveState, reasons, onSave, onClose, onLocate, onRemove, onEdited }) {
+  const [draft, setDraft] = useState(() => draftOf(note));
+  const [from, setFrom] = useState(note);
   const [dirty, setDirty] = useState(isNew);
+  if (shared && !dirty && from !== note) {
+    setFrom(note);
+    setDraft(draftOf(note));
+  }
+  useLayoutEffect(() => {
+    onEdited?.(dirty ? note.id : null);
+    return () => onEdited?.(null);
+  }, [dirty, note.id]);
   const [error, setError] = useState('');
   const [photoError, setPhotoError] = useState('');
   const [busy, setBusy] = useState(false);

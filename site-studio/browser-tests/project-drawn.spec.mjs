@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { buildings, openWithoutServer, person, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store,
+  answered, changesOf, heldRepeats, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store,
 } from "./wall-helpers.mjs";
-import { centreOf, clickMap, drag, field, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // What is drawn and written on a floor besides devices and walls in a shared project (story 2.2; E01-REQ-12, 28, 45):
 // cable routes, security zones, survey notes and a floor's analysis settings, saved by themselves.
@@ -251,8 +251,7 @@ test("Unsaved analysis settings, a route, a zone and a note are chosen in the li
   await field(inspector(page), "Survey title").fill("Second visit");
   await pressIn(inspector(page), "Save survey note");
 
-  await showBuildings(page);
-  const showFloor = (name) => press(buildings(page).locator(".floor-select", { hasText: name }));
+  const showFloor = (name) => press(page.locator(".floor-select", { hasText: name }));
   const goTo = async (kind) => {
     await showFloor("Level 2");
     await openList(page);
@@ -358,4 +357,81 @@ test("The note form of a shared project says that photos are not available, and 
   } finally {
     await context.close();
   }
+});
+
+test("A floor with a zone and nothing else opens at it, and so does \"Fit plan\" (E01-REQ-41)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "zonefloor", SPEC);
+  // Far from where a floor with nothing on it opens.
+  const points = [[0, 0], [0, 1], [1, 1]].map(([north, east]) => ({ lat: 47.6 + north * 0.0003, lng: -122.3 + east * 0.0004 }));
+  await store(playwright, origin, project, ({ floors: [floor] }) => ({ action: "add", item: "zone", id: crypto.randomUUID(), floorId: floor.id, values: { name: "Yard", type: "other", targetLevel: null, targetPercent: 90, points } }));
+  await open(page, origin, project);
+  const inSight = () => expect.poll(async () => {
+    const box = await map(page).boundingBox();
+    const shape = await page.locator("path.physec-coverage-area").first().boundingBox();
+    return shape !== null && shape.width > 20 && shape.x > box.x && shape.x + shape.width < box.x + box.width;
+  }, "the zone is on the map").toBe(true);
+  await inSight();
+  await clearMap(page);
+  await drag(page, await centreOf(map(page)), [300, 200]);
+  await pressIn(page.locator(".map-controls"), "Fit plan");
+  await inSight();
+});
+
+test("A zone's name and a route's slack are saved after two seconds while valid, wait while not, and a refusal shown goes as something else is typed (E01-REQ-02, 62, 64)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "seconds", SPEC);
+  const changes = await changesOf(page);
+  await twoCameras(page);
+  await answered(page, () => drawRoute(page));
+  await answered(page, () => drawZone(page));
+  await press(zoneRow(page));
+  await openProperties(page);
+  const name = field(inspector(page), "Zone name");
+  let sent = changes.sent.length;
+  await name.fill(" ");
+  await page.waitForTimeout(2600);
+  expect([changes.sent.length, await name.inputValue()]).toEqual([sent, " "]);
+  await name.blur();
+  await expect(inspector(page).locator(".zone-error")).toHaveText("Enter a zone name.");
+  await answered(page, () => name.fill("Dock"));
+  await expect(inspector(page).locator(".zone-error")).toHaveCount(0);
+  await expect(name).toBeFocused();
+  await name.blur();
+  await expect(inspector(page).locator(".zone-error")).toHaveCount(0);
+
+  await press(page.getByRole("button", { name: "Close zone overlay", includeHidden: true }));
+  await press(routeRow(page));
+  await openProperties(page);
+  const slack = field(inspector(page), "Slack allowance");
+  sent = changes.sent.length;
+  await slack.fill("150");
+  await page.waitForTimeout(2600);
+  expect([changes.sent.length, await slack.inputValue()]).toEqual([sent, "150"]);
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await answered(page, () => slack.blur());
+  await expect(slack).toHaveValue("100");
+  const held = byKind(await drawnIn(playwright, origin, project));
+  expect([held.zone.values.name.value, held.route.values.slackPercent]).toEqual(["Dock", 100]);
+});
+
+test("An open note that nobody has edited takes what another member saved, after its addition's answer could not be read", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "opennote", SPEC);
+  const changes = await changesOf(page);
+  const repeats = await heldRepeats(page);
+  const unreadable = { status: 200, contentType: "application/json", body: "\"saved\"" };
+  changes.hold = true;
+  await pinNote(page, "Mine", [0.5, 0.4]);
+  await expect.poll(() => changes.held.length).toBe(1);
+  // It is made, and the page cannot read the answer.
+  await changes.held[0](async (route) => { await route.fetch(); await route.fulfill(unreadable); });
+  for (let turn = 1; turn < 4; turn += 1) {
+    await expect.poll(async () => (await repeats.waits()).length).toBe(1);
+    await repeats.run();
+    await expect.poll(() => changes.held.length).toBe(turn + 1);
+    if (turn === 3) await store(playwright, origin, project, ({ items: [note] }) => ({ action: "change", item: "note", id: note.id, version: note.version, values: { title: "Theirs" } }));
+    await changes.held[turn](unreadable);
+  }
+  await expect(status(page)).toHaveText("Saved");
+  await openProperties(page);
+  await expect(field(inspector(page), "Survey title")).toHaveValue("Theirs");
+  await expect(noteRow(page)).toContainText("Theirs");
 });

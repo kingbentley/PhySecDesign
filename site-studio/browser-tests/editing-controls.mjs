@@ -10,7 +10,7 @@
  * Shown only where there is no server: a shared project offers no undo and redo (story 2.2, E01-REQ-47), takes no photo
  * in a survey note (E01-REQ-45), and removes no note that its store has (E01-REQ-36).
  */
-export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/, /^inspector \/ button \/ (Add photos|Remove photo \d+|Delete note|Remove note)$/];
+export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/, /^inspector \/ button \/ (Add photos|Remove photo \d+|Delete note|Remove note)$/, /^inspector \/ file \/ /];
 
 export const EDITING = [
   ...NO_SERVER_ONLY,
@@ -52,7 +52,6 @@ export const EDITING = [
   /^inspector \/ button \/ (Cancel|Close)$/,
   // Windows
   /^page \/ file \/ /,
-  /^inspector \/ file \/ /,
   /^window (Bring your site into focus|Choose a PDF page) \/ (?!button \/ (Close dialog|Dismiss notification)$)/,
   /^window .+ \/ button \/ Open project$/,
   /^window .+ \/ button \/ Continue designing$/,
@@ -74,7 +73,7 @@ export const READING = [
   /^sidebar \/ button \/ (Hide|Show) (site plan|cameras|access control|network switches)$/i,
   /^sidebar \/ button \/ Ground\.pngGround floor · Plan overlay$/,
   /^sidebar \/ button \/ (Import a drawingLevel 2 · Plan overlay|Equipment schedule|Combined coverage ?Overlap & blind spots)$/,
-  /^sidebar \/ button \/ (Zone 1Other area|Site visitMap pin1|Device checkC-01|Wall 13 m(Saved)?|Obstruction 12 m(Saved)?|Cable route 1)$/,
+  /^sidebar \/ button \/ (Zone 1Other area(Saved)?|Site visitMap pin(Saved)?|Device checkC-01(Saved)?|Wall 13 m(Saved)?|Obstruction 12 m(Saved)?|Cable route 1(Saved)?)$/,
   // The map
   /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
   /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
@@ -86,8 +85,8 @@ export const READING = [
   // Items on the map, which can be chosen
   /^map \/ button \/ (C-01 — 4 MP varifocal dome|R-01 — Credential reader|SW-01 — 8-port PoE switch|Survey pin: (Site visit|New survey note))$/,
   // An item's properties
-  /^inspector \/ button \/ (Visibility|DORI|Zone 1|View combined summary|Fit zone|Close zone review|Fit area on map|Locate on map|Close survey note|Preview photo \d+, .+)$/,
-  /^inspector \/ button \/ (Device check|Recording & PoE|Switch capacity|Network & PoE)$/,
+  /^inspector \/ button \/ (Visibility|DORI|Zone 1|View combined summary|Fit zone|Close zone review|Fit area on map|Locate on map|Close survey note)$/,
+  /^inspector \/ button \/ (Device check(Saved)?|Recording & PoE|Switch capacity|Network & PoE)$/,
   // Not controls: values that scroll, and so take the focus.
   /^inspector \/ button \/ Values$/,
   /^window Bill of materials \/ button \/ Estimate lines$/,

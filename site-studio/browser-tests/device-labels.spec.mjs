@@ -115,7 +115,7 @@ async function expectRouteEnds(page, who) {
 /** The note, the route, the Equipment and Capacity windows and the coverage views, as the person may see them now. */
 async function everyView(page, who) {
   await press(sidebar(page).locator("button", { hasText: "Bracket check" }));
-  await expect(sidebar(page).locator(".survey-note-list button small")).toHaveText("C-01");
+  await expect(sidebar(page).locator(".survey-note-list button small:not(.save-row)")).toHaveText("C-01");
   await expect(inspector(page)).toContainText(/Ground floor · C-01 · /);
   await expectNoIdentifier(page, `${who}: a note on a camera`);
 
@@ -235,7 +235,7 @@ test("Labels: a camera, a switch and a reader of a shared project are shown and 
     await expect(other.locator(".toast")).toHaveText(/Project restored/);
     await expect(markers(other)).toHaveText(["C-01", "C-02", "R-01", "SW-01"]);
     await chooseDevice(other, "C-01");
-    await expect(sidebar(other).locator(".survey-note-list button small")).toHaveText("C-01");
+    await expect(sidebar(other).locator(".survey-note-list button small:not(.save-row)")).toHaveText("C-01");
     await press(sidebar(other).locator(".route-sidebar-list button"));
     await expect(field(inspector(other), "From device")).toHaveValue("C-01");
     await expect(field(inspector(other), "To device")).toHaveValue("SW-01");
