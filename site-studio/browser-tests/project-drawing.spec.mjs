@@ -204,6 +204,10 @@ test("After a reload the drawing is named as missing, to another Editor and to a
   expect(await analysed()).toBe(with_);
   await press(page.locator(".app-header .brand"));
   await expect(page.locator(".map-hint")).toContainText(line);
+  // Where a card would lie over it, on a phone, it is not drawn half under the card.
+  const isNarrow = page.viewportSize().width <= 850;
+  await expect(page.locator(".coverage-map-card")).toHaveCount(1);
+  await expect(page.locator(".map-hint")).toBeVisible({ visible: !isNarrow });
 
   async function says(on, text) {
     await expect(planImage(on)).toHaveCount(0);

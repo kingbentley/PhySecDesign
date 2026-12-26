@@ -1119,7 +1119,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         </div>
         {isBlankFloor&&<div className="blank-floor-card"><Stack size={26}/><strong>{building?.name} / {floor.name}</strong>{mayEdit?<><p>{isMissing?missingLine(plan):'Import a drawing for this floor, or place equipment directly on the map.'}</p><button className="button primary" onClick={()=>setModal('import')}><UploadSimple size={17}/>Import floor drawing</button></>:<p>{isMissing?missingLine(plan):'No drawing or devices on this floor yet.'}</p>}</div>}
         <div className="north"><NavigationArrow size={22} weight="fill"/><span>N</span></div>
-        {!alignment&&toolText&&<div className="map-hint"><Crosshair size={16}/><span>{toolText}</span></div>}
+        {!alignment&&toolText&&<div className={'map-hint'+(isMissing&&tool==='select'?' drawing-hint':'')}><Crosshair size={16}/><span>{toolText}</span></div>}
         {mapError&&<div className="map-error"><WarningCircle size={18}/><span>{mapError}</span>{(provider==='google'||mapStyle==='satellite')&&<button onClick={()=>selectProvider('osm')}>Use street map</button>}<IconButton label="Dismiss map message" onClick={()=>setMapError('')}><X size={16}/></IconButton></div>}
         {measurement!==null&&<div className="measurement"><Ruler size={18}/><strong>{measurement.toFixed(1)} m</strong><span>measured distance</span><IconButton label="Clear measurement" onClick={()=>{setMeasurement(null);setTool('select')}}><X size={15}/></IconButton></div>}
         {!alignment && !surveying && activeZone && !zoneDraft && <section className="coverage-map-card zone-map-card" aria-label="Security zone review">
