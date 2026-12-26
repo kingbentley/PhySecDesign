@@ -127,3 +127,10 @@ A separate review of `b77ff80..a14b064` ran on 2026-12-25 (`bmad-code-review` at
 Checks: `npm test`, type check, the server files `project-save*` and `project-drawn` in Chromium and `webkit-iphone` pass with this commit. The browser test of M2 was seen to fail with the form not said to hold an edit; with that wiring lost, `saveSurvey` comparing with the note as the form began is a second guard, held by the unit test of `editedFields`.
 
 Not verified: a real context menu or a window that loses the focus during a press, and Safari's focus on a real phone.
+
+## Found at the merge of `develop` (2026-12-26)
+
+Two tests of `server-tests/route-classes.test.ts` ("have no key that names an actor" and "would catch an actor-named key") failed from `d748043`, this ticket's build: a cable route's `via`, its waypoints, has the name by which the guard knows the access token a change came through (story 1.8, D-8). They were found when `develop` was merged, because only the `project*` server files had been run.
+
+**Ruling (Claude, accepted on the product owner's instruction, 2026-12-26):** the field keeps its name. The guard excepts it by its exact place and shape alone: in the input of `projectChange`, `via` in the values of a route change, holding map points. A `via` anywhere else, or of another shape, and every other actor key still fail; a test plants each. Cost if wrong: the field is renamed before release.
+

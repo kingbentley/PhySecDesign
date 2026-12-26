@@ -82,21 +82,57 @@ export async function signInThroughApi(context, origin, who) {
   if (reply.status() !== 200) throw new Error(`A sign-in through the API answered ${reply.status()}.`);
 }
 
-/** Makes projects named `names` on `origin` as SECOND through the API, from a separate request context; answers `{ id, name }` each. */
-export async function secondServerProjects(playwright, origin, names) {
+// The administrator who makes the helpers' projects on each origin, in this worker. One account may create 200
+// projects in an hour, which a whole run passes, and SECOND's own creations in the tests must not meet that limit.
+const projectMakers = new Map();
+
+async function newProjectMaker(playwright, origin) {
+  const unique = crypto.randomUUID();
+  const maker = await secondServerAdministrator(playwright, origin, { email: `project-maker-${unique}@harbourside.example`, name: "Project Maker", password: PERSON_PASSWORD });
+  projectMakers.set(origin, maker);
+  return maker;
+}
+
+/** A request context signed in as `maker`, with its `accountId`; or null when the sign-in is refused. */
+async function makerSignedIn(playwright, origin, maker) {
   const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  const reply = await api.post(`${origin}/api/v1/session/sign-in`, { headers: { origin, ...APP }, data: { email: maker.email, password: maker.password } });
+  if (reply.status() !== 200) {
+    await api.dispose();
+    return null;
+  }
+  const { accountId } = await (await api.get(`${origin}${SESSION_PATH}`, { headers: APP })).json();
+  return { api, accountId };
+}
+
+/**
+ * Makes projects named `names` on `origin` through the API, from a separate request context, as an administrator kept
+ * for this; answers `{ id, name }` each. When that account has reached the limit, or can no longer sign in, another is made.
+ */
+export async function secondServerProjects(playwright, origin, names) {
+  const freshMaker = async () => {
+    const signedIn = await makerSignedIn(playwright, origin, await newProjectMaker(playwright, origin));
+    if (!signedIn) throw new Error("A new project maker could not sign in.");
+    return signedIn;
+  };
+  const kept = projectMakers.get(origin);
+  let session = (kept && (await makerSignedIn(playwright, origin, kept))) || (await freshMaker());
   try {
-    await signInThroughApi({ request: api }, origin, SECOND);
-    const { accountId } = await (await api.get(`${origin}${SESSION_PATH}`, { headers: APP })).json();
+    const create = (name) => session.api.post(`${origin}${PROJECTS_PATH}`, { headers: { origin, ...APP }, data: { accountId: session.accountId, name, scopeName: "Initial design" } });
     const made = [];
     for (const name of names) {
-      const reply = await api.post(`${origin}${PROJECTS_PATH}`, { headers: { origin, ...APP }, data: { accountId, name, scopeName: "Initial design" } });
+      let reply = await create(name);
+      if (reply.status() === 429 && (await reply.json()).error.code === "project_create_wait") {
+        await session.api.dispose();
+        session = await freshMaker();
+        reply = await create(name);
+      }
       if (reply.status() !== 200) throw new Error(`A create through the API answered ${reply.status()}.`);
       made.push((await reply.json()).project);
     }
     return made;
   } finally {
-    await api.dispose();
+    await session.api.dispose();
   }
 }
 

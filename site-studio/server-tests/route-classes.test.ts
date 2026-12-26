@@ -122,7 +122,11 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   settingsAgentAccess: "administratorOnly",
 };
 
-/** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
+/**
+ * The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). As an actor, `via` is
+ * the access token a change came through. A cable route's `via` is something else, its waypoints (story 2.2): that one is
+ * excepted by its exact place and shape (`isWaypoints`), and any other `via` still fails.
+ */
 const ACTOR_KEYS = ["actor", "createdBy", "addedBy", "inviterId", "via"];
 
 /** The one address under /api/ answered outside the declarations, by server/index.ts (D-3). */
@@ -151,22 +155,47 @@ function misplacedFields(routes: readonly RouteDeclaration[]): string[] {
     .map((route) => route.id);
 }
 
-/** Every key a schema declares at any depth (objects, optional and nullable fields, arrays, unions, pipes). */
-function schemaKeys(schema: unknown, seen = new Set<unknown>()): string[] {
-  if (!schema || typeof schema !== "object" || seen.has(schema)) return [];
-  seen.add(schema);
-  const def = (schema as { _zod?: { def?: Record<string, unknown> } })._zod?.def;
-  if (!def) return [];
-  const inner = (value: unknown) => schemaKeys(value, seen);
+/** A key a schema declares: the schema it holds, and its path, as `changes[]<route>.values.via`. */
+interface Declared {
+  key: string;
+  path: string;
+  schema: unknown;
+}
+
+interface Def {
+  type?: string;
+  [part: string]: unknown;
+}
+
+const defOf = (schema: unknown): Def | undefined => (schema as { _zod?: { def?: Def } } | null | undefined)?._zod?.def;
+
+/** `<route>` for a choice of a union that names its item, so that a path says which kind of item it goes through. */
+function itemKind(schema: unknown): string {
+  const item = defOf((defOf(schema)?.shape as Record<string, unknown> | undefined)?.item);
+  return item?.type === "literal" ? `<${String((item.values as unknown[])[0])}>` : "";
+}
+
+/**
+ * Every key a schema declares at any depth (objects, optional and nullable fields, arrays, unions, pipes), at each place
+ * that declares it. `above` holds the schemas on the way down, so that one that holds itself ends.
+ */
+function declaredKeys(schema: unknown, at = "", above = new Set<unknown>()): Declared[] {
+  const def = defOf(schema);
+  if (!def || above.has(schema)) return [];
+  const within = new Set(above).add(schema);
+  const inner = (value: unknown, path = at) => declaredKeys(value, path, within);
   switch (def.type) {
     case "object": {
       const shape = def.shape as Record<string, unknown>;
-      return Object.entries(shape).flatMap(([key, value]) => [key, ...inner(value)]);
+      return Object.entries(shape).flatMap(([key, value]) => {
+        const path = at === "" ? key : `${at}.${key}`;
+        return [{ key, path, schema: value }, ...inner(value, path)];
+      });
     }
     case "array":
-      return inner(def.element);
+      return inner(def.element, `${at}[]`);
     case "union":
-      return (def.options as unknown[]).flatMap(inner);
+      return (def.options as unknown[]).flatMap((option) => inner(option, `${at}${itemKind(option)}`));
     case "intersection":
       return [...inner(def.left), ...inner(def.right)];
     case "pipe":
@@ -176,10 +205,27 @@ function schemaKeys(schema: unknown, seen = new Set<unknown>()): string[] {
   }
 }
 
+const schemaKeys = (schema: unknown): string[] => declaredKeys(schema).map(({ key }) => key);
+
+/** An array, optional or not, of objects of a `lat` and a `lng` number alone. */
+function isMapPoints(schema: unknown): boolean {
+  let def = defOf(schema);
+  if (def?.type === "optional") def = defOf(def.innerType);
+  if (def?.type !== "array") return false;
+  const shape = defOf(def.element)?.shape as Record<string, unknown> | undefined;
+  return shape !== undefined && Object.keys(shape).sort().join() === "lat,lng" && Object.values(shape).every((value) => defOf(value)?.type === "number");
+}
+
+/** A cable route's waypoints: the one key excepted from `ACTOR_KEYS`, in this route, at this place and of this shape alone. */
+const isWaypoints = (route: string, { key, path, schema }: Declared): boolean =>
+  route === "projectChange" && key === "via" && path === "changes[]<route>.values.via" && isMapPoints(schema);
+
 /** The declarations whose input has an actor-named key at any depth. */
 function actorKeyed(routes: readonly RouteDeclaration[]): string[] {
   const named = new Set(ACTOR_KEYS.map((key) => key.toLowerCase()));
-  return routes.filter((route) => schemaKeys(route.input).some((key) => named.has(key.toLowerCase()))).map((route) => route.id);
+  return routes
+    .filter((route) => declaredKeys(route.input).some((declared) => named.has(declared.key.toLowerCase()) && !isWaypoints(route.id, declared)))
+    .map((route) => route.id);
 }
 
 const empty = z.object({}).strict();
@@ -541,5 +587,35 @@ describe("the declared inputs (story 1.8, D-8, criterion 17)", () => {
     const routes = ACTOR_KEYS.map((key) => ({ ...ROUTES.invite, id: `with-${key}`, input: z.object({ email: z.string(), [key]: z.string() }).strict() }) as RouteDeclaration);
     const nested = { ...ROUTES.invite, id: "nested", input: z.object({ details: z.object({ actor: z.object({ accountId: z.string() }) }).optional() }).strict() } as RouteDeclaration;
     expect(actorKeyed([...ROUTE_LIST, ...routes, nested])).toEqual([...ACTOR_KEYS.map((key) => `with-${key}`), "nested"]);
+  });
+
+  it("except a cable route's waypoints in projectChange, and no other `via`", () => {
+    // The sweep finds them, as an addition and as a change declare them.
+    const found = declaredKeys(ROUTES.projectChange.input).filter(({ key }) => key === "via");
+    expect(found.map(({ path }) => path)).toEqual(["changes[]<route>.values.via", "changes[]<route>.values.via"]);
+
+    const points = z.array(z.object({ lat: z.number(), lng: z.number() }).strict());
+    const actor = z.object({ accountId: z.string() }).strict();
+    const item = (kind: string, values: z.ZodRawShape, beside: z.ZodRawShape = {}) =>
+      z.object({ item: z.literal(kind), values: z.object(values).strict(), ...beside }).strict();
+    const keyed = (change: z.ZodObject, beside: z.ZodRawShape = {}, id = "projectChange") =>
+      actorKeyed([{ ...ROUTES.projectChange, id, input: z.object({ changes: z.array(z.discriminatedUnion("item", [change])), ...beside }).strict() } as unknown as RouteDeclaration]);
+
+    // The planted declarations are read as the real one is.
+    expect(keyed(item("route", { via: points }))).toEqual([]);
+    expect(keyed(item("route", { via: points.optional() }))).toEqual([]);
+    const refused: [string, string[]][] = [
+      ["beside the changes", keyed(item("route", {}), { via: points })],
+      ["in a change, beside its values", keyed(item("route", {}, { via: points }))],
+      ["in another kind of item", keyed(item("zone", { via: points }))],
+      ["deeper in a route's values", keyed(item("route", { details: z.object({ via: points }).strict() }))],
+      ["a text", keyed(item("route", { via: z.string() }))],
+      ["an actor", keyed(item("route", { via: actor }))],
+      ["a list of actors", keyed(item("route", { via: z.array(actor) }))],
+      ["a point that also names someone", keyed(item("route", { via: z.array(z.object({ lat: z.number(), lng: z.number(), accountId: z.string() }).strict()) }))],
+      ["another key of an actor", keyed(item("route", { via: points, createdBy: z.string() }))],
+    ];
+    for (const [where, result] of refused) expect(result, where).toEqual(["projectChange"]);
+    expect(keyed(item("route", { via: points }), {}, "otherChange")).toEqual(["otherChange"]);
   });
 });
