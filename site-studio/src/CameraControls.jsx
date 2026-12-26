@@ -70,11 +70,12 @@ function CameraNumberField({ label, value, min, max, step = 0.1, unit, digits = 
 function SavedCameraNumberField({ of, label, value, min, max, step = 0.1, unit, digits = 2, onCommit, help, validationMessage, wholeNumber = false, changesAnother }) {
   const [error, setError] = useState('');
   useEffect(() => setError(''), [value, min, max]);
-  const read = typed => (typed === formatted(value, digits) ? value : numberIn(typed, min, max, wholeNumber));
+  // The shown text stands for the exact value, but not while the field holds a text it passed on: that one is read.
+  const read = (typed, isPassedOn) => (!isPassedOn && typed === formatted(value, digits) ? value : numberIn(typed, min, max, wholeNumber));
   const { text, onChange, onBlur } = useTypedValue({
     of, name: label, value, show: shown => formatted(shown, digits), onCommit, read,
-    timed: typed => { const next = read(typed); return next !== undefined && changesAnother?.(next) ? undefined : next; },
-    leave: typed => { const next = read(typed); if (next === undefined) setError(keptMessage(validationMessage, min, max, unit)); return next; },
+    timed: (typed, isPassedOn) => { const next = read(typed, isPassedOn); return next !== undefined && changesAnother?.(next) ? undefined : next; },
+    leave: (typed, isPassedOn) => { const next = read(typed, isPassedOn); if (next === undefined) setError(keptMessage(validationMessage, min, max, unit)); return next; },
   });
   return <CameraNumberLook label={label} unit={unit} help={help} error={error} value={text} min={min} max={max} step={step} onChange={event => { setError(''); onChange(event); }} onBlur={onBlur} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }}/>;
 }

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { closeWindow, nav, openWindow } from "./design-walk.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import { answered, changesOf, expectAccessible, list, open, openList, openedBy, status, store } from "./wall-helpers.mjs";
 import { clearMap, clickMap, field, inspector, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
@@ -250,4 +250,24 @@ test("Materials lists what is proposed and existing and the cable, with no price
     await context.close();
   }
   await expect(sidebar(page)).toBeAttached();
+});
+
+test("No server: an accessory line is added to the estimate, edited, and is in the materials CSV with its price (the Sites package keeps costs)", async ({ page }, testInfo) => {
+  await openWithoutServer(page, signInServers(testInfo.project.name)[0].origin);
+  await press(nav(page, "Materials"));
+  const window_ = openWindow(page);
+  await pressIn(window_, "Add accessory");
+  await window_.getByLabel("Description").fill("Junction box");
+  await window_.getByLabel("Unit cost (USD)").fill("12");
+  await pressIn(window_, "Add line");
+  await expect(window_.getByRole("row", { name: /Junction box/ })).toContainText("$12.00");
+  await pressIn(window_, "Edit Junction box");
+  await window_.getByLabel("Quantity").fill("3");
+  await pressIn(window_, "Save changes");
+  await expect(window_.getByRole("row", { name: /Junction box/ })).toContainText("$36.00");
+  const download = page.waitForEvent("download");
+  await window_.getByRole("button", { name: "Export materials CSV" }).click();
+  const csv = readFileSync(await (await download).path(), "utf8").split("\r\n");
+  expect(csv[0]).toContain('"Unit cost (USD)","Line total (USD)"');
+  expect(csv).toContain('"Junction box","accessory",3,0,"each",12,36');
 });

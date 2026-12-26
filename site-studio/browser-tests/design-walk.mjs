@@ -3,7 +3,7 @@
 // Playwright would register as tests.
 import { expect } from "@playwright/test";
 import { showBuildings } from "./project-test-helpers.mjs";
-import { clickMap, field, fillHidden, inspector, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { clickMap, field, fillHidden, inspector, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 export const nav = (page, name) => page.getByRole("navigation", { name: "Project workflow" }).getByRole("button", { name, exact: true });
 export const openWindow = (page) => page.locator("dialog.modal[open]");
@@ -190,14 +190,15 @@ export async function visitEditing(page, look) {
   await pressIn(inspector(page), "Two-point alignment");
   await look("alignment: the plan");
   const pointsPicked = (count) => expect(page.locator(".alignment-points .picked")).toHaveCount(count);
-  // The map moves to the drawing first; a point counts only inside it.
-  await page.waitForTimeout(700);
   const onDrawing = (u, v) => page.evaluate(([x, y]) => {
     const [plan, box] = [".physec-plan-image", ".leaflet-container"].map((selector) => document.querySelector(selector).getBoundingClientRect());
     return [(plan.left + plan.width * x - box.left) / box.width, (plan.top + plan.height * y - box.top) / box.height];
   }, [u, v]);
+  // The map moves to the drawing first; a point counts only inside it.
+  await mapStill(page);
   await clickMap(page, await onDrawing(0.3, 0.4));
   await pointsPicked(1);
+  await mapStill(page);
   await clickMap(page, await onDrawing(0.7, 0.6));
   await pointsPicked(2);
   await pressIn(inspector(page), "Match building");

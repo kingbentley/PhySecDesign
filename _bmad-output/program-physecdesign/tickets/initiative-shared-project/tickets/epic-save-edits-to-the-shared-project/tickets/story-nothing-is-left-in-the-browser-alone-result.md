@@ -46,7 +46,7 @@ Paths are under `site-studio/`. Retention is saved for the project through the p
 
 ## Faults found and fixed on the way
 
-- **Two-point alignment on a phone.** The shorter notice makes a phone's map a little taller than the room that the alignment keeps clear for its guide (360 px). Leaflet then zoomed out until the drawing was a dot, and two WebKit tests failed. With less than 60 px to spare the map now goes to the drawing as it did on a shorter map (`src/MapCanvas.jsx`). Google Maps is unchanged.
+- **Two-point alignment on a phone.** The shorter notice makes a phone's map a little taller than the room that the alignment keeps clear for its guide (360 px). Leaflet then zoomed out until the drawing was a dot, and two WebKit tests failed. The first fix here moved the fault without removing it; the separate review's M1 below is the fix that holds. Google Maps is unchanged.
 - **Materials table on a phone**: see above.
 
 ## Rulings (Claude, accepted on the product owner's instruction, 2026-12-26)
@@ -117,3 +117,31 @@ All on this computer, on 2026-12-26.
 - The manual's text was not followed on a fresh installation, and the scripts that take its pictures still walk the earlier pages.
 - The 2-second figure at acceptance size: stories 2.11 and 10.2.
 - The whole server and browser suites, and the browser tests on CI's Linux, where text wraps differently and the machine is slower: `every` takes about 5 minutes in Chromium here.
+
+## Separate review
+
+A separate review of this ticket and of `a964fd1` ran after `6da6586`. It found no high finding, two medium, seven low and some nits. All are fixed in one commit, "SCRUM-430 Story 2.2: the separate review's findings on the last ticket are fixed".
+
+| Finding | What was done | Proof |
+| --- | --- | --- |
+| M1: the alignment dot was only moved: a 140 m drawing was 1261 px wide on a map of 414 px or less, and 79 px at 424 to 464 px | `fitPlanForAlignment` has one rule for every height: the clear room is the map's height less 200 px, between 160 and 360 px, with the drawing 80 px above the middle as before. On a phone the guide takes at most 55 % of the map's height (`styles.css`), so that the drawing shows above it | `project-drawing` "Two-point alignment on a phone shows the whole width": 140 m drawing at map heights 359, 360, 419, 420, 460 and 540 px, one width at all six, two points chosen with the mouse; seen to fail at 359 px before. The 50 m tests pass |
+| M2: nothing proved that the owner is checked in every transaction | A test | `project-data-owner` "the owner is looked at in every transaction"; seen to fail with an adapter that looks once |
+| L1: 45.72 shortened to 45.7 was not sent, and the header said Saved | While a field holds a text it passed on, the next number is compared with the one passed on. A camera field reads that text as it is | `typed-values`, three tests, the first seen to fail; `project-drawing` "A width typed with more decimals"; `project-devices` "A camera's number typed, sent, and then shortened" |
+| L2: "Dismiss notification" raced the message | The message's timer is held, again after each reload | `every` |
+| L3: fixed waits of 700 ms before points on the drawing | `mapStill` before each | `every`, `view-only` |
+| L4: states that `every` does not open were not named | Named in its header with the tests that cover them; a test for the PDF that cannot be read and the pages of thumbnails, which had none; a name typed into a new route, zone and wall and read back from the log | `project-drawing` "A PDF that cannot be read"; `every` |
+| L5: a disabled control could pass as saving nothing | It must be enabled before it is used | `every` |
+| L6: the estimate editor with no server had no browser test | A test | `capacity` "No server: an accessory line is added" |
+| L7: an axe exclusion covered the estimate's list | Removed; the quantities list passes without it | `view-only` |
+| Nit: the reason given for "Open saved project" | Corrected | `every` |
+| Nit: how long a Google key lasts | It is kept in the page's memory alone, until the project's page is reloaded or left. The window and the manual say so | read |
+| Nit: README on photos and on undo; the manual's chapter 8 title and the revisions limit in `COVERAGE.md` | Corrected, and the PDF rebuilt | read |
+| Nit: branches of `MaterialsPanel` for a person who may not edit | Removed, as only the build with no server draws it | `capacity` "No server" |
+
+**Ruling (Claude, accepted on the product owner's instruction, 2026-12-26):** the guide of the alignment is made shorter on a phone, which the finding did not ask for. With the drawing's whole width on the map, the guide of 330 px lay over all of it on a map of about 360 px, so no point could be chosen. Its body scrolls. A map of 600 px or more, and every window wider than 850 px, are as before. Cost if wrong: one rule of CSS, and the guide's words take more scrolling.
+
+This changes how a page keeps state (L1), so it is to be reviewed again by a fresh agent.
+
+Checks (2026-12-26): type check and build pass; `npm test` 1769 pass; `typed-values`, `project-data-owner` and `project-storage` 46 pass; the manual's PDF rebuilt (67 pages). Browser, Chromium and `webkit-iphone`, on `every-control`, `view-only`, `project-drawing`, `project-devices`, `project-drawn`, `project-capacity`, `project-walls`, `unsaved-list`, `save-state` and `pending-input`: 227 pass, 13 skip and 2 fail, both `every-control` on a fault of the test as it was being written (the name typed into a new item); with that fixed, `every-control` passes in both.
+
+Not verified: a real phone, where the guide's scrolling and the drawing's size have to be tried; Google Maps' fit for alignment, which is unchanged; a map lower than 359 px, as in a phone held sideways, where the drawing's height may pass the top of the map.

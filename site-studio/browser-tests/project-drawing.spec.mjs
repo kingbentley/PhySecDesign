@@ -423,6 +423,18 @@ test("A width typed with more decimals than the field shows stays as typed when 
   await expect(width).toHaveValue("45.725");
   expect(changes.sent.slice(-2).map(({ changes: [change] }) => change.values.width)).toEqual([45.72, 45.725]);
   expect((await valuesOf(playwright, origin, project)).width).toBe(45.725);
+  // Taken off again, digit by digit: each is compared with the number last sent, not with the one the field would show.
+  await expect(status(page)).toHaveText("Saved");
+  await answered(page, () => width.press("Backspace"));
+  await expect(status(page)).toHaveText("Saved");
+  await answered(page, () => width.press("Backspace"));
+  await expect(width).toHaveValue("45.7");
+  await expect(status(page)).toHaveText("Saved");
+  expect((await valuesOf(playwright, origin, project)).width).toBe(45.7);
+  // Left with no new key, nothing is sent.
+  const sent = changes.sent.length;
+  await width.blur();
+  expect(await sentBy(page, changes)).toBe(sent);
 });
 
 test("Two Editors import a floor's first drawing: the one refused reads the whole reason in the drawing's properties; a plan with no name is headed by its file (E01-REQ-21, 26; axe)", async ({ browser, page, playwright }, testInfo) => {
@@ -475,4 +487,61 @@ test("The map's line of a missing drawing lies whole inside the map however long
     return at.width && document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest(".map-hint");
   }).map((control) => control.getAttribute("aria-label") || control.textContent));
   expect(covered, "controls under the line").toEqual([]);
+});
+
+test("Two-point alignment on a phone shows the whole width of a 140 m drawing, large enough to choose two points on, at every height of the map, with no jump of size (E01-REQ-37)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "heights", SPEC);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await answered(page, () => importFile(page, png("Ground.png", 400, 300)));
+  await expect(status(page)).toHaveText("Saved");
+  const heightOfMap = async () => (await map(page).boundingBox()).height;
+  const widths = [];
+  for (const height of [359, 360, 419, 420, 460, 540]) {
+    // What lies above the map takes another height at some window heights, so it is corrected until it fits.
+    await expect(async () => {
+      await page.setViewportSize({ width: 390, height: page.viewportSize().height + Math.round(height - (await heightOfMap())) });
+      expect(Math.abs((await heightOfMap()) - height), `a map ${height} px high`).toBeLessThan(1);
+    }).toPass();
+    await choosePlan(page);
+    await pressIn(inspector(page), "Two-point alignment");
+    await expect(page.locator(".alignment-points")).toBeVisible();
+    await page.waitForTimeout(300);
+    await mapStill(page);
+    const [drawing, within] = [await page.locator(".physec-plan-image").boundingBox(), await map(page).boundingBox()];
+    expect(drawing.x >= within.x && drawing.x + drawing.width <= within.x + within.width, `${height}: the whole width is on the map`).toBe(true);
+    expect(drawing.width, `${height}: large enough to choose two points on`).toBeGreaterThan(140);
+    // Two points of it are chosen with the mouse, below the search box and above the guide.
+    for (const [count, across, down] of [[1, 0.25, 0.6], [2, 0.75, 0.65]]) {
+      // No tile loads in these tests, and the map says so over its middle.
+      await clearMap(page);
+      await page.mouse.click(drawing.x + drawing.width * across, drawing.y + drawing.height * down);
+      await expect(page.locator(".alignment-points .picked"), `${height}: point ${count}`).toHaveCount(count);
+      await page.waitForTimeout(350);
+    }
+    widths.push(drawing.width);
+    await pressIn(inspector(page), "Cancel two-point alignment");
+  }
+  expect(Math.max(...widths) - Math.min(...widths), `one size at these heights: ${widths}`).toBeLessThan(2);
+});
+
+test("A PDF that cannot be read says so and offers another file, and a PDF of many pages shows its thumbnails in turns: none of it saves anything (E01-REQ-48)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "unread", SPEC);
+  const changes = await changesOf(page);
+  await importFile(page, { name: "Broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a PDF") });
+  const window_ = page.locator("dialog.modal[open]");
+  await expect(window_.getByRole("alert")).toContainText("Unable to open this PDF");
+  await pressIn(window_, "Choose another file");
+  await expect(page.getByRole("dialog", { name: "Bring your site into focus" })).toBeVisible();
+  await pressIn(page.locator("dialog.modal[open]"), "Close dialog");
+  await importFile(page, pdf("Many.pdf", 8));
+  const next = window_.getByRole("button", { name: "Next page thumbnails" });
+  await expect(next).toBeEnabled();
+  await press(next);
+  await expect(window_).toContainText("7–8 of 8");
+  await press(window_.getByRole("button", { name: "Previous page thumbnails" }));
+  await expect(window_).toContainText("1–6 of 8");
+  await pressIn(window_, "Cancel");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(0);
 });

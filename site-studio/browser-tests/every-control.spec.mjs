@@ -8,7 +8,7 @@ import { addSecondFloor, buildings, chooseDevice, chooseFloor, drawDesign, drawi
 import { signInServers } from "./playwright.config.mjs";
 import { setUpSecondServer, showBuildings, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
-import { CHANGE_PATH, openedBy, statusButton } from "./wall-helpers.mjs";
+import { CHANGE_PATH, holdTimers, openedBy, statusButton } from "./wall-helpers.mjs";
 import {
   GOOGLE_STAND_IN, clearMap, clickMap, drag, field, fillHidden, inspector, map, mapStill, press, pressIn, pressTool, sidebar,
 } from "./workspace-helpers.mjs";
@@ -18,6 +18,12 @@ import {
 // before: the project's change log gets exactly one new entry, naming that item and what the control changes. One that
 // saves nothing is listed with why, and after it the change log and the project are as before. After each group of controls
 // the page is reloaded, and the project file it then makes is the one it made before. A control in neither list fails.
+//
+// States it does not open, and the tests that do: an item that the server refused or never got, which alone offers
+// "Remove device" or "Remove note" (project-devices.spec.mjs, project-drawn.spec.mjs); a refused or unanswered edit and
+// the list's rows of it (unsaved-list.spec.mjs, save-settles.spec.mjs); a building's or floor's refused form
+// (project-changes.spec.mjs); the PDF window's password view (project-drawing.spec.mjs), and its view of a file that
+// cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read").
 
 test.describe.configure({ timeout: 900_000 });
 test.use({ actionTimeout: 20_000 });
@@ -81,6 +87,9 @@ test("Every control of an Editor: each that changes the project adds one entry n
     body: JSON.stringify({ features: [{ geometry: { type: "Point", coordinates: [-87.6366, 41.8898] }, properties: { name: "Test Hall", street: "Example Street 1", city: "Springfield" } }] }),
   }));
   await page.route((url) => new URL(url).hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
+  // A message goes by itself after four and a half seconds: it stays until it is dismissed, on a slow computer too.
+  const keepMessages = () => holdTimers(page, 4500);
+  await keepMessages();
 
   await addSecondFloor(page);
   await drawDesign(page);
@@ -158,9 +167,10 @@ test("Every control of an Editor: each that changes the project adds one entry n
   const aligning = (stage) => async () => {
     await reset();
     await pressIn(inspector(page), "Two-point alignment");
-    await page.waitForTimeout(700);
     if (stage < 1) return;
+    await mapStill(page);
     await clickMap(page, await onDrawing(0.3, 0.4));
+    await mapStill(page);
     await clickMap(page, await onDrawing(0.7, 0.6));
     await expect(page.locator(".alignment-points .picked")).toHaveCount(2);
     if (stage < 2) return;
@@ -234,6 +244,14 @@ test("Every control of an Editor: each that changes the project adds one entry n
   const link = async (element) => { await element.evaluate((anchor) => { anchor.target = "_blank"; anchor.click(); }); };
   const places = (...at) => async (element) => { await press(element); await clickMap(page, ...at); };
   const thenSave = (button, ...at) => async (element) => { await press(element); if (at.length) await clickMap(page, ...at); await pressIn(inspector(page), button); };
+  /** The same, with a name typed into the new item before it is saved. */
+  const namedThenSave = (button, label, name, ...at) => async (element) => {
+    await press(element);
+    await clickMap(page, ...at);
+    // On a phone the properties are closed here. This also leaves the field, as a press of the button would.
+    await fillHidden(field(inspector(page), label), name);
+    await pressIn(inspector(page), button);
+  };
   const drawn = (button, ...at) => async (element) => { if (at.length) await clickMap(page, ...at); await press(element); };
   const chooserFile = (name, width, height) => async (element) => {
     const chooser = page.waitForEvent("filechooser");
@@ -249,6 +267,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
   const plan = (keys, also = []) => changes("placement", keys, also);
   const device = (keys, also = []) => changes("device", keys, also);
   const adds = (item) => ({ item, action: "add" });
+  const addsNamed = (item, name) => ({ ...adds(item), name });
   const removes = (item) => ({ item, action: "delete" });
 
   const step = (name, at, use, saves) => ({ name: name instanceof RegExp ? name : exact(name), at, use, saves });
@@ -518,13 +537,13 @@ test("Every control of an Editor: each that changes the project adds one entry n
       changing("map / button / Light tool", reset, places([0.2, 0.7]), adds("device")),
       ...["4 MP varifocal dome", "8 MP outdoor bullet", "Credential reader", "Exterior LED light", "Door contact", "Motion detector", "IP door intercom", "8-port PoE switch", "Wall equipment cabinet"].map((name, index) =>
         changing(`window Equipment / button / Place ${name}`, window_("Equipment"), places([0.12 + 0.09 * index, 0.85]), adds("device"))),
-      changing("map / button / Cable tool", reset, thenSave("Save route", [0.5, 0.15]), adds("route")),
+      changing("map / button / Cable tool", reset, namedThenSave("Save route", "Route name", "Typed path", [0.5, 0.15]), addsNamed("route", "Typed path")),
       changing("sidebar / button / Add cable route", reset, thenSave("Save route", [0.6, 0.15]), adds("route")),
-      changing("map / button / Wall tool", reset, thenSave("Save wall", [0.8, 0.2], [0.9, 0.3]), adds("obstruction")),
+      changing("map / button / Wall tool", reset, namedThenSave("Save wall", "Wall name", "Typed barrier", [0.8, 0.2], [0.9, 0.3]), addsNamed("obstruction", "Typed barrier")),
       changing("sidebar / button / Wall", reset, thenSave("Save wall", [0.8, 0.5], [0.9, 0.6]), adds("obstruction")),
       changing("map / button / Obstacle tool", reset, thenSave("Save obstruction", [0.35, 0.2], [0.55, 0.2], [0.45, 0.45]), adds("obstruction")),
       changing("sidebar / button / Obstruction", reset, thenSave("Save obstruction", [0.6, 0.35], [0.85, 0.4], [0.7, 0.65]), adds("obstruction")),
-      changing("map / button / Zone tool", reset, thenSave("Save zone", [0.3, 0.3], [0.6, 0.35], [0.45, 0.6]), adds("zone")),
+      changing("map / button / Zone tool", reset, namedThenSave("Save zone", "Zone name", "Typed area", [0.3, 0.3], [0.6, 0.35], [0.45, 0.6]), addsNamed("zone", "Typed area")),
       changing("sidebar / button / Draw zone", reset, thenSave("Save zone", [0.4, 0.4], [0.75, 0.45], [0.55, 0.7]), adds("zone")),
       changing("map / button / Survey tool", reset, async (element) => {
         await places([0.55, 0.85])(element);
@@ -580,7 +599,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
       nothing(VIEW, "sidebar / button / Hide access control"),
       nothing(VIEW, "sidebar / button / Hide network switches"),
       nothing(VIEW, /sidebar \/ button \/ (.+)\.png.+ · Plan overlay/),
-      nothing(READS, "sidebar / button / Open saved project"),
+      nothing("says that opening a project file is not available yet", "sidebar / button / Open saved project"),
     ],
     "the header, the tabs and the windows": [
       nothing(VIEW, "header / link / PhySec"),
@@ -685,6 +704,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
     expect(log().length, `${group}: no edit that was not expected`).toBe(entries);
     await page.reload();
     await expect(page.locator("main.workspace")).toBeVisible();
+    await keepMessages();
     await expect(statusButton(page).locator(".save-state")).toHaveText("Saved");
     // The same file imported again takes its saved place, and nothing is sent for it.
     if ((await planImage().count()) === 0 && drawing) {
@@ -710,6 +730,8 @@ test("Every control of an Editor: each that changes the project adds one entry n
         const element = await controlOn(page, name);
         expect(log().length, `${what}: nothing saved on the way to it`).toBe(entries);
         const requests = sent;
+        // A control that is disabled would save nothing whatever it is for.
+        if (!saves) await expect(element, `${what}: enabled`).toBeEnabled();
         await use(element);
         if (saves) {
           await settled();
@@ -722,6 +744,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
           expect(added[0].map(({ item }) => item), `${what}: one change`).toEqual(saves.item === "building" && saves.action === "add" ? ["building", "floor"] : [saves.item]);
           const change = changeIn(added[0][0]);
           expect([change.item, change.action], what).toEqual([saves.item, saves.action]);
+          if (saves.name) expect(added[0][0].after.values.name.value, `${what}: the name typed`).toBe(saves.name);
           if (saves.action === "change") {
             expect(change.keys, what).toEqual(expect.arrayContaining(saves.keys));
             expect(change.keys.filter((key) => ![...saves.keys, ...saves.also].includes(key)), `${what}: nothing else`).toEqual([]);

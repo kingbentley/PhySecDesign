@@ -67,7 +67,7 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 
 - Google Maps with a real key. The dialog that asks for a key was seen.
 - The address search with a real address, because it sends the address to a public service. Coordinates, and the refusal of a short address, were tried. Its other messages come from the source.
-- Expired links, password-protected or oversized files, the limit of 20 revisions, and the "too large" messages.
+- Expired links, password-protected or oversized files, and the "too large" messages.
 - Scanning the square code with a real phone. Codes were calculated from the key.
 - Real phones, and browsers other than Chromium. A phone-sized window with touch was used.
 - Messages about a busy or updating server, a wrong or missing deployment key, and data from another version. They come from `shared/refusal.ts` and the pages' own message files.

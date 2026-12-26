@@ -759,3 +759,19 @@ test("The two seconds of a typed text that end while the removal of a refused ca
   await expect(status(page)).toHaveText("Saved");
   expect(await sentBy(page, changes)).toBe(1);
 });
+
+test("A camera's number typed, sent, and then shortened by its last digit is sent again as typed, though the field would show the same (E01-REQ-64; INV-2)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "shortened", SPEC);
+  const changes = await changesOf(page);
+  await answered(page, () => place(page, [0.5, 0.5]));
+  await openProperties(page);
+  const lens = field(inspector(page), "Lens focal length");
+  // The field shows three decimals.
+  await answered(page, () => lens.fill("4.1234"));
+  await expect(status(page)).toHaveText("Saved");
+  await expect(lens).toHaveValue("4.1234");
+  await answered(page, () => lens.press("Backspace"));
+  await expect(status(page)).toHaveText("Saved");
+  expect(changes.sent.slice(-2).map(({ changes: [change] }) => change.values.lens)).toEqual([4.1234, 4.123]);
+  expect((await devicesIn(playwright, origin, project))[0].values.lens).toBe(4.123);
+});

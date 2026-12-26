@@ -94,7 +94,7 @@ export const READING = [
   /^inspector \/ button \/ (Device check(Saved)?|Recording & PoE|Switch capacity|Network & PoE)$/,
   // Not controls: values that scroll, and so take the focus.
   /^inspector \/ button \/ Values$/,
-  /^window Bill of materials \/ button \/ (Estimate lines|Quantities)$/,
+  /^window Bill of materials \/ button \/ Quantities$/,
   /^inspector \/ link \/ IEC 62676-4:2014 DORI thresholds$/,
   // Windows
   /^window .+ \/ button \/ (Close dialog|Close)$/,

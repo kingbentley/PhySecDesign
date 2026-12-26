@@ -87,7 +87,7 @@ Select the map's name at the top right of the map.
 
 - **OpenStreetMap:** street map. No key needed.
 - **USGS Imagery:** pictures from the air, for the United States only. No key needed.
-- **Google Maps:** asks for a **Maps JavaScript API key** of your own. The key is used only until you close the browser session.
+- **Google Maps:** asks for a **Maps JavaScript API key** of your own. The key is not saved: it is used until you reload or leave the project.
 
 ## Bring in a floor drawing
 

@@ -97,7 +97,9 @@ export function createTypedValues({ mayEdit, onRows }) {
  * field, and `value` the item's value there, shown by `show`. `read(text)` answers the value of a text, or undefined while it is not valid; `leave(text)` the same when
  * the field is left, where a field may correct the text. `onCommit(value)` hears of a committed value that is not the
  * item's. The text stays as typed until the field is left, also when the page rounds what was passed on, or works it out
- * again: the value of the render that `onCommit` brought about is the field's own. `timed(text)` is for a value that may be valid and still not be
+ * again: the value of the render that `onCommit` brought about is the field's own, and while the field holds that text,
+ * what is typed next is compared with the number passed on, not with what it came back as. `read`, `leave` and `timed`
+ * are told with `isPassedOn` whether the field holds such a text. `timed(text)` is for a value that may be valid and still not be
  * passed on while the field is in use, as it would change another value with it.
  *
  * The field belongs to one item: give it a `key` that changes with the item.
@@ -116,6 +118,8 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   field.current ??= {};
   /** The value that the field's text stands for: what it last passed on, or the item's as it was then. */
   const passedOn = useRef(value);
+  /** The value passed on, for as long as the field holds the text of it and the item's value is its own, else null. */
+  const sent = useRef(null);
   /** How often the field has passed a value on: set with what `onCommit` sets, so that one render has both. */
   const [commits, setCommits] = useState(0);
   const [drawn, setDrawn] = useState({ value, commits });
@@ -126,7 +130,10 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   if (isNew || drawn.commits !== commits) {
     setDrawn({ value, commits });
     if (isNew && drawn.commits !== commits) passedOn.current = value;
-    else if (isNew && draft !== null && pending.current === null && show(value) !== show(passedOn.current)) setDraft(null);
+    else if (isNew) {
+      sent.current = null;
+      if (draft !== null && pending.current === null && show(value) !== show(passedOn.current)) setDraft(null);
+    }
   }
   const now = useRef(null);
   useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
@@ -152,8 +159,9 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     pending.current = null;
     typed.drop(field.current);
     if (next === undefined) return;
-    passedOn.current = next;
-    if (next === now.current.value) return;
+    const before = sent.current ?? now.current.value;
+    sent.current = passedOn.current = next;
+    if (next === before) return;
     setCommits(count => count + 1);
     now.current.onCommit(next);
   }
@@ -163,9 +171,10 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     const text = pending.current;
     if (text === null) return;
     const { read: valid } = now.current;
-    if (typed.mayEdit()) { commit(valid(text)); return; }
+    const isPassedOn = sent.current !== null;
+    if (typed.mayEdit()) { commit(valid(text, isPassedOn)); return; }
     clearTimeout(timer.current);
-    typed.keep(field.current, now.current.of, { field: now.current.name, text }, () => commit(valid(text)));
+    typed.keep(field.current, now.current.of, { field: now.current.name, text }, () => commit(valid(text, isPassedOn)));
   }, []);
 
   return {
@@ -181,7 +190,7 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {
         // Left or typed on meanwhile, it is committed or waits for its own two seconds.
         if (pending.current !== text) return;
-        const next = now.current.timed(text);
+        const next = now.current.timed(text, sent.current !== null);
         if (next !== undefined) commit(next);
       }), TYPED_FOR_MS);
     },
@@ -190,8 +199,9 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       stopWaiting();
       if (!typed.mayEdit()) return;
       const finish = () => {
-        if (pending.current !== null) commit(leave(pending.current));
+        if (pending.current !== null) commit(leave(pending.current, sent.current !== null));
         setDraft(null);
+        sent.current = null;
       };
       // The focus is on a control that takes the item away, and its text with it: committed only if it goes on from there.
       const next = event?.relatedTarget;
@@ -225,13 +235,14 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     onPointerUp() {
       if (!held.current) return false;
       held.current = false;
-      if (pending.current !== null) commit(leave(pending.current));
+      if (pending.current !== null) commit(leave(pending.current, sent.current !== null));
       setDraft(null);
+      sent.current = null;
       return true;
     },
     /** For a field that stays in use on Enter. One that is left on Enter needs only `onBlur`. */
     onKeyDown(event) {
-      if (event.key === 'Enter' && !event.nativeEvent.isComposing && pending.current !== null) commit(leave(pending.current));
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing && pending.current !== null) commit(leave(pending.current, sent.current !== null));
     },
   };
 }

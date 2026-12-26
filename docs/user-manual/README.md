@@ -17,7 +17,7 @@ The same manual is available as one file to print: [Site-Survey-Design-User-Manu
 | [5. Projects, settings and activity](05-projects-settings-and-activity.md) | Administrators | Projects and members, sign-in rules, email, the activity log |
 | [6. Signing in and your account](06-signing-in-and-your-account.md) | Everyone | Invitations, passwords, two-step verification, devices |
 | [7. Designing on the map](07-designing.md) | Everyone who designs | Drawings, equipment, camera coverage, cables |
-| [8. Site notes, versions, estimates and reports](08-survey-revisions-and-reports.md) | Everyone who designs | Survey notes, materials, capacity, printing, project files |
+| [8. Site notes, materials, capacity and reports](08-survey-revisions-and-reports.md) | Everyone who designs | Survey notes, materials, capacity, printing, project files |
 | [9. Troubleshooting](09-troubleshooting.md) | Everyone | Messages and common questions |
 | [10. Glossary](10-glossary.md) | Everyone | What the words mean, and what is coming later |
 

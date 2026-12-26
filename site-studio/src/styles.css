@@ -378,7 +378,7 @@ td{padding:13px 12px;border-bottom:1px solid #edf1e5}
 .alignment-opacity strong{float:right;font-size:12px}
 .alignment-opacity input{margin-top:22px}
 @media(max-width:850px){
- .workspace.aligning .alignment-inspector{display:flex;position:absolute;left:12px;right:53px;bottom:24px;top:auto;width:auto;max-height:330px;border:1px solid #d2e3d6;border-radius:10px;box-shadow:0 8px 30px #12352d35;z-index:470}
+ .workspace.aligning .alignment-inspector{display:flex;position:absolute;left:12px;right:53px;bottom:24px;top:auto;width:auto;max-height:min(330px,55%);border:1px solid #d2e3d6;border-radius:10px;box-shadow:0 8px 30px #12352d35;z-index:470}
  .alignment-guide-header{padding:10px 14px 3px}
  .alignment-steps{position:absolute;top:16px;right:55px;gap:10px;margin:0}
  .alignment-guide-body{padding:7px 14px;overflow:auto}

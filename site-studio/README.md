@@ -352,7 +352,7 @@ Portable v2 project files embed floor images and retain buildings, floor names, 
 
 Use **Survey** on the map toolbar and click a location, or select a device and choose **Add device survey note**. Enter a title and installation notes, add labeled measurements with units, attach photos, and choose **Save survey note**. Open a note from the floor's **Site survey** list, a survey pin, or the device inspector.
 
-The prototype accepts up to six JPG, PNG or WebP attachments per note. Photos are resized in the browser and embedded in local saves and portable project files. Device notes follow their device and become map pins at its last location if it is removed.
+The build with no server accepts up to six JPG, PNG or WebP attachments per note. Photos are resized in the browser and embedded in local saves and portable project files. Device notes follow their device and become map pins at its last location if it is removed.
 
 ## Printable design report
 
@@ -393,7 +393,7 @@ Cable routes connect two different devices on the same floor. Supported planning
 
 The bill of materials of the build with no server groups proposed equipment by catalog item and cable by type across all floors. Cable quantities include saved slack. Enter accessories and installation labor as project-wide line items. The estimate shows separate equipment, cable, accessory, and labor subtotals. You can switch between materials-only and installed pricing with **Include installation labor**. The CSV includes the lines used in the estimate. Project autosave and portable backups preserve all lines and the labor setting. USD unit costs are planning allowances. Allow separately for taxes and freight. A shared project's bill of materials has the quantities alone, with no price, accessory or labour: costs are not available there yet.
 
-There is no general undo history. The specific alignment undo and draft-route last-waypoint action remain available in their respective workflows.
+A shared project has no general undo history yet. The specific alignment undo and draft-route last-waypoint action remain available in their respective workflows.
 
 ## Camera geometry and obstruction coverage
 

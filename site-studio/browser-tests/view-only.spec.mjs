@@ -73,7 +73,6 @@ const OLDER_FAULTS = {
   ],
   "label-content-name-mismatch": [".floor-select", ".map-source"],
   "aria-prohibited-attr": ["path.leaflet-interactive"],
-  "definition-list": [".estimate-breakdown"],
 };
 /** No serious or critical axe fault on the whole page, but for those older ones. */
 async function expectAccessiblePage(page, where) {

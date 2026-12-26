@@ -206,17 +206,21 @@ describe("a value that the field's own commit brought about", () => {
 
   /** A field over a number of the page's own, which shows it rounded to one decimal, as the drawing's width does. */
   async function rounding({ takes = (next) => next } = {}) {
+    const sent = [];
     const typed = createTypedValues({ mayEdit: () => true, onRows: () => {} });
     let api, set;
     function Owner() {
       const [number, setNumber] = React.useState(12);
       set = setNumber;
-      api = useTypedValue({ of: { item: "placement", id: "f", floorId: "f" }, name: "Width", value: Number(number.toFixed(1)), read: Number, onCommit: (next) => setNumber((before) => takes(next, before)) });
+      api = useTypedValue({ of: { item: "placement", id: "f", floorId: "f" }, name: "Width", value: Number(number.toFixed(1)), read: Number, onCommit: (next) => { sent.push(next); setNumber((before) => takes(next, before)); } });
       return null;
     }
     const root = createRoot(container());
     await act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Owner))));
-    return { api: () => api, set: (next) => act(() => set(next)), type: (text) => act(() => api.onChange({ target: { value: text } })) };
+    return {
+      sent, api: () => api, set: (next) => act(() => set(next)), type: (text) => act(() => api.onChange({ target: { value: text } })),
+      leave: () => act(() => api.onBlur({})),
+    };
   }
 
   test("leaves the text as typed, whatever rounding made of it, and the next key goes on from there (E01-REQ-64)", async () => {
@@ -227,6 +231,41 @@ describe("a value that the field's own commit brought about", () => {
     // Someone else's value afterwards is shown.
     await page.set(30);
     assert.equal(page.api().text, "30");
+  });
+
+  test("is what the next text is compared with, not the rounded number: taking the last digit off again is sent", async () => {
+    for (const commit of [(page) => act(() => mock.timers.tick(TYPED_FOR_MS)), (page) => page.leave()]) {
+      const page = await rounding();
+      await page.type("45.72");
+      await act(() => mock.timers.tick(TYPED_FOR_MS));
+      await page.type("45.7");
+      await commit(page);
+      assert.deepEqual(page.sent, [45.72, 45.7]);
+    }
+  });
+
+  test("is not sent again as the field is left with no new key, nor once someone else's value was taken in", async () => {
+    const page = await rounding();
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.leave();
+    assert.deepEqual(page.sent, [45.72]);
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.set(30);
+    assert.equal(page.api().text, "30");
+    await page.leave();
+    assert.deepEqual(page.sent, [45.72, 45.72], "nothing is written over theirs");
+  });
+
+  test("goes again once someone else's value has taken its place in the field that is still in use", async () => {
+    const page = await rounding();
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.set(30);
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.deepEqual(page.sent, [45.72, 45.72]);
   });
 
   test("that changed nothing does not make a later value of someone else's count as the field's own", async () => {

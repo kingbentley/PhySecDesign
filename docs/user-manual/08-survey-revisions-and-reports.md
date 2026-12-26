@@ -1,4 +1,4 @@
-# 8. Site notes, versions, estimates and reports
+# 8. Site notes, materials, capacity and reports
 
 ## Write a survey note on site
 

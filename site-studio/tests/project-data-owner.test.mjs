@@ -179,6 +179,17 @@ test('another account claiming clears the draft and the review keys and becomes 
   assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
 });
 
+test('the owner is looked at in every transaction: a store that read an unowned draft writes and reads nothing once an account has claimed the data', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('Unowned') }, 2);
+  const adapter = createIndexedDbAdapter({ indexedDB });
+  assert.equal((await adapter.read()).name, 'Unowned');
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  await assert.rejects(adapter.write(draft('Written back')), error => error.code === 'project_data_not_owned');
+  assert.equal(await adapter.read(), null);
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-a' }, 'nothing but the owner is stored');
+});
+
 test('without an account id, an owned store reads nothing and refuses writes', async () => {
   const indexedDB = createFakeIndexedDB();
   indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
