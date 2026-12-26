@@ -1,7 +1,7 @@
 ---
 title: "Nothing is left in the browser alone"
 ticket: 9
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -157,3 +157,12 @@ A second separate review, of `0307fd8`, found the earlier findings fixed and thr
 | Someone else's change smaller than what a field shows leaves the number sent in place | Deferred | Recorded in `deferred-work.md`, owner version 6 story 2.4 | read |
 
 **Ruling (Claude, accepted on the product owner's instruction, 2026-12-26):** the address search makes way for the points on the drawing only. The manual does not say that it is there at that step, so it is unchanged.
+
+## Third review
+
+A third review, of `8997cb8`, found nothing high or medium, and found the change that keeps the value correct on every path. It left two small points, both fixed.
+
+| Point | Verdict | What was done | Proof |
+| --- | --- | --- | --- |
+| The comment in `fitPlanForAlignment` said that the address search is taken away on a map lower than 360 px | Fixed | It says that the rule goes by width: 850 px or less, at any map height | read |
+| The phone alignment test did not go back to the drawing step or cancel | Fixed | After "Match building" the test goes Back (the search hidden again), then Cancel (the search visible with its text) | `project-drawing`, Chromium and `webkit-iphone` |

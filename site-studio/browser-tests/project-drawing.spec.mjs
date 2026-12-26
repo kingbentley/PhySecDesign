@@ -544,6 +544,11 @@ test("Two-point alignment on a phone shows the whole width of a 140 m drawing, l
   await pressIn(inspector(page), "Match building");
   await expect(search).toBeVisible();
   await expect(search).toHaveValue("Test Hall");
+  await pressIn(inspector(page), "Back");
+  await expect(search).toBeHidden();
+  await pressIn(inspector(page), "Cancel");
+  await expect(search).toBeVisible();
+  await expect(search).toHaveValue("Test Hall");
 });
 
 test("A PDF that cannot be read says so and offers another file, and a PDF of many pages shows its thumbnails in turns: none of it saves anything (E01-REQ-48)", async ({ page, playwright }, testInfo) => {
