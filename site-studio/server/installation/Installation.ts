@@ -22,6 +22,8 @@ import {
 import {
   accountIdField,
   completeSignInInput,
+  discardPendingInput,
+  endSessionInput,
   cookiesInput,
   recordUseInput,
   secondStepOperationInput,
@@ -701,7 +703,7 @@ export class Installation extends ObjectBase<Env> {
         // A fresh reading for the deciding step, so a ticket that expires while the session is
         // prepared is expired there (D-15).
         // The request's network address key for the activity entry (story 1.14, D-5).
-        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null, input.address);
+        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null, input.address, input.run);
       },
     });
 
@@ -719,11 +721,12 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Discards the pending sign-in the browser presents, for a sign-in refused as busy before it is
-    // counted (D-3). A write: never retried after a bare reset.
+    // counted (D-3), or one that names nothing usable, for a request refused as invalid (SCRUM-297). A write:
+    // never retried after a bare reset.
     this.ops.set("discardPending", {
-      run: (raw): Promise<{ identifier: string }> => {
-        const input = parseOperationInput(cookiesInput, raw);
-        return this.signIn.discardPending(input.cookies);
+      run: (raw): Promise<{ identifier: string; kept?: true }> => {
+        const input = parseOperationInput(discardPendingInput, raw);
+        return this.signIn.discardPending(input.cookies, input.onlyUnusable);
       },
     });
 
@@ -831,9 +834,12 @@ export class Installation extends ObjectBase<Env> {
     // Ends the presented session; ending one already gone succeeds, so it may be retried (D-13, E-6).
     // A tombstoned hash ends its successor too (Kevin's decision of 2026-11-28, finding 1); the
     // deciding clock is read after the cookie's hash (D-15).
+    // With a `run` it instead leaves a second step (SCRUM-293), ending only what that run made. One operation has
+    // both inputs because a new one would need declaring in server/objects/, and both are safe to repeat.
     this.ops.set("endSession", {
-      run: (raw): Promise<SessionEnded> => {
-        const input = parseOperationInput(cookiesInput, raw);
+      run: (raw): Promise<SessionEnded | { sessionEnded: boolean }> => {
+        const input = parseOperationInput(endSessionInput, raw);
+        if ("run" in input) return this.signIn.leaveSignIn(input.run, Date.now(), () => Date.now());
         return this.signIn.endSession(input.cookies, Date.now(), () => Date.now());
       },
     });
@@ -1613,7 +1619,7 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Completes a `turn_off` check: deletes the secret, any set-up and the recovery codes.
+    // Completes a `turn_off` check: deletes the secret, any set-up, the recovery codes and the pending second steps.
     this.ops.set("turnOffTwoStep", {
       run: (raw): Promise<TwoStepTurnedOff> => {
         const input = parseOperationInput(turnOffTwoStepInput, raw);

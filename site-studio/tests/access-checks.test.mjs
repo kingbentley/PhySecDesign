@@ -206,6 +206,13 @@ export const ALLOWED = [
       "The sign-out (story 1.3, D-13), the session's own ungated function (D-7): it refuses nothing and always succeeds; the read only tells whether a live session was ended, so one signed_out entry names its account and a repeat writes none (story 1.14, spec 2, D-2).",
   },
   {
+    file: "server/installation/signInStore.ts",
+    within: "leaveSignIn",
+    rule: "live session read",
+    count: 1,
+    reason: "Leaving a second step (SCRUM-293): ungated like the sign-out; it only tells whether the run's session was live, for its one signed_out entry.",
+  },
+  {
     file: "shared/refusal.ts",
     within: "REFUSALS",
     rule: "gate code",

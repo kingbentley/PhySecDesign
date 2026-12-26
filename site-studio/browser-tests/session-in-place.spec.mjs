@@ -326,7 +326,7 @@ test("Criterion 12, two-step in place: the second step shows in the dialog; Back
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Held second step, Back: Back to sign in while the second step's reply is held signs out without reloading; the same account then signs in and the typed name is still there", async ({ page, playwright }, testInfo) => {
+test("Held second step, Back: Back to sign in while the second step's reply is held leaves that sign-in without reloading; the same account then signs in and the typed name is still there", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await newAccount(playwright, server, testInfo, "held", "Hedda Held", { twoStep: true });
@@ -344,12 +344,12 @@ test("Held second step, Back: Back to sign in while the second step's reply is h
   await dialog.getByLabel("Recovery code").fill(account.recoveryCodes[1]);
   await dialog.getByRole("button", { name: "Sign in with recovery code" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
-  const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out", { timeout: 20_000 });
+  const left = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/leave-sign-in", { timeout: 20_000 });
   await dialog.getByRole("button", { name: "Back to sign in" }).click();
-  expect((await signedOut).status(), "the sign-out confirms").toBe(200);
+  expect(await (await left).json(), "the leave ends the session").toEqual({ sessionEnded: true });
   await settlePage(page);
   await expect(dialog.getByLabel("Password")).toBeFocused();
-  expect(await documentMarked(page), "the confirmed sign-out did not reload the page").toBe(true);
+  expect(await documentMarked(page), "leaving did not reload the page").toBe(true);
   expect(await typedName(page)).toBe(TYPED_NAME);
   await page.evaluate(() => { window.__holdSecondStep = false; });
   await dialog.getByLabel("Password").fill(account.password);
@@ -360,6 +360,48 @@ test("Held second step, Back: Back to sign in while the second step's reply is h
   await expect(endedDialog(page)).toHaveCount(0);
   await expect(myAccount(page).getByLabel("Name", { exact: true })).toHaveValue(TYPED_NAME);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Sign out after an unconfirmed leave (SCRUM-293): the dialog's Sign out first tries the leave once more, which ends the left session, then signs out", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "leftout", "Lotte Leftout", { twoStep: true });
+  await signInContextWithRecoveryCode(context, server.origin, account, account.recoveryCodes[0]);
+  await holdSecondStepBody(page);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await passwordInDialog(page, account);
+  await dialog.getByRole("button", { name: "Use a recovery code" }).click();
+  await dialog.getByLabel("Recovery code").fill(account.recoveryCodes[1]);
+  await dialog.getByRole("button", { name: "Sign in with recovery code" }).click();
+  await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
+  const order = [];
+  page.on("request", (request) => {
+    const step = new URL(request.url()).pathname.match(/^\/api\/v1\/session\/(leave-sign-in|sign-out)$/);
+    if (step) order.push(step[1]);
+  });
+  // The first leave gets no confirmation (a server error); the next goes through.
+  let leaveCalls = 0;
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", (route) => {
+    leaveCalls += 1;
+    return leaveCalls === 1 ? route.fulfill({ status: 500, body: "" }) : route.continue();
+  });
+  const leaveReply = () => page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/leave-sign-in");
+  const unconfirmed = leaveReply();
+  await dialog.getByRole("button", { name: "Back to sign in" }).click();
+  expect((await unconfirmed).status()).toBe(500);
+  await expect(dialog.getByLabel("Password")).toBeFocused();
+  const retried = leaveReply();
+  await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+  // The typed name is pending input, so the warning comes first (spec 8).
+  await dialog.getByRole("button", { name: "Sign out and remove it" }).click();
+  expect(await (await retried).json()).toEqual({ sessionEnded: true });
+  await expect(signInHeading(page)).toBeVisible();
+  expect(order).toEqual(["leave-sign-in", "leave-sign-in", "sign-out"]);
 });
 
 test("Another account: signing in in the dialog as another account reloads the page as that account", async ({ page, playwright }, testInfo) => {
@@ -2080,5 +2122,131 @@ for (const { label, open, send, path, code } of [
     expect(state, "the other account's two-step verification").toMatchObject({ enabled: true, recoveryCodesRemaining: others.recoveryCodes.length });
     const still = await signInWithRecoveryCode(playwright, server.origin, other, others.recoveryCodes[0]);
     expect(still.status, "an earlier recovery code of the other account").toBe(200);
+  });
+}
+
+const LEAVE_PATH = "/api/v1/session/leave-sign-in";
+
+/** Whether the server still holds the session `cookie` names. */
+async function sessionLives(playwright, origin, cookie) {
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const reply = await api.get(`${origin}${SESSION_PATH}`, { headers: { ...APP, cookie: `${cookie.name}=${cookie.value}` } });
+    return (await reply.json()).signedIn;
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** On the shown password form, a second step the server takes and whose reply is lost; answers the session cookie it set. */
+async function loseSecondStep(page, form, account, recoveryCode) {
+  await page.route(pathIs(SECOND_STEP_PATH), async (route) => {
+    await route.fetch();
+    await route.abort("failed");
+  }, { times: 1 });
+  await form.getByLabel("Email").fill(account.email);
+  await form.getByLabel("Password").fill(account.password);
+  await form.getByRole("button", { name: "Sign in" }).click();
+  await form.getByRole("button", { name: "Use a recovery code" }).click();
+  await form.getByLabel("Recovery code").fill(recoveryCode);
+  await form.getByRole("button", { name: "Sign in with recovery code" }).click();
+  await expect(form.getByRole("alert")).toHaveText("The server could not be reached. Check the connection and try again.");
+  const [orphan] = await cookiesNamed(page.context(), SESSION_COOKIE);
+  expect(orphan, "the lost reply set the session cookie").toBeTruthy();
+  return orphan;
+}
+
+/** Signs in as another tab whose sign-in does not carry the lost step's cookie, so that session is left to the page. */
+async function signInElsewhere(context, origin, account, recoveryCode) {
+  await context.clearCookies();
+  await signInContextWithRecoveryCode(context, origin, account, recoveryCode);
+}
+
+test("A lost second step in the session-ended dialog, then the same account signs in elsewhere: the dialog closes, the typed input stays, no reload, the orphaned session is ended (SCRUM-293)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "lostdialog", "Liv Lost", { twoStep: true });
+  await signInContextWithRecoveryCode(context, server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await expect(endedDialog(page)).toBeVisible();
+  const orphan = await loseSecondStep(page, endedDialog(page), account, account.recoveryCodes[1]);
+  await signInElsewhere(context, server.origin, account, account.recoveryCodes[2]);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(endedDialog(page)).toHaveCount(0);
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  // A check that nothing reloads has to wait.
+  await page.waitForTimeout(1000);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  expect(await typedName(page)).toBe(TYPED_NAME);
+  expect(await sessionLives(playwright, server.origin, orphan), "the orphaned session is ended").toBe(false);
+});
+
+test("A lost second step in the session-ended dialog, the dialog closed on its own session: the leave ends it and the dialog comes back, the typed input kept, no reload (SCRUM-293)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "lostown", "Odile Own", { twoStep: true });
+  await signInContextWithRecoveryCode(context, server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await expect(endedDialog(page)).toBeVisible();
+  const orphan = await loseSecondStep(page, endedDialog(page), account, account.recoveryCodes[1]);
+  const leaving = holdRoute(page, pathIs(LEAVE_PATH));
+  await leaving.ready;
+  // My account reads again as the dialog closes: that read is over before the session is ended.
+  const resumed = page.waitForResponse((response) => new URL(response.url()).pathname === ACCOUNT_PATH);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(endedDialog(page)).toHaveCount(0);
+  await leaving.arrived;
+  await (await resumed).finished();
+  await settlePage(page);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
+  leaving.release();
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  await expect(endedDialog(page)).toBeVisible();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  expect(await typedName(page)).toBe(TYPED_NAME);
+  expect(await sessionLives(playwright, server.origin, orphan), "the orphaned session is ended").toBe(false);
+});
+
+for (const menuOpen of [true, false]) {
+  test(`A sign-out that failed under the session-ended dialog, ${menuOpen ? "its message in the open menu" : "the menu closed"}, is not said once signed in again there (E01-REQ-21)`, async ({ page, playwright }, testInfo) => {
+    const [server] = servers(testInfo);
+    const account = await newAccount(playwright, server, testInfo, `stale${menuOpen}`, "Stina Stale");
+    const replies = await countHandledReplies(page, "/api/v1/session/sign-out");
+    await signIn(page, server.origin, account);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(pathIs("/api/v1/session/sign-out"), async (route) => {
+      await held;
+      await route.fulfill({ status: 500, body: "" });
+    });
+    const menu = page.getByRole("group", { name: "Account" });
+    await page.locator(".account-trigger").click();
+    await menu.getByRole("button", { name: "Sign out" }).click();
+    if (!menuOpen) {
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+    }
+    await endSessionUnderPage(page, playwright, server.origin);
+    await expect(endedDialog(page)).toBeVisible();
+    release();
+    await replies.atLeast(1);
+    await settlePage(page);
+    await passwordInDialog(page, account);
+    await expect(endedDialog(page)).toHaveCount(0);
+    if (!menuOpen) await page.locator(".account-trigger").click();
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Sign out" })).toBeVisible();
+    await expect(menu.getByRole("alert")).toHaveCount(0);
   });
 }

@@ -69,7 +69,7 @@ import {
   settingsSignInInput,
   settingsSignInReply,
 } from "./settings";
-import { signInEmailField, signInInput, signInPasswordField } from "./signin";
+import { signInEmailField, signInInput, signInPasswordField, signInRunField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
 // Route declarations (AD-22). Every server address other than the app's own pages and files is
@@ -640,6 +640,17 @@ export const ROUTES = {
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: false,
+  }),
+  // Leaving a second step (SCRUM-293): public, and reads no cookie.
+  leaveSignIn: declareRoute({
+    id: "leaveSignIn",
+    method: "POST",
+    path: "/api/v1/session/leave-sign-in",
+    input: z.object({ run: signInRunField }).strict(),
+    reply: z.object({ sessionEnded: z.boolean() }).strict(),
+    summary: "Ends only what the named sign-in run made: its pending second step and its session, if any. Sets and clears no cookie.",
+    class: "public",
+    appOriginOnly: true,
   }),
   // A counted use of the session (story 1.6, D-1, D-8): the page's ping. Declared not counted, so the
   // router does not record it; its handler records once and answers from that record.

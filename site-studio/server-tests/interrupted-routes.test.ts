@@ -82,6 +82,7 @@ const CHANGES: Partial<Record<RouteId, [operation: string, input: Record<string,
   secondStep: ["secondStep", { method: "code", code: "123456" }],
   sessionUse: ["recordUse", {}],
   signOut: ["endSession", {}],
+  leaveSignIn: ["endSession", { run: "0".repeat(32) }],
   invite: ["createInvitation", { ...page, email: "robin@acme.test", name: "Robin", role: "standard" }],
   acceptInvite: ["acceptInvitation", { secret: SECRET, name: "Robin", password: NEW_PASSWORD }],
   resetLinkUse: ["useResetLink", { secret: SECRET, password: NEW_PASSWORD }],
@@ -139,7 +140,8 @@ describe("a change whose reply is lost", { timeout: 60_000 }, () => {
     // the test and acceptance builds. A sending and a project's items are shown below and in project-changes.test.ts.
     const elsewhere = ["recordProjectActivity", "testChange", "activitySeed"];
     const operations = Object.keys(OPERATIONS).filter((name) => ["change", "repeatable"].includes(operationKind(name)) && !elsewhere.includes(name));
-    expect(Object.values(CHANGES).map(([operation]) => operation).sort()).toEqual(operations.sort());
+    // The sign-out and leaving a second step share `endSession`.
+    expect([...new Set(Object.values(CHANGES).map(([operation]) => operation))].sort()).toEqual(operations.sort());
     const reads: RouteId[] = ["invitationRead", "resetLinkRead", "adminRecoveryRead"];
     const others: RouteId[] = [...reads, "projectChange", "invitationEmail", "settingsEmailTest"];
     expect([...Object.keys(CHANGES), ...others].sort()).toEqual(ROUTE_LIST.filter(({ method }) => method !== "GET").map(({ id }) => id as string).sort());
@@ -226,6 +228,16 @@ describe("a stop at a step before the change (E01-REQ-05)", { timeout: 60_000 },
     } finally {
       await release();
       await Promise.all(waiting);
+    }
+  });
+
+  it("looking at a pending sign-in, for a request refused as invalid: still invalid, one call, and no cookie line (SCRUM-297)", async () => {
+    for (const lost of [otherStop, bareReset]) {
+      const target = standIn("discardPending", lost);
+      const { result: response } = await logged(() => post(target.env, ROUTES.signIn.path, { email: "" }, { cookies: { [pendingCookieName(IDENTIFIER)]: "B".repeat(43) } }));
+      expect([response.status, await codeOf(response)]).toEqual([400, "invalid_input"]);
+      expect(target.calls.get("discardPending")).toBe(1);
+      expect(response.headers.getSetCookie()).toEqual([]);
     }
   });
 

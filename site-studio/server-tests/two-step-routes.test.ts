@@ -745,6 +745,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       session: () => readSession(installed.env, { cookies }),
       signIn: () => signIn(installed.env, EMAIL, PASSWORD),
       signOut: () => signOut(installed.env, {}),
+      leaveSignIn: () => post(installed.env, ROUTES.leaveSignIn.path, { run: "0".repeat(32) }),
       // Bound to the signed-in account (story 1.10, D-6), so the invite succeeds and its link is swept.
       invite: () => post(installed.env, ROUTES.invite.path, { accountId, email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies }),
       invitationRead: () => post(installed.env, ROUTES.invitationRead.path, { secret: "a".repeat(43) }),

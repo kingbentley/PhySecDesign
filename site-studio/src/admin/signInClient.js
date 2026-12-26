@@ -14,6 +14,7 @@ import { waitWording } from './waitWording.js';
 const SIGN_IN_URL = '/api/v1/session/sign-in';
 const SECOND_STEP_URL = '/api/v1/session/second-step';
 const SIGN_OUT_URL = '/api/v1/session/sign-out';
+const LEAVE_URL = '/api/v1/session/leave-sign-in';
 
 /** The fields in page order: the order a refusal's focus follows. */
 export const SIGN_IN_FIELDS = ['email', 'password'];
@@ -201,7 +202,7 @@ export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN
  * One second-step request that the page can abandon (pull request 13, review round 2; orchestrator
  * ruling of 2026-11-24): `send(input)` resolves to the outcomes `secondStepOutcome` gives, except
  * that a 200 whose body did not arrive is settled by a session read (see below), and a refusal from a
- * read that failed carries `endSession: true` (the page then ends the session the browser may hold,
+ * read that failed carries `endSession: true` (the page then ends the session this sign-in may have made,
  * as "Back to sign in" does; review round 4); `abandon()` aborts
  * it, so a reply whose headers have not arrived is dropped by the browser with its cookies, and
  * answers true only when a success's headers had already arrived (the browser then holds the
@@ -212,14 +213,21 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
   const controller = new AbortController();
   let status = null;
   let settled = false;
+  let unanswered = false;
   async function send(input) {
-    const reply = await postJson(fetcher, SECOND_STEP_URL, JSON.stringify({ method: input.method, code: input.code }), {
+    const reply = await postJson(fetcher, SECOND_STEP_URL, JSON.stringify({ method: input.method, code: input.code, run: input.run }), {
       timeoutMs,
       loadHeaders,
       signal: controller.signal,
       onResponse: (response) => { status = response.status; },
     });
     const bodyMissing = reply === NO_ANSWER ? status === 200 && !controller.signal.aborted : reply.status === 200 && reply.bodyUnreadable;
+    // No answer to go by: the server may have done the step all the same.
+    const code = reply === NO_ANSWER ? undefined : reply.body?.error?.code;
+    unanswered = reply === NO_ANSWER || bodyMissing || code === 'may_have_been_saved' || code === 'internal_error'
+      || (reply.status >= 500 && !Object.hasOwn(REFUSALS, code))
+      // A success that is not the declared one may have made the session too.
+      || (reply.status >= 200 && reply.status < 300 && !isSignedInBody(reply.body));
     if (reply !== NO_ANSWER && !bodyMissing) return secondStepOutcome(reply.status, reply.body, reply.retryAfter);
     if (!bodyMissing) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
     // A 200 whose body did not arrive (the time limit passed, or it was cut off): its headers may
@@ -228,9 +236,10 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
     // refusal. A complete body of the wrong shape stays a refusal (pull request 13, review round 3;
     // orchestrator ruling of 2026-11-25). A read that fails (or throws) cannot rule out that the
     // browser holds the session, so its refusal asks the page to end it (`endSession`; review round
-    // 4, orchestrator ruling of 2026-11-25); signed out needs no sign-out. The read runs inside this
+    // 4, orchestrator ruling of 2026-11-25); signed out needs no `endSession`, and the step, being unanswered, is
+    // left when the person leaves it. The read runs inside this
     // run but takes no signal (it has its own deadline): leaving the second step meanwhile discards
-    // its result, and the page signs out as on any abandon.
+    // its result, and the page leaves it as on any abandon.
     let session;
     try {
       session = await sessionReader(fetcher);
@@ -244,6 +253,8 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
   }
   return {
     send: (input) => send(input).finally(() => { settled = true; }),
+    /** After `send`: whether the server may have done the step without the page learning it. */
+    get unanswered() { return unanswered; },
     abandon() {
       if (settled) return false;
       controller.abort();
@@ -313,4 +324,19 @@ export async function requestSignOut(fetcher = fetch, { timeoutMs = SIGN_OUT_TIM
   const reply = await postJson(fetcher, SIGN_OUT_URL, '{}', { timeoutMs, loadHeaders });
   if (reply === NO_ANSWER) return false;
   return signOutConfirmed(reply.status, reply.body);
+}
+
+/** A name for one password submit (SCRUM-293): 16 random bytes as hex, kept in memory only. */
+export function newSignInRun() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Ends only what the password submit named `run` made (SCRUM-293). Resolves to whether that sign-in had
+ * made a session, or to null when the server did not confirm.
+ */
+export async function requestLeaveSignIn(run, fetcher = fetch, { timeoutMs = SIGN_OUT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  const reply = await postJson(fetcher, LEAVE_URL, JSON.stringify({ run }), { timeoutMs, loadHeaders });
+  if (reply === NO_ANSWER || reply.status < 200 || reply.status >= 300) return null;
+  return typeof reply.body?.sessionEnded === 'boolean' ? reply.body.sessionEnded : null;
 }

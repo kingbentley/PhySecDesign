@@ -448,7 +448,8 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
       expect(await refusalOf(response, [body.code]), body.code).toEqual({ code: "invalid_input", message: REFUSALS.invalid_input.message, field: "code" });
       expect(response.headers.getSetCookie()).toEqual([]);
     }
-    expect(installed.calls.size).toBe(0);
+    // Only the look at the pending cookie, which is usable and so kept (SCRUM-297).
+    expect([...installed.calls]).toEqual([["discardPending", 5]]);
     expect(await countsOf(installed)).toEqual(before);
     expect(await pendingCount(installed)).toBe(1);
   });

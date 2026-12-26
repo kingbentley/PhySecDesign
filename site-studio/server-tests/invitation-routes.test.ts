@@ -836,6 +836,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       session: () => ({}),
       signIn: () => ({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
       signOut: () => ({}),
+      leaveSignIn: () => ({ run: "0".repeat(32) }),
       invite: (_secret, _installed, two) => ({ accountId: two.accountId, email: "sweep-new@acme.test", name: INVITEE_NAME, role: "standard" }),
       invitationRead: (secret) => ({ secret }),
       acceptInvite: (secret) => ({ secret, name: INVITEE_NAME, password: NEW_PASSWORD }),

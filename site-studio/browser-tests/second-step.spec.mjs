@@ -33,6 +33,8 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const PASSWORD = "a second-step tester's long passphrase";
 const SECOND_STEP_PATH = "/api/v1/session/second-step";
+// The header the app's own page adds (standing rule 13).
+const APP = { "x-site-survey-design": "1" };
 const SESSION_COOKIE = /^__Host-ssd-[0-9a-f]{32}$/;
 const PENDING_COOKIE = /^__Host-ssd-p-[0-9a-f]{32}$/;
 const HEADING = "Two-step verification";
@@ -152,6 +154,8 @@ test("Password, two-step on, Code, Phone attributes, axe (code mode): the right 
   const sending = page.waitForResponse((response) => new URL(response.url()).pathname === SECOND_STEP_PATH);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   expect((await sending).status()).toBe(200);
+  // The code goes with the name of its password step (SCRUM-293), so another tab's pending sign-in is not taken.
+  expect((await sending).request().postDataJSON().run).toMatch(/^[0-9a-f]{32}$/);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toHaveLength(1);
   expect(await cookiesNamed(context, PENDING_COOKIE)).toEqual([]);
@@ -190,8 +194,8 @@ test("Wrong code, Wrong codes to the wait, axe (a refusal shown): a wrong code s
   await openSecondStep(page, server.origin, account);
   const wrong = wrongCode(account.secret);
   const alert = page.getByRole("alert");
-  // An ordinary refusal sends no sign-out (only a failed session read does; review round 4).
-  const signOuts = countRequests(page, "/api/v1/session/sign-out");
+  // An ordinary refusal sends no leave (only a failed session read does; review round 4).
+  const leaves = countRequests(page, "/api/v1/session/leave-sign-in");
 
   await codeField(page).fill(wrong);
   await watchFocusOnAppear(page, "alert", CODE_WRONG);
@@ -218,7 +222,7 @@ test("Wrong code, Wrong codes to the wait, axe (a refusal shown): a wrong code s
     await expect(secondHeading(page)).toBeVisible();
   }
   await afterFrames(page);
-  expect(signOuts, "no sign-out after a wrong code").toEqual([]);
+  expect(leaves, "no leave after a wrong code").toEqual([]);
   expect(await submitAndWait(page, "Verify and sign in"), "wrong code 4").toBe(429);
   await expect(signInHeading(page)).toBeVisible();
   await expect(alert).toHaveText(/^Too many attempts\. Wait .+ before trying again\.$/);
@@ -283,9 +287,9 @@ test("Bad shape, Back to sign in: a 5-digit code and a 15-character recovery cod
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("shape", testInfo), name: "Shay Shape", password: PASSWORD });
   await openSecondStep(page, server.origin, account);
   const sent = countSecondStepRequests(page);
-  // Back with nothing in flight sends no request at all, not even a sign-out (spec 8's note on the
+  // Back with nothing in flight sends no request at all, not even a leave (spec 8's note on the
   // frozen block's reading, orchestrator ruling of 2026-11-24).
-  const signOuts = countRequests(page, "/api/v1/session/sign-out");
+  const leaves = countRequests(page, "/api/v1/session/leave-sign-in");
 
   await codeField(page).fill("12345");
   await page.getByRole("button", { name: "Verify and sign in" }).click();
@@ -310,7 +314,7 @@ test("Bad shape, Back to sign in: a 5-digit code and a 15-character recovery cod
   await expect(page.locator('[role="alert"]')).toHaveText("");
   await afterFrames(page);
   expect(sent, "no second-step request was sent").toEqual([]);
-  expect(signOuts, "Back with nothing in flight sends no sign-out").toEqual([]);
+  expect(leaves, "Back with nothing in flight sends no leave").toEqual([]);
 });
 
 test("Expired: with the pending cookie removed, a code returns to the password form with the expired message", async ({ page, context, playwright }, testInfo) => {
@@ -510,7 +514,7 @@ function countRequests(page, path) {
   return seen;
 }
 
-test("In flight, Back while a correct code is being checked: the request is abandoned and the page signs out, whatever it had seen; the session read answers signed out", async ({ page, playwright }, testInfo) => {
+test("In flight, Back while a correct code is being checked: the request is abandoned and the sign-in left, whatever the page had seen; the session read answers signed out", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("abandoned", testInfo), name: "Abe Abandon", password: PASSWORD });
@@ -529,26 +533,26 @@ test("In flight, Back while a correct code is being checked: the request is aban
     try { await route.continue(); } catch { /* aborted by the page */ } finally { continueTried(); }
   });
   await openSecondStep(page, server.origin, account);
-  const signOuts = countRequests(page, "/api/v1/session/sign-out");
+  const leaves = countRequests(page, "/api/v1/session/leave-sign-in");
   const abandoned = [];
   page.on("requestfailed", (request) => { if (new URL(request.url()).pathname === SECOND_STEP_PATH) abandoned.push(request.url()); });
   const { code } = await nextCode(account.secret, account.step);
   await codeField(page).fill(code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await routed;
-  // Waited for, not slept on (review round 3): the abort and the sign-out's reply.
+  // Waited for, not slept on (review round 3): the abort and the leave's reply.
   const failed = page.waitForEvent("requestfailed", (request) => new URL(request.url()).pathname === SECOND_STEP_PATH);
-  const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out");
+  const leftReply = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
   await page.getByRole("button", { name: "Back to sign in" }).click();
   await expect(signInHeading(page)).toBeVisible();
   await failed;
-  expect((await signedOut).status(), "the sign-out was answered").toBe(200);
+  expect((await leftReply).status(), "the leave was answered").toBe(200);
   release();
   await continued;
   await afterFrames(page);
   expect(abandoned, "the page abandoned (aborted) the second-step request").toHaveLength(1);
   // Signed out on every abandon of a second step in flight (orchestrator ruling of 2026-11-24, (a)).
-  expect(signOuts, "the page signed out once").toHaveLength(1);
+  expect(leaves, "the sign-in was left once").toHaveLength(1);
   const session = await context.request.get(`${server.origin}/api/v1/session`);
   expect((await session.json()).signedIn, "the session read answers signed out").toBe(false);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
@@ -653,7 +657,7 @@ async function holdSecondStepBody(page) {
   }, SECOND_STEP_PATH);
 }
 
-test("In flight, the gap: a success's cookies are stored but the page has not yet seen the reply when the person goes back: the page signs out anyway, and the session read answers signed out", async ({ page, playwright }, testInfo) => {
+test("In flight, the gap: a success's cookies are stored but the page has not yet seen the reply when the person goes back: the page leaves the sign-in anyway, and the session read answers signed out", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("gap", testInfo), name: "Gail Gap", password: PASSWORD });
@@ -679,9 +683,9 @@ test("In flight, the gap: a success's cookies are stored but the page has not ye
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => window.__replyStored === true);
   expect(await cookiesNamed(context, SESSION_COOKIE), "the server's session cookie is in the browser").toHaveLength(1);
-  const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out", { timeout: 20_000 }).catch(() => null);
+  const leftReply = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH, { timeout: 20_000 }).catch(() => null);
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  expect((await signedOut)?.status(), "the page signed out").toBe(200);
+  expect((await leftReply)?.status(), "the sign-in was left").toBe(200);
   const session = await context.request.get(`${server.origin}/api/v1/session`);
   expect((await session.json()).signedIn, "the session read answers signed out").toBe(false);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
@@ -689,7 +693,7 @@ test("In flight, the gap: a success's cookies are stored but the page has not ye
   await expect(page.locator('[role="alert"]')).toHaveText("");
 });
 
-test("In flight, Back's sign-out confirmed after the app has opened (the visibility check found the stored session): the page reloads and shows the sign-in page", async ({ page, playwright }, testInfo) => {
+test("In flight, Back's leave confirmed after the app has opened (the visibility check found the stored session): the page reloads and shows the sign-in page", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("reopened", testInfo), name: "Rhys Reopened", password: PASSWORD });
@@ -708,11 +712,11 @@ test("In flight, Back's sign-out confirmed after the app has opened (the visibil
       });
     };
   }, SECOND_STEP_PATH);
-  // Back's sign-out is held until the app has opened.
-  let releaseSignOut;
-  const signOutHeld = new Promise((resolve) => { releaseSignOut = resolve; });
-  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
-    await signOutHeld;
+  // Back's leave is held until the app has opened.
+  let releaseLeave;
+  const leaveHeld = new Promise((resolve) => { releaseLeave = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    await leaveHeld;
     await route.continue();
   });
   await openSecondStep(page, server.origin, account);
@@ -720,14 +724,14 @@ test("In flight, Back's sign-out confirmed after the app has opened (the visibil
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => window.__replyStored === true);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toHaveLength(1);
-  const signOutSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/sign-out");
+  const leaveSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in");
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await signOutSent;
+  await leaveSent;
   // The tab's visibility check (D-16) reads the session, which the browser still holds: the app opens.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   const reloaded = page.waitForEvent("load");
-  releaseSignOut();
+  releaseLeave();
   await reloaded;
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.getByTestId("account-name")).toHaveCount(0);
@@ -744,9 +748,9 @@ test("In flight, a success's headers already arrived when the person goes back: 
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
   expect(await cookiesNamed(context, SESSION_COOKIE), "the server's session cookie is in the browser").toHaveLength(1);
-  const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out", { timeout: 20_000 }).catch(() => null);
+  const leftReply = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH, { timeout: 20_000 }).catch(() => null);
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  expect((await signedOut)?.status(), "the page ended the session at once").toBe(200);
+  expect((await leftReply)?.status(), "the page ended the session at once").toBe(200);
   const session = await context.request.get(`${server.origin}/api/v1/session`);
   expect((await session.json()).signedIn, "the session read answers signed out").toBe(false);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
@@ -754,6 +758,201 @@ test("In flight, a success's headers already arrived when the person goes back: 
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await expect(page.locator('[role="alert"]')).toHaveText("");
   await expect(passwordField(page)).toBeFocused();
+});
+
+/** The session read answers signed out; it also clears the dead cookie that leaving a second step keeps (SCRUM-293). */
+async function expectSignedOut(context, origin) {
+  const session = await context.request.get(`${origin}/api/v1/session`);
+  expect((await session.json()).signedIn, "the session read answers signed out").toBe(false);
+  expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
+}
+
+/**
+ * Signs `account` in without the page and puts its cookies in the browser, as a sign-in in another tab does; answers
+ * its session cookie. The request presents none of the browser's cookies, so the server replaces no session.
+ */
+async function signInElsewhere(context, playwright, origin, account, testInfo) {
+  const other = await playwright.request.newContext();
+  try {
+    const reply = await other.post(`${origin}/api/v1/session/sign-in`, {
+      headers: { origin, ...APP, "CF-Connecting-IP": addressFor(testInfo) },
+      data: { email: account.email, password: account.password },
+    });
+    expect(reply.status()).toBe(200);
+    await context.addCookies((await other.storageState()).cookies);
+  } finally {
+    await other.dispose();
+  }
+  const [cookie] = await cookiesNamed(context, SESSION_COOKIE);
+  return cookie;
+}
+
+/** What the session read answers a browser holding only `cookie`. */
+async function sessionReadWith(playwright, origin, cookie) {
+  const other = await playwright.request.newContext();
+  try {
+    return await (await other.get(`${origin}/api/v1/session`, { headers: { ...APP, cookie: `${cookie.name}=${cookie.value}` } })).json();
+  } finally {
+    await other.dispose();
+  }
+}
+
+test("Leaving keeps another tab's sign-in (SCRUM-293): after Back to sign in, the session made meanwhile elsewhere stays and the abandoned one is ended", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const left = await accountThroughApi(playwright, server.origin, { email: emailFor("leftback", testInfo), name: "Lena Left", password: PASSWORD });
+  const kept = await accountThroughApi(playwright, server.origin, { email: emailFor("keptback", testInfo), name: "Kim Kept", password: PASSWORD, twoStep: false });
+  await holdSecondStepBody(page);
+  await openSecondStep(page, server.origin, left);
+  await codeField(page).fill((await nextCode(left.secret, left.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
+  const [abandoned] = await cookiesNamed(context, SESSION_COOKIE);
+  const other = await signInElsewhere(context, playwright, server.origin, kept, testInfo);
+  expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the abandoned session is alive before the leave").toBe(true);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the abandoned session is ended").toBe(false);
+  expect(await sessionReadWith(playwright, server.origin, other)).toMatchObject({ signedIn: true, name: kept.name });
+  expectSecretEqual((await cookiesNamed(context, SESSION_COOKIE))[0]?.value, other.value, "the newer cookie is not cleared");
+});
+
+test("Leaving keeps another tab's sign-in (SCRUM-297): a failed session read ends the abandoned session only, not one made while the request was on its way", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const left = await accountThroughApi(playwright, server.origin, { email: emailFor("leftread", testInfo), name: "Rolf Left", password: PASSWORD });
+  const kept = await accountThroughApi(playwright, server.origin, { email: emailFor("keptread", testInfo), name: "Kaja Kept", password: PASSWORD, twoStep: false });
+  await cutSecondStepAndFailReads(page);
+  const leaving = await holdRoute(page, LEAVE_PATH);
+  await openSecondStep(page, server.origin, left);
+  await codeField(page).fill((await nextCode(left.secret, left.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await leaving.reached;
+  const [abandoned] = await cookiesNamed(context, SESSION_COOKIE);
+  const other = await signInElsewhere(context, playwright, server.origin, kept, testInfo);
+  expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the abandoned session is alive before the leave").toBe(true);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
+  leaving.release();
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the abandoned session is ended").toBe(false);
+  expect(await sessionReadWith(playwright, server.origin, other)).toMatchObject({ signedIn: true, name: kept.name });
+});
+
+/**
+ * The page's first second-step request is sent to the server from outside the browser, so the server does all of it
+ * while the browser gets no reply's cookies: the page gets `answer`, or a dropped connection. `made()` answers the
+ * session cookie the server set. Later requests go through.
+ */
+async function dropSecondStepReply(page, playwright, answer = null) {
+  let first = true;
+  let cookie = null;
+  await page.route(isPath(SECOND_STEP_PATH), async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    const other = await playwright.request.newContext();
+    try {
+      const headers = Object.fromEntries(Object.entries(await route.request().allHeaders()).filter(([name]) => !name.startsWith(":")));
+      const reply = await other.post(route.request().url(), { headers, data: route.request().postData() });
+      expect(reply.status()).toBe(200);
+      [cookie] = (await other.storageState()).cookies.filter((each) => SESSION_COOKIE.test(each.name));
+    } finally {
+      await other.dispose();
+    }
+    return answer ? route.fulfill(answer) : route.abort("connectionreset");
+  });
+  return { made: () => cookie };
+}
+
+const leaveReply = (page) => page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH, { timeout: 20_000 });
+const NETWORK = "The server could not be reached. Check the connection and try again.";
+
+/** An account on its second step whose first code the server takes and whose reply is lost. */
+async function unansweredSecondStep(page, playwright, testInfo, label, name, answer = null) {
+  const [server] = servers(testInfo);
+  const account = await accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD });
+  const dropped = await dropSecondStepReply(page, playwright, answer);
+  await openSecondStep(page, server.origin, account);
+  const leaves = countRequests(page, LEAVE_PATH);
+  await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  return { server, account, leaves, made: dropped.made };
+}
+
+test("A second step the server took but never answered: Back to sign in ends the session it made", async ({ page, playwright }, testInfo) => {
+  const { server, leaves, made } = await unansweredSecondStep(page, playwright, testInfo, "lostback", "Bea Lost");
+  await expect(page.getByRole("alert")).toHaveText(NETWORK);
+  expect((await sessionReadWith(playwright, server.origin, made())).signedIn, "the session is alive before the leave").toBe(true);
+  expect(leaves, "not left at the failure itself: the same code can be tried again").toEqual([]);
+  const answered = leaveReply(page);
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  expect((await sessionReadWith(playwright, server.origin, made())).signedIn, "the session is ended").toBe(false);
+});
+
+test("A second step the server took but never answered: Verify again is refused as expired and ends the session it made", async ({ page, playwright }, testInfo) => {
+  const { server, made } = await unansweredSecondStep(page, playwright, testInfo, "lostagain", "Ada Again");
+  await expect(page.getByRole("alert")).toHaveText(NETWORK);
+  const answered = leaveReply(page);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText(EXPIRED);
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  expect((await sessionReadWith(playwright, server.origin, made())).signedIn, "the session is ended").toBe(false);
+});
+
+test("A second step the server took and answered may_have_been_saved: the return to the password form ends the session it made", async ({ page, playwright }, testInfo) => {
+  // Listened for from the start: the leave follows the reply at once.
+  const replies = [];
+  page.on("response", (response) => { if (new URL(response.url()).pathname === LEAVE_PATH) replies.push(response); });
+  const { server, made } = await unansweredSecondStep(page, playwright, testInfo, "lostmaybe", "May Lost", refusalFor("may_have_been_saved"));
+  await expect(signInHeading(page)).toBeVisible();
+  await expect.poll(() => replies.length).toBe(1);
+  expect(await replies[0].json()).toEqual({ sessionEnded: true });
+  expect((await sessionReadWith(playwright, server.origin, made())).signedIn, "the session is ended").toBe(false);
+});
+
+test("A second step the server took but never answered: the page going ends the session it made, and another sign-in stays", async ({ page, playwright }, testInfo) => {
+  const context = page.context();
+  const { server, made } = await unansweredSecondStep(page, playwright, testInfo, "lostgone", "Gus Gone");
+  await expect(page.getByRole("alert")).toHaveText(NETWORK);
+  const kept = await accountThroughApi(playwright, server.origin, { email: emailFor("lostgonekept", testInfo), name: "Kit Kept", password: PASSWORD, twoStep: false });
+  await signInElsewhere(context, playwright, server.origin, kept, testInfo);
+  const answered = leaveReply(page);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // Its body cannot be read: the answer that a session was ended reloads the app, which another sign-in holds.
+  expect((await answered).status()).toBe(200);
+  expect((await sessionReadWith(playwright, server.origin, made())).signedIn, "the session is ended").toBe(false);
+  await expect(page.getByTestId("account-name")).toHaveText(kept.name);
+});
+
+test("A second step the server took, answered by a success of another shape: Back to sign in ends the session it made", async ({ page, playwright }, testInfo) => {
+  const answer = { status: 200, contentType: "application/json", body: "{}" };
+  const { server, made } = await unansweredSecondStep(page, playwright, testInfo, "lostshape", "Sia Shape", answer);
+  await expect(page.getByRole("alert")).not.toBeEmpty();
+  const answered = leaveReply(page);
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  expect(await (await answered).json()).toEqual({ sessionEnded: true });
+  expect((await sessionReadWith(playwright, server.origin, made())).signedIn, "the session is ended").toBe(false);
+});
+
+test("A second step that never reached the server: Verify again signs in, and nothing is left", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await accountThroughApi(playwright, server.origin, { email: emailFor("neversent", testInfo), name: "Nils Never", password: PASSWORD });
+  let first = true;
+  await page.route(isPath(SECOND_STEP_PATH), (route) => {
+    if (!first) return route.continue();
+    first = false;
+    return route.abort("connectionreset");
+  });
+  await openSecondStep(page, server.origin, account);
+  const leaves = countRequests(page, LEAVE_PATH);
+  await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText(NETWORK);
+  expect(await submitAndWait(page, "Verify and sign in")).toBe(200);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await afterFrames(page);
+  expect(leaves).toEqual([]);
 });
 
 /**
@@ -793,49 +992,49 @@ async function cutSecondStepAndFailReads(page) {
   }, SECOND_STEP_PATH);
 }
 
-test("A correct code's 200 cut off and the session read failing (review round 4): the page ends the session as Back does and shows the existing refusal on the code form; a code sent meanwhile waits for that sign-out", async ({ page, playwright }, testInfo) => {
+test("A correct code's 200 cut off and the session read failing (review round 4): the page ends the session as Back does and shows the existing refusal on the code form; a code sent meanwhile waits for that leave", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("readfails", testInfo), name: "Reid Readfails", password: PASSWORD });
   await cutSecondStepAndFailReads(page);
-  // The sign-out is held, so the test can see the browser still holds the session, and a code sent
+  // The leave is held, so the test can see the browser still holds the session, and a code sent
   // meanwhile, before it is answered.
-  let releaseSignOut;
-  const signOutHeld = new Promise((resolve) => { releaseSignOut = resolve; });
-  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
-    await signOutHeld;
+  let releaseLeave;
+  const leaveHeld = new Promise((resolve) => { releaseLeave = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    await leaveHeld;
     await route.continue();
   });
   const secondSteps = countSecondStepRequests(page);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
-  const signOutSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/sign-out", { timeout: 20_000 });
+  const leaveSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in", { timeout: 20_000 });
   await page.getByRole("button", { name: "Verify and sign in" }).click();
-  await signOutSent;
+  await leaveSent;
   expect(await page.evaluate(() => window.__failedReads ?? 0), "the settling session read failed").toBeGreaterThanOrEqual(1);
   // Session reads work again from here, so the rest runs under normal conditions.
   await page.evaluate(() => { window.__failSessionReads = false; });
-  expect(await cookiesNamed(context, SESSION_COOKIE), "the session is still in the browser while the sign-out is held").toHaveLength(1);
+  expect(await cookiesNamed(context, SESSION_COOKIE), "the session is still in the browser while the leave is held").toHaveLength(1);
   await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
   await expect(secondHeading(page)).toBeVisible();
   await expect(page.getByTestId("account-name")).toHaveCount(0);
-  // A code sent while that sign-out runs waits for its reply.
+  // A code sent while that leave runs waits for its reply.
   const order = [];
-  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/sign-out") order.push("sign-out answered"); });
+  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/leave-sign-in") order.push("leave answered"); });
   page.on("request", (request) => { if (new URL(request.url()).pathname === SECOND_STEP_PATH) order.push("second step sent"); });
   await codeField(page).fill("123456");
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await expect(page.getByRole("button", { name: "Checking…" })).toBeVisible();
   await afterFrames(page);
-  expect(secondSteps, "no second step sent while the sign-out runs").toHaveLength(1);
-  const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out");
+  expect(secondSteps, "no second step sent while the leave runs").toHaveLength(1);
+  const leftReply = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
   const retried = page.waitForResponse((response) => new URL(response.url()).pathname === SECOND_STEP_PATH);
-  releaseSignOut();
-  expect((await signedOut).status(), "the sign-out was answered").toBe(200);
-  // The success had consumed the pending sign-in, so the code sent after the sign-out finds it expired.
+  releaseLeave();
+  expect((await leftReply).status(), "the leave was answered").toBe(200);
+  // The success had consumed the pending sign-in, so the code sent after the leave finds it expired.
   expect((await retried).status()).toBe(401);
   expect(secondSteps).toHaveLength(2);
-  expect(order, "the code was sent only after the sign-out's reply").toEqual(["sign-out answered", "second step sent"]);
+  expect(order, "the code was sent only after the leave's reply").toEqual(["leave answered", "second step sent"]);
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.locator('[role="alert"]')).toHaveText(EXPIRED);
   const session = await context.request.get(`${server.origin}/api/v1/session`);
@@ -843,48 +1042,48 @@ test("A correct code's 200 cut off and the session read failing (review round 4)
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
 });
 
-test("A visibility read that found the session before the failed-read sign-out was confirmed (review round 5): its answer, arriving after the confirmation, does not open the app; the refusal stays on the code form, and a later read applies", async ({ page, playwright }, testInfo) => {
+test("A visibility read that found the session before the failed-read leave was confirmed (review round 5): its answer, arriving after the confirmation, does not open the app; the refusal stays on the code form, and a later read applies", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("staleread", testInfo), name: "Stella Stale", password: PASSWORD });
   const other = await accountThroughApi(playwright, server.origin, { email: emailFor("laterread", testInfo), name: "Lars Later", password: PASSWORD, twoStep: false });
   await countBodiesRead(page);
-  // The sign-out's reply is read as text (`postJson.js`): counted here, so the test knows the page has its confirmation.
+  // The leave's reply is read as text (`postJson.js`): counted here, so the test knows the page has its confirmation.
   await page.addInitScript(() => {
     const read = Response.prototype.text;
     Response.prototype.text = async function text() {
       try {
         return await read.call(this);
       } finally {
-        if (new URL(this.url, location.href).pathname === "/api/v1/session/sign-out") window.__signOutsRead = (window.__signOutsRead ?? 0) + 1;
+        if (new URL(this.url, location.href).pathname === "/api/v1/session/leave-sign-in") window.__leavesRead = (window.__leavesRead ?? 0) + 1;
       }
     };
   });
   await cutSecondStepAndFailReads(page);
-  // The failed read's sign-out is held, so a visibility read can be answered while the browser still holds the session.
-  let releaseSignOut;
-  const signOutHeld = new Promise((resolve) => { releaseSignOut = resolve; });
-  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
-    await signOutHeld;
+  // The failed read's leave is held, so a visibility read can be answered while the browser still holds the session.
+  let releaseLeave;
+  const leaveHeld = new Promise((resolve) => { releaseLeave = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    await leaveHeld;
     await route.continue();
   });
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
-  const signOutSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/sign-out", { timeout: 20_000 });
+  const leaveSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in", { timeout: 20_000 });
   await page.getByRole("button", { name: "Verify and sign in" }).click();
-  await signOutSent;
+  await leaveSent;
   await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
-  // The tab's visibility check (D-16) reads the session; the server answers while the sign-out is held.
+  // The tab's visibility check (D-16) reads the session; the server answers while the leave is held.
   await page.evaluate(() => { window.__failSessionReads = false; window.__holdSessionReads = true; });
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.waitForFunction(() => window.__heldReadSignedIn !== undefined);
   expect(await page.evaluate(() => window.__heldReadSignedIn), "the held read found the session").toBe(true);
   await page.evaluate(() => { window.__holdSessionReads = false; });
-  // The sign-out is answered and the page has read its body (the confirmation) before the read's reply reaches it.
-  const signedOut = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out");
-  releaseSignOut();
-  expect((await signedOut).status(), "the sign-out was answered").toBe(200);
-  await page.waitForFunction(() => (window.__signOutsRead ?? 0) >= 1);
+  // The leave is answered and the page has read its body (the confirmation) before the read's reply reaches it.
+  const leftReply = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
+  releaseLeave();
+  expect((await leftReply).status(), "the leave was answered").toBe(200);
+  await page.waitForFunction(() => (window.__leavesRead ?? 0) >= 1);
   await afterFrames(page);
   const readsBefore = await page.evaluate(() => window.__bodiesRead?.["/api/v1/session"] ?? 0);
   // Released before the read's own 5-second deadline (`readSession`) aborted it; an aborted read answers
@@ -896,7 +1095,7 @@ test("A visibility read that found the session before the failed-read sign-out w
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await expect(secondHeading(page)).toBeVisible();
   await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
-  expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
+  await expectSignedOut(context, server.origin);
   // A read started after the confirmation applies as usual: signed in from another tab, the app opens.
   const tab = await context.newPage();
   await tab.setExtraHTTPHeaders({ "CF-Connecting-IP": addressFor(testInfo) });
@@ -908,33 +1107,33 @@ test("A visibility read that found the session before the failed-read sign-out w
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
 });
 
-test("The failed-read sign-out not confirmed (review round 4): a code submit and, after Back, a password submit both wait for it; the code is never sent, and the sign-in waits for the one retry's reply", async ({ page, playwright }, testInfo) => {
+test("The failed-read leave not confirmed (review round 4): a code submit and, after Back, a password submit both wait for it; the code is never sent, and the sign-in waits for the one retry's reply", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const first = await accountThroughApi(playwright, server.origin, { email: emailFor("retryfirst", testInfo), name: "Rory Retry", password: PASSWORD });
   const second = await accountThroughApi(playwright, server.origin, { email: emailFor("retrysecond", testInfo), name: "Rena Retry", password: PASSWORD, twoStep: false });
   await cutSecondStepAndFailReads(page);
-  // The first sign-out is held, then gets no confirmation (a server error); the second, the one
+  // The first leave is held, then gets no confirmation (a server error); the second, the one
   // retry, is held, then goes through; later ones go through.
-  let signOutCalls = 0;
+  let leaveCalls = 0;
   let releaseFirst;
   const firstHeld = new Promise((resolve) => { releaseFirst = resolve; });
   let releaseRetry;
   const retryHeld = new Promise((resolve) => { releaseRetry = resolve; });
-  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
-    signOutCalls += 1;
-    if (signOutCalls === 1) { await firstHeld; return route.fulfill({ status: 500, body: "" }); }
-    if (signOutCalls === 2) await retryHeld;
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    leaveCalls += 1;
+    if (leaveCalls === 1) { await firstHeld; return route.fulfill({ status: 500, body: "" }); }
+    if (leaveCalls === 2) await retryHeld;
     return route.continue();
   });
   const secondSteps = countSecondStepRequests(page);
   await openSecondStep(page, server.origin, first);
   await codeField(page).fill((await nextCode(first.secret, first.step)).code);
-  const firstSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/sign-out", { timeout: 20_000 });
+  const firstSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in", { timeout: 20_000 });
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await firstSent;
   await page.evaluate(() => { window.__failSessionReads = false; });
   await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
-  // A code submit waits for that sign-out; Back; then a password submit as another account waits too.
+  // A code submit waits for that leave; Back; then a password submit as another account waits too.
   await codeField(page).fill("123456");
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await expect(page.getByRole("button", { name: "Checking…" })).toBeVisible();
@@ -945,86 +1144,124 @@ test("The failed-read sign-out not confirmed (review round 4): a code submit and
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await afterFrames(page);
   const order = [];
-  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/sign-out") order.push("sign-out answered"); });
+  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/leave-sign-in") order.push("leave answered"); });
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/session/sign-in") order.push("sign-in sent"); });
-  // The first sign-out is answered unconfirmed: one waiter starts the retry, and neither sends anything else meanwhile.
-  const retrySent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/sign-out");
+  // The first leave is answered unconfirmed: one waiter starts the retry, and neither sends anything else meanwhile.
+  const retrySent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in");
   releaseFirst();
   await retrySent;
   await afterFrames(page);
-  expect(order, "no sign-in sent while the retry runs").toEqual(["sign-out answered"]);
+  expect(order, "no sign-in sent while the retry runs").toEqual(["leave answered"]);
   releaseRetry();
   await expect(page.getByTestId("account-name")).toHaveText(second.name);
-  expect(order).toEqual(["sign-out answered", "sign-out answered", "sign-in sent"]);
+  expect(order).toEqual(["leave answered", "leave answered", "sign-in sent"]);
   expect(secondSteps, "the code typed before Back was never sent").toHaveLength(1);
-  expect(signOutCalls, "the sign-out and one retry, no more").toBe(2);
+  expect(leaveCalls, "the leave and one retry, no more").toBe(2);
 });
 
-test("In flight, a sign-out from Back still running: the next password submit waits for its reply before the sign-in is sent", async ({ page, playwright }, testInfo) => {
+test("In flight, a leave from Back still running: the next password submit waits for its reply before the sign-in is sent", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const first = await accountThroughApi(playwright, server.origin, { email: emailFor("waitfirst", testInfo), name: "Wyn Wait", password: PASSWORD });
   const second = await accountThroughApi(playwright, server.origin, { email: emailFor("waitsecond", testInfo), name: "Wes Wait", password: PASSWORD, twoStep: false });
-  // The second-step request is held (and abandoned by Back); the sign-out it causes is held too.
+  // The second-step request is held (and abandoned by Back); the leave it causes is held too.
   await page.route((url) => new URL(url).pathname === SECOND_STEP_PATH, async (route) => {
     await new Promise(() => {});
     void route;
   });
-  let releaseSignOut;
-  const signOutHeld = new Promise((resolve) => { releaseSignOut = resolve; });
-  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
-    await signOutHeld;
+  let releaseLeave;
+  const leaveHeld = new Promise((resolve) => { releaseLeave = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    await leaveHeld;
     await route.continue();
   });
   const order = [];
   page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/session/sign-in") order.push("sign-in sent"); });
-  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/sign-out") order.push("sign-out answered"); });
+  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/leave-sign-in") order.push("leave answered"); });
   await openSecondStep(page, server.origin, first);
   order.length = 0;
   await codeField(page).fill((await nextCode(first.secret, first.step)).code);
-  const signOutSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/sign-out");
+  const leaveSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in");
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await signOutSent;
+  await leaveSent;
   await page.getByLabel("Email").fill(second.email);
   await passwordField(page).fill(second.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await afterFrames(page);
-  expect(order, "no sign-in sent while the sign-out runs").toEqual([]);
-  releaseSignOut();
+  expect(order, "no sign-in sent while the leave runs").toEqual([]);
+  releaseLeave();
   await expect(page.getByTestId("account-name")).toHaveText(second.name);
-  expect(order).toEqual(["sign-out answered", "sign-in sent"]);
+  expect(order).toEqual(["leave answered", "sign-in sent"]);
 });
 
-test("In flight, the sign-out at Back not confirmed: the next password submit first tries it once more, then signs in", async ({ page, playwright }, testInfo) => {
+test("In flight, the leave at Back not confirmed: the next password submit first tries it once more, then signs in", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const first = await accountThroughApi(playwright, server.origin, { email: emailFor("unconfirmed", testInfo), name: "Una Confirmed", password: PASSWORD });
   const second = await accountThroughApi(playwright, server.origin, { email: emailFor("unconfirmednext", testInfo), name: "Ned Next", password: PASSWORD, twoStep: false });
   await holdSecondStepBody(page);
-  // The first sign-out gets no confirmation (a server error); later ones go through.
-  let signOutCalls = 0;
-  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
-    signOutCalls += 1;
-    if (signOutCalls === 1) return route.fulfill({ status: 500, body: "" });
+  // The first leave gets no confirmation (a server error); later ones go through.
+  let leaveCalls = 0;
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    leaveCalls += 1;
+    if (leaveCalls === 1) return route.fulfill({ status: 500, body: "" });
     return route.continue();
   });
   const order = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (path === "/api/v1/session/sign-out" || path === "/api/v1/session/sign-in") order.push(path);
+    if (path === "/api/v1/session/leave-sign-in" || path === "/api/v1/session/sign-in") order.push(path);
   });
   await openSecondStep(page, server.origin, first);
   await codeField(page).fill((await nextCode(first.secret, first.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
   order.length = 0;
-  const unconfirmed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-out");
+  const unconfirmed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/leave-sign-in");
   await page.getByRole("button", { name: "Back to sign in" }).click();
   expect((await unconfirmed).status()).toBe(500);
   await expect(signInHeading(page)).toBeVisible();
-  // The next password submit: the sign-out is tried again first, then the sign-in is sent.
+  // The next password submit: the leave is tried again first, then the sign-in is sent.
   await passwordStep(page, second);
   await expect(page.getByTestId("account-name")).toHaveText(second.name);
-  expect(order, "sign-out at Back, the retry, then the sign-in").toEqual(["/api/v1/session/sign-out", "/api/v1/session/sign-out", "/api/v1/session/sign-in"]);
+  expect(order, "leave at Back, the retry, then the sign-in").toEqual(["/api/v1/session/leave-sign-in", "/api/v1/session/leave-sign-in", "/api/v1/session/sign-in"]);
+});
+
+test("A leave the server does not confirm is kept (SCRUM-293): each later submit and leave tries it again, until its session is ended", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const first = await accountThroughApi(playwright, server.origin, { email: emailFor("keptleave", testInfo), name: "Ulla Unended", password: PASSWORD });
+  const second = await accountThroughApi(playwright, server.origin, { email: emailFor("keptleavenext", testInfo), name: "Ivar Next", password: PASSWORD });
+  await holdSecondStepBody(page);
+  // The first three leaves get no confirmation (a server error); later ones go through.
+  const left = [];
+  await page.route(isPath(LEAVE_PATH), async (route) => {
+    left.push(route.request().postDataJSON().run);
+    if (left.length <= 3) return route.fulfill({ status: 500, body: "" });
+    return route.continue();
+  });
+  await openSecondStep(page, server.origin, first);
+  await codeField(page).fill((await nextCode(first.secret, first.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
+  const [abandoned] = await cookiesNamed(context, SESSION_COOKIE);
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  await expect.poll(() => left.length).toBe(1);
+  // Each next submit tries it once more, unconfirmed again, and is not held back.
+  await passwordStep(page, second);
+  await expect(secondHeading(page)).toBeVisible();
+  expect(left).toEqual([left[0], left[0]]);
+  const secondSent = await holdRoute(page, SECOND_STEP_PATH);
+  await codeField(page).fill((await nextCode(second.secret, second.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await secondSent.reached;
+  expect(left).toEqual([left[0], left[0], left[0]]);
+  expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "still alive after three unconfirmed leaves").toBe(true);
+  const confirmed = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH && response.request().postDataJSON().run === left[0]);
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  expect(await (await confirmed).json()).toEqual({ sessionEnded: true });
+  await expect.poll(() => left.length, "both sign-ins are left").toBe(5);
+  expect(new Set(left.slice(3)).size).toBe(2);
+  expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the first session is ended").toBe(false);
 });
 
 // Story 1.6, spec 5: the sign-in page's leftovers from story 1.5's review rounds 4 and 5
@@ -1033,7 +1270,7 @@ test("In flight, the sign-out at Back not confirmed: the next password submit fi
 // file's own address (`addressFor`, set in `beforeEach`; test-addresses.mjs says why this file
 // keeps it).
 
-const SIGN_OUT_PATH = "/api/v1/session/sign-out";
+const LEAVE_PATH = "/api/v1/session/leave-sign-in";
 const SIGN_IN_PATH = "/api/v1/session/sign-in";
 const isPath = (path) => (url) => new URL(url).pathname === path;
 
@@ -1049,12 +1286,12 @@ const isPath = (path) => (url) => new URL(url).pathname === path;
  *   drew the change it is racing) and `read` once the page has read its body. The reply the page
  *   gets is read in microtasks only, never waiting on a task.
  * - `window.__releaseAfterSignOutRead = true`: the next sign-out reply, once the page reads its body,
- *   releases the held read 200 microtask turns later: after the page has acted on the sign-out's
+ *   releases the held read 200 microtask turns later: after the page has acted on the leave's
  *   confirmation (all of it in microtasks) but before React commits the render that follows (a task),
  *   which is the window under a frame that review round 5 left (its triage row T14).
  * - `window.__releaseAfterNextRead = true`: the same, after the next session read that is not held
  *   (the one `onSignedIn` makes).
- * - `window.__signOutsRead` counts the sign-out replies whose body the page has read.
+ * - `window.__leavesRead` counts the leave and sign-out replies whose body the page has read.
  */
 async function steerSessionReads(page) {
   await page.addInitScript(() => {
@@ -1096,12 +1333,12 @@ async function steerSessionReads(page) {
         const data = await real.json();
         return settled(real.status, data, releaseSoon);
       }
-      if (path === "/api/v1/session/sign-out") {
+      if (path === "/api/v1/session/sign-out" || path === "/api/v1/session/leave-sign-in") {
         const release = window.__releaseAfterSignOutRead === true;
         window.__releaseAfterSignOutRead = false;
         const real = await realFetch(input, init);
         const text = await real.text();
-        const counted = () => { window.__signOutsRead = (window.__signOutsRead ?? 0) + 1; if (release) releaseSoon(); };
+        const counted = () => { window.__leavesRead = (window.__leavesRead ?? 0) + 1; if (release) releaseSoon(); };
         return { status: real.status, ok: real.ok, headers: real.headers, text: async () => { counted(); return text; }, json: async () => { counted(); return JSON.parse(text); } };
       }
       return realFetch(input, init);
@@ -1109,9 +1346,9 @@ async function steerSessionReads(page) {
   });
 }
 
-/** Waits until the page has read the body of its `count`th sign-out reply, then for two frames and a task. */
-async function afterSignOutRead(page, count = 1) {
-  await page.waitForFunction((wanted) => (window.__signOutsRead ?? 0) >= wanted, count);
+/** Waits until the page has read the body of its `count`th leave reply, then for two frames and a task. */
+async function afterLeaveRead(page, count = 1) {
+  await page.waitForFunction((wanted) => (window.__leavesRead ?? 0) >= wanted, count);
   await afterFrames(page);
 }
 
@@ -1170,47 +1407,47 @@ async function expectNotReloaded(page, loads) {
 }
 
 /**
- * Makes the page's sign-out go to the real server and come back with its headers (and so its
- * cookie changes) at once, while its body is held until `window.__releaseSignOutBody()`; while
- * `window.__holdSignOutBody` is set. `window.__signOutHeaders` counts the held replies' headers.
+ * Makes the page's leave go to the real server and come back with its headers (and so its
+ * cookie changes) at once, while its body is held until `window.__releaseLeaveBody()`; while
+ * `window.__holdLeaveBody` is set. `window.__leaveHeaders` counts the held replies' headers.
  */
-async function holdSignOutBody(page) {
+async function holdLeaveBody(page) {
   await page.addInitScript((path) => {
     const realFetch = window.fetch.bind(window);
     window.fetch = async (input, init = {}) => {
       const url = new URL(typeof input === "string" ? input : input.url, location.href);
-      if (url.pathname !== path || !window.__holdSignOutBody) return realFetch(input, init);
-      window.__holdSignOutBody = false;
+      if (url.pathname !== path || !window.__holdLeaveBody) return realFetch(input, init);
+      window.__holdLeaveBody = false;
       const real = await realFetch(input, init);
       const text = await real.text();
       let release;
-      window.__releaseSignOutBody = () => release?.();
+      window.__releaseLeaveBody = () => release?.();
       const body = new ReadableStream({
         start(controller) {
           release = () => { try { controller.enqueue(new TextEncoder().encode(text)); controller.close(); } catch { /* errored */ } };
           init.signal?.addEventListener("abort", () => { try { controller.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
         },
       });
-      window.__signOutHeaders = (window.__signOutHeaders ?? 0) + 1;
+      window.__leaveHeaders = (window.__leaveHeaders ?? 0) + 1;
       return new Response(body, { status: real.status, headers: real.headers });
     };
-  }, SIGN_OUT_PATH);
+  }, LEAVE_PATH);
 }
 
-test("Spec 5 (1), row 22: a code submit waiting for the failed-read sign-out sends no code once the page has gone (the app opened); the sign-out's confirmation then reloads", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (1), row 22: a code submit waiting for the failed-read leave sends no code once the page has gone (the app opened); the leave's confirmation then reloads", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5gone", testInfo), name: "Gwen Gone", password: PASSWORD });
   await cutSecondStepAndFailReads(page);
-  const signOut = await holdRoute(page, SIGN_OUT_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
   const secondSteps = countSecondStepRequests(page);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
-  await signOut.reached;
+  await leaving.reached;
   await page.evaluate(() => { window.__failSessionReads = false; });
   await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
-  // A code submit waits for the running sign-out.
+  // A code submit waits for the running leave.
   await codeField(page).fill("123456");
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await expect(page.getByRole("button", { name: "Checking…" })).toBeVisible();
@@ -1218,28 +1455,28 @@ test("Spec 5 (1), row 22: a code submit waiting for the failed-read sign-out sen
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   const reloaded = page.waitForEvent("load");
-  signOut.release();
+  leaving.release();
   await reloaded;
   await expect(signInHeading(page)).toBeVisible();
   expect(secondSteps, "the waiting code was never sent").toHaveLength(1);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
 });
 
-test("Spec 5 (2) and (5), rows 23 and 26: the retried sign-out confirmed after the app has opened reloads the page, and the password submit that waited for it sends no sign-in", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (2) and (5), rows 23 and 26: the retried leave confirmed after the app has opened reloads the page, and the password submit that waited for it sends no sign-in", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const first = await accountThroughApi(playwright, server.origin, { email: emailFor("s5retry", testInfo), name: "Rita Retried", password: PASSWORD });
   const second = await accountThroughApi(playwright, server.origin, { email: emailFor("s5retrynext", testInfo), name: "Nico Next", password: PASSWORD, twoStep: false });
   await holdSecondStepBody(page);
-  // Back's sign-out gets no confirmation; the one retry is held.
-  let signOutCalls = 0;
+  // Back's leave gets no confirmation; the one retry is held.
+  let leaveCalls = 0;
   let releaseRetry;
   const retryHeld = new Promise((resolve) => { releaseRetry = resolve; });
   let retryArrived;
   const retryReached = new Promise((resolve) => { retryArrived = resolve; });
-  await page.route(isPath(SIGN_OUT_PATH), async (route) => {
-    signOutCalls += 1;
-    if (signOutCalls === 1) return route.fulfill({ status: 500, body: "" });
+  await page.route(isPath(LEAVE_PATH), async (route) => {
+    leaveCalls += 1;
+    if (leaveCalls === 1) return route.fulfill({ status: 500, body: "" });
     retryArrived();
     await retryHeld;
     return route.continue();
@@ -1249,12 +1486,12 @@ test("Spec 5 (2) and (5), rows 23 and 26: the retried sign-out confirmed after t
   await codeField(page).fill((await nextCode(first.secret, first.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
-  const unconfirmed = page.waitForResponse((response) => isPath(SIGN_OUT_PATH)(response.url()));
+  const unconfirmed = page.waitForResponse((response) => isPath(LEAVE_PATH)(response.url()));
   await page.getByRole("button", { name: "Back to sign in" }).click();
   expect((await unconfirmed).status()).toBe(500);
   await expect(signInHeading(page)).toBeVisible();
   signIns.length = 0;
-  // The next password submit tries the sign-out once more first; that retry is held.
+  // The next password submit tries the leave once more first; that retry is held.
   await page.getByLabel("Email").fill(second.email);
   await passwordField(page).fill(second.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -1268,7 +1505,7 @@ test("Spec 5 (2) and (5), rows 23 and 26: the retried sign-out confirmed after t
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   expect(signIns, "the password submit sent no sign-in once the page had gone").toEqual([]);
-  expect(signOutCalls, "the sign-out and one retry").toBe(2);
+  expect(leaveCalls, "the leave and one retry").toBe(2);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
 });
 
@@ -1277,7 +1514,7 @@ test("Spec 5 (2b), row 28: the page going while a correct code's reply is held e
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5left", testInfo), name: "Leif Left", password: PASSWORD });
   await holdSecondStepBody(page);
-  const signOut = await holdRoute(page, SIGN_OUT_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
@@ -1287,26 +1524,51 @@ test("Spec 5 (2b), row 28: the page going while a correct code's reply is held e
   // second step is in flight, abandons it and ends that session (`endLeftSession`).
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
-  await signOut.reached;
+  await leaving.reached;
   const reloaded = page.waitForEvent("load");
-  signOut.release();
+  leaving.release();
   await reloaded;
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
 });
 
-test("Spec 5 (3), row 24: a code submit waits for the failed-read sign-out's body, not its headers; the code is sent once the body has arrived", async ({ page, playwright }, testInfo) => {
+test("A leave that ended no session tells the app nothing: the page going while a code is still on its way leaves it, and another sign-in's app is not reloaded", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5none", testInfo), name: "Siv Unsent", password: PASSWORD });
+  const kept = await accountThroughApi(playwright, server.origin, { email: emailFor("s5nonekept", testInfo), name: "Kai Kept", password: PASSWORD, twoStep: false });
+  // The code never reaches the server, so this sign-in makes no session.
+  const sending = await holdRoute(page, SECOND_STEP_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
+  await openSecondStep(page, server.origin, account);
+  await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await sending.reached;
+  await signInElsewhere(context, playwright, server.origin, kept, testInfo);
+  await page.evaluate(() => { window.__notReloaded = true; document.dispatchEvent(new Event("visibilitychange")); });
+  await expect(page.getByTestId("account-name")).toHaveText(kept.name);
+  await leaving.reached;
+  const loads = countLoads(page);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === LEAVE_PATH);
+  leaving.release();
+  const reply = await answered;
+  await expectNotReloaded(page, loads);
+  expect(await reply.json()).toEqual({ sessionEnded: false });
+  await expect(page.getByTestId("account-name")).toHaveText(kept.name);
+});
+
+test("Spec 5 (3), row 24: a code submit waits for the failed-read leave's body, not its headers; the code is sent once the body has arrived", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5bodycode", testInfo), name: "Bodil Code", password: PASSWORD });
   await cutSecondStepAndFailReads(page);
-  await holdSignOutBody(page);
+  await holdLeaveBody(page);
   const secondSteps = countSecondStepRequests(page);
   await openSecondStep(page, server.origin, account);
-  await page.evaluate(() => { window.__holdSignOutBody = true; });
+  await page.evaluate(() => { window.__holdLeaveBody = true; });
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
-  await page.waitForFunction(() => (window.__signOutHeaders ?? 0) >= 1, null, { timeout: 20_000 });
+  await page.waitForFunction(() => (window.__leaveHeaders ?? 0) >= 1, null, { timeout: 20_000 });
   await page.evaluate(() => { window.__failSessionReads = false; });
   await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
   await codeField(page).fill("123456");
@@ -1314,20 +1576,20 @@ test("Spec 5 (3), row 24: a code submit waits for the failed-read sign-out's bod
   await expect(page.getByRole("button", { name: "Checking…" })).toBeVisible();
   await afterFrames(page);
   await page.waitForTimeout(500);
-  expect(secondSteps, "no code sent while the sign-out's body is held").toHaveLength(1);
+  expect(secondSteps, "no code sent while the leave's body is held").toHaveLength(1);
   const retried = page.waitForResponse((response) => isPath(SECOND_STEP_PATH)(response.url()));
-  await page.evaluate(() => window.__releaseSignOutBody());
+  await page.evaluate(() => window.__releaseLeaveBody());
   expect((await retried).status()).toBe(401);
   expect(secondSteps, "then one").toHaveLength(2);
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.locator('[role="alert"]')).toHaveText(EXPIRED);
 });
 
-test("Spec 5 (3), row 24: a password submit after Back waits for Back's sign-out body, not its headers; one sign-in is sent once the body has arrived", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (3), row 24: a password submit after Back waits for Back's leave body, not its headers; one sign-in is sent once the body has arrived", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const first = await accountThroughApi(playwright, server.origin, { email: emailFor("s5bodyfirst", testInfo), name: "Bo Body", password: PASSWORD });
   const second = await accountThroughApi(playwright, server.origin, { email: emailFor("s5bodysecond", testInfo), name: "Bea Body", password: PASSWORD, twoStep: false });
-  await holdSignOutBody(page);
+  await holdLeaveBody(page);
   // The second step is held and never answered (Back abandons it).
   await page.route(isPath(SECOND_STEP_PATH), async (route) => {
     await new Promise(() => {});
@@ -1336,86 +1598,86 @@ test("Spec 5 (3), row 24: a password submit after Back waits for Back's sign-out
   const signIns = countRequests(page, SIGN_IN_PATH);
   await openSecondStep(page, server.origin, first);
   signIns.length = 0;
-  await page.evaluate(() => { window.__holdSignOutBody = true; });
+  await page.evaluate(() => { window.__holdLeaveBody = true; });
   await codeField(page).fill((await nextCode(first.secret, first.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await page.waitForFunction(() => (window.__signOutHeaders ?? 0) >= 1);
+  await page.waitForFunction(() => (window.__leaveHeaders ?? 0) >= 1);
   await page.getByLabel("Email").fill(second.email);
   await passwordField(page).fill(second.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await afterFrames(page);
   await page.waitForTimeout(500);
-  expect(signIns, "no sign-in sent while the sign-out's body is held").toEqual([]);
-  await page.evaluate(() => window.__releaseSignOutBody());
+  expect(signIns, "no sign-in sent while the leave's body is held").toEqual([]);
+  await page.evaluate(() => window.__releaseLeaveBody());
   await expect(page.getByTestId("account-name")).toHaveText(second.name);
   expect(signIns, "then one").toHaveLength(1);
 });
 
-test("Spec 5 (4a), row 25: a visibility read that found the session before Back's sign-out was confirmed does not open the app when it arrives after the confirmation", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (4a), row 25: a visibility read that found the session before Back's leave was confirmed does not open the app when it arrives after the confirmation", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5backread", testInfo), name: "Bach Read", password: PASSWORD });
   await holdSecondStepBody(page);
   await steerSessionReads(page);
-  const signOut = await holdRoute(page, SIGN_OUT_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await signOut.reached;
+  await leaving.reached;
   expect(await heldVisibilityRead(page), "the held read found the session").toBe(true);
-  signOut.release();
-  await afterSignOutRead(page);
+  leaving.release();
+  await afterLeaveRead(page);
   await releaseHeldRead(page);
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await expect(signInHeading(page)).toBeVisible();
-  expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
+  await expectSignedOut(context, server.origin);
 });
 
-test("Spec 5 (4), row 25, ruling 1: a visibility read that found the session before Back's sign-out was sent does not open the app when it arrives while that sign-out runs; nothing reloads", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (4), row 25, ruling 1: a visibility read that found the session before Back's leave was sent does not open the app when it arrives while that leave runs; nothing reloads", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const context = page.context();
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5sendread", testInfo), name: "Sandor Send", password: PASSWORD });
   await holdSecondStepBody(page);
   await steerSessionReads(page);
-  const signOut = await holdRoute(page, SIGN_OUT_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
-  // Started before Back, so before its sign-out is sent.
+  // Started before Back, so before its leave is sent.
   expect(await heldVisibilityRead(page), "the held read found the session").toBe(true);
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await signOut.reached;
+  await leaving.reached;
   await page.evaluate(() => { window.__notReloaded = true; });
   const loads = countLoads(page);
-  // Released while the sign-out runs, before its confirmation: only the bump at its sending retires it.
+  // Released while the leave runs, before its confirmation: only the bump at its sending retires it.
   await releaseHeldRead(page);
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await expect(signInHeading(page)).toBeVisible();
-  signOut.release();
-  await afterSignOutRead(page);
+  leaving.release();
+  await afterLeaveRead(page);
   await expectNotReloaded(page, loads);
   await expect(signInHeading(page)).toBeVisible();
-  expect(await cookiesNamed(context, SESSION_COOKIE)).toEqual([]);
+  await expectSignedOut(context, server.origin);
 });
 
-test("Spec 5 (4b), row 25: a visibility read that found the session before the retried sign-out was confirmed does not open the app when it arrives after the confirmation; the waiting sign-in then opens it", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (4b), row 25: a visibility read that found the session before the retried leave was confirmed does not open the app when it arrives after the confirmation; the waiting sign-in then opens it", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const first = await accountThroughApi(playwright, server.origin, { email: emailFor("s5retryread", testInfo), name: "Rhea Read", password: PASSWORD });
   const second = await accountThroughApi(playwright, server.origin, { email: emailFor("s5retryreadnext", testInfo), name: "Nils Read", password: PASSWORD, twoStep: false });
   await holdSecondStepBody(page);
   await steerSessionReads(page);
-  let signOutCalls = 0;
+  let leaveCalls = 0;
   let releaseRetry;
   const retryHeld = new Promise((resolve) => { releaseRetry = resolve; });
   let retryArrived;
   const retryReached = new Promise((resolve) => { retryArrived = resolve; });
-  await page.route(isPath(SIGN_OUT_PATH), async (route) => {
-    signOutCalls += 1;
-    if (signOutCalls === 1) return route.fulfill({ status: 500, body: "" });
+  await page.route(isPath(LEAVE_PATH), async (route) => {
+    leaveCalls += 1;
+    if (leaveCalls === 1) return route.fulfill({ status: 500, body: "" });
     retryArrived();
     await retryHeld;
     return route.continue();
@@ -1427,14 +1689,14 @@ test("Spec 5 (4b), row 25: a visibility read that found the session before the r
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await afterSignOutRead(page, 1);
+  await afterLeaveRead(page, 1);
   await page.getByLabel("Email").fill(second.email);
   await passwordField(page).fill(second.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await retryReached;
   expect(await heldVisibilityRead(page), "the held read found the first account's session").toBe(true);
   releaseRetry();
-  await afterSignOutRead(page, 2);
+  await afterLeaveRead(page, 2);
   await signIn.reached;
   await releaseHeldRead(page);
   await expect(page.getByTestId("account-name")).toHaveCount(0);
@@ -1443,30 +1705,30 @@ test("Spec 5 (4b), row 25: a visibility read that found the session before the r
   await expect(page.getByTestId("account-name")).toHaveText(second.name);
 });
 
-test("Spec 5 (4c), row 25: a sign-out that is not confirmed does not tell the app the session ended: with the app opened meanwhile, it stays, unreloaded", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (4c), row 25: a leave that is not confirmed does not tell the app the session ended: with the app opened meanwhile, it stays, unreloaded", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5unconfirmed", testInfo), name: "Ursa Unconfirmed", password: PASSWORD });
   await holdSecondStepBody(page);
   await steerSessionReads(page);
-  const signOut = await holdRoute(page, SIGN_OUT_PATH, { fulfil: { status: 500, body: "" } });
+  const leaving = await holdRoute(page, LEAVE_PATH, { fulfil: { status: 500, body: "" } });
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.waitForFunction(() => (window.__headersArrived ?? 0) >= 1);
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await signOut.reached;
-  // A read started after the sign-out was sent finds the session: the app opens.
+  await leaving.reached;
+  // A read started after the leave was sent finds the session: the app opens.
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   await page.evaluate(() => { window.__notReloaded = true; });
   const loads = countLoads(page);
-  signOut.release();
-  await afterSignOutRead(page);
+  leaving.release();
+  await afterLeaveRead(page);
   await expectNotReloaded(page, loads);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
 });
 
-test("Spec 5 (6), row 27: a reviewer link arriving by a hash change after Back, then Back's sign-out confirmed: no reload, the review stays", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (6), row 27: a reviewer link arriving by a hash change after Back, then Back's leave confirmed: no reload, the review stays", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5hashback", testInfo), name: "Hasse Back", password: PASSWORD });
   await steerSessionReads(page);
@@ -1474,23 +1736,23 @@ test("Spec 5 (6), row 27: a reviewer link arriving by a hash change after Back, 
     await new Promise(() => {});
     void route;
   });
-  const signOut = await holdRoute(page, SIGN_OUT_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await page.getByRole("button", { name: "Back to sign in" }).click();
-  await signOut.reached;
+  await leaving.reached;
   await page.evaluate((link) => { window.__notReloaded = true; location.hash = link; }, `review=${"a".repeat(32)}.${"b".repeat(64)}`);
   const review = page.getByRole("heading", { name: /^(Review unavailable|Opening revision review)$/ });
   await expect(review).toBeVisible();
   const loads = countLoads(page);
-  signOut.release();
-  await afterSignOutRead(page);
+  leaving.release();
+  await afterLeaveRead(page);
   await expectNotReloaded(page, loads);
   await expect(review).toBeVisible();
 });
 
-test("Spec 5 (6), row 27: a reviewer link arriving by a hash change while a code is being checked, then endLeftSession's sign-out confirmed: no reload, the review stays", async ({ page, playwright }, testInfo) => {
+test("Spec 5 (6), row 27: a reviewer link arriving by a hash change while a code is being checked, then endLeftSession's leave confirmed: no reload, the review stays", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor("s5hashleft", testInfo), name: "Hasse Left", password: PASSWORD });
   await steerSessionReads(page);
@@ -1498,7 +1760,7 @@ test("Spec 5 (6), row 27: a reviewer link arriving by a hash change while a code
     await new Promise(() => {});
     void route;
   });
-  const signOut = await holdRoute(page, SIGN_OUT_PATH);
+  const leaving = await holdRoute(page, LEAVE_PATH);
   await openSecondStep(page, server.origin, account);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
   await page.getByRole("button", { name: "Verify and sign in" }).click();
@@ -1506,11 +1768,11 @@ test("Spec 5 (6), row 27: a reviewer link arriving by a hash change while a code
   await page.evaluate((link) => { window.__notReloaded = true; location.hash = link; }, `review=${"a".repeat(32)}.${"b".repeat(64)}`);
   const review = page.getByRole("heading", { name: /^(Review unavailable|Opening revision review)$/ });
   await expect(review).toBeVisible();
-  // The page went with its second step in flight: abandoned and signed out.
-  await signOut.reached;
+  // The page went with its second step in flight: abandoned and left.
+  await leaving.reached;
   const loads = countLoads(page);
-  signOut.release();
-  await afterSignOutRead(page);
+  leaving.release();
+  await afterLeaveRead(page);
   await expectNotReloaded(page, loads);
   await expect(review).toBeVisible();
 });

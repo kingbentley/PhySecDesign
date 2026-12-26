@@ -877,18 +877,18 @@ function Start() {
     postSessionChange("session-changed");
   }, [applySession]);
 
-  // A change of session is under way or has just been applied (a sign-in, a second step or a
-  // sign-out sent from the sign-in page, their replies, and the callbacks below): a visibility read
+  // A change of session is under way or has just been applied (a sign-in, a second step, the leaving of
+  // one or a sign-out sent from the sign-in page, their replies, and the callbacks below): a visibility read
   // started before it is not applied (story 1.6, spec 5, ruling 1; review round 5's T14).
   const sessionChanging = useCallback(() => {
     sessionCheck.current += 1;
   }, []);
 
-  // The sign-in page confirmed a sign-out of a session the browser may hold (`endAbandonedSession`,
+  // The sign-in page ended a session a left sign-in had made (`endAbandonedSession`,
   // `endLeftSession`): a visibility read started before it may have found that session and must not
   // open the app with it; reads started afterwards apply as usual. If one already applied it and the
   // app is opening or open, the page reloads so it shows the truth (pull request 13, review round 5).
-  // This is the only reload after such a sign-out: after any other change of page (a reviewer link
+  // This is the only reload after such an ending: after any other change of page (a reviewer link
   // arriving by a hash change, for example) nothing reloads (story 1.6, D-13).
   const sessionEnded = useCallback(() => {
     sessionChanging();
@@ -1261,7 +1261,7 @@ function Start() {
     }, 0);
   }
 
-  // The dialog's sign-in, second step or sign-out (or a sign-out the sign-in page runs as the person
+  // The dialog's sign-in, second step or sign-out (or the leaving the sign-in page sends as the person
   // leaves a second step) started or stopped being in flight. A visibility read that came meanwhile
   // runs once it has settled, unless the sign-in succeeded and `signedInAgain`'s read covers it (it
   // starts in the same task as the settling, before this timer).
@@ -1270,6 +1270,14 @@ function Start() {
     if (!busy) runDeferredCheck();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
   }, []);
+
+  // The session-ended dialog's sign-in page ended a left sign-in's session. If the dialog has closed
+  // meanwhile, that may be the session it closed on, so the session is read again (SCRUM-293), as for
+  // a message: never dropped, and a move back into `ended` is not posted to the other tabs.
+  const sessionEndedFromDialog = useCallback(() => {
+    sessionChanging();
+    if (sessionNow.current?.kind === "signedIn") checkSessionNow.current?.("session-changed");
+  }, [sessionChanging]);
 
   // The full sign-in page's sign-in, and its "Sign-in cannot be checked" page's Try again: the
   // session is read and applied, unless something newer was applied while it ran (a visibility read
@@ -1803,9 +1811,8 @@ function Start() {
         checkFailed: endedCheckFailed,
         onRecheck: signedInAgain,
         onSignedIn: signedInAgainFromDialog,
-        // No path in the dialog reloads: a sign-out it confirms only retires the reads in flight
-        // (D-10, D-13; E10 in `ended`).
-        onSessionEnded: sessionChanging,
+        // No path in the dialog reloads, except as another account (D-10, D-13; E10 in `ended`).
+        onSessionEnded: sessionEndedFromDialog,
         onSessionChanging: sessionChanging,
         onSignedOut: signedOut,
         onInFlight: dialogBusy,
