@@ -130,6 +130,8 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   const untold = useRef(false);
   // Whether a sign-out went unconfirmed since My account was last chosen: its code may still be loading.
   const failedSinceChosen = useRef(false);
+  // Times signed in again under this page: a sign-out sent before the latest one, unless confirmed, changes nothing.
+  const signedInAgain = useRef(0);
   const panelId = useId();
   const isAdministrator = role === 'administrator';
 
@@ -153,6 +155,8 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
 
   useEffect(() => {
     const again = () => {
+      signedInAgain.current += 1;
+      setBusy(false);
       untold.current = false;
       failedSinceChosen.current = false;
       setError((shown) => (shown === SIGN_OUT_NOT_CONFIRMED ? '' : shown));
@@ -289,6 +293,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
     setBusy(true);
     untold.current = false;
     setError('');
+    const sentAt = signedInAgain.current;
     let confirmed = false;
     try {
       // Loaded only when needed, so the prototype's bundle does not carry the sign-in client.
@@ -298,11 +303,13 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
     } catch {
       confirmed = false;
     }
-    setBusy(false);
+    const stale = sentAt !== signedInAgain.current;
+    if (!stale) setBusy(false);
     if (confirmed) {
       onSignedOut();
       return;
     }
+    if (stale) return;
     setError(SIGN_OUT_NOT_CONFIRMED);
     untold.current = true;
     failedSinceChosen.current = true;

@@ -1733,6 +1733,19 @@ test("Set-up held after a change: a role change saved, then its reads refused tw
   await page.unroute(pathIs(ROLE_API));
   await expectAnnouncedOnce(page, api, admin, member, `${member.name} is now a Viewer.`, "Viewer");
   await expect(page.getByText(UNMARKED)).toHaveCount(0);
+  // The same when the change got no answer: it was made, and the read after it is held.
+  await page.route(pathIs(ROLE_API), async (route) => {
+    await route.fetch();
+    await api.require(admin.email, true);
+    return route.abort();
+  });
+  await rowButton(page, "Make Editor", member).click();
+  await expect(setupDialog(page)).toBeVisible();
+  await expect(page.getByText(LOADING_LINES[1], { exact: true })).toHaveCount(1);
+  await expect(page.locator(".project-members-table")).toHaveCount(0);
+  await api.require(admin.email, false);
+  await reread(page);
+  await expectRow(page, member, { role: "Editor", state: "Active" });
   await api.dispose();
 });
 
@@ -1759,6 +1772,66 @@ test("Set-up held Read again: a Read again refused two_step_setup_required keeps
   await expectRow(page, member, { role: "Viewer", state: "Active" });
   await expect(membersStatus(page)).toHaveText(stale);
   await expect(readAgainButton(page)).toBeVisible();
+  await api.dispose();
+});
+
+test("Set-up held, the read after a change replaced: the read a closing dialog raises, refused two_step_setup_required, shows the loading line and no old row (SCRUM-328)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "heldreplaced", testInfo, "Hrp Held Replaced");
+  const member = await standardFor(playwright, origin, "heldreplacedmember", testInfo, "Hrq Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Held Replaced"], testInfo));
+  const api = await secondApi(playwright, origin);
+  await api.addMember(project.id, member.email, "editor");
+  await openMembers(page, origin, admin, project);
+  // The read after the change is held; the next, the closing dialog's, finds set-up required.
+  const followUp = gate();
+  let reads = 0;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    reads += 1;
+    if (reads === 1) {
+      await followUp.held;
+      try { await route.abort("failed"); } catch { /* the page has moved on */ }
+      return undefined;
+    }
+    if (reads === 2) await api.require(admin.email, true);
+    return route.continue();
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await expect.poll(() => reads, { message: "the read after the change is held" }).toBe(1);
+  // The session ends under the page; signing in again as the same account raises the page's refresh.
+  await asSecond(playwright, origin, (second) => second.signOutEverywhere(admin.email));
+  await reread(page);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(setupDialog(page)).toBeVisible();
+  await expect(page.getByText(LOADING_LINES[1], { exact: true })).toHaveCount(1);
+  await expect(page.locator(".project-members-table")).toHaveCount(0);
+  followUp.release();
+  await api.require(admin.email, false);
+  await reread(page);
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  // That list was read after the change: a closing dialog's next read, held so, keeps the table.
+  await page.unroute(pathIs(MEMBERS_API));
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    await api.require(admin.email, true);
+    return route.continue();
+  });
+  await asSecond(playwright, origin, (second) => second.signOutEverywhere(admin.email));
+  await reread(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  const refused = page.waitForResponse((response) => new URL(response.url()).pathname === MEMBERS_API);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  expect((await refused).status()).toBe(403);
+  await expect(setupDialog(page)).toBeVisible();
+  await settled(page);
+  await expect(page.locator(".project-members-table")).toHaveCount(1);
+  await expect(page.getByText(LOADING_LINES[1], { exact: true })).toHaveCount(0);
   await api.dispose();
 });
 

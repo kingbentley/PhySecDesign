@@ -12,6 +12,7 @@ import {
   wrongCode,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { countHandledReplies } from "./handled-replies.mjs";
 import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 
 // The sign-in page's second step (story 1.5, spec 8; CAP-2's recovery-code sign-in, CAP-3, CAP-4,
@@ -844,16 +845,18 @@ test("Leaving keeps another tab's sign-in (SCRUM-297): a failed session read end
  * while the browser gets no reply's cookies: the page gets `answer`, or a dropped connection. `made()` answers the
  * session cookie the server set. Later requests go through.
  */
-async function dropSecondStepReply(page, playwright, answer = null) {
+async function dropSecondStepReply(page, playwright, testInfo, answer = null) {
   let first = true;
   let cookie = null;
   await page.route(isPath(SECOND_STEP_PATH), async (route) => {
     if (!first) return route.continue();
     first = false;
-    const other = await playwright.request.newContext();
+    // With the browser's cookies of this moment: WebKit leaves the Cookie header off an intercepted request.
+    const other = await playwright.request.newContext({ storageState: { cookies: (await page.context().storageState()).cookies, origins: [] } });
     try {
-      const headers = Object.fromEntries(Object.entries(await route.request().allHeaders()).filter(([name]) => !name.startsWith(":")));
-      const reply = await other.post(route.request().url(), { headers, data: route.request().postData() });
+      const url = route.request().url();
+      const headers = { origin: new URL(url).origin, "content-type": "application/json", ...APP, "CF-Connecting-IP": addressFor(testInfo) };
+      const reply = await other.post(url, { headers, data: route.request().postData() });
       expect(reply.status()).toBe(200);
       [cookie] = (await other.storageState()).cookies.filter((each) => SESSION_COOKIE.test(each.name));
     } finally {
@@ -871,7 +874,7 @@ const NETWORK = "The server could not be reached. Check the connection and try a
 async function unansweredSecondStep(page, playwright, testInfo, label, name, answer = null) {
   const [server] = servers(testInfo);
   const account = await accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD });
-  const dropped = await dropSecondStepReply(page, playwright, answer);
+  const dropped = await dropSecondStepReply(page, playwright, testInfo, answer);
   await openSecondStep(page, server.origin, account);
   const leaves = countRequests(page, LEAVE_PATH);
   await codeField(page).fill((await nextCode(account.secret, account.step)).code);
@@ -1157,6 +1160,126 @@ test("The failed-read leave not confirmed (review round 4): a code submit and, a
   expect(order).toEqual(["leave answered", "leave answered", "sign-in sent"]);
   expect(secondSteps, "the code typed before Back was never sent").toHaveLength(1);
   expect(leaveCalls, "the leave and one retry, no more").toBe(2);
+});
+
+test("An unanswered second step, then a failed session read on the next: Back sends no second leave, and the next sign-in waits for the one running", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const first = await accountThroughApi(playwright, server.origin, { email: emailFor("onceleft", testInfo), name: "Opal Once", password: PASSWORD });
+  const second = await accountThroughApi(playwright, server.origin, { email: emailFor("oncenext", testInfo), name: "Oren Next", password: PASSWORD, twoStep: false });
+  await cutSecondStepAndFailReads(page);
+  // The first leave is held; any later one goes through.
+  let leaveCalls = 0;
+  let releaseLeave;
+  const leaveHeld = new Promise((resolve) => { releaseLeave = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", async (route) => {
+    leaveCalls += 1;
+    if (leaveCalls === 1) await leaveHeld;
+    return route.continue();
+  });
+  await openSecondStep(page, server.origin, first);
+  // The first code gets no reply and never reaches the server.
+  const secondStepUrl = (url) => url.pathname === SECOND_STEP_PATH;
+  await page.route(secondStepUrl, (route) => route.abort());
+  await page.evaluate(() => { window.__cutDone = true; });
+  await codeField(page).fill((await nextCode(first.secret, first.step)).code);
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(page.getByRole("alert")).toHaveText(NETWORK);
+  // The same code again: the server takes it, its reply is cut off and the session read fails.
+  await page.unroute(secondStepUrl);
+  await page.evaluate(() => { window.__cutDone = false; });
+  const leaveSent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/session/leave-sign-in", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await leaveSent;
+  await page.evaluate(() => { window.__failSessionReads = false; });
+  await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
+  const order = [];
+  page.on("response", (response) => { if (new URL(response.url()).pathname === "/api/v1/session/leave-sign-in") order.push("leave answered"); });
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/session/sign-in") order.push("sign-in sent"); });
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  await page.getByLabel("Email").fill(second.email);
+  await passwordField(page).fill(second.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await afterFrames(page);
+  expect(order, "no sign-in sent while the leave runs").toEqual([]);
+  releaseLeave();
+  await expect(page.getByTestId("account-name")).toHaveText(second.name);
+  expect(order).toEqual(["leave answered", "sign-in sent"]);
+  expect(leaveCalls, "one leave for that run").toBe(1);
+});
+
+for (const unansweredFirst of [true, false]) {
+  test(`${unansweredFirst ? "An unanswered second step, then a failed session read" : "A first code whose session read failed,"} whose leave is not confirmed: Back sends it once more, which ends the session`, async ({ page, playwright }, testInfo) => {
+    const [server] = servers(testInfo);
+    const account = await accountThroughApi(playwright, server.origin, { email: emailFor(unansweredFirst ? "putback" : "putbackfirst", testInfo), name: "Perry Back", password: PASSWORD });
+    const handled = await countHandledReplies(page, LEAVE_PATH);
+    await cutSecondStepAndFailReads(page);
+    // The first leave gets no confirmation (a server error); the next goes through.
+    let leaveCalls = 0;
+    await page.route((url) => url.pathname === LEAVE_PATH, (route) => {
+      leaveCalls += 1;
+      return leaveCalls === 1 ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.continue();
+    });
+    await openSecondStep(page, server.origin, account);
+    if (unansweredFirst) {
+      const secondStepUrl = (url) => url.pathname === SECOND_STEP_PATH;
+      await page.route(secondStepUrl, (route) => route.abort());
+      await page.evaluate(() => { window.__cutDone = true; });
+      await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+      await page.getByRole("button", { name: "Verify and sign in" }).click();
+      await expect(page.getByRole("alert")).toHaveText(NETWORK);
+      await page.unroute(secondStepUrl);
+      await page.evaluate(() => { window.__cutDone = false; });
+    } else {
+      await codeField(page).fill((await nextCode(account.secret, account.step)).code);
+    }
+    const unconfirmed = leaveReply(page);
+    await page.getByRole("button", { name: "Verify and sign in" }).click();
+    expect((await unconfirmed).status()).toBe(500);
+    await page.evaluate(() => { window.__failSessionReads = false; });
+    await expect(page.locator('[role="alert"]')).toHaveText("Sign-in could not be completed. Try again.");
+    // The page has finished with the unconfirmed reply.
+    await handled.atLeast(1);
+    const [abandoned] = await cookiesNamed(page.context(), SESSION_COOKIE);
+    expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the session is alive after the unconfirmed leave").toBe(true);
+    const answered = leaveReply(page);
+    await page.getByRole("button", { name: "Back to sign in" }).click();
+    expect(await (await answered).json()).toEqual({ sessionEnded: true });
+    expect((await sessionReadWith(playwright, server.origin, abandoned)).signedIn, "the session is ended").toBe(false);
+    expect(leaveCalls).toBe(2);
+  });
+}
+
+test("A left run put back, then a sign-in that succeeds with the password alone: no further leave, and the app is not reloaded", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const first = await accountThroughApi(playwright, server.origin, { email: emailFor("dropfirst", testInfo), name: "Dora Drop", password: PASSWORD });
+  const second = await accountThroughApi(playwright, server.origin, { email: emailFor("dropsecond", testInfo), name: "Dirk Drop", password: PASSWORD, twoStep: false });
+  await cutSecondStepAndFailReads(page);
+  // Neither the leave nor its retry is confirmed; a later one would go through. The first is held until after Back.
+  let leaveCalls = 0;
+  let releaseLeave;
+  const leaveHeld = new Promise((resolve) => { releaseLeave = resolve; });
+  await page.route((url) => url.pathname === LEAVE_PATH, async (route) => {
+    leaveCalls += 1;
+    if (leaveCalls > 2) return route.continue();
+    if (leaveCalls === 1) await leaveHeld;
+    return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+  });
+  await openSecondStep(page, server.origin, first);
+  await codeField(page).fill((await nextCode(first.secret, first.step)).code);
+  const sent = page.waitForRequest((request) => new URL(request.url()).pathname === LEAVE_PATH, { timeout: 20_000 });
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await sent;
+  await page.evaluate(() => { window.__failSessionReads = false; window.__sameDocument = true; });
+  await page.getByRole("button", { name: "Back to sign in" }).click();
+  await page.getByLabel("Email").fill(second.email);
+  await passwordField(page).fill(second.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  releaseLeave();
+  await expect(page.getByTestId("account-name")).toHaveText(second.name);
+  // A check that nothing more is sent, and nothing reloads, has to wait.
+  await page.waitForTimeout(1000);
+  expect(leaveCalls, "the leave and its one retry").toBe(2);
+  expect(await page.evaluate(() => window.__sameDocument === true), "the page did not reload").toBe(true);
 });
 
 test("In flight, a leave from Back still running: the next password submit waits for its reply before the sign-in is sent", async ({ page, playwright }, testInfo) => {

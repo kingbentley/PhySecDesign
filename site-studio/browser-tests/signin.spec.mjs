@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { accountThroughApi, emailFor, focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
-import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer } from "./project-test-helpers.mjs";
+import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 import { countHandledReplies } from "./handled-replies.mjs";
@@ -964,7 +964,15 @@ async function holdOnce(page, pattern, reply, { times = 1 } = {}) {
     if (reply) await route.fulfill(reply);
     else await route.continue();
   }, { times });
-  return { release, asked };
+  return {
+    release,
+    /** The first request's address; fails, naming the pattern, when none comes within 20 s of being waited for. */
+    get asked() {
+      let timer;
+      const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`no request for ${pattern} in 20 s`)), 20_000); });
+      return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+    },
+  };
 }
 
 /** Pauses the page's timers, so only `page.clock.runFor` makes time pass. */
@@ -991,6 +999,11 @@ async function codeHandled(page, address) {
     await import(url);
     await new Promise((resolve) => setTimeout(resolve, 0));
   }, address);
+}
+
+/** Waits two frames and a task, by when the menu just drawn takes the keys. */
+async function drawn(page) {
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))));
 }
 
 /** Puts an element of the page's own, outside the account menu, at the start of main. */
@@ -1053,7 +1066,8 @@ test("a slow set-up read and session read show one line after half a second, in 
 test("the half second counts from the first wait, not anew for the page's code, and a later page's wait counts anew (SCRUM-290)", async ({ page, request }, testInfo) => {
   const [, second] = servers(testInfo);
   await setUpSecondServer(request, second);
-  await signIn(page, second.origin, SECOND);
+  // Through the API, so that the browser has loaded no page's code: WebKit serves loaded code from memory, past the route.
+  await signInThroughApi(page, second.origin, SECOND);
   await recordOpening(page);
   await pauseClock(page);
   const session = await holdOnce(page, "**/api/v1/session");
@@ -1182,6 +1196,8 @@ test("a press outside the menu that focus closed cancels My account's loading (S
   await menu.getByRole("button", { name: "My account" }).click();
   const address = await code.asked;
   await addToPage(page, '<button type="button" id="elsewhere">Elsewhere</button>');
+  // Safari's click focuses no button: focus is put in the menu, to be moved out of it.
+  await menu.getByRole("button", { name: "My account" }).focus();
   await page.locator("#elsewhere").focus();
   await expect(menu).toHaveCount(0);
   await page.mouse.click(2, 2);
@@ -1204,7 +1220,8 @@ test("My account does not open beneath one of the workspace's dialogs (SCRUM-290
   const menu = page.getByRole("group", { name: "Account" });
   await menu.getByRole("button", { name: "My account" }).click();
   const address = await code.asked;
-  // By the keyboard: a press would cancel the request.
+  // By the keyboard: a press would cancel the request. Safari's click focuses no button, so focus is put in the menu first.
+  await page.locator(".account-trigger").focus();
   await exportButton.focus();
   await page.keyboard.press("Enter");
   await expect(menu).toHaveCount(0);
@@ -1263,12 +1280,15 @@ for (const [what, path, reply, button, message] of [
     await held.asked;
     await addToPage(page, '<input id="field" aria-label="Field">');
     const field = page.locator("#field");
+    // Safari's click focuses no button: focus is put in the menu, to be moved out of it.
+    await page.locator(".account-trigger").focus();
     await field.focus();
     await expect(menu).toHaveCount(0);
     held.release();
     await expect(menu.getByRole("alert")).toHaveText(message);
     await expect(field).toBeFocused();
     const passed = await countEscapes(page);
+    await drawn(page);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(field).toBeFocused();
@@ -1291,6 +1311,7 @@ test("a sign-out not confirmed after the menu closed opens it again with the mes
   };
   (await askAndClose()).release();
   await expect(menu.getByRole("alert")).toHaveText("You may still be signed in. Sign out again.");
+  await drawn(page);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   const reply = await askAndClose();

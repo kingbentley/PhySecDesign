@@ -1376,6 +1376,9 @@ function countReads(page) {
   return counts;
 }
 
+/** A session reply the page reads and cannot use. It reads no body of a 5xx, so `finished()` may never come for one. */
+const UNREADABLE = jsonReply({});
+
 /** Posts from `other` and waits until `page` has read the session for it and drawn what follows. */
 async function postAndRead(page, other, message) {
   const read = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH);
@@ -1454,7 +1457,7 @@ test("Codes shown and another tab's message: nothing for another account, 'may n
   // Cleared first, so that the accept does not end this account's session.
   await context.clearCookies();
   await newAccount(playwright, context, server.origin, emailFor("tabsoff-other", testInfo), "Orla Other");
-  const other = await context.newPage();
+  let other = await context.newPage();
   await other.goto(`${server.origin}/`);
   await postAndRead(page, other);
   await expect(panel.getByRole("alert")).toHaveCount(0);
@@ -1468,12 +1471,15 @@ test("Codes shown and another tab's message: nothing for another account, 'may n
 
   await restore();
   const isSession = (url) => new URL(url).pathname === SESSION_PATH;
-  await page.route(isSession, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.route(isSession, (route) => route.fulfill(UNREADABLE));
   await postAndRead(page, other);
   await expect(panel.getByRole("alert")).toHaveText(CODES_MAYBE);
   await expect(saved).toBeVisible();
   await page.unroute(isSession);
 
+  // A new tab: the old one, showing the other account, may reload itself under a navigation.
+  await other.close();
+  other = await context.newPage();
   await openApp(other, server.origin, account.name);
   await openMyAccount(other);
   await turnOffInMyAccount(dialog(other));
@@ -1481,7 +1487,7 @@ test("Codes shown and another tab's message: nothing for another account, 'may n
   await expect(panel.getByRole("button", { name: "Done", exact: true })).toBeVisible();
   await expect(saved).toHaveCount(0);
 
-  await page.route(isSession, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.route(isSession, (route) => route.fulfill(UNREADABLE));
   await postAndRead(page, other);
   await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);
   await expect(panel.getByText(KEEP_CODES)).toHaveCount(0);
@@ -1494,7 +1500,7 @@ test("Codes shown: a session that cannot be read and an unknown outcome elsewher
   const other = await context.newPage();
   await other.goto(`${server.origin}/`);
   const isSession = (url) => new URL(url).pathname === SESSION_PATH;
-  await page.route(isSession, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.route(isSession, (route) => route.fulfill(UNREADABLE));
   await postAndRead(page, other);
   await expect(panel.getByRole("alert")).toHaveText(CODES_MAYBE);
   await page.unroute(isSession);
@@ -1551,7 +1557,7 @@ test("Codes shown, hidden tab: a message is judged by whose session it was when 
   await postHidden();
   await use(others);
   // The app's own read on showing is held: its answer, another account, takes the codes off the screen.
-  const held = holdRoute(page, (url) => url.pathname === SESSION_PATH, (route) => route.continue());
+  const held = holdRoute(page, (url) => url.pathname === SESSION_PATH);
   await held.ready;
   await setVisibility(page, "visible");
   await expect(panel.getByRole("alert")).toHaveText(CODES_ENDED);

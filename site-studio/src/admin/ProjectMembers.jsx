@@ -121,6 +121,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const live = useRef(true);
   const projectGeneration = useRef(0);
   const membersGeneration = useRef(0);
+  // True from a read started with `changed` until a read shows a list: the one shown may be out of date.
+  const listOutOfDate = useRef(false);
   const peopleGeneration = useRef(0);
   const headingId = useId();
   const membersHeadingId = useId();
@@ -231,11 +233,13 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
    * Reads the members; answers the outcome's kind, or null when a newer read replaced it or set-up
    * holds it.
    * `onMembers` is given the list this read answered, so a caller checks that list and not one a
-   * later read has shown since (pull request 24, review round 1). `changed`: the list shown is out of
-   * date, so a held read leaves the loading line, not that list (SCRUM-328).
+   * later read has shown since (pull request 24, review round 1). `changed`: the list shown may be out
+   * of date, so until a read shows a list, a held read (this one or a newer one) leaves the loading line,
+   * not that list (SCRUM-328).
    */
   const readMembersPart = useCallback(async ({ onMembers, changed = false } = {}) => {
     const mine = ++membersGeneration.current;
+    if (changed) listOutOfDate.current = true;
     const before = setupRefusals.current;
     const isCurrent = () => mine === membersGeneration.current;
     const outcome = await readMembers(projectId);
@@ -243,6 +247,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, members: false };
     if (outcome.kind === 'members') {
       onMembers?.(outcome.members);
+      listOutOfDate.current = false;
       setMembers({ state: 'loaded', members: outcome.members });
       // A read that changes the open step's row (another version) or removes it closes the step,
       // focus going to the status line (D-8).
@@ -261,7 +266,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       closeStep();
       setMembers({ state: 'notFound', message: outcome.message });
     } else {
-      const hold = changed ? () => setMembers({ state: 'loading' }) : setMembers;
+      const hold = listOutOfDate.current ? () => setMembers({ state: 'loading' }) : setMembers;
       const message = await failureText(outcome, TEXT.membersFailed, isCurrent, before, hold);
       if (message === null) return null;
       closeStep();
@@ -470,7 +475,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           setSending('read');
           // The landed check reads the list this read answered (pull request 24, review round 1).
           let observed = null;
-          const [membersKind] = await readLists({ onMembers: (list) => { observed = list; } });
+          const [membersKind] = await readLists({ changed: change !== 'add', onMembers: (list) => { observed = list; } });
           if (!live.current) return;
           // A newer read (a dialog's `refresh`) replaced it, or set-up holds it: the landed check is not
           // run, so the second line shows, with Read again (whole-story review, finding 5).

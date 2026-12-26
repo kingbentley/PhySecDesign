@@ -208,7 +208,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   // it ends only what it made. Held in memory only.
   const signInRun = useRef(null);
   // That run while a second step of it got no answer: it may have made a session no page shows. Left when the
-  // person leaves that sign-in, not before, so the same code can be tried again.
+  // person leaves that sign-in, not before, so the same code can be tried again. A failed session read leaves it
+  // too (`endAbandonedSession`).
   const unansweredRun = useRef(null);
   // The names of left sign-ins whose leaving the server has not confirmed (the person went back, or a
   // failed session read; review round 4): each later submit or leave tries each once more.
@@ -279,6 +280,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       onSessionChanging?.();
       // The values as typed: the server trims and lower-cases the email and normalises the password.
       signInRun.current = newSignInRun();
+      // An earlier run put back stays in `unconfirmedRuns` only: left as this page goes, it would reload the app.
+      unansweredRun.current = null;
       result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current });
     } finally {
       setInFlight(false);
@@ -393,11 +396,18 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
    * (review round 4), and as `finishLeftSignIn`'s retry.
    */
   function endAbandonedSession(run) {
+    // Cleared while its run is being left, so no second leave is sent meanwhile: Back's would be tracked in place
+    // of this one, the page going's would duplicate it.
+    const held = unansweredRun.current;
+    if (held && (held === run || unconfirmedRuns.current.has(held))) unansweredRun.current = null;
     const ending = leaveRuns(run);
     leftSessionEnding.current = ending;
     reportBusy();
     return ending.finally(() => {
       if (leftSessionEnding.current === ending) leftSessionEnding.current = null;
+      // Not confirmed, and no later password submit: Back or the page going tries it once more. A leave that Back
+      // itself started is not put back (`leaveUnansweredRun`): only a later submit or leave tries that again.
+      if (unconfirmedRuns.current.has(held) && signInRun.current === held && unansweredRun.current === null) unansweredRun.current = held;
       reportBusy();
     });
   }
@@ -628,8 +638,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     // sign-in (`endLeftSession`); nothing more is done here.
     if (!mounted.current) return;
     onSessionChanging?.();
-    // With `endSession` it is left below, at once.
-    if (request.unanswered && !result.endSession) unansweredRun.current = signIn;
+    if (request.unanswered) unansweredRun.current = signIn;
     if (result.kind === 'signedIn') {
       unansweredRun.current = null;
       // As for the password sign-in: this tab's own sign-in is told to the other tabs (spec 7b).

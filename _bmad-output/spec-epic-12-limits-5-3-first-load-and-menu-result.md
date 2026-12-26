@@ -30,4 +30,6 @@ Verdict: all findings fixed (two seen in the screenshots, nine from the four rev
 
 Accepted as a limit: a sign-out that is not confirmed is untold when the person has moved to another page meanwhile, and Escape does not cancel a My account dialog loading after focus closed the menu (`accepted-limits.md`, story 1.3 row 30). The project page's header keeps its 76 px button (row 19, partly closed).
 
+Accepted as a limit at pull request review: a menu sign-out confirmed only after signing in again in the session-ended dialog still shows the sign-in page (`accepted-limits.md`, story 1.3 row 31).
+
 Coverage gap: no screen reader was tried.

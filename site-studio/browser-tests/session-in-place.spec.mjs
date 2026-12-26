@@ -2268,3 +2268,62 @@ for (const menuOpen of [true, false]) {
     await expect(menu.getByRole("alert")).toHaveCount(0);
   });
 }
+
+test("A sign-out still waiting when signed in again in the dialog, then failing: the menu stays closed and says nothing when opened (E01-REQ-21)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "latesignout", "Lena Late");
+  const replies = await countHandledReplies(page, "/api/v1/session/sign-out");
+  await signIn(page, server.origin, account);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(pathIs("/api/v1/session/sign-out"), async (route) => {
+    await held;
+    await route.fulfill({ status: 500, body: "" });
+  });
+  const menu = page.getByRole("group", { name: "Account" });
+  await page.locator(".account-trigger").click();
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  release();
+  await replies.atLeast(1);
+  await settlePage(page);
+  await expect(menu).toHaveCount(0);
+  await page.locator(".account-trigger").click();
+  await expect(menu.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(menu.getByRole("alert")).toHaveCount(0);
+});
+
+test("A sign-out still waiting when signed in again in the dialog: a new press sends its own, and the old one's failure leaves that one waiting, with no message (E01-REQ-21)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "newsignout", "Nina New");
+  const replies = await countHandledReplies(page, "/api/v1/session/sign-out");
+  await signIn(page, server.origin, account);
+  // Each sign-out is held on its own, then answered as a failure.
+  const releases = [];
+  await page.route(pathIs("/api/v1/session/sign-out"), async (route) => {
+    await new Promise((resolve) => { releases.push(resolve); });
+    await route.fulfill({ status: 500, body: "" });
+  });
+  const menu = page.getByRole("group", { name: "Account" });
+  await page.locator(".account-trigger").click();
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await page.locator(".account-trigger").click();
+  await menu.getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => releases.length, { message: "the new press sends its own request" }).toBe(2);
+  releases[0]();
+  await replies.atLeast(1);
+  await settlePage(page);
+  await expect(menu.getByRole("button", { name: "Signing out…" })).toHaveAttribute("aria-disabled", "true");
+  await expect(menu.getByRole("alert")).toHaveCount(0);
+  releases[1]();
+  await expect(menu.getByRole("alert")).toBeVisible();
+});
