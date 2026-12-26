@@ -69,7 +69,7 @@ export const READING = [
   /^panels \/ button \/ (Project & layers|Properties)$/,
   // Floors, and what is on the floor shown
   /^buildings \/ button \/ (Building A|Annexe) ?\d+$/,
-  /^buildings \/ button \/ (Ground floor|Level 2), (no drawing|drawing attached), \d+ devices?, \d+ barriers?$/,
+  /^buildings \/ button \/ (Ground floor|Level 2), (no drawing|drawing attached|drawing not saved), \d+ devices?, \d+ barriers?$/,
   /^sidebar \/ button \/ (Hide|Show) (site plan|cameras|access control|network switches)$/i,
   /^sidebar \/ button \/ Ground\.pngGround floor · Plan overlay$/,
   /^sidebar \/ button \/ (Import a drawingLevel 2 · Plan overlay|Equipment schedule|Combined coverage ?Overlap & blind spots)$/,

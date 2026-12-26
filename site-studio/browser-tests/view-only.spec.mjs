@@ -18,8 +18,8 @@ test.describe.configure({ timeout: 240_000 });
 test.use({ actionTimeout: 20_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const VIEW_NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes and analysis settings. Nothing else is kept when a page closes. Do not use it for real project data.";
-const EDIT_NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes and analysis settings. Retention, costs and drawings are lost when you close the page. Do not use it for real project data.";
+const VIEW_NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie. Drawings themselves are not saved, and nothing else is kept when a page closes. Do not use it for real project data.";
+const EDIT_NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie. Retention, costs and the drawings themselves are lost when you close the page. Do not use it for real project data.";
 const BECAME_VIEWER = "You can no longer edit this project.";
 
 const originOf = (testInfo) => signInServers(testInfo.project.name)[1].origin;
