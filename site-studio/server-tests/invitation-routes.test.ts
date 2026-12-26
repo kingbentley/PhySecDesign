@@ -22,7 +22,7 @@ import { sessionCookieName, sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
-import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
+import { INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
   gateAccountOn,
@@ -43,6 +43,7 @@ import {
   startedByRoutes,
   turnedOnByRoutes,
   type Installed,
+  accountIdOf,
 } from "./signin-helpers";
 import { testMessageAccepted } from "./email-helpers";
 import { stepAt, totpAt } from "../server/auth/totp";
@@ -364,6 +365,39 @@ describe("POST /api/v1/invitations/read", { timeout: 60_000 }, () => {
   });
 });
 
+describe("too many looks at invitations from one address (SCRUM-291)", { timeout: 300_000 }, () => {
+  it("answers the read and the accept 429 signin_wait with the seconds, hashing and writing nothing; another address goes on", async () => {
+    const [HERE, THERE] = ["192.0.2.10", "198.51.100.20"];
+    const admin = await signedInAdmin("looks");
+    const secret = await invited(admin);
+    admin.installed.calls.clear();
+    // Each read and each accept counts one look, one whose password is refused included.
+    await runInDurableObject(admin.installed.stub, (instance: Installation) => {
+      for (let time = 0; time < INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE - 2; time += 1) {
+        try {
+          instance.invitations.invitationInfo("0".repeat(64), Date.now(), HERE);
+        } catch {
+          // Unusable, as expected.
+        }
+      }
+    });
+    expect((await readInvitation(admin.installed.env, secret, { address: HERE })).status).toBe(200);
+    expect((await accept(admin.installed.env, { secret, password: INVITEE }, { address: HERE })).status).toBe(400);
+    admin.installed.calls.clear();
+    for (const response of [await readInvitation(admin.installed.env, secret, { address: HERE }), await accept(admin.installed.env, { secret }, { address: HERE })]) {
+      const { error } = (await response.clone().json()) as { error: { retryAfterSeconds: number } };
+      expect(error.retryAfterSeconds > 0 && error.retryAfterSeconds <= 60, "a wait of a minute at most").toBe(true);
+      expect(response.headers.get("retry-after")).toBe(String(error.retryAfterSeconds));
+      expect(response.status).toBe(429);
+      expect((await refusalOf(response, [secret, NEW_PASSWORD])).code).toBe("signin_wait");
+    }
+    expect([...admin.installed.calls.keys()], "the accept stops at its look").toEqual(["invitationInfo"]);
+    expect(await userRow(admin.installed, INVITEE)).toBeUndefined();
+    expect((await readInvitation(admin.installed.env, secret, { address: THERE })).status).toBe(200);
+    expect((await accept(admin.installed.env, { secret }, { address: THERE })).status).toBe(200);
+  });
+});
+
 describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
   it("is appOriginOnly and reads the session cookie", () => {
     expect(ROUTES.acceptInvite.appOriginOnly).toBe(true);
@@ -379,8 +413,10 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
     const text = await response.text();
     expect(text).not.toContain(secret);
     const body = JSON.parse(text);
-    expect(body).toEqual({ name: "Robin Edited" });
+    expect(body).toEqual({ name: "Robin Edited", accountId: expect.any(String) });
     expect(acceptInviteReply.parse(body)).toEqual(body);
+    // The account just made, as the session read then names it (SCRUM-298).
+    expect(body.accountId).toBe(await accountIdOf(admin.installed.env, jarFrom(response)));
 
     const cookies = setCookiesOf(response);
     expect(cookies.map((cookie) => cookie.name).sort()).toEqual([markerCookieName(identifier), sessionCookieName(identifier)].sort());
@@ -623,18 +659,19 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       return ((await made.json()) as { entry: { id: string } }).entry.id;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
+      twoStepStart: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       twoStepConfirm: async (admin) => {
         const started = await startedByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
         await awayFromStepEnd();
-        return { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) };
+        return { accountId: admin.adminId, setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) };
       },
       twoStepTurnOff: async (admin) => {
         await turnedOnByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
-        return { setupId: "", code: "" };
+        return { accountId: admin.adminId, setupId: "", code: "" };
       },
       twoStepRecoveryCodes: async (admin) => {
         const on = await turnedOnByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
-        return { setupId: "", code: await on.codes.next() };
+        return { accountId: admin.adminId, setupId: "", code: await on.codes.next() };
       },
       secondStep: async (admin) => {
         const on = await turnedOnByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
@@ -804,10 +841,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       acceptInvite: (secret) => ({ secret, name: INVITEE_NAME, password: NEW_PASSWORD }),
       secondStep: (_secret, _installed, two) => ({ method: "code", code: two.code }),
       twoStepState: () => ({}),
-      twoStepStart: () => ({ password: ADMIN_PASSWORD }),
-      twoStepConfirm: (_secret, _installed, two) => ({ setupId: two.setupId, code: two.code }),
-      twoStepTurnOff: () => ({ password: ADMIN_PASSWORD }),
-      twoStepRecoveryCodes: (_secret, _installed, two) => ({ password: ADMIN_PASSWORD, code: two.code }),
+      twoStepStart: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD }),
+      twoStepConfirm: (_secret, _installed, two) => ({ accountId: two.accountId, setupId: two.setupId, code: two.code }),
+      twoStepTurnOff: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD }),
+      twoStepRecoveryCodes: (_secret, _installed, two) => ({ accountId: two.accountId, password: ADMIN_PASSWORD, code: two.code }),
       deploymentKeyState: () => ({}),
       // Story 1.6, spec 4a.
       sessionUse: () => ({}),

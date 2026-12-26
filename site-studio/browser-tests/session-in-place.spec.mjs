@@ -13,6 +13,8 @@ import {
   emailFor as emailForSpec,
   expectAccessible,
   nextCode,
+  signInWithRecoveryCode,
+  turnOnThroughApi,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
@@ -2027,3 +2029,56 @@ test("Late reply after the dialog's sign-out: the request held, Sign out confirm
   await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
   expect(await page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`)).toBe(focusedBefore);
 });
+
+test("Two-step bound to the page's account (SCRUM-298): with the cookie now another account's, a set-up's Continue in My account is refused account_changed, the page reloads as that account with no key shown, and nothing of that account changes", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const shown = await newAccount(playwright, server, testInfo, "bound-shown", "Saga Shown");
+  const other = await newAccount(playwright, server, testInfo, "bound-other", "Olof Other");
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin, shown);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Turn on two-step verification" }).click();
+  await twoStepPassword(page).fill(shown.password);
+  await signInContextAs(page.context(), server.origin, other);
+  await markDocument(page);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === TWO_STEP_START_PATH);
+  await twoStepSection(page).getByRole("button", { name: "Continue" }).click();
+  expect((await answered).status(), "refused for the other account").toBe(409);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  expect(await documentMarked(page), "the page reloaded as that account").toBe(false);
+  await expect(page.getByTestId("two-step-key")).toHaveCount(0);
+  const state = await (await page.context().request.get(`${server.origin}/api/v1/account/two-step`)).json();
+  expect(state.enabled, "the other account's two-step verification").toBe(false);
+});
+
+for (const { label, open, send, path, code } of [
+  { label: "fresh recovery codes", open: "Make fresh recovery codes", send: "Make fresh codes", path: FRESH_CODES_PATH, code: true },
+  { label: "turning it off", open: "Turn off two-step verification", send: "Turn off", path: TURN_OFF_PATH, code: false },
+]) {
+  test(`Two-step bound to the page's account (SCRUM-298): with the cookie now another account's, ${label} in My account is refused account_changed, the page reloads as that account with no code shown, and that account's two-step verification and codes stay`, async ({ page, playwright }, testInfo) => {
+    const [server] = servers(testInfo);
+    const slug = code ? "fresh" : "off";
+    const shown = await newAccount(playwright, server, testInfo, `bound-${slug}-shown`, "Saga Shown");
+    const other = await newAccount(playwright, server, testInfo, `bound-${slug}-other`, "Olof Other");
+    await useOwnAddress(page, testInfo);
+    await signIn(page, server.origin, shown);
+    const { secret } = await turnOnThroughApi(page.context().request, server.origin, shown.password);
+    await openMyAccount(page);
+    await twoStepSection(page).getByRole("button", { name: open }).click();
+    await twoStepPassword(page).fill(shown.password);
+    if (code) await twoStepSection(page).getByLabel("Code from the app").fill(currentCode(secret).code);
+    await signInContextAs(page.context(), server.origin, other);
+    const others = await turnOnThroughApi(page.context().request, server.origin, other.password);
+    await markDocument(page);
+    const answered = page.waitForResponse((response) => new URL(response.url()).pathname === path);
+    await twoStepSection(page).getByRole("button", { name: send, exact: true }).click();
+    expect((await answered).status(), "refused for the other account").toBe(409);
+    await expect(page.getByTestId("account-name")).toHaveText(other.name);
+    expect(await documentMarked(page), "the page reloaded as that account").toBe(false);
+    await expect(page.getByTestId("two-step-codes")).toHaveCount(0);
+    const state = await (await page.context().request.get(`${server.origin}/api/v1/account/two-step`)).json();
+    expect(state, "the other account's two-step verification").toMatchObject({ enabled: true, recoveryCodesRemaining: others.recoveryCodes.length });
+    const still = await signInWithRecoveryCode(playwright, server.origin, other, others.recoveryCodes[0]);
+    expect(still.status, "an earlier recovery code of the other account").toBe(200);
+  });
+}

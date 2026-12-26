@@ -308,7 +308,7 @@ describe("two-step verification and recovery codes (D-2, D-6; I11; supports crit
     const started = await startedByRoutes(dana.installed.env, dana.cookies, GATE_PASSWORD);
     let before = await entriesOf(dana.installed.stub);
     const wrongCode = await wrongCodeLive(started.secret);
-    const refusedOn = await post(dana.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: wrongCode }, { cookies: dana.cookies });
+    const refusedOn = await post(dana.installed.env, TWO_STEP_CONFIRM_PATH, { accountId: dana.accountId, setupId: started.setupId, code: wrongCode }, { cookies: dana.cookies });
     expect((await refusalOf(refusedOn, [wrongCode])).code).toBe("two_step_code_wrong");
     expect(await entriesOf(dana.installed.stub)).toEqual(before);
 
@@ -321,11 +321,11 @@ describe("two-step verification and recovery codes (D-2, D-6; I11; supports crit
     // A wrong password at turning off is refused and writes nothing.
     before = await entriesOf(dana.installed.stub);
     const wrongPassword = madePassword();
-    const refusedOff = await post(dana.installed.env, TWO_STEP_TURN_OFF_PATH, { password: wrongPassword }, { cookies: dana.cookies });
+    const refusedOff = await post(dana.installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: dana.accountId, password: wrongPassword }, { cookies: dana.cookies });
     expect((await refusalOf(refusedOff, [wrongPassword])).code).toBe("two_step_password_wrong");
     expect(await entriesOf(dana.installed.stub)).toEqual(before);
 
-    const off = await post(dana.installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: dana.cookies });
+    const off = await post(dana.installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: dana.accountId, password: GATE_PASSWORD }, { cookies: dana.cookies });
     expect(off.status, await off.clone().text()).toBe(200);
     const entries = await entriesOf(dana.installed.stub);
     expect(ofKind(entries, "two_step_on")).toHaveLength(1);
@@ -341,11 +341,11 @@ describe("two-step verification and recovery codes (D-2, D-6; I11; supports crit
     const dana = await gateAdministrator("activity-own:renew");
     const on = await turnedOnByRoutes(dana.installed.env, dana.cookies, GATE_PASSWORD);
     const before = await entriesOf(dana.installed.stub);
-    const wrong = await post(dana.installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code: on.confirmCode }, { cookies: dana.cookies });
+    const wrong = await post(dana.installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: dana.accountId, password: GATE_PASSWORD, code: on.confirmCode }, { cookies: dana.cookies });
     expect((await refusalOf(wrong, [])).code).toBe("two_step_code_wrong");
     expect(await entriesOf(dana.installed.stub)).toEqual(before);
 
-    const response = await post(dana.installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code: await on.codes.next() }, { cookies: dana.cookies });
+    const response = await post(dana.installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: dana.accountId, password: GATE_PASSWORD, code: await on.codes.next() }, { cookies: dana.cookies });
     expect(response.status, await response.clone().text()).toBe(200);
     const { recoveryCodes } = (await response.json()) as { recoveryCodes: string[] };
     const renewed = ofKind(await entriesOf(dana.installed.stub), "recovery_codes_renewed");
@@ -362,7 +362,7 @@ describe("two-step verification and recovery codes (D-2, D-6; I11; supports crit
     const started = await startedByRoutes(dana.installed.env, dana.cookies, GATE_PASSWORD);
     const confirmCode = await totpAt(started.secret, stepAt(Date.now()));
     await internalError(
-      await withAppendThrowing(stub, () => post(dana.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: confirmCode }, { cookies: dana.cookies })),
+      await withAppendThrowing(stub, () => post(dana.installed.env, TWO_STEP_CONFIRM_PATH, { accountId: dana.accountId, setupId: started.setupId, code: confirmCode }, { cookies: dana.cookies })),
     );
     expect(await countIn(stub, TWO_STEP_TABLE)).toBe(0);
     expect(ofKind(await entriesOf(stub), "two_step_on")).toEqual([]);
@@ -371,9 +371,9 @@ describe("two-step verification and recovery codes (D-2, D-6; I11; supports crit
     const codesBefore = await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${RECOVERY_CODES_TABLE} ORDER BY 1`).toArray());
     const before = await entriesOf(stub);
     const code = await on.codes.next();
-    await internalError(await withAppendThrowing(stub, () => post(dana.installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code }, { cookies: dana.cookies })));
+    await internalError(await withAppendThrowing(stub, () => post(dana.installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: dana.accountId, password: GATE_PASSWORD, code }, { cookies: dana.cookies })));
     expect(await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${RECOVERY_CODES_TABLE} ORDER BY 1`).toArray())).toEqual(codesBefore);
-    await internalError(await withAppendThrowing(stub, () => post(dana.installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: dana.cookies })));
+    await internalError(await withAppendThrowing(stub, () => post(dana.installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: dana.accountId, password: GATE_PASSWORD }, { cookies: dana.cookies })));
     expect(await countIn(stub, TWO_STEP_TABLE)).toBe(1);
     expect(await runInDurableObject(stub, (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${RECOVERY_CODES_TABLE} ORDER BY 1`).toArray())).toEqual(codesBefore);
     expect(await entriesOf(stub)).toEqual(before);

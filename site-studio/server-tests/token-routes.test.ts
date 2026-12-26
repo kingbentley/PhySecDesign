@@ -202,10 +202,10 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
   }),
   accessTokenRevoke: ({ who }) => ({ input: { accountId: who.accountId, tokenId: who.tokenId } }),
   twoStepState: nothing,
-  twoStepStart: () => ({ input: { password: madePassword() } }),
-  twoStepConfirm: () => ({ input: { setupId: randomCode().slice(0, 32), code: "000000" } }),
-  twoStepTurnOff: () => ({ input: { password: madePassword() } }),
-  twoStepRecoveryCodes: () => ({ input: { password: madePassword(), code: "000000" } }),
+  twoStepStart: ({ who }) => ({ input: { accountId: who.accountId, password: madePassword() } }),
+  twoStepConfirm: ({ who }) => ({ input: { accountId: who.accountId, setupId: randomCode().slice(0, 32), code: "000000" } }),
+  twoStepTurnOff: ({ who }) => ({ input: { accountId: who.accountId, password: madePassword() } }),
+  twoStepRecoveryCodes: ({ who }) => ({ input: { accountId: who.accountId, password: madePassword(), code: "000000" } }),
   projectCreate: ({ who }) => ({ input: { accountId: who.accountId, name: "Made by an agent", scopeName: "Initial design" } }),
   // Read.
   projects: nothing,
@@ -560,7 +560,9 @@ describe("Public routes", { timeout: 180_000 }, () => {
       const code = await codeOf(value.clone());
       if (code !== expected) faults.push(`${what}: ${code}, not ${expected}`);
       if (called.includes("admitToken")) faults.push(`${what}: the token was looked up`);
-      const parts = { ...(await partsOf(value)), calls: called.join() };
+      const parts: Record<string, string> = { ...(await partsOf(value)), calls: called.join() };
+      // Each accepted invitation makes an account of its own, whose identifier the reply names (SCRUM-298).
+      if (route.id === "acceptInvite") parts.body = parts.body!.replace(/"accountId":"[^"]+"/, '"accountId":"made"');
       first ??= parts;
       for (const [part, value] of Object.entries(parts)) if (value !== first[part]) faults.push(`${what}: other ${part} than without a token`);
     }

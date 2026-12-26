@@ -28,6 +28,10 @@ const SESSION_PATH = "/api/v1/session";
 const USERS_PATH = "/administration/users";
 const RENAME_PATH = "/api/v1/accounts/name";
 const DETAIL_PATH = "/api/v1/accounts/detail";
+const CHECKING_ADMINISTRATOR = "Checking whether this is the only active administrator…";
+const ADMINISTRATOR_UNCHECKED = "Whether this is the only active administrator could not be checked.";
+const BAD_NAME = "Enter the person's name, 1 to 80 characters.";
+const BAD_EMAIL = "Enter an email address, such as name@example.com, of at most 254 characters.";
 const NOT_FOUND = "There is no such account on this installation.";
 const DETAIL_FAILED = "This person's details could not be loaded. Check the connection and try again.";
 const LAST_ADMINISTRATOR = "This is the only active administrator. Make another person an administrator first.";
@@ -1344,15 +1348,21 @@ test("Stale email change, Read again: the person renamed themselves after the re
   await expect(summary(page)).toContainText(typed);
 });
 
-test("Refused name: an empty name is refused on the Name field, marked invalid and described by its line until edited (whole-story review, ruling 9; D-18)", async ({ page, playwright }, testInfo) => {
+test("Refused name: an empty or too long name is not sent; the Name field, marked invalid, focused and described by its line until edited, says why (whole-story review, ruling 9; D-18; SCRUM-308)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("badname", testInfo), name: "Bad Name-Checker", role: "administrator" });
   const person = await accountThroughApi(playwright, origin, { email: emailFor("badnametarget", testInfo), name: "Bea Named", role: "standard" });
   await openDetail(page, origin, admin, person);
+  const requests = watchAccountRequests(page);
+  await nameField(page).fill("x".repeat(81));
+  await saveName(page).click();
+  await expect(section(page, "Name").getByRole("alert")).toHaveText(BAD_NAME);
+  await expect(nameField(page)).toBeFocused();
   await nameField(page).fill("   ");
   await saveName(page).click();
   const line = section(page, "Name").getByRole("alert");
-  await expect(line).toHaveText(/^Not saved: /);
+  await expect(line).toHaveText(BAD_NAME);
+  await expect(nameField(page)).toBeFocused();
   const message = await line.textContent();
   await expect(nameField(page)).toHaveAttribute("aria-invalid", "true");
   const described = await nameField(page).getAttribute("aria-describedby");
@@ -1361,6 +1371,8 @@ test("Refused name: an empty name is refused on the Name field, marked invalid a
   await nameField(page).fill("Bea Renamed");
   await expect(nameField(page)).not.toHaveAttribute("aria-invalid", "true");
   await expect(nameField(page)).not.toHaveAttribute("aria-describedby", /.+/);
+  await page.waitForLoadState("networkidle");
+  expect(requests.filter((request) => request.startsWith("POST")), "nothing sent").toEqual([]);
 });
 
 test("Read again after the session-ended dialog: signed in again as the same account, the detail reads the person again, so a rename made meanwhile shows and Save name saves (whole-story review, ruling 6a; D-18)", async ({ page, playwright }, testInfo) => {
@@ -1607,4 +1619,190 @@ test("A read overtaken by a change still passes on a sign-out: the read after th
   expect((await heldReply).status(), "the held read is refused as not signed in").toBe(401);
   await expect(endedDialog(page)).toBeVisible();
   await page.unroute(detailReadMatcher);
+});
+
+test("Unusable email: an empty or ill-formed email opens no step and sends nothing, the field marked invalid and focused; emptied while the step is open, confirming sends nothing either (SCRUM-308; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("bademail", testInfo), name: "Edd Admin", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("bademailtarget", testInfo), name: "Eve Mail", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const requests = watchAccountRequests(page);
+  const line = section(page, "Email").getByRole("alert");
+  const confirm = step(page, "Change Eve Mail's email?");
+  for (const typed of ["", "no-at-sign"]) {
+    await emailField(page).fill(typed);
+    await changeEmail(page).click();
+    await expect(line).toHaveText(BAD_EMAIL);
+    await expect(emailField(page)).toBeFocused();
+    await expect(emailField(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(emailField(page)).toHaveAttribute("aria-describedby", (await line.getAttribute("id")) ?? "none");
+    await expect(confirm).toHaveCount(0);
+  }
+  await expectAccessible(page);
+  await emailField(page).fill(emailFor("bademailnew", testInfo));
+  await changeEmail(page).click();
+  await expect(confirm).toBeVisible();
+  await emailField(page).fill("");
+  await confirm.getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(line).toHaveText(BAD_EMAIL);
+  await expect(emailField(page)).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(requests.filter((request) => request.startsWith("POST")), "nothing sent").toEqual([]);
+});
+
+/** Holds every Users read until `release(how)`, `how` being "continue" or "abort". */
+async function holdUsersRead(page) {
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  const settled = [];
+  const handler = (route) => {
+    const done = released.then((how) => (how === "abort" ? route.abort("failed") : route.continue()));
+    settled.push(done);
+    return done;
+  };
+  await page.route(usersReadMatcher, handler);
+  // Lets every held read go, then stops holding; the removal waits, so none is handled twice.
+  return async (how = "continue") => {
+    await expect.poll(() => settled.length, { message: "a Users read is held" }).toBeGreaterThan(0);
+    release(how);
+    await Promise.all(settled);
+    await page.unroute(usersReadMatcher, handler);
+  };
+}
+
+const describedText = async (page, control) => page.evaluate(
+  (ids) => (ids ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "),
+  await control.getAttribute("aria-describedby"),
+);
+
+test("Last administrator not known: while the Users read is out an administrator's Change role and Deactivate are disabled, saying it is being checked; after a failure they say it could not be, with Try again that keeps focus on the control (SCRUM-308; D-19; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("uncounted", testInfo), name: "Cas Count", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("uncountedtarget", testInfo), name: "Una Count", role: "administrator" });
+  let release = await holdUsersRead(page);
+  await openDetail(page, origin, admin, person);
+  const controls = [changeRole(page), deactivateButton(page)];
+  const tryAgainIn = (name) => section(page, name).getByRole("button", { name: "Try again", exact: true });
+  const expectHeld = async (reason) => {
+    for (const control of controls) {
+      await expect(control).toHaveAttribute("aria-disabled", "true");
+      expect(await describedText(page, control)).toContain(reason);
+    }
+  };
+  await expectHeld(CHECKING_ADMINISTRATOR);
+  await changeRole(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(step(page, "Make Una Count a standard user?")).toHaveCount(0);
+  await expectAccessible(page);
+  await release("abort");
+  await expectHeld(ADMINISTRATOR_UNCHECKED);
+  await expectAccessible(page);
+
+  // From each section: focus goes to that section's control, and stays there however the read ends.
+  for (const [name, control] of [["Installation role", changeRole(page)], ["Account", deactivateButton(page)]]) {
+    release = await holdUsersRead(page);
+    await tryAgainIn(name).click();
+    await expectHeld(CHECKING_ADMINISTRATOR);
+    await expect(control).toBeFocused();
+    await expect(tryAgainIn(name)).toHaveCount(0);
+    await release("abort");
+    await expectHeld(ADMINISTRATOR_UNCHECKED);
+    await expect(control).toBeFocused();
+  }
+  await tryAgainIn("Account").click();
+  for (const control of controls) await expect(control).not.toHaveAttribute("aria-disabled", "true");
+  await expect(deactivateButton(page)).toBeFocused();
+  await expect(detail(page).getByText(ADMINISTRATOR_UNCHECKED)).toHaveCount(0);
+  await changeRole(page).click();
+  await expect(step(page, "Make Una Count a standard user?")).toBeVisible();
+});
+
+test("Last administrator not known does not touch anyone else: a standard user's Change role and Deactivate work while the Users read is out and after it failed (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("uncountedstd", testInfo), name: "Sid Admin", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("uncountedstdt", testInfo), name: "Sia Standard", role: "standard" });
+  const release = await holdUsersRead(page);
+  await openDetail(page, origin, admin, person);
+  for (const outcome of [null, "abort"]) {
+    if (outcome) await release(outcome);
+    await page.waitForLoadState(outcome ? "networkidle" : "load");
+    for (const control of [changeRole(page), deactivateButton(page)]) await expect(control).not.toHaveAttribute("aria-disabled", "true");
+    await expect(detail(page).getByText(/only active administrator/)).toHaveCount(0);
+  }
+});
+
+test("Loading and Try again on a person: Loading this person… holds focus after Try again, then the new Try again or their heading takes it (SCRUM-308; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("loading", testInfo), name: "Lon Loading", role: "administrator" });
+  const loading = page.getByText("Loading this person…", { exact: true });
+  const tryAgain = page.getByRole("alert").filter({ hasText: DETAIL_FAILED }).getByRole("button", { name: "Try again" });
+  const hold = async () => {
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    await page.route(detailReadMatcher, async (route) => {
+      if (await released === "abort") await route.abort("failed");
+      else await route.continue();
+    }, { times: 1 });
+    return release;
+  };
+  let release = await hold();
+  await openAt(page, origin, admin, detailPath(admin));
+  await expect(loading).toBeVisible();
+  await expect(loading).not.toBeFocused();
+  await expectAccessible(page);
+  release("abort");
+  for (const outcome of ["abort", "continue"]) {
+    await expect(tryAgain).toBeVisible();
+    release = await hold();
+    await tryAgain.click();
+    await expect(loading).toBeFocused();
+    release(outcome);
+    if (outcome === "abort") await expect(tryAgain).toBeFocused();
+  }
+  await expect(detailHeading(page, admin.name)).toBeFocused();
+});
+
+const refusal = (status, code, message) => ({ status, contentType: "application/json", body: JSON.stringify({ error: { code, message } }) });
+
+test("Try again ending in the unknown person: focus goes to Back to Users; focus moved elsewhere during the read stays (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("retrygone", testInfo), name: "Gil Gone", role: "administrator" });
+  await page.route(detailReadMatcher, (route) => route.abort("failed"));
+  await openAt(page, origin, admin, detailPath(admin));
+  const failure = page.getByRole("alert").filter({ hasText: DETAIL_FAILED });
+  await expect(failure).toBeVisible();
+  await page.unroute(detailReadMatcher);
+  for (const moved of [false, true]) {
+    let release;
+    const released = new Promise((resolve) => { release = resolve; });
+    await page.route(detailReadMatcher, async (route) => {
+      await released;
+      await route.fulfill(refusal(404, "account_not_found", NOT_FOUND));
+    }, { times: 1 });
+    if (moved) {
+      await page.route(detailReadMatcher, (route) => route.abort("failed"), { times: 1 });
+      // Registered last, so it is used first: the page is loaded afresh into the failure.
+      await page.reload();
+      await expect(failure).toBeVisible();
+    }
+    await failure.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("Loading this person…", { exact: true })).toBeFocused();
+    if (moved) await menuButton(page).focus();
+    release();
+    await expect(page.getByText(NOT_FOUND)).toBeVisible();
+    await expect(moved ? menuButton(page) : backLink(page)).toBeFocused();
+  }
+});
+
+test("Opened in the page, the person's read answers administrator_only: the standard user's text takes focus (SCRUM-308; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("onlyadmin", testInfo), name: "Ora Only", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("onlytarget", testInfo), name: "Ott Target", role: "standard" });
+  await openAt(page, origin, admin, USERS_PATH);
+  await expect(usersTable(page)).toBeVisible();
+  await page.route(detailReadMatcher, (route) => route.fulfill(refusal(403, "administrator_only", "x")));
+  await rowFor(page, person.email).getByRole("link", { name: person.name }).click();
+  await expect(detail(page)).toContainText("Only an administrator can open Administration.");
+  await expect(detail(page)).toBeFocused();
 });

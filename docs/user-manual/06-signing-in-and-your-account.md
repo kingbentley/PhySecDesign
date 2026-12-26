@@ -24,6 +24,7 @@ This chapter is for everybody. It works the same on a computer and on a phone.
 | "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "This invitation link no longer works." | It was used, replaced by a newer one, or has expired. If you used it yourself, sign in as usual. Otherwise ask an administrator for a new one. |
 | "This invitation was cancelled and is no longer valid. Ask an administrator for a new one." | Ask an administrator. |
+| "Too many attempts. Wait … before trying again." | Your network has opened invitation links very often in the last minute. Wait for the time shown, a minute at most, and try the same link again. |
 | "Use 12 to 128 characters." | The password is too short or too long. Choose one of 12 to 128 characters. |
 | "The two passwords do not match." | Type both again. |
 

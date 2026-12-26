@@ -54,6 +54,7 @@ The link works once, and lasts 7 days unless you changed this in [Settings](05-p
 | "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "Not saved: one of the chosen projects is no longer on this installation. The list was read again." | Check your choices and select **Create invitation** again. |
 | "Select the link and copy it." | Your browser did not allow **Copy link**. The link is already selected: press Ctrl+C (Cmd+C on a Mac). |
+| "2,000 invitations are waiting to be accepted, the most there can be. …" | Cancel some under **Unused links**, or wait until people accept them or they expire. Expired and cancelled invitations do not count. |
 | "Not sent: …" after **Email it** | The invitation exists, but the email did not go. Copy the link instead. |
 | "Not known whether it was sent: …" | Copy the link to be sure. |
 
@@ -86,7 +87,9 @@ An administrator who becomes a standard user keeps only the projects they are a 
 | Message | What it means and what to do |
 | --- | --- |
 | "This is the only active administrator. Make another person an administrator first." | You see this under **Change role** and **Deactivate**, which cannot be selected. An installation must always have an administrator. Make someone else an administrator first. |
-| "The request is not valid." | The name is empty or too long, or the email address is not complete. Correct it and try again. |
+| "Checking whether this is the only active administrator…" | **Change role** and **Deactivate** cannot be selected yet. Wait a moment. |
+| "Whether this is the only active administrator could not be checked." | **Change role** and **Deactivate** cannot be selected until the check succeeds. Select **Try again** beside them. |
+| "Enter the person's name, 1 to 80 characters.", or "Enter an email address, such as name@example.com…" | The name is empty or too long, or the email address is not complete. Nothing was sent. Correct it and try again. |
 | "Remove the hidden characters from this name." | Delete the name and type it by hand. |
 | "That is already their email. Nothing was sent.", or "your email" on your own account | The address is the same as before. |
 | "Another account already uses that email. Nothing was changed." | Use another address. |

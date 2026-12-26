@@ -77,11 +77,13 @@ export function wrongCode(key) {
  */
 export async function turnOnThroughApi(request, origin, password) {
   const headers = { origin, ...APP };
-  const start = await request.post(`${origin}/api/v1/account/two-step/start`, { headers, data: { password } });
+  // The two-step changes are bound to the account the page shows (SCRUM-298).
+  const { accountId } = await (await request.get(`${origin}/api/v1/session`)).json();
+  const start = await request.post(`${origin}/api/v1/account/two-step/start`, { headers, data: { accountId, password } });
   if (start.status() !== 200) throw new Error(`Starting the set-up through the API answered ${start.status()}.`);
   const { setupId, secret, otpauthUri } = await start.json();
   const { step, code } = currentCode(secret);
-  const confirm = await request.post(`${origin}/api/v1/account/two-step/confirm`, { headers, data: { setupId, code } });
+  const confirm = await request.post(`${origin}/api/v1/account/two-step/confirm`, { headers, data: { accountId, setupId, code } });
   if (confirm.status() !== 200) throw new Error(`Confirming the set-up through the API answered ${confirm.status()}.`);
   const { recoveryCodes } = await confirm.json();
   return { secret, otpauthUri, recoveryCodes, step };

@@ -977,7 +977,8 @@ test("Reset mid-set-up: a set-up whose row is replaced while the dialog is at st
   await expect(dialog.getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
   const key = await dialog.getByTestId("two-step-key").textContent();
   // Another set-up started for the same session replaces this one's row.
-  const replaced = await page.request.post(`${server.origin}${START_PATH}`, { headers: { origin: server.origin, ...APP }, data: { password: PASSWORD } });
+  const { accountId } = await (await page.request.get(`${server.origin}${SESSION_PATH}`)).json();
+  const replaced = await page.request.post(`${server.origin}${START_PATH}`, { headers: { origin: server.origin, ...APP }, data: { accountId, password: PASSWORD } });
   expect(replaced.status(), "another set-up's start").toBe(200);
   await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
   await dialog.getByRole("button", { name: "Turn on" }).click();
@@ -1183,4 +1184,55 @@ test("Story 1.21 spec 4: the set-up-only dialog opening over My account and over
   await expect(dialog).toBeVisible();
   await expect(page.locator(".invite-panel")).toHaveCount(0);
   await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+});
+
+test("Bound to the dialog's account (SCRUM-298): with the cookie now another account's, the set-up-only dialog's code is refused account_changed, the page reloads as that account without the key, and neither account has two-step verification", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "bound-shown", "Saga Shown");
+  const other = await newAccount(playwright, server.origin, testInfo, "bound-other", "Olof Other");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByTestId("two-step-key")).toBeVisible();
+  const key = await dialog.getByTestId("two-step-key").textContent();
+  await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
+  await signInThroughApi(page, server.origin, other);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  expect((await answered).status(), "refused for the other account").toBe(409);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("two-step-key")).toHaveCount(0);
+  const twoStepOf = async () => (await page.context().request.get(`${server.origin}/api/v1/account/two-step`)).json();
+  expect((await twoStepOf()).enabled, "the other account's two-step verification").toBe(false);
+  await signInThroughApi(page, server.origin, account);
+  expect((await twoStepOf()).enabled, "the dialog's account's two-step verification").toBe(false);
+});
+
+test("Offer, bound to its account (SCRUM-298): with the cookie now another account's, the code of the sign-in offer's set-up is refused account_changed, the page reloads as that account without the key, and neither account has two-step verification", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "bound-offer-shown", "Saga Shown", { twoStep: true });
+  const other = await newAccount(playwright, server.origin, testInfo, "bound-offer-other", "Olof Other");
+  await asAdministrator(playwright, server.origin, (admin) => admin.resetTwoStep(account.email));
+  const body = await signInOnPage(page, server.origin, account.email, PASSWORD);
+  expect(body.offerTwoStep).toBe(true);
+  await page.getByRole("button", { name: "Set up two-step verification" }).click();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByTestId("two-step-key")).toBeVisible();
+  const key = await page.getByTestId("two-step-key").textContent();
+  await page.getByLabel("Code from the app").fill(currentCode(key).code);
+  await signInThroughApi(page, server.origin, other);
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  expect((await answered).status(), "refused for the other account").toBe(409);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(page.getByTestId("two-step-key")).toHaveCount(0);
+  const twoStepOf = async () => (await page.context().request.get(`${server.origin}/api/v1/account/two-step`)).json();
+  expect((await twoStepOf()).enabled, "the other account's two-step verification").toBe(false);
+  // Its two-step verification was reset, so the password alone signs it in.
+  await signInThroughApi(page, server.origin, { email: account.email, password: PASSWORD });
+  expect((await twoStepOf()).enabled, "the offer's account's two-step verification").toBe(false);
 });

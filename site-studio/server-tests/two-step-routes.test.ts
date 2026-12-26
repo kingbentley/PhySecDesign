@@ -199,8 +199,8 @@ describe("GET /api/v1/account/two-step", { timeout: 60_000 }, () => {
 
 describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }, () => {
   it("start with the right password answers the set-up identifier, the secret, the authenticator address, the installation's name and the email (Start; D-12)", async () => {
-    const { installed, cookies } = await signedInAccount("start");
-    const response = await post(installed.env, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies });
+    const { installed, cookies, accountId } = await signedInAccount("start");
+    const response = await post(installed.env, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies });
     expect(response.status, await response.clone().text()).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.getSetCookie()).toEqual([]);
@@ -219,8 +219,8 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
   });
 
   it("start with a wrong password is refused 403 two_step_password_wrong and nothing is set up (Start, wrong password; criterion 17)", async () => {
-    const { installed, cookies } = await signedInAccount("start-wrong");
-    const response = await post(installed.env, TWO_STEP_START_PATH, { password: WRONG }, { cookies });
+    const { installed, cookies, accountId } = await signedInAccount("start-wrong");
+    const response = await post(installed.env, TWO_STEP_START_PATH, { accountId: accountId, password: WRONG }, { cookies });
     expect(response.status).toBe(403);
     expect(await refusalOf(response, [WRONG])).toEqual({ code: "two_step_password_wrong", message: REFUSALS.two_step_password_wrong.message });
     expect(await rows(installed, TWO_STEP_SETUPS_TABLE)).toEqual([]);
@@ -237,12 +237,12 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
   ] as const) {
     it(`with DEPLOYMENT_KEY ${what}, start is refused 503 deployment_key_missing before the password is counted, the state reads no_key and the key state none, and no object call is given a deploymentKey (Start, no key; D-22, finding 6)`, async () => {
       const { recorded, wrap } = recorder();
-      const { installed, cookies } = await signedInAccount(`no-key-${what}`, wrap);
+      const { installed, cookies, accountId } = await signedInAccount(`no-key-${what}`, wrap);
       const target = withKey(installed, key);
       const before = await countsOf(installed);
       recorded.length = 0;
 
-      const start = await post(target, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies });
+      const start = await post(target, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies });
       expect(start.status).toBe(503);
       expect(await refusalOf(start, [PASSWORD])).toEqual({ code: "deployment_key_missing", message: REFUSALS.deployment_key_missing.message });
       expect(await countsOf(installed)).toEqual(before);
@@ -250,9 +250,9 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
 
       expect((await stateOf(target, cookies)).availability).toBe("no_key");
       expect(await keyStateOf(target)).toEqual({ fingerprint: "none", key: "none" });
-      const confirm = await post(target, TWO_STEP_CONFIRM_PATH, { setupId: "0".repeat(32), code: "123456" }, { cookies });
+      const confirm = await post(target, TWO_STEP_CONFIRM_PATH, { accountId: accountId, setupId: "0".repeat(32), code: "123456" }, { cookies });
       expect((await refusalOf(confirm, [])).code).toBe("two_step_setup_expired");
-      const fresh = await post(target, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: "123456" }, { cookies });
+      const fresh = await post(target, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: "123456" }, { cookies });
       expect((await refusalOf(fresh, [PASSWORD])).code).toBe("two_step_off");
 
       // Story 1.6, spec 4a (D-1): start, confirm and fresh codes are counted uses, recorded by the
@@ -309,17 +309,17 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
 
   it("passes the Worker's key, when it has one, to every operation that encrypts, decrypts or reports it, and to no other (D-22)", async () => {
     const { recorded, wrap } = recorder();
-    const { installed, cookies } = await signedInAccount("key-passed", wrap);
+    const { installed, cookies, accountId } = await signedInAccount("key-passed", wrap);
     const key = installed.env.DEPLOYMENT_KEY!;
     expect(key.length).toBeGreaterThan(0);
     recorded.length = 0;
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     await stateOf(installed.env, cookies);
     await keyStateOf(installed.env);
-    expect((await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies })).status).toBe(200);
+    expect((await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: await on.codes.next() }, { cookies })).status).toBe(200);
     const pending = await signIn(installed.env, EMAIL, PASSWORD);
     expect((await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: jarFrom(pending) })).status).toBe(200);
-    expect((await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }, { cookies })).status).toBe(200);
+    expect((await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: PASSWORD }, { cookies })).status).toBe(200);
 
     const withKeyOps = ["twoStepState", "deploymentKeyState", "startTwoStep", "confirmTwoStep", "renewRecoveryCodes", "secondStep"];
     for (const call of recorded) {
@@ -331,12 +331,13 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
     }
     // Story 1.6, spec 4a (D-1): the counted uses the router records, which the loop above checks get no key.
     expect(new Set(recorded.map((call) => call.operation))).toEqual(
-      new Set([...withKeyOps, "accountCheck", "turnOffTwoStep", "signInAttempt", "completeSignIn", "recordUse"]),
+      // `sessionInfo`: the helpers read the session for the account their requests name (SCRUM-298).
+      new Set([...withKeyOps, "accountCheck", "turnOffTwoStep", "signInAttempt", "completeSignIn", "recordUse", "sessionInfo"]),
     );
   });
 
   it("with a full hash queue, start, turn off and fresh codes are refused 503 signin_busy with Retry-After 5 before anything is counted (Full queue)", async () => {
-    const { installed, cookies } = await signedInAccount("busy");
+    const { installed, cookies, accountId } = await signedInAccount("busy");
     const before = await countsOf(installed);
     const ticketsBefore = [await rows(installed, ACCOUNT_CHECK_TICKETS_TABLE), await rows(installed, ACCOUNT_PASSWORD_TICKETS_TABLE)];
     installed.calls.clear();
@@ -344,9 +345,9 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
     const replies: Response[] = [];
     try {
       expect(hashQueue.hasRoom()).toBe(false);
-      replies.push(await post(installed.env, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies }));
-      replies.push(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }, { cookies }));
-      replies.push(await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: "123456" }, { cookies }));
+      replies.push(await post(installed.env, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies }));
+      replies.push(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: PASSWORD }, { cookies }));
+      replies.push(await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: "123456" }, { cookies }));
     } finally {
       await release();
     }
@@ -363,12 +364,12 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
   });
 
   it("start, turn off and fresh codes aborted while waiting in the hash queue answer 503 signin_busy after counting, and never reach their completion (D-5, E-17)", async () => {
-    const { installed, cookies } = await signedInAccount("abort-queued");
+    const { installed, cookies, accountId } = await signedInAccount("abort-queued");
     const failures = async () => (await countsOf(installed)).byEmail[0]?.failures ?? 0;
     const cases = [
-      ["start", TWO_STEP_START_PATH, { password: PASSWORD }, "startTwoStep"],
-      ["turn off", TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }, "turnOffTwoStep"],
-      ["fresh codes", TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: "123456" }, "renewRecoveryCodes"],
+      ["start", TWO_STEP_START_PATH, { accountId, password: PASSWORD }, "startTwoStep"],
+      ["turn off", TWO_STEP_TURN_OFF_PATH, { accountId, password: PASSWORD }, "turnOffTwoStep"],
+      ["fresh codes", TWO_STEP_RECOVERY_CODES_PATH, { accountId, password: PASSWORD, code: "123456" }, "renewRecoveryCodes"],
     ] as const;
     for (const [what, path, body, completion] of cases) {
       // Start needs it off; turning off and fresh codes need it on.
@@ -385,10 +386,10 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
   });
 
   it("confirm with its setupId and a current code turns it on and answers 10 recovery codes, stored only as hashes (Confirm; criteria 1, 10, 24)", async () => {
-    const { installed, cookies } = await signedInAccount("confirm");
+    const { installed, cookies, accountId } = await signedInAccount("confirm");
     const started = await startedByRoutes(installed.env, cookies, PASSWORD);
     await awayFromStepEnd();
-    const response = await post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies });
+    const response = await post(installed.env, TWO_STEP_CONFIRM_PATH, { accountId: accountId, setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies });
     expect(response.status, await response.clone().text()).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     const body = (await response.json()) as { recoveryCodes: string[] };
@@ -404,11 +405,11 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
   });
 
   it("confirm with a set-up identifier replaced by starting again is refused 409 two_step_setup_expired and turns nothing on (Confirm, replaced; D-10)", async () => {
-    const { installed, cookies } = await signedInAccount("confirm-replaced");
+    const { installed, cookies, accountId } = await signedInAccount("confirm-replaced");
     const first = await startedByRoutes(installed.env, cookies, PASSWORD);
     await startedByRoutes(installed.env, cookies, PASSWORD);
     await awayFromStepEnd();
-    const response = await post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: first.setupId, code: await totpAt(first.secret, stepAt(Date.now())) }, { cookies });
+    const response = await post(installed.env, TWO_STEP_CONFIRM_PATH, { accountId: accountId, setupId: first.setupId, code: await totpAt(first.secret, stepAt(Date.now())) }, { cookies });
     expect(response.status).toBe(409);
     expect(await refusalOf(response, [first.secretText])).toEqual({ code: "two_step_setup_expired", message: REFUSALS.two_step_setup_expired.message });
     expect((await stateOf(installed.env, cookies)).enabled).toBe(false);
@@ -416,9 +417,9 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
   });
 
   it("start while it is on is refused 409 two_step_already_on", async () => {
-    const { installed, cookies } = await signedInAccount("already-on");
+    const { installed, cookies, accountId } = await signedInAccount("already-on");
     await turnedOnByRoutes(installed.env, cookies, PASSWORD);
-    const response = await post(installed.env, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies });
+    const response = await post(installed.env, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies });
     expect(response.status).toBe(409);
     expect((await refusalOf(response, [PASSWORD])).code).toBe("two_step_already_on");
   });
@@ -426,9 +427,9 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
 
 describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
   it("with a wrong password is refused 403 two_step_password_wrong and leaves it on (Turn off, wrong password; criterion 16)", async () => {
-    const { installed, cookies } = await signedInAccount("off-wrong");
+    const { installed, cookies, accountId } = await signedInAccount("off-wrong");
     await turnedOnByRoutes(installed.env, cookies, PASSWORD);
-    const response = await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: WRONG }, { cookies });
+    const response = await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: WRONG }, { cookies });
     expect(response.status).toBe(403);
     expect(await refusalOf(response, [WRONG])).toEqual({ code: "two_step_password_wrong", message: REFUSALS.two_step_password_wrong.message });
     expect(await stateOf(installed.env, cookies)).toMatchObject({ enabled: true, recoveryCodesRemaining: 10 });
@@ -436,9 +437,9 @@ describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
   });
 
   it("with the password turns it off and deletes the secret and codes; no session is ended and signing in then needs only the password (CAP-7, D-10)", async () => {
-    const { installed, cookies } = await signedInAccount("off");
+    const { installed, cookies, accountId } = await signedInAccount("off");
     await turnedOnByRoutes(installed.env, cookies, PASSWORD);
-    const response = await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }, { cookies });
+    const response = await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: PASSWORD }, { cookies });
     expect(response.status, await response.clone().text()).toBe(200);
     const body = await response.json();
     expect(body).toEqual({ enabled: false });
@@ -454,9 +455,9 @@ describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
 
 describe("POST /api/v1/account/two-step/recovery-codes", { timeout: 120_000 }, () => {
   it("with the password and a current code answers 10 new codes and the account's email; an old code is then refused at the second step and a new one accepted (Fresh codes; criterion 8; story 1.6, D-9)", async () => {
-    const { installed, cookies } = await signedInAccount("fresh");
+    const { installed, cookies, accountId } = await signedInAccount("fresh");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
-    const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies });
+    const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: await on.codes.next() }, { cookies });
     expect(response.status, await response.clone().text()).toBe(200);
     const body = (await response.json()) as { recoveryCodes: string[]; email: string };
     // Story 1.6, D-9: the fresh-codes reply has its own schema, with the checked account's email.
@@ -474,25 +475,25 @@ describe("POST /api/v1/account/two-step/recovery-codes", { timeout: 120_000 }, (
   });
 
   it("with the right password and a wrong code is refused 403 two_step_code_wrong and the old set is kept (Fresh codes, wrong code)", async () => {
-    const { installed, cookies } = await signedInAccount("fresh-wrong-code");
+    const { installed, cookies, accountId } = await signedInAccount("fresh-wrong-code");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     // None of the codes of any step the window can hold while this request is checked.
     const wrongCode = await wrongCodeLive(on.secret);
     const before = await rows(installed, RECOVERY_CODES_TABLE);
-    const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: wrongCode }, { cookies });
+    const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: wrongCode }, { cookies });
     expect(response.status).toBe(403);
     expect(await refusalOf(response, [wrongCode, PASSWORD])).toEqual({ code: "two_step_code_wrong", message: REFUSALS.two_step_code_wrong.message });
     expect(await rows(installed, RECOVERY_CODES_TABLE)).toEqual(before);
     expect((await signInWithRecoveryCode(installed.env, on.recoveryCodes[0]!)).status).toBe(200);
     // A valid code is then accepted, so the refusal was for the code alone.
-    expect((await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies })).status).toBe(200);
+    expect((await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: await on.codes.next() }, { cookies })).status).toBe(200);
   });
 
   it("with a wrong password is refused 403 two_step_password_wrong and the old set is kept (criterion 8)", async () => {
-    const { installed, cookies } = await signedInAccount("fresh-wrong-password");
+    const { installed, cookies, accountId } = await signedInAccount("fresh-wrong-password");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     const before = await rows(installed, RECOVERY_CODES_TABLE);
-    const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: WRONG, code: await on.codes.next() }, { cookies });
+    const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: WRONG, code: await on.codes.next() }, { cookies });
     expect(response.status).toBe(403);
     expect((await refusalOf(response, [WRONG])).code).toBe("two_step_password_wrong");
     expect(await rows(installed, RECOVERY_CODES_TABLE)).toEqual(before);
@@ -501,10 +502,10 @@ describe("POST /api/v1/account/two-step/recovery-codes", { timeout: 120_000 }, (
 
 describe("the origin and session rules", { timeout: 120_000 }, () => {
   const changing = [
-    [TWO_STEP_START_PATH, { password: PASSWORD }],
-    [TWO_STEP_CONFIRM_PATH, { setupId: "0".repeat(32), code: "123456" }],
-    [TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }],
-    [TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: "123456" }],
+    [TWO_STEP_START_PATH, { accountId: "page-account", password: PASSWORD }],
+    [TWO_STEP_CONFIRM_PATH, { accountId: "page-account", setupId: "0".repeat(32), code: "123456" }],
+    [TWO_STEP_TURN_OFF_PATH, { accountId: "page-account", password: PASSWORD }],
+    [TWO_STEP_RECOVERY_CODES_PATH, { accountId: "page-account", password: PASSWORD, code: "123456" }],
     [SECOND_STEP_PATH, { method: "code", code: "123456" }],
   ] as const;
 
@@ -549,6 +550,64 @@ describe("the origin and session rules", { timeout: 120_000 }, () => {
   });
 });
 
+describe("the page's account (SCRUM-298)", { timeout: 180_000 }, () => {
+  it("is bound on start, confirm, turn off and fresh codes: another account's cookie is refused account_changed as a name change is, before any password or code is checked or counted, writing nothing", async () => {
+    const admin = await gateAdministrator("two-step-page-account");
+    const target = admin.installed.env;
+    // The browser's cookie is by now another account's than the page's, the administrator's: one with a set-up
+    // waiting for its code, and one with two-step verification on.
+    const setting = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Setting" });
+    const on = await gateAccountOn(admin.installed, { email: "olga@acme.test", name: "Olga On" });
+    const started = await startedByRoutes(target, setting.cookies, GATE_PASSWORD);
+    const turnedOn = await turnedOnByRoutes(target, on.cookies, GATE_PASSWORD);
+    const stored = async () => [
+      await rows(admin.installed, TWO_STEP_TABLE),
+      await rows(admin.installed, TWO_STEP_SETUPS_TABLE),
+      await rows(admin.installed, RECOVERY_CODES_TABLE),
+      await rows(admin.installed, ACCOUNT_CHECK_TICKETS_TABLE),
+      await countsOf(admin.installed),
+    ];
+    const before = JSON.stringify(await stored());
+
+    const nameChange = await post(target, ROUTES.accountName.path, { accountId: admin.accountId, name: "Renamed" }, { cookies: setting.cookies });
+    expect(nameChange.status).toBe(409);
+    const refusal = await nameChange.json();
+
+    await awayFromStepEnd();
+    const code = await totpAt(started.secret, stepAt(Date.now()));
+    const accountId = admin.accountId;
+    for (const [what, path, body, cookies] of [
+      ["start", TWO_STEP_START_PATH, { accountId, password: GATE_PASSWORD }, setting.cookies],
+      ["start, wrong password", TWO_STEP_START_PATH, { accountId, password: WRONG }, setting.cookies],
+      ["confirm", TWO_STEP_CONFIRM_PATH, { accountId, setupId: started.setupId, code }, setting.cookies],
+      ["turn off", TWO_STEP_TURN_OFF_PATH, { accountId, password: GATE_PASSWORD }, on.cookies],
+      ["turn off, wrong password", TWO_STEP_TURN_OFF_PATH, { accountId, password: WRONG }, on.cookies],
+      ["fresh codes", TWO_STEP_RECOVERY_CODES_PATH, { accountId, password: GATE_PASSWORD, code: await turnedOn.codes.next() }, on.cookies],
+      ["fresh codes, wrong password", TWO_STEP_RECOVERY_CODES_PATH, { accountId, password: WRONG, code: "123456" }, on.cookies],
+    ] as const) {
+      const response = await post(target, path, body, { cookies });
+      expect(response.status, what).toBe(409);
+      expect(await response.clone().json(), what).toEqual(refusal);
+      expect(await refusalOf(response, [GATE_PASSWORD, WRONG]), what).toEqual({ code: "account_changed", message: REFUSALS.account_changed.message });
+      expect(response.headers.getSetCookie(), what).toEqual([]);
+    }
+    expect(JSON.stringify(await stored())).toBe(before);
+
+    // Without the page's account nothing is read either.
+    for (const [path, body] of [
+      [TWO_STEP_START_PATH, { password: GATE_PASSWORD }],
+      [TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code }],
+      [TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }],
+      [TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code }],
+    ] as const) {
+      const response = await post(target, path, body, { cookies: on.cookies });
+      expect(response.status, path).toBe(400);
+      expect(await refusalOf(response, [GATE_PASSWORD]), path).toEqual({ code: "invalid_input", message: REFUSALS.invalid_input.message, field: "accountId" });
+    }
+    expect(JSON.stringify(await stored())).toBe(before);
+  });
+});
+
 describe("a session ended by deactivation (story 1.9, D-2)", { timeout: 120_000 }, () => {
   it("is refused access_changed 403 on the state read, start, confirm, turn off and fresh codes, before any password is counted or checked", async () => {
     const admin = await gateAdministrator("two-step-deactivated");
@@ -560,10 +619,10 @@ describe("a session ended by deactivation (story 1.9, D-2)", { timeout: 120_000 
     const cookies = pat.cookies;
     for (const [what, request] of [
       ["state", () => get(target, TWO_STEP_PATH, { cookies })],
-      ["start", () => post(target, TWO_STEP_START_PATH, { password: GATE_PASSWORD }, { cookies })],
-      ["confirm", () => post(target, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: "000000" }, { cookies })],
-      ["turn off", () => post(target, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies })],
-      ["fresh codes", () => post(target, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code: "000000" }, { cookies })],
+      ["start", () => post(target, TWO_STEP_START_PATH, { accountId: pat.accountId, password: GATE_PASSWORD }, { cookies })],
+      ["confirm", () => post(target, TWO_STEP_CONFIRM_PATH, { accountId: pat.accountId, setupId: started.setupId, code: "000000" }, { cookies })],
+      ["turn off", () => post(target, TWO_STEP_TURN_OFF_PATH, { accountId: pat.accountId, password: GATE_PASSWORD }, { cookies })],
+      ["fresh codes", () => post(target, TWO_STEP_RECOVERY_CODES_PATH, { accountId: pat.accountId, password: GATE_PASSWORD, code: "000000" }, { cookies })],
     ] as const) {
       const response = await request();
       expect(response.status, what).toBe(403);
@@ -607,7 +666,7 @@ describe("the deployment key (D-18, D-22)", { timeout: 120_000 }, () => {
   });
 
   it("judges each request by the Worker's key of that request: a key changed between two requests to the same running object changes the answer (D-22)", async () => {
-    const { installed, cookies } = await signedInAccount("key-changed");
+    const { installed, cookies, accountId } = await signedInAccount("key-changed");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     const other = withKey(installed, newDeploymentKey());
     expect(await keyStateOf(installed.env)).toEqual({ fingerprint: "stored", key: "matches" });
@@ -617,28 +676,28 @@ describe("the deployment key (D-18, D-22)", { timeout: 120_000 }, () => {
     // The fresh-codes action under each key, one after the other, on the same object, with the same
     // code: the mismatched key is refused before the code is used.
     const code = await on.codes.next();
-    const refused = await post(other, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code }, { cookies });
+    const refused = await post(other, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code }, { cookies });
     expect(refused.status).toBe(503);
     expect((await refusalOf(refused, [PASSWORD, other.DEPLOYMENT_KEY!])).code).toBe("deployment_key_mismatch");
-    const accepted = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code }, { cookies });
+    const accepted = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code }, { cookies });
     expect(accepted.status, await accepted.clone().text()).toBe(200);
   });
 
   it("under a mismatched key reads key_mismatch, refuses setting up and fresh codes 503 deployment_key_mismatch before counting, and still turns off (Mismatched key; criterion 23)", async () => {
-    const { installed, cookies } = await signedInAccount("mismatch");
+    const { installed, cookies, accountId } = await signedInAccount("mismatch");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     const other = withKey(installed, newDeploymentKey());
     expect(await stateOf(other, cookies)).toEqual({ enabled: true, recoveryCodesRemaining: 10, availability: "key_mismatch", email: EMAIL, required: false });
     const before = await countsOf(installed);
-    const fresh = await post(other, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies });
+    const fresh = await post(other, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: await on.codes.next() }, { cookies });
     expect(fresh.status).toBe(503);
     expect(await refusalOf(fresh, [PASSWORD, other.DEPLOYMENT_KEY!])).toEqual({ code: "deployment_key_mismatch", message: REFUSALS.deployment_key_mismatch.message });
     expect(await countsOf(installed)).toEqual(before);
 
-    const off = await post(other, TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }, { cookies });
+    const off = await post(other, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: PASSWORD }, { cookies });
     expect(off.status, await off.clone().text()).toBe(200);
     // Setting up again under the other key is refused: a fingerprint of the first key is stored.
-    const start = await post(other, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies });
+    const start = await post(other, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies });
     expect(start.status).toBe(503);
     expect((await refusalOf(start, [PASSWORD])).code).toBe("deployment_key_mismatch");
   });
@@ -660,7 +719,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
     // again in the rare case that code is also one of the next two steps' (the server would take the
     // later step and refuse the fresh-codes request's code).
     const startOnce = async () => {
-      const reply = await keep("twoStepStart", await post(installed.env, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies }));
+      const reply = await keep("twoStepStart", await post(installed.env, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies }));
       expect(reply.status).toBe(200);
       const value = JSON.parse(reply.body) as { setupId: string; secret: string };
       return { started: value, secret: base32Decode(value.secret)!, confirmStep: stepAt(Date.now()) };
@@ -672,7 +731,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
     }
     const confirmReply = await keep(
       "twoStepConfirm",
-      await post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(secret, confirmStep) }, { cookies }),
+      await post(installed.env, TWO_STEP_CONFIRM_PATH, { accountId: accountId, setupId: started.setupId, code: await totpAt(secret, confirmStep) }, { cookies }),
     );
     expect(confirmReply.status).toBe(200);
     const firstCodes = (JSON.parse(confirmReply.body) as { recoveryCodes: string[] }).recoveryCodes;
@@ -700,11 +759,11 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       },
       twoStepState: () => state(installed.env, cookies),
       // While it is on: refused two_step_already_on, holding no secret.
-      twoStepStart: () => post(installed.env, TWO_STEP_START_PATH, { password: PASSWORD }, { cookies }),
-      twoStepConfirm: () => post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: "123456" }, { cookies }),
+      twoStepStart: () => post(installed.env, TWO_STEP_START_PATH, { accountId: accountId, password: PASSWORD }, { cookies }),
+      twoStepConfirm: () => post(installed.env, TWO_STEP_CONFIRM_PATH, { accountId: accountId, setupId: started.setupId, code: "123456" }, { cookies }),
       // A wrong password: refused, holding no code.
-      twoStepRecoveryCodes: () => post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: WRONG, code: "123456" }, { cookies }),
-      twoStepTurnOff: () => post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: WRONG }, { cookies }),
+      twoStepRecoveryCodes: () => post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: WRONG, code: "123456" }, { cookies }),
+      twoStepTurnOff: () => post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: WRONG }, { cookies }),
       deploymentKeyState: () => get(installed.env, KEY_STATE_PATH),
       // Story 1.6, spec 4a.
       sessionUse: () => post(installed.env, ROUTES.sessionUse.path, {}, { cookies }),
@@ -829,7 +888,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
     // A successful fresh set, kept as its route's reply.
     const freshReply = await keep(
       "twoStepRecoveryCodes",
-      await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await codes.next() }, { cookies }),
+      await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: await codes.next() }, { cookies }),
     );
     expect(freshReply.status, freshReply.body).toBe(200);
     const freshCodes = (JSON.parse(freshReply.body) as { recoveryCodes: string[] }).recoveryCodes;
@@ -858,7 +917,7 @@ describe("the logs (criterion 20)", { timeout: 300_000 }, () => {
     }
     const forbidden: string[] = [PASSWORD, WRONG];
     try {
-      const { installed, cookies } = await signedInAccount("logs");
+      const { installed, cookies, accountId } = await signedInAccount("logs");
       forbidden.push(...Object.values(cookies), installed.env.DEPLOYMENT_KEY!);
       const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
       forbidden.push(on.secretText, on.confirmCode, ...on.recoveryCodes, ...on.recoveryCodes.map((code) => normaliseRecoveryCode(code)!));
@@ -886,7 +945,7 @@ describe("the logs (criterion 20)", { timeout: 300_000 }, () => {
 
       const freshCode = await on.codes.next();
       forbidden.push(freshCode);
-      const fresh = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: freshCode }, { cookies });
+      const fresh = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: accountId, password: PASSWORD, code: freshCode }, { cookies });
       expect(fresh.status).toBe(200);
       const freshCodes = ((await fresh.json()) as { recoveryCodes: string[] }).recoveryCodes;
       forbidden.push(...freshCodes, ...freshCodes.map((value) => normaliseRecoveryCode(value)!));
@@ -895,8 +954,8 @@ describe("the logs (criterion 20)", { timeout: 300_000 }, () => {
       const otherKey = newDeploymentKey();
       forbidden.push(otherKey);
       expect((await keyStateOf(withKey(installed, otherKey))).key).toBe("mismatch");
-      expect((await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: WRONG }, { cookies })).status).toBe(403);
-      expect((await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }, { cookies })).status).toBe(200);
+      expect((await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: WRONG }, { cookies })).status).toBe(403);
+      expect((await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: accountId, password: PASSWORD }, { cookies })).status).toBe(200);
       const [user] = await rows(installed, "users");
       forbidden.push(String(user!.password_hash), String(user!.password_salt));
     } finally {

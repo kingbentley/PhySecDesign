@@ -9,9 +9,11 @@ import { ACCOUNT_ROUTES, INVITATION_ROUTES, type Installation } from "../server/
 import {
   acceptInvitationInput,
   createInvitationInput,
+  INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE,
   INVITATION_PRUNE_BATCH,
   INVITATIONS_TABLE,
   invitationSecretHash,
+  WAITING_INVITATIONS_LIMIT,
   type InvitationAccepted,
   type InvitationCreated,
 } from "../server/installation/invitationStore";
@@ -19,8 +21,10 @@ import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { gateInputFor } from "./signin-helpers";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
+import { RESET_LOOKS_PER_ADDRESS_PER_MINUTE } from "../server/installation/resetLinkStore";
 import { SESSION_ROTATION_TTL_MS, SESSIONS_TABLE, type SignInAttemptCounted, type SignInCompleted } from "../server/installation/signInStore";
 import { callObject } from "../server/objects/call";
+import { USERS_READ_LIMIT } from "../shared/accounts";
 import { INVITATION_TTL_MS } from "../shared/invitation";
 import { SESSION_MAX_AGE_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
@@ -428,6 +432,124 @@ describe("reading an invitation", () => {
   });
 });
 
+describe("the cap on waiting invitations (SCRUM-291)", { timeout: 120_000 }, () => {
+  /** Inserts `count` invitations of made-up emails straight into the table: never that many real creates. */
+  function seedInvitations(name: string, count: number, row: { prefix: string; expiresAt: number; cancelledAt?: number }) {
+    return runInDurableObject(stubFor(name), (_instance, state) => {
+      state.storage.sql.exec(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+         INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, issued_at, expires_at, cancelled_at)
+         SELECT ? || '-hash-' || i, ? || '-link-' || i, ? || '-' || i || '@acme.test', 'Seeded Person', 'standard', 'seeded-inviter', 'Seeded Inviter', ?, ?, ? FROM n`,
+        count,
+        row.prefix,
+        row.prefix,
+        row.prefix,
+        T0,
+        row.expiresAt,
+        row.cancelledAt ?? null,
+      );
+    });
+  }
+
+  /** Everything a refused create could have written, the activity entries included. */
+  const written = (name: string) =>
+    runInDurableObject(stubFor(name), (_instance, state) =>
+      JSON.stringify([INVITATIONS_TABLE, "activity_log"].map((table) => state.storage.sql.exec(`SELECT * FROM ${table}`).toArray())),
+    );
+
+  it("is as many as the Users read lists", () => {
+    expect(WAITING_INVITATIONS_LIMIT).toBe(USERS_READ_LIMIT);
+  });
+
+  it("allows the last one under the limit; at it, a new email's is refused invitations_full, writing nothing; cancelled and expired ones do not count", async () => {
+    const name = "cap";
+    const { cookies } = await withAdministrator(name);
+    await seedInvitations(name, WAITING_INVITATIONS_LIMIT - 1, { prefix: "waiting", expiresAt: T0 + DAY });
+    await seedInvitations(name, 5, { prefix: "expired", expiresAt: T0 + SECOND });
+    await seedInvitations(name, 5, { prefix: "cancelled", expiresAt: T0 + DAY, cancelledAt: T0 });
+    await created(name, { email: "last@acme.test", cookies }, T0 + SECOND);
+    const before = await written(name);
+    expect(await createAt(name, { email: "over@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "invitations_full" });
+    // An email with only a cancelled or an expired invitation would add one too; its earlier row is kept.
+    expect(await createAt(name, { email: "cancelled-1@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "invitations_full" });
+    expect(await createAt(name, { email: "expired-1@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "invitations_full" });
+    expect(await written(name)).toBe(before);
+    // The refusals before it keep their place.
+    expect(await createAt(name, { email: ADMIN_EMAIL, cookies }, T0 + SECOND)).toEqual({ ok: false, code: "invitation_email_taken", field: "email" });
+  });
+
+  it("replaces an email's waiting invitation at the limit, and allows a new one once one is cancelled", async () => {
+    const name = "cap-replace";
+    const { cookies } = await withAdministrator(name);
+    await seedInvitations(name, WAITING_INVITATIONS_LIMIT, { prefix: "waiting", expiresAt: T0 + DAY });
+    expect((await createAt(name, { email: "waiting-1@acme.test", cookies }, T0 + SECOND)).ok).toBe(true);
+    expect(await createAt(name, { email: "new@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "invitations_full" });
+    await runInDurableObject(stubFor(name), (_instance, state) => {
+      state.storage.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE email = 'waiting-2@acme.test'`, T0 + SECOND);
+    });
+    expect((await createAt(name, { email: "new@acme.test", cookies }, T0 + SECOND)).ok).toBe(true);
+    expect(await createAt(name, { email: "another@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "invitations_full" });
+  });
+});
+
+describe("the count of looks at invitations by address (SCRUM-291)", { timeout: 120_000 }, () => {
+  const [HERE, THERE] = ["192.0.2.10", "198.51.100.20"];
+  const UNKNOWN = "0".repeat(64);
+
+  /** Looks at an invitation no one has `times` times from `address` at `at`: what each answered. */
+  const looks = (name: string, address: string | undefined, times: number, at = T0) =>
+    runInDurableObject(stubFor(name), (instance: Installation) =>
+      Array.from({ length: times }, () => {
+        try {
+          return instance.invitations.invitationInfo(UNKNOWN, at, address);
+        } catch (error) {
+          const { code, retryAfterSeconds } = error as { code: string; retryAfterSeconds?: number };
+          return retryAfterSeconds === undefined ? code : `${code} ${retryAfterSeconds}`;
+        }
+      }));
+
+  it("answers up to the limit, then signin_wait with the seconds, before the invitation is looked for; another address goes on", async () => {
+    const name = "looks";
+    const { cookies } = await withAdministrator(name);
+    const { secretHash } = await created(name, { email: "new@acme.test", cookies }, T0);
+    expect(new Set(await looks(name, HERE, INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE))).toEqual(new Set(["invitation_unusable"]));
+    expect(await looks(name, HERE, 1, T0 + 30 * SECOND)).toEqual(["signin_wait 30"]);
+    const live = (address: string | undefined) =>
+      runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.invitations.invitationInfo(secretHash, T0 + 30 * SECOND, address)));
+    expect(await live(HERE)).toEqual({ ok: false, code: "signin_wait" });
+    expect((await live(THERE)).ok).toBe(true);
+    expect((await live(undefined)).ok, "no address known").toBe(true);
+    // A refused look did not lengthen the wait: a minute after the first looks there is room again.
+    expect(await looks(name, HERE, 1, T0 + 60 * SECOND)).toEqual(["invitation_unusable"]);
+  });
+
+  it("never refuses the unknown address, however it is given", async () => {
+    for (const address of ["unknown", undefined]) {
+      expect(new Set(await looks("looks-unknown", address, INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE * 2))).toEqual(new Set(["invitation_unusable"]));
+    }
+  });
+
+  it("is its own count, apart from reset links'", async () => {
+    const name = "looks-apart";
+    await looks(name, HERE, INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE);
+    const reset = () =>
+      runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.resetLinks.info(UNKNOWN, T0, HERE)));
+    expect(await reset()).toEqual({ ok: false, code: "reset_link_unusable" });
+    // And the other way: reset links' looks at their limit leave an invitation's alone.
+    await runInDurableObject(stubFor(name), (instance: Installation) => {
+      for (let time = 0; time < RESET_LOOKS_PER_ADDRESS_PER_MINUTE; time += 1) {
+        try {
+          instance.resetLinks.info(UNKNOWN, T0, THERE);
+        } catch {
+          // Unusable, as expected.
+        }
+      }
+    });
+    expect(await reset()).toEqual({ ok: false, code: "reset_link_unusable" });
+    expect(await looks(name, THERE, 1)).toEqual(["invitation_unusable"]);
+  });
+});
+
 describe("accepting an invitation", () => {
   it("inserts the account with the invitation's email and role and the given name and hash, consumes the invitation and starts a session", async () => {
     const name = "accept";
@@ -740,7 +862,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
 
     // One deployment key for the sweep: the two-step fixtures and the Maps save encrypt under it.
     const sweepKey = newDeploymentKey();
-    const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
+    const twoStep = twoStepFixtures(call, sessionCookies, sweepKey, () => value<SignInCompleted>("completeSignIn").account.id);
     /** The administrator recovery code the attempt's fixture presents, for the info's (story 1.13). */
     let recoveryCode: { fingerprint: string; email: string; expiresAt: number } | null = null;
     const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");

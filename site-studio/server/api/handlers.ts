@@ -29,7 +29,7 @@ import {
 import { deviceLabel } from "../auth/device";
 import { adminRecoveryCodeMatches, setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { hostKind, INSTALLATION_NAME, type Env } from "../env";
-import type { InstallationStatus } from "../installation/Installation";
+import type { AccountEntryEnding, InstallationStatus } from "../installation/Installation";
 import type { Admitted, GateInput } from "../installation/gate";
 import type { AccountProfile, NameChanged, PasswordChanged } from "../installation/accountStore";
 import type { DeploymentKeyState } from "../installation/keyGuard";
@@ -274,6 +274,11 @@ function accountEntryReply(account: AccountEntry): AccountEntry {
   return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
 }
 
+/** Clears the request's session cookie when an own email change or sign out everywhere ended it (SCRUM-307). */
+function endedSessionLines({ endedSession }: AccountEntryEnding): string[] {
+  return endedSession === undefined ? [] : [clearSessionCookieLine(endedSession)];
+}
+
 /** The Users read's entry (story 1.10, D-2; story 1.11's `twoStepRequired`, D-19), copied field by field. */
 function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
   return {
@@ -434,8 +439,8 @@ function accessTokenEntryReply(entry: AccessTokenEntry): AccessTokenEntry {
  * checked here through the queue. The key is passed only for turning on and fresh codes, an
  * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). The
  * router's gate input is passed unchanged for every caller (story 1.8, D-2, spec 5): the object's
- * gate decides the check for the calling route, and the password change's page binding (D-9) is in
- * that gate input. A new access token's check also takes its days, whose rules the object asks before
+ * gate decides the check for the calling route, and the route's page binding (D-9) is in that gate
+ * input. A new access token's check also takes its days, whose rules the object asks before
  * counting (story 1.19, D-2). Never retried after a bare reset.
  */
 async function checkAccountPassword(
@@ -750,12 +755,13 @@ export const HANDLERS: RouteHandlers = {
 
   // The invitation read (story 1.4, CAP-3, CAP-5). A secret not shaped as the server issues them is
   // unusable without asking the object (D-3); otherwise only its SHA-256 is passed on. Read-only, so
-  // retried once after a bare reset.
-  async invitationRead(input, env) {
+  // retried once after a bare reset. The object counts it by the request's network address, and refuses
+  // too many as `signin_wait` (SCRUM-291).
+  async invitationRead(input, env, context) {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await invitationSecretHash(input.secret);
-    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash });
+    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash, address: clientAddressKey(context.request, env) });
     if (!info.ok) return info;
     const { inviterName, installationName, email, name, role } = info.value;
     return { ok: true, value: { inviterName, installationName, email, name, role } };
@@ -764,7 +770,7 @@ export const HANDLERS: RouteHandlers = {
   // Accepting an invitation (story 1.4, CAP-3, CAP-4, D-4). The router has already checked the
   // origin and the app's header, then the input (the password is NFKC-normalised by its schema).
   // Order: a full hash queue is refused as busy before anything else; the invitation is read
-  // (retried once after a bare reset); the password must not equal its email; the password is hashed
+  // (counted and retried as `invitationRead`'s); the password must not equal its email; the password is hashed
   // through the one queue; the object creates the account, consumes the invitation and starts the
   // session in one step, never retried after a bare reset. The reply sets the session cookie and the
   // marker, as a sign-in does.
@@ -773,7 +779,8 @@ export const HANDLERS: RouteHandlers = {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
     const secretHash = await invitationSecretHash(input.secret);
-    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash });
+    const address = clientAddressKey(context.request, env);
+    const info = await callObject<InvitationInfo>(namespace, id, "invitationInfo", { secretHash, address });
     if (!info.ok) return info;
     if (passwordEqualsEmail(input.password, info.value.email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
@@ -795,13 +802,13 @@ export const HANDLERS: RouteHandlers = {
       // The new session's details (story 1.6, D-4).
       client: sessionClient(context.request, env),
       // The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5).
-      address: clientAddressKey(context.request, env),
+      address,
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;
     return {
       ok: true,
-      value: { name: done.account.name },
+      value: { name: done.account.name, accountId: done.account.id },
       cookies: [sessionCookieLine(done.identifier, done.sessionToken), markerCookieLine(done.identifier, done.marker)],
     };
   },
@@ -1396,18 +1403,18 @@ export const HANDLERS: RouteHandlers = {
   // reset (a retry would be refused user_changed, or not_signed_in for one's own email).
   async accountEmail(input, env, context) {
     const { namespace, id } = installation(env);
-    const changed = await callObject<AccountEntry>(namespace, id, "changeAccountEmail", { gate: context.gate, userId: input.userId, email: input.email, version: input.version });
+    const changed = await callObject<AccountEntryEnding>(namespace, id, "changeAccountEmail", { gate: context.gate, userId: input.userId, email: input.email, version: input.version });
     if (!changed.ok) return changed;
-    return { ok: true, value: accountEntryReply(changed.value) };
+    return { ok: true, value: accountEntryReply(changed.value), cookies: endedSessionLines(changed.value) };
   },
 
   // The administrator's sign out everywhere (story 1.10, D-16): a write, never retried after a bare
   // reset (a retry of one's own sign-out would be refused not_signed_in for a change that was made).
   async accountSignOut(input, env, context) {
     const { namespace, id } = installation(env);
-    const changed = await callObject<AccountEntry>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
+    const changed = await callObject<AccountEntryEnding>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
     if (!changed.ok) return changed;
-    return { ok: true, value: accountEntryReply(changed.value) };
+    return { ok: true, value: accountEntryReply(changed.value), cookies: endedSessionLines(changed.value) };
   },
 
   // Issuing a password reset link (story 1.11, D-2): a write, never retried after a bare reset (a

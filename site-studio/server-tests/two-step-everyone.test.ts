@@ -51,6 +51,7 @@ import {
   type GateBrowser,
   type Installed,
   PROJECT_STORE_ROUTES,
+  accountIdOf,
 } from "./signin-helpers";
 import { wrongCodeLive } from "./totp-codes";
 
@@ -354,10 +355,10 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     accessTokenCreate: { accountId, name: "Sweep", kind: "read", projects: "all", expiresInDays: 1, currentPassword: GATE_PASSWORD },
     accessTokenRevoke: { accountId, tokenId: crypto.randomUUID() },
     twoStepState: {},
-    twoStepStart: { password: GATE_PASSWORD },
-    twoStepConfirm: { setupId: randomCode().slice(0, 32), code },
-    twoStepTurnOff: { password: GATE_PASSWORD },
-    twoStepRecoveryCodes: { password: GATE_PASSWORD, code },
+    twoStepStart: { accountId, password: GATE_PASSWORD },
+    twoStepConfirm: { accountId, setupId: randomCode().slice(0, 32), code },
+    twoStepTurnOff: { accountId, password: GATE_PASSWORD },
+    twoStepRecoveryCodes: { accountId, password: GATE_PASSWORD, code },
     projects: {},
     projectCreate: { accountId, name: "Head office", scopeName: "Initial design" },
     project: { id: projectId },
@@ -452,7 +453,7 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     expect(((await succeeds("sessionUse", inputs.sessionUse!)) as { signedIn: boolean }).signedIn, "signed in, by the use ping").toBe(true);
     const started = (await succeeds("twoStepStart", inputs.twoStepStart!)) as { setupId: string; secret: string };
     const code = await totpAt(base32Decode(started.secret)!, stepAt(Date.now()));
-    const confirmed = (await succeeds("twoStepConfirm", { setupId: started.setupId, code })) as { recoveryCodes: string[] };
+    const confirmed = (await succeeds("twoStepConfirm", { accountId: cora.accountId, setupId: started.setupId, code })) as { recoveryCodes: string[] };
     // A count, so a failure prints no code.
     expect(confirmed.recoveryCodes.length, "recovery codes").toBe(RECOVERY_CODE_COUNT);
     // Every route of the set succeeded: one added to it later fails here until it is called above.
@@ -558,7 +559,7 @@ function expectConfirmCookies(confirm: Response, atSignIn: Response, kinds: ("se
 /** Starts a set-up and confirms it, answering the confirm's reply as it came. */
 async function confirmedBy(installed: Installed, cookies: Record<string, string>): Promise<Response> {
   const started = await startedByRoutes(installed.env, cookies, GATE_PASSWORD);
-  return post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies });
+  return post(installed.env, TWO_STEP_CONFIRM_PATH, { accountId: await accountIdOf(installed.env, cookies), setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies });
 }
 
 describe("other sessions and the confirming one's token when owed set-up is completed (D-19, extended 2026-12-16; D-21's marker cookie; criterion 14a)", { timeout: 600_000 }, () => {
@@ -673,7 +674,7 @@ describe("other sessions and the confirming one's token when owed set-up is comp
     const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
     const started = await startedByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
     await setEveryone(ann.installed, true);
-    const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies: tess.cookies });
+    const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { accountId: tess.accountId, setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies: tess.cookies });
     expect(response.status).toBe(200);
     const cookies = jarFrom(response, tess.cookies);
     expect(tokenOf(cookies) === tokenOf(tess.cookies), "the same token").toBe(false);
@@ -691,7 +692,7 @@ describe("other sessions and the confirming one's token when owed set-up is comp
     const sessions = () => rows(ann.installed, `SELECT token_hash FROM ${SESSIONS_TABLE} WHERE user_id = ? ORDER BY token_hash`, tess.accountId);
     const before = JSON.stringify(await sessions());
     expect(await rows(ann.installed, `SELECT 1 FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)).toHaveLength(2);
-    const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await wrongCodeLive(started.secret) }, { cookies: tess.cookies });
+    const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { accountId: tess.accountId, setupId: started.setupId, code: await wrongCodeLive(started.secret) }, { cookies: tess.cookies });
     expect(setCookiesOf(response).length, "cookies set").toBe(0);
     expect((await answer(response)).code).toBe("two_step_code_wrong");
     expect(JSON.stringify(await sessions()) === before, "the same sessions").toBe(true);
@@ -808,7 +809,7 @@ describe("browser markers when two-step is turned on (D-21)", { timeout: 600_000
       return { installed: ann.installed, tess, owe: () => setEveryone(ann.installed, owed) };
     };
     const confirmWith = async (tess: GateBrowser, setupId: string, code: string) =>
-      post(tess.installed.env, TWO_STEP_CONFIRM_PATH, { setupId, code }, { cookies: tess.cookies });
+      post(tess.installed.env, TWO_STEP_CONFIRM_PATH, { accountId: tess.accountId, setupId, code }, { cookies: tess.cookies });
     const liveCode = (secret: Uint8Array) => totpAt(secret, stepAt(Date.now()));
 
     it(`Markers collected with the password alone, ${what}: each skips the email's wait before the confirm; after it none does, so none buys a guess at the code, and the confirming browser's fresh marker still skips the wait`, async () => {
@@ -910,7 +911,7 @@ describe("browser markers when two-step is turned on (D-21)", { timeout: 600_000
           throw new Error("made to fail after the floor");
         };
         try {
-          const gate = gateInputFor("twoStepConfirm", tess.cookies);
+          const gate = gateInputFor("twoStepConfirm", tess.cookies, { account: tess.accountId });
           const { DEPLOYMENT_KEY: deploymentKey } = installed.env;
           const input = { gate, setupId: started.setupId, code: await liveCode(started.secret), deploymentKey };
           const failed = await instance.twoStep.confirmTwoStep(input, ["twoStepConfirm"], Date.now()).then(
@@ -1014,14 +1015,14 @@ describe("turning off while required for everyone (criterion 7)", { timeout: 600
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
     // A ticket made before the setting was turned on.
-    const gate = gateInputFor("twoStepTurnOff", tess.cookies);
+    const gate = gateInputFor("twoStepTurnOff", tess.cookies, { account: tess.accountId });
     const ticket = await runInDurableObject(ann.installed.stub, async (instance: Installation) =>
       (await instance.twoStep.accountCheck({ gate, address: "unknown", purpose: "turn_off" }, ["twoStepTurnOff"], Date.now())).ticket,
     );
     await setEveryone(ann.installed, true);
     const failuresBefore = await failureState(ann.installed);
     for (const password of [GATE_PASSWORD, runtimePassword()]) {
-      expect(await refused(await post(ann.installed.env, TWO_STEP_TURN_OFF_PATH, { password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
+      expect(await refused(await post(ann.installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
     }
     const check = await runInDurableObject(ann.installed.stub, async (instance: Installation) => {
       try {
@@ -1131,7 +1132,7 @@ describe("turning the setting off (D-9; criterion 12)", { timeout: 600_000 }, ()
     expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: ben.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     expect(await sessionOf(ann.installed, ben.cookies)).toMatchObject({ twoStepSetupRequired: true });
     // Amy's set-up under way still confirms.
-    const confirmed = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies: amy.cookies });
+    const confirmed = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { accountId: amy.accountId, setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies: amy.cookies });
     expect(confirmed.status, await confirmed.clone().text()).toBe(200);
     expect(await stateOf(ann.installed, amy.cookies)).toMatchObject({ enabled: true, required: false });
   });

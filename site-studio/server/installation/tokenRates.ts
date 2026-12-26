@@ -18,7 +18,8 @@
 // refused; the gate refuses with it. Nothing here is logged: no address, token id or count.
 //
 // `AddressRate`, the count by address alone, also counts the looks at password reset links (SCRUM-322,
-// resetLinkStore.ts); what an unknown address means there is that store's to say. This file imports nothing and has
+// resetLinkStore.ts) and at invitations (SCRUM-291, invitationStore.ts), each with a count of its own; what an
+// unknown address means there is that store's to say. This file imports nothing and has
 // no constructor shorthand, so that tests/ loads it under `node --test`.
 
 /** Requests a minute with one access token (CG-04). */

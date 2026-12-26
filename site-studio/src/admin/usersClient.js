@@ -23,6 +23,8 @@ export const USERS_MESSAGES = {
   usersHeading: 'Users',
   standardOnly: 'Only an administrator can open Administration.',
   toProjects: 'Go to Projects',
+  // SCRUM-308.
+  loading: 'Loading users…',
   loadFailed: 'Users could not be loaded. Check the connection and try again.',
   tryAgain: 'Try again',
   caption: 'People on this installation',
@@ -253,6 +255,10 @@ function keptText(projects, self) {
  * with `self`, are what is said on the administrator's own detail (SCRUM-296, SCRUM-308).
  */
 export const DETAIL_MESSAGES = {
+  // SCRUM-308: the person is being read; and, beside Change role and Deactivate, why they wait.
+  loading: 'Loading this person…',
+  checkingAdministrator: 'Checking whether this is the only active administrator…',
+  administratorUnchecked: 'Whether this is the only active administrator could not be checked.',
   backToUsers: 'Back to Users',
   loadFailed: "This person's details could not be loaded. Check the connection and try again.",
   tryAgain: 'Try again',

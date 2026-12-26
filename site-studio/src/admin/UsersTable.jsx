@@ -1,13 +1,15 @@
 import { useId } from 'react';
 import { CheckCircle, Circle, EnvelopeSimple, Prohibit, Warning } from '@phosphor-icons/react';
 import { userPath } from './administrationAddress.js';
+import { isPlainClick } from './openInPage.js';
 import { USERS_MESSAGES as TEXT, invitedText, lastSignInText, projectsText, roleText, twoStepLabel, twoStepState } from './usersClient.js';
 
 // The Users table (story 1.10, spec 4; S-30; D-2 to D-5, D-20; criterion 2): account rows in the
 // order the read answers them, then one Invited row per live invitation. Each value is in
 // `wording.md`'s words; the role is a text chip (UX 17.5) and the state a chip with a label and a
 // shape, never colour alone (standing rule 3). An account's name links to its detail address
-// (`UserDetail.jsx`, spec 6, which reuses the two chips); an Invited row opens nothing (D-20). Beyond the cap the line under the table
+// (`UserDetail.jsx`, spec 6, which reuses the two chips), opened in the page by a plain click
+// while no unsaved name is held (SCRUM-308); an Invited row opens nothing (D-20). Beyond the cap the line under the table
 // says which list was cut (D-4). On a phone the table scrolls sideways inside its own focusable
 // region, so the page never does.
 
@@ -55,11 +57,12 @@ export function RoleChip({ role }) {
 /**
  * `users` is the page's view of the read: `{ state: 'loading' }`, `{ state: 'failed', message }` or
  * `{ state: 'loaded', accounts, invitations, accountsTruncated, invitationsTruncated }`. `onRetry`
- * reads again; `retryRef` is given the failure's Try again, for focus.
+ * reads again; `retryRef` is given the failure's Try again, for focus; `onOpen` takes a person's
+ * address for a plain click on their name, and is null while the click is left to the browser.
  */
-export function UsersTable({ users, onRetry, retryRef }) {
+export function UsersTable({ users, onRetry, retryRef, onOpen }) {
   const captionId = useId();
-  if (users.state === 'loading') return <div className="users-loading" aria-busy="true"/>;
+  if (users.state === 'loading') return <div className="users-loading"><p className="projects-admin-quiet">{TEXT.loading}</p></div>;
   if (users.state === 'failed') {
     return (
       <div className="users-failure" role="alert">
@@ -79,7 +82,16 @@ export function UsersTable({ users, onRetry, retryRef }) {
           <tbody>
             {users.accounts.map((account) => (
               <tr key={`account:${account.id}`}>
-                <th scope="row"><a href={userPath(account.id)} className="ui-focus-ring">{account.name}</a></th>
+                <th scope="row">
+                  <a
+                    href={userPath(account.id)} className="ui-focus-ring"
+                    onClick={(event) => {
+                      if (!onOpen || !isPlainClick(event)) return;
+                      event.preventDefault();
+                      onOpen(userPath(account.id));
+                    }}
+                  >{account.name}</a>
+                </th>
                 <td>{account.email}</td>
                 <td><RoleChip role={account.role}/></td>
                 <td>

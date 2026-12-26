@@ -5,6 +5,7 @@ import {
   COOKIE_PREFIX,
   fromBase64Url,
   isWellFormedToken,
+  MAX_COOKIE_VALUE,
   MAX_PASSED_COOKIES,
   newSessionToken,
   prefixedCookies,
@@ -73,17 +74,31 @@ describe("the session cookie", () => {
     expect(clearSessionCookieLine(ID)).toBe(`__Host-ssd-${ID}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`);
   });
 
-  it("is found among a request's cookies by its prefix and an identifier; others and overlong values are dropped", () => {
+  it("is found among a request's cookies by its prefix and an identifier; others are dropped and an overlong value is passed on empty", () => {
     const other = "1".repeat(32);
     const header = `theme=dark; __Host-ssd-${ID}=tok; __Host-ssd-m-${ID}=mark; __Host-ssd-${other}=other; __Host-ssd-${"2".repeat(32)}=${"v".repeat(600)}`;
     expect(prefixedCookies(header)).toEqual({
       [`__Host-ssd-${ID}`]: "tok",
       [`__Host-ssd-m-${ID}`]: "mark",
       [`__Host-ssd-${other}`]: "other",
+      // SCRUM-289: present and naming nothing, so the session read clears it.
+      [`__Host-ssd-${"2".repeat(32)}`]: "",
     });
     expect(prefixedCookies(null)).toEqual({});
     // A repeated name keeps its first value.
     expect(prefixedCookies(`__Host-ssd-${ID}=1; __Host-ssd-${ID}=2`)).toEqual({ [`__Host-ssd-${ID}`]: "1" });
+  });
+
+  it("passes a value of the bound as it is, and a longer one as empty, which no later usable value of the name gives way to", () => {
+    const name = `__Host-ssd-${ID}`;
+    const atBound = "v".repeat(MAX_COOKIE_VALUE);
+    expect(prefixedCookies(`${name}=${atBound}`)).toEqual({ [name]: atBound });
+    expect(prefixedCookies(`${name}=${atBound}v`)).toEqual({ [name]: "" });
+    // An overlong first occurrence does not hide a later usable one, and a usable one is not lost to a later overlong one.
+    expect(prefixedCookies(`${name}=${atBound}v; ${name}=tok`)).toEqual({ [name]: "tok" });
+    expect(prefixedCookies(`${name}=tok; ${name}=${atBound}v`)).toEqual({ [name]: "tok" });
+    // An empty value is a value: the first occurrence wins, as ever.
+    expect(prefixedCookies(`${name}=; ${name}=tok`)).toEqual({ [name]: "" });
   });
 
   it("drops a prefixed name that is long or malformed", () => {
@@ -106,6 +121,31 @@ describe("the session cookie", () => {
     expect(Object.keys(passed)).toHaveLength(MAX_PASSED_COOKIES);
     expect(passed[`__Host-ssd-${ID}`]).toBe("live");
     expect(passed[`__Host-ssd-m-${ID}`]).toBe("mark");
+  });
+
+  it("gives over-long values only the places the usable ones leave, so they cannot push out the live ones", () => {
+    const other = (index: number) => `${COOKIE_PREFIX}${index.toString(16).padStart(32, "0")}`;
+    const long = "v".repeat(MAX_COOKIE_VALUE + 1);
+    const overlong = (count: number) => Array.from({ length: count }, (_, index) => `${other(index)}=${long}`);
+    const live = [`__Host-ssd-${ID}=live`, `__Host-ssd-m-${ID}=mark`];
+    const passed = prefixedCookies([...live, ...overlong(64)].join("; "));
+    expect(Object.keys(passed)).toHaveLength(MAX_PASSED_COOKIES);
+    expect(passed[`__Host-ssd-${ID}`]).toBe("live");
+    expect(passed[`__Host-ssd-m-${ID}`]).toBe("mark");
+    // The places left go to the last over-long names.
+    expect(passed[other(0)]).toBeUndefined();
+    expect(passed[other(1)]).toBeUndefined();
+    expect(passed[other(2)]).toBe("");
+    expect(passed[other(63)]).toBe("");
+    // With room for all, every one is passed empty.
+    expect(prefixedCookies([...live, ...overlong(3)].join("; "))).toEqual({
+      [`__Host-ssd-${ID}`]: "live", [`__Host-ssd-m-${ID}`]: "mark", [other(0)]: "", [other(1)]: "", [other(2)]: "",
+    });
+    // No place left, none passed.
+    const full = Array.from({ length: 64 }, (_, index) => `${other(index + 100)}=tok`);
+    const none = prefixedCookies([...full, ...overlong(3)].join("; "));
+    expect(Object.keys(none)).toHaveLength(MAX_PASSED_COOKIES);
+    expect(Object.values(none)).not.toContain("");
   });
 });
 

@@ -7,6 +7,7 @@ import {
 } from './activityClient.js';
 import { exportActivity, exportFileName } from './activityExport.js';
 import { readUsers } from './usersClient.js';
+import { focusStayed } from './focusStayed.js';
 import './activity.css';
 
 // Administration's Activity (S-36; story 1.14, spec 4; CAP-4; D-7 to D-10, D-19; criteria 1 and 9,
@@ -282,8 +283,8 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     element.focus();
   });
 
-  /** Reads from the newest entry with `filters` and moves focus to what the read shows. */
-  async function readFresh(filters) {
+  /** Reads from the newest entry with `filters` and moves focus to what the read shows, where `mayMove` still allows. */
+  async function readFresh(filters, mayMove = () => true) {
     applied.current = filters;
     const reading = read(filters);
     // `read` has taken its sequence number before its first wait.
@@ -297,10 +298,10 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       // request 26, review round 1).
       if (live.current && mine === generation.current) {
         setTable({ state: 'failed', message: TEXT.loadFailed });
-        requestFocus('status');
+        if (mayMove()) requestFocus('status');
       }
     }
-    if (live.current && outcome) requestFocus('status');
+    if (live.current && outcome && mayMove()) requestFocus('status');
   }
 
   function apply(event) {
@@ -336,7 +337,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function retry() {
-    readFresh(applied.current);
+    // The pressed button goes: the status line, which says the log is loading, holds focus (SCRUM-308).
+    const holder = statusLine.current;
+    holder?.focus();
+    // Focus moved elsewhere meanwhile is left.
+    readFresh(applied.current, () => focusStayed(holder));
   }
 
   async function showOlder() {

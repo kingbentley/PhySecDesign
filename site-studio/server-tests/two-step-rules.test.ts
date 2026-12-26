@@ -249,11 +249,16 @@ describe("two-step inputs", () => {
 
   it("take the password as sign-in does, and a set-up identifier of 32 hex digits", () => {
     const setupId = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-    expect(checkInput(twoStepConfirmInput, { setupId, code: "123456" })).toEqual({ ok: true, value: { setupId, code: "123456" } });
-    expect(checkInput(twoStepConfirmInput, { setupId: setupId.toUpperCase(), code: "123456" })).toEqual({ ok: false, field: "setupId" });
-    expect(checkInput(twoStepPasswordInput, { password: "" })).toEqual({ ok: false, field: "password" });
-    expect(checkInput(twoStepPasswordInput, { password: "x".repeat(1025) })).toEqual({ ok: false, field: "password" });
-    expect(checkInput(twoStepRecoveryCodesInput, { password: "p", code: "123 456" })).toEqual({ ok: true, value: { password: "p", code: "123456" } });
-    expect(checkInput(twoStepPasswordInput, { password: "p", extra: 1 }).ok).toBe(false);
+    const accountId = "page-account";
+    expect(checkInput(twoStepConfirmInput, { accountId, setupId, code: "123456" })).toEqual({ ok: true, value: { accountId, setupId, code: "123456" } });
+    expect(checkInput(twoStepConfirmInput, { accountId, setupId: setupId.toUpperCase(), code: "123456" })).toEqual({ ok: false, field: "setupId" });
+    expect(checkInput(twoStepPasswordInput, { accountId, password: "" })).toEqual({ ok: false, field: "password" });
+    expect(checkInput(twoStepPasswordInput, { accountId, password: "x".repeat(1025) })).toEqual({ ok: false, field: "password" });
+    expect(checkInput(twoStepRecoveryCodesInput, { accountId, password: "p", code: "123 456" })).toEqual({ ok: true, value: { accountId, password: "p", code: "123456" } });
+    expect(checkInput(twoStepPasswordInput, { accountId, password: "p", extra: 1 }).ok).toBe(false);
+    // Each names the account the page shows (SCRUM-298).
+    expect(checkInput(twoStepPasswordInput, { password: "p" })).toEqual({ ok: false, field: "accountId" });
+    expect(checkInput(twoStepConfirmInput, { setupId, code: "123456" })).toEqual({ ok: false, field: "accountId" });
+    expect(checkInput(twoStepRecoveryCodesInput, { password: "p", code: "123456" })).toEqual({ ok: false, field: "accountId" });
   });
 });

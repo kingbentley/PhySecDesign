@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { UsersReadInvitation } from "../../shared/accounts";
+import { USERS_READ_LIMIT, type UsersReadInvitation } from "../../shared/accounts";
 import { viaText, type Actor } from "../../shared/actor";
 import { inviteInput, type InvitationRole } from "../../shared/invitation";
 import { normaliseEmail, personNameField } from "../../shared/setup";
@@ -12,6 +12,7 @@ import { gateField, type Gate } from "./gate";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import { newLinkId } from "./resetLinkStore";
+import { AddressRate } from "./tokenRates";
 import type { SettingsStore } from "./settingsStore";
 import { twoStepRequiredForInvitationSql } from "./twoStepRule";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
@@ -88,6 +89,14 @@ import type { ActivityLog } from "./activityLog";
 //   was replaced (the whole-story review's #1, 2026-12-10); `invitation_cancelled`
 //   with the email. A cancellation by the sender's deactivation or demotion is part of that change's
 //   entry (D-2), not an entry of its own.
+// - SCRUM-291: every look at an invitation, which both public routes begin with, is counted by network address in memory
+//   (`AddressRate`, tokenRates.ts), so it still writes nothing. Over INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE it is
+//   refused as sign-in's wait, before the invitation is looked for, so the refusal says nothing of it. The count is this
+//   store's own, apart from reset links'. As there, an unknown address raises no count and meets no wait. Accepting's
+//   write and "Email it" count nothing.
+// - SCRUM-291: at most WAITING_INVITATIONS_LIMIT invitations wait (not expired, not cancelled) at once. Creating one
+//   that would be over is refused `invitations_full`, after the refusals above, writing nothing. One that replaces the
+//   live invitation for its email adds none.
 //
 // The Worker computes the secret's hash (`invitationSecretHash`) from the request body, so the
 // object receives the secret only when it makes it.
@@ -97,6 +106,18 @@ export const INVITATIONS_TABLE = "invitations";
 export const INVITATION_PROJECTS_TABLE = "invitation_projects";
 /** The most expired invitation rows one create or accept deletes. */
 export const INVITATION_PRUNE_BATCH = 20;
+/**
+ * How often one address may ask about invitations in a minute (SCRUM-291). Opening the page asks once, and so does each
+ * password sent, so 100 people of one office joining in the same minute, each trying twice, need 300. It does not protect
+ * the secret, which no one can guess (32 random bytes); it bounds the work a stranger can cause.
+ */
+export const INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE = 300;
+/**
+ * The most invitations that wait to be accepted at once (SCRUM-291). The Users table and Unused links list 2,000
+ * invitations at most, and one left out can be neither seen nor cancelled there, so with this cap every waiting one can
+ * be. It is also as many people as Users can show, far above what a proof of concept invites within one invitation life.
+ */
+export const WAITING_INVITATIONS_LIMIT = USERS_READ_LIMIT;
 const SECRET_BYTES = 32;
 
 const SCHEMA = [
@@ -127,7 +148,8 @@ export const secretHashField = z.string().regex(TOKEN_HASH_PATTERN);
 
 /** Creating an invitation: the route's input and the gate input the router built (story 1.8, D-2). */
 export const createInvitationInput = inviteInput.omit({ accountId: true }).extend({ gate: gateField }).strict();
-export const invitationInfoInput = z.object({ secretHash: secretHashField }).strict();
+/** The read's input: the secret's hash and the request's network address key, by which it is counted (SCRUM-291). */
+export const invitationInfoInput = z.object({ secretHash: secretHashField, address: addressField.optional() }).strict();
 export const acceptInvitationInput = z
   .object({
     secretHash: secretHashField,
@@ -208,6 +230,9 @@ export interface InvitationToEmail {
 }
 
 export class InvitationStore {
+  /** The looks at invitations in the last minute, by address, in memory (SCRUM-291). */
+  private readonly looks = new AddressRate(INVITATION_LOOKS_PER_ADDRESS_PER_MINUTE);
+
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
@@ -313,8 +338,9 @@ export class InvitationStore {
    * address. The inviter recorded is the gate's actor, with its name at the time (D-8). Refuses,
    * writing nothing: the gate's refusals (the page binding's `account_changed` among them), then
    * `invitation_account_deactivated` or `invitation_email_taken` (field `email`), then
-   * `project_not_found` (field `projects`, story 1.10's D-6, D-9). The earlier invitation for the
-   * email is deleted with its project rows, and one row is written per named project.
+   * `project_not_found` (field `projects`, story 1.10's D-6, D-9), then `invitations_full`
+   * (SCRUM-291). The earlier invitation for the email is deleted with its project rows, and one row
+   * is written per named project.
    *
    * `decidingClock` is read once, after the cryptography, and the gate's decision and the write use
    * that reading (never earlier than `now`; story 1.6's D-15, pull request 14 review round 1). It
@@ -344,6 +370,15 @@ export class InvitationStore {
       for (const project of projects) {
         if (!this.projectExists(project.projectId)) throw new OperationRefusal("project_not_found", "projects");
       }
+      // SCRUM-291: the waiting invitations of other emails; this email's is replaced below, so it adds none.
+      const { waiting } = this.sql
+        .exec<{ waiting: number }>(
+          `SELECT COUNT(*) AS waiting FROM ${INVITATIONS_TABLE} WHERE expires_at > ? AND cancelled_at IS NULL AND email <> ?`,
+          decideAt,
+          email,
+        )
+        .one();
+      if (waiting >= WAITING_INVITATIONS_LIMIT) throw new OperationRefusal("invitations_full");
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
       // The invitation life stored now (story 1.15, D-6; `INVITATION_TTL_MS` is its default), kept as
@@ -502,8 +537,14 @@ export class InvitationStore {
       }));
   }
 
-  /** Reads a live invitation by its secret's hash, writing nothing; refuses `invitation_unusable` or `invitation_cancelled` (D-8's order). */
-  invitationInfo(secretHash: string, now: number): InvitationInfo {
+  /**
+   * Reads a live invitation by its secret's hash, writing nothing; refuses `invitation_unusable` or `invitation_cancelled`
+   * (D-8's order). A look from a known `address` is counted first; one too many is refused `signin_wait`, with the wait
+   * (SCRUM-291).
+   */
+  invitationInfo(secretHash: string, now: number, address: string = UNKNOWN_ADDRESS): InvitationInfo {
+    const wait = address === UNKNOWN_ADDRESS ? null : this.looks.count(address, now);
+    if (wait !== null) throw new OperationRefusal("signin_wait", undefined, wait);
     const row = this.liveInvitation(secretHash, now);
     const settings = this.settings();
     // An invitation is made only after set-up, so the settings row always exists.

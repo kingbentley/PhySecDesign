@@ -635,8 +635,8 @@ describe("set-up-only sessions (D-16; criterion 11)", { timeout: 600_000 }, () =
     const failuresBefore = await failureState(installed);
     expect(await answer(await get(installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     expect(await answer(await get(installed.env, ROUTES.account.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
-    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
-    expect(await answer(await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code: String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, "0") }, { cookies: tess.cookies }))).toEqual({
+    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await answer(await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { accountId: tess.accountId, password: GATE_PASSWORD, code: String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, "0") }, { cookies: tess.cookies }))).toEqual({
       status: 403,
       code: "two_step_setup_required",
     });
@@ -697,7 +697,7 @@ describe("turning off while required (D-18; criterion 19)", { timeout: 600_000 }
     expect((await answer(await requireFor(ann, tess.accountId, true, 1))).status).toBe(200);
     const before = await stable(installed);
     for (const password of [GATE_PASSWORD, `pw-${randomCode()}`]) {
-      expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
+      expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
     }
     // The router's counted use of the session moves its last use; nothing else changes.
     expect(await stable(installed)).toBe(before);
@@ -705,13 +705,13 @@ describe("turning off while required (D-18; criterion 19)", { timeout: 600_000 }
 
     // Remove: turning off is allowed again.
     expect((await answer(await requireFor(ann, tess.accountId, false, 2))).status).toBe(200);
-    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 200, body: { enabled: false } });
+    expect(await answer(await post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: tess.accountId, password: GATE_PASSWORD }, { cookies: tess.cookies }))).toEqual({ status: 200, body: { enabled: false } });
   });
 
   it("turnOffTwoStep with a ticket made before the requirement is refused two_step_required before the ticket is consumed, the counts unchanged", async () => {
     const { ann, tess, installed } = await cast("turn-off-ticket");
     await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
-    const gate = gateInputFor("twoStepTurnOff", tess.cookies);
+    const gate = gateInputFor("twoStepTurnOff", tess.cookies, { account: tess.accountId });
     const ticket = await runInDurableObject(installed.stub, async (instance) =>
       (await instance.twoStep.accountCheck({ gate, address: "unknown", purpose: "turn_off" }, ["twoStepTurnOff"], Date.now())).ticket,
     );

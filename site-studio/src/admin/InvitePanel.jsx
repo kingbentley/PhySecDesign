@@ -100,6 +100,8 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     live.current = true;
     return () => { live.current = false; };
   }, []);
+  const sessionLostNow = useRef(onSessionLost);
+  sessionLostNow.current = onSessionLost;
   // Layout effects, so focus has moved before the person can start typing (story 1.5 spec 7): the
   // panel appears once its code has loaded, and the alert once a reply has come.
   useLayoutEffect(() => { refs.current.email?.focus(); }, []);
@@ -117,6 +119,8 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     } catch {
       outcome = { kind: 'failed' };
     }
+    // Refused as not signed in: the session is read, as after a refused invite (SCRUM-308).
+    if (outcome?.kind === 'signedOut') sessionLostNow.current?.(outcome.message);
     if (!live.current || mine !== projectsRead.current) return;
     // A read again that fails (after a chosen project was gone) keeps the list already shown, so the
     // choices made there stay on screen and are sent (D-18: every refusal keeps what was entered).
@@ -374,7 +378,7 @@ function InviteResult({ result, accountId, onAnother, onSessionLost, onAccountCh
 /**
  * The panel. `onClose` closes it and returns focus to Users' "Invite a person"; `onSessionLost`
  * takes an invite refused as not signed in: it reads the session first and resolves to the line the
- * form shows, or null (story 1.6, spec 7a2, E1). `onAccountChanged` reads the session after an
+ * form shows, or null (story 1.6, spec 7a2, E1); a projects read refused so calls it too (SCRUM-308). `onAccountChanged` reads the session after an
  * invite refused `administrator_only` or `account_changed`, whether or not the panel is still open.
  * `onInviteCreated` is told of each invitation made, or that may have been (Users is read again, D-8). `accountId` is the
  * account the page shows, sent with each invite (story 1.10, D-6). `administrator` is the role as the

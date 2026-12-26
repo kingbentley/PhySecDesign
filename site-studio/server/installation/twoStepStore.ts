@@ -199,7 +199,7 @@ export const twoStepStateInput = z.object({ gate: gateField, deploymentKey: depl
 /**
  * An account check (story 1.5, D-5): from story 1.8 (spec 5) the gate input instead of the cookies.
  * The account the page shows (story 1.6, D-8) is no longer an input: it is the gate input's page
- * binding, which the gate compares for the password change's route (D-9).
+ * binding, which the gate compares for every route a check is made for (D-9; the two-step ones, SCRUM-298).
  * `expiresInDays` comes with a new access token's check and no other (story 1.19, D-2): its rules are asked
  * before the password is counted.
  */
@@ -217,7 +217,7 @@ export const accountCheckInput = z
 /**
  * The route each account check's purpose is made for (story 1.8, spec 5). The gate admits a check
  * only for the routes `accountCheck` accepts; a purpose made for another route than the gate input's
- * is `internal_error`, so a route without the page binding can never make a password-change ticket.
+ * is `internal_error`, so one purpose's route can never make another purpose's ticket.
  */
 export const ACCOUNT_CHECK_ROUTE_OF_PURPOSE = {
   change_password: "accountPassword",
@@ -417,8 +417,9 @@ export class TwoStepStore implements TwoStepAccess {
    * the admitted account, or null when the gate refuses `not_signed_in` (no live session) or
    * `access_changed` (a session ended by deactivation, story 1.9's D-2), so the completion skips its
    * cryptography but still consumes the ticket and is refused in its deciding step, as before the
-   * gate. Any other refusal (a wiring fault, `internal_error`, the only other one a two-step route
-   * can meet) is raised at once, before the ticket is consumed. Recognising the gate's refusal here
+   * gate. Any other refusal (`account_changed`, SCRUM-298, `two_step_setup_required`, or a wiring
+   * fault, `internal_error`) is raised at once, before the ticket is consumed; the account check
+   * refuses the first two the same way, before it makes a ticket. Recognising the gate's refusal here
    * refuses nothing itself (allow-listed in tests/access-checks.test.mjs).
    */
   private earlyAdmitted(caller: Caller, now: number, accepts: readonly string[]): Admitted | null {
@@ -658,7 +659,7 @@ export class TwoStepStore implements TwoStepAccess {
   /**
    * Counts the password check of an account action (D-5) and answers the stored hash and a ticket.
    * Refuses before counting: the gate's refusals for `accepts` (story 1.8, D-2: `not_signed_in`,
-   * and `account_changed` when the password change's page binding names another account, D-9);
+   * and `account_changed` when the route's page binding names another account, D-9);
    * `internal_error` for a purpose made for another route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`);
    * `not_signed_in` when the account's email changed across the awaits (an integrity check: the
    * email key was computed for it); `two_step_already_on` (turn on while on);

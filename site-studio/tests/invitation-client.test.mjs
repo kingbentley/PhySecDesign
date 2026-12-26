@@ -105,6 +105,13 @@ describe("invite", () => {
       { kind: "field", field: "email", message: "That email belongs to a deactivated account. Reactivate it in Users instead." });
   });
 
+  test("a full list of waiting invitations is said above the button, in the server's words (SCRUM-291)", () => {
+    assert.deepEqual(inviteOutcome(409, refusal("invitations_full")), {
+      kind: "refused",
+      message: "2,000 invitations are waiting to be accepted, the most there can be. Cancel some in Users, or wait until they are accepted or expire.",
+    });
+  });
+
   test("a chosen project that is gone has wording.md's line, for the projects section (D-18)", () => {
     const gone = "Not saved: one of the chosen projects is no longer on this installation. The list was read again.";
     assert.deepEqual(inviteOutcome(404, refusal("project_not_found", { field: "projects" })), { kind: "projectGone", message: gone });
@@ -173,8 +180,11 @@ describe("invitation read", () => {
 
 describe("accept", () => {
   test("a success gives the name; a success of another shape may not have set the password", () => {
-    assert.deepEqual(acceptOutcome(200, { name: "Sam" }), { kind: "accepted", name: "Sam" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: "acc-1" }), { kind: "accepted", name: "Sam", accountId: "acc-1" });
     assert.deepEqual(acceptOutcome(200, null), { kind: "failed" });
+    // The offer's requests are bound to the new account (SCRUM-298), so its identifier is part of the reply.
+    assert.deepEqual(acceptOutcome(200, { name: "Sam" }), { kind: "failed" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: 7 }), { kind: "failed" });
   });
 
   test("an unusable link, a full queue and named fields have their own outcomes", () => {
@@ -198,7 +208,7 @@ describe("accept", () => {
     assert.deepEqual(acceptOutcome(410, refusal("invitation_unusable"), after), { kind: "mayExist" });
     assert.deepEqual(acceptOutcome(410, refusal("invitation_cancelled"), after), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
     assert.deepEqual(acceptOutcome(503, refusal("signin_busy"), after), { kind: "busy" });
-    assert.deepEqual(acceptOutcome(200, { name: "Sam" }, after), { kind: "accepted", name: "Sam" });
+    assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: "acc-1" }, after), { kind: "accepted", name: "Sam", accountId: "acc-1" });
   });
 
   test("updating says so, as nothing was saved (story 12.1, E01-REQ-23)", () => {
@@ -206,7 +216,7 @@ describe("accept", () => {
   });
 
   test("any other failure says the password may have been set (review finding 7)", () => {
-    for (const [status, body] of [[500, refusal("internal_error")], [403, refusal("origin_refused")], [400, refusal("invalid_input", { field: "secret" })], [502, null]]) {
+    for (const [status, body] of [[500, refusal("internal_error")], [403, refusal("origin_refused")], [400, refusal("invalid_input", { field: "cookies" })], [502, null]]) {
       assert.deepEqual(acceptOutcome(status, body), { kind: "failed" }, `${status} ${body?.error?.code}`);
     }
     assert.equal(INVITATION_MESSAGES.acceptFailed,
@@ -218,7 +228,8 @@ describe("accept", () => {
     for (const outcome of [inviteOutcome(409, refusal("invitation_email_taken", { field: "email" })), inviteOutcome(500, refusal("internal_error"))]) {
       assert.equal(JSON.stringify(outcome).includes(typed), false);
     }
-    for (const message of Object.values(INVITATION_MESSAGES)) assert.equal(message.includes(typed), false);
+    // The wait's words are made from the seconds (SCRUM-291).
+    for (const message of Object.values(INVITATION_MESSAGES)) assert.equal((typeof message === "function" ? message(60) : message).includes(typed), false);
   });
 });
 
@@ -428,5 +439,21 @@ describe("Email it (story 1.17, spec 9)", () => {
       assert.equal(await readEmailWorking({ read: async () => ({ kind }) }), false, kind);
     }
     assert.equal(await readEmailWorking({ read: async () => { throw new Error("x"); } }), false);
+  });
+});
+
+describe("too many attempts, and a refused secret", () => {
+  test("too many attempts gives the wait, read or accepted, and settles that nothing was saved (SCRUM-291)", () => {
+    const minute = { kind: "wait", message: "Too many attempts. Wait 1 minute before trying again." };
+    assert.deepEqual(readOutcome(429, refusal("signin_wait", { retryAfterSeconds: 60 })), minute);
+    assert.deepEqual(acceptOutcome(429, refusal("signin_wait", { retryAfterSeconds: 60 })), minute);
+    assert.deepEqual(acceptOutcome(429, refusal("signin_wait", { retryAfterSeconds: 60 }), { afterNoAnswer: true }), minute);
+    assert.equal(readOutcome(429, refusal("signin_wait")).message, "Too many attempts. Wait a few minutes before trying again.");
+  });
+
+  test("a secret the server's input check refuses is a link that does not work, read or accepted", () => {
+    const refused = refusal("invalid_input", { field: "secret" });
+    assert.deepEqual(readOutcome(400, refused), { kind: "unusable" });
+    assert.deepEqual(acceptOutcome(400, refused), { kind: "unusable" });
   });
 });

@@ -14,6 +14,7 @@
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders, postJson } from './postJson.js';
 import { EMAIL_SEND_TIMEOUT_MS, readSettings } from './settingsClient.js';
+import { waitWording } from './waitWording.js';
 
 const INVITE_URL = '/api/v1/invitations';
 const READ_URL = '/api/v1/invitations/read';
@@ -39,6 +40,8 @@ export const INVITATION_MESSAGES = {
   network: 'The server could not be reached. Check the connection and try again.',
   busy: 'Site Survey Design is busy. Try again in a moment.',
   updating: 'Site Survey Design is updating. Try again in a moment.',
+  /** Too many looks at invitations from this address (SCRUM-291), worded as the reset page's. */
+  wait: (seconds) => `Too many attempts. Wait ${waitWording(seconds)} before trying again.`,
   inviteOther: 'The invitation could not be created. Try again.',
   // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
   mayBeInvited: 'The invitation may have been made, but its link cannot be shown. Make a new one.',
@@ -109,6 +112,9 @@ const isObject = (value) => Boolean(value) && typeof value === 'object' && !Arra
 function refusalOf(body) {
   return isObject(body?.error) ? body.error : {};
 }
+
+/** A secret the input schema refuses (empty or over-long) is a link that does not work either. */
+const isRefusedSecret = (error) => error.code === 'invalid_input' && error.field === 'secret';
 
 /** A refusal's field naming the projects section: `projects` itself or a path inside it (`projects.3.role`). */
 const isProjectsField = (field) => field === 'projects' || (typeof field === 'string' && field.startsWith('projects.'));
@@ -182,7 +188,8 @@ export function inviteOutcome(status, body) {
  * `{ kind: 'invitation', invitation }` (`{ inviterName, installationName, email, name, role }`),
  * `{ kind: 'unusable' }` (D-3), `{ kind: 'unusable', message }` for a cancelled invitation (story
  * 1.11, D-8: the same view with `invitation_cancelled`'s message), `{ kind: 'updating' }` (the update
- * wording with Try again; Kevin, 2026-11-21), or `{ kind: 'unknown' }` ("The invitation cannot be checked").
+ * wording with Try again; the product owner, 2026-11-21), `{ kind: 'wait', message }` (too many attempts, SCRUM-291) or
+ * `{ kind: 'unknown' }` ("The invitation cannot be checked").
  */
 export function readOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -195,19 +202,20 @@ export function readOutcome(status, body) {
     return { kind: 'unknown' };
   }
   const error = refusalOf(body);
-  // A secret the input schema refuses (empty or over-long) is a link that does not work either.
-  if (error.code === 'invitation_unusable' || (error.code === 'invalid_input' && error.field === 'secret')) return { kind: 'unusable' };
+  if (error.code === 'invitation_unusable' || isRefusedSecret(error)) return { kind: 'unusable' };
   if (error.code === 'invitation_cancelled') return { kind: 'unusable', message: INVITATION_MESSAGES.cancelled };
   // During an update the page says so rather than "check the connection" (Kevin, 2026-11-21).
   if (error.code === 'updating') return { kind: 'updating' };
+  if (error.code === 'signin_wait') return { kind: 'wait', message: INVITATION_MESSAGES.wait(error.retryAfterSeconds) };
   return { kind: 'unknown' };
 }
 
 /**
- * Maps an accept reply to what the page shows. Returns one of `{ kind: 'accepted', name }`,
+ * Maps an accept reply to what the page shows. Returns one of `{ kind: 'accepted', name, accountId }`,
  * `{ kind: 'unusable' }` (with `message` for a cancelled invitation, story 1.11's D-8),
  * `{ kind: 'busy' }`, `{ kind: 'updating' }` (nothing was saved: the form stays; story 12.1,
- * E01-REQ-23), `{ kind: 'field', field }` (`name` or `password`), `{ kind: 'mayExist' }`
+ * E01-REQ-23), `{ kind: 'wait', message }` (too many attempts: nothing was saved, the form stays;
+ * SCRUM-291), `{ kind: 'field', field }` (`name` or `password`), `{ kind: 'mayExist' }`
  * (`may_have_been_saved`: the account may have been made; E01-REQ-11) or `{ kind: 'failed' }` (no
  * answer, a timeout, `internal_error`, or any other refusal: the password may have been set; review
  * finding 7). With `afterNoAnswer` (an earlier accept of this link ended as one of the last two), a
@@ -215,7 +223,8 @@ export function readOutcome(status, body) {
  */
 export function acceptOutcome(status, body, { afterNoAnswer = false } = {}) {
   if (status >= 200 && status < 300) {
-    if (isObject(body) && typeof body.name === 'string') return { kind: 'accepted', name: body.name };
+    // The offer's requests are bound to the account just made (SCRUM-298), so a reply without it is not the declared one.
+    if (isObject(body) && typeof body.name === 'string' && typeof body.accountId === 'string') return { kind: 'accepted', name: body.name, accountId: body.accountId };
     return { kind: 'failed' };
   }
   const error = refusalOf(body);
@@ -230,7 +239,10 @@ export function acceptOutcome(status, body, { afterNoAnswer = false } = {}) {
       return { kind: 'busy' };
     case 'updating':
       return { kind: 'updating' };
+    case 'signin_wait':
+      return { kind: 'wait', message: INVITATION_MESSAGES.wait(error.retryAfterSeconds) };
     case 'invalid_input':
+      if (isRefusedSecret(error)) return { kind: 'unusable' };
       if (error.field === 'password' || error.field === 'name') return { kind: 'field', field: error.field };
       return { kind: 'failed' };
     default:

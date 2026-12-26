@@ -863,6 +863,30 @@ test("Offer, no key: with the state read failing, accepting opens the app at /pr
   await expect(offerHeading(page)).toHaveCount(0);
 });
 
+test("Offer, bound to the invited account (SCRUM-298): with the cookie now another account's, the code of the invitation page's set-up is refused account_changed, the app opens as that account without the key, and neither account has two-step verification", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const name = "Saga Shown";
+  const email = emailFor("offerbound", testInfo);
+  const link = await createInvitation(playwright, server.origin, { email, name });
+  await acceptOnPage(page, link);
+  await page.getByRole("button", { name: "Set up two-step verification" }).click();
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const key = await shownKey(page);
+  await page.getByLabel("Code from the app").fill(currentCode(key).code);
+  const other = await newAccount(playwright, page.context(), server.origin, emailFor("offerbound-other", testInfo), "Olof Other");
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
+  await page.getByRole("button", { name: "Turn on" }).click();
+  expect((await answered).status(), "refused for the other account").toBe(409);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(page).toHaveURL(`${server.origin}/projects`);
+  await expect(page.getByTestId("two-step-key")).toHaveCount(0);
+  const state = await (await page.context().request.get(`${server.origin}${STATE_PATH}`)).json();
+  expect(state.enabled, "the other account's two-step verification").toBe(false);
+  const invited = await signInWithPassword(playwright, server.origin, { email, password: PASSWORD });
+  expect(invited.body, "the invited account signs in with its password alone").toEqual({ name });
+});
+
 test("Set up from the offer, Visibility (offer): the password and a code turn it on, the steps and codes stay on hide and show, Continue to Site Survey Design opens the app, and My account shows On", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const name = "Seth Setup";

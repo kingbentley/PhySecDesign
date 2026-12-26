@@ -63,6 +63,11 @@ export const REFUSALS = {
   // Inviting the email of a deactivated account (story 1.10, D-9; CA-10; wording.md): names the field
   // `email` and writes nothing. An active account's email keeps `invitation_email_taken`.
   invitation_account_deactivated: { status: 409, message: "That email belongs to a deactivated account. Reactivate it in Users instead." },
+  // SCRUM-291: the most invitations there can be are waiting; creating one more writes nothing.
+  invitations_full: {
+    status: 409,
+    message: "2,000 invitations are waiting to be accepted, the most there can be. Cancel some in Users, or wait until they are accepted or expire.",
+  },
   invitation_unusable: {
     status: 410,
     message:
