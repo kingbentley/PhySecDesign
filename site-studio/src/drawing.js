@@ -14,9 +14,12 @@ export function keptDrawing(plan) {
   };
 }
 
-/** Whether `drawing` was read from the file, and the page of a PDF, that the placement of `plan` names, whose image is not on the page. */
-export const isImportedAgain = (plan, drawing) => !plan.url && Boolean(plan.filename) && plan.filename === drawing.filename
-  && Boolean(plan.sourcePdf) === Boolean(drawing.sourcePdf) && plan.sourcePdf?.pageNumber === drawing.sourcePdf?.pageNumber;
+/** Whether two plans name one file, and one page of a PDF. */
+export const isSameFile = (plan, other) => plan.filename === other.filename
+  && Boolean(plan.sourcePdf) === Boolean(other.sourcePdf) && plan.sourcePdf?.pageNumber === other.sourcePdf?.pageNumber;
+
+/** Whether `drawing` was read from the file that the placement of `plan` names, whose image is not on the page. */
+export const isImportedAgain = (plan, drawing) => !plan.url && Boolean(plan.filename) && isSameFile(plan, drawing);
 
 /**
  * `plan`, a saved placement, with the image imported again: `url`, of `size` `{ width, height }` in pixels. All of the

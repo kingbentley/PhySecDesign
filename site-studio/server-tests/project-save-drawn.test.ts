@@ -45,11 +45,11 @@ const TEXTS: Record<Kind, string[]> = { device: ["name", "model", "mounting", "r
 /** What the store refuses of a value, as a name of a zone or a route, or a title, that the page takes and it does not. */
 const BAD = "bad";
 
-/** The devices that `values` of `item` name. */
 /** A drawing as an import reads it, without the place the person gives it. */
 const drawingOf = (name: string) => ({ url: `data:image/png;base64,${name}`, ...AT, width: 140, height: 105, rotation: 0, opacity: 0.75, visible: true, locked: false, name, filename: `${name}.png` });
 const namedByFloor = (item: Kind) => Boolean((ITEM_KINDS[item] as { namedByFloor?: boolean }).namedByFloor);
 
+/** The devices that `values` of `item` name. */
 const namedBy = (item: Kind, values: Values): string[] => ITEM_KINDS[item as "route"].names?.(values as never) ?? [];
 
 /** `initial` is what the store holds as the two pages are opened. */

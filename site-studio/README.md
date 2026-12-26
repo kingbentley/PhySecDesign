@@ -220,6 +220,18 @@ Make a new one for each change, and send the same one again when no answer came.
 - A floor's analysis settings are one item, whose `id` is the floor's: `area` (a closed outline of 3 to 100 places in `points`, or null for the default area) and `targetHeight` (0 to 10 metres). A floor has none until they are added. Adding them where they are is refused with `item_changed`.
 - A floor holds at most 5,000 routes, 100 zones and 100 notes.
 
+**Drawing placements.** The same request says where a floor's drawing lies, and changes it. No image is sent or kept: the drawing itself is not saved yet.
+
+    { "action": "add", "item": "placement", "id": "<the floor>", "floorId": "<the same floor>",
+      "values": { "lat": 41.8898, "lng": -87.6366, "width": 140, "height": 105, "rotation": 0, "opacity": 0.75, "visible": true, "locked": false,
+                  "name": "Ground floor", "filename": "Ground floor.png", "sourcePdf": null } }
+    { "action": "change", "item": "placement", "id": "<the floor>", "version": 1, "values": { "rotation": 12, "locked": true } }
+
+- A floor has one, whose `id` is the floor's. It is made when a drawing is first imported, and is not deleted. Adding one where there is one is refused with `item_changed`.
+- `lat` and `lng` are its middle. `width` and `height` are 0.1 to 100,000 metres, `rotation` -360 to 360 degrees and `opacity` 0 to 1.
+- `name` (may be empty) and `filename` (not empty) have at most 240 characters and no control character.
+- `sourcePdf` is null for an image. For a page of a PDF it has `filename` (at most 240 characters), `pageNumber` and `pageCount` (1 to 10,000), `pageLabel` (at most 100) and, when known, `widthPoints`, `heightPoints` (0.01 to 1,000,000), `rasterWidth` and `rasterHeight` (whole numbers from 1 to 10,000). A change sends all of it.
+
 An agent's request does not name an account; a page's names the account it shows, in `accountId`.
 
 **Limits.**

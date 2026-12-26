@@ -970,9 +970,9 @@ export const ROUTES = {
     input: projectChangeInput,
     reply: changedItems,
     summary:
-      "Adds and renames a project's buildings and floors, adds, changes and deletes its walls and obstructions, and adds and changes its " +
-      "devices, whose labels the server gives, and where each floor's drawing lies, without the drawing itself, as one operation: " +
-      "all of its changes are saved, or none. A new item takes an identifier the caller makes, a new building comes with its first " +
+      "Adds and renames a project's buildings and floors; adds, changes and deletes its walls, obstructions, cable routes and security " +
+      "zones; and adds and changes its devices, whose labels the server gives, its survey notes, each floor's analysis settings and " +
+      "where each floor's drawing lies, without the drawing itself. One operation: all of its changes are saved, or none. A new item takes an identifier the caller makes, a new building comes with its first " +
       "floor, and a rename, change or deletion names the version it was based on; a change carries the changed values alone. Answers " +
       "each item added or changed as it is now, and each deleted. An old version is refused with the item as it is now. " +
       "The same operationId with the same request answers the first result again.",

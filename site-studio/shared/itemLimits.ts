@@ -54,3 +54,21 @@ export const PDF_RASTER_MAX = 10000;
 export const PLACEMENTS_CALLED = "drawing placements";
 /** A floor's common target height, in metres. */
 export const COMMON_TARGET_HEIGHT = { min: 0, max: 10 } as const;
+
+/** A page of a PDF, as far as its name goes. */
+export interface NamedPage {
+  filename: string;
+  pageNumber: number;
+  pageLabel: string;
+}
+
+/**
+ * The plan name that an import gives a drawing, for the page, which gives it, and the store, which records that a name
+ * equal to it was read from the file (AD-22): of an image its file name without the extension; of a PDF's page the
+ * file's, then the page's own label or "Page N".
+ */
+export function planName(filename: string, pdf?: NamedPage | null): string {
+  if (!pdf) return filename.replace(/\.[^.]+$/, "").slice(0, PLAN_TEXT_MAX);
+  const label = pdf.pageLabel && pdf.pageLabel !== String(pdf.pageNumber) ? pdf.pageLabel : `Page ${pdf.pageNumber}`;
+  return `${pdf.filename.replace(/\.pdf$/i, "")} · ${label}`.slice(0, PLAN_TEXT_MAX);
+}

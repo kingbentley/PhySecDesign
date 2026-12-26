@@ -1,5 +1,6 @@
 import { DEVICE_PREFIXES, nextDeviceLabel, type DeviceType } from "../../shared/deviceRules";
 import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
+import { planName, type NamedPage } from "../../shared/itemLimits";
 import type { SavedItemChange } from "../../shared/projectItems";
 import { floorLimitMessage } from "../../shared/refusal";
 import { SAVED_KINDS, savedKind, type SavedItem, type SavedKindName } from "../../shared/savedItems";
@@ -85,6 +86,17 @@ function writtenWithin(value: Values | null, texts: readonly string[], fromOf: (
   return { ...value, ...Object.fromEntries(entered) };
 }
 
+/**
+ * Whether the plan name of `values` is the one an import gives the file that the placement names after the change. A page
+ * sends changed values alone, so a drawing replaced by a file of the same name sends the name without the file's.
+ */
+function isFilesName(values: Values, before: Values): boolean {
+  const filename = (values.filename ?? (before.filename as EnteredText | undefined)?.value) as string | undefined;
+  const stored = before.sourcePdf as ({ filename: EnteredText; pageNumber: number; pageLabel: EnteredText } | null | undefined);
+  const pdf = Object.hasOwn(values, "sourcePdf") ? (values.sourcePdf as NamedPage | null) : stored && { pageNumber: stored.pageNumber, filename: stored.filename.value, pageLabel: stored.pageLabel.value };
+  return filename !== undefined && values.name === planName(filename, pdf);
+}
+
 /** `values` as sent, each text with where it comes from; `before` is the item's stored values, if it has some. */
 function written(item: SavedKindName, values: Values, from: Source, before: Values = {}): Values {
   // What an import read is the file's, not the member's (`importedTexts`). A token's texts are the agent's.
@@ -98,7 +110,7 @@ function written(item: SavedKindName, values: Values, from: Source, before: Valu
       if (text !== undefined) return [key, writtenRows(value as Values[], text, from, before[key] as Values[] | undefined)];
       const texts = nestedTexts(item, key);
       if (texts) return [key, writtenWithin(value as Values | null, texts, (inner) => sourceOf(`${key}.${inner}`, true), before[key] as Values | null | undefined)];
-      return [key, isText(item, key) ? { value, ...sourceOf(key, Object.hasOwn(values, "filename")) } : value];
+      return [key, isText(item, key) ? { value, ...sourceOf(key, Object.hasOwn(values, "filename") || (key === "name" && item === "placement" && isFilesName(values, before))) } : value];
     }),
   );
 }

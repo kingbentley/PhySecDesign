@@ -10,7 +10,7 @@ export const SHARED_PROJECT_MESSAGES = {
   noticeLabel: PROJECTS_MESSAGES.noticeLabel,
   notice: PROJECTS_MESSAGES.notice,
   // For a Viewer, who makes no changes: why the project may show so little.
-  noticeViewOnly: 'This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie. Drawings themselves are not saved, and nothing else is kept when a page closes. Do not use it for real project data.',
+  noticeViewOnly: 'This build saves buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and drawing positions. Nothing else is kept when a page closes. Not for real project data.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',

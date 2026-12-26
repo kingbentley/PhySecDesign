@@ -25,7 +25,7 @@
 //   project is full goes again as it is once a deletion of this page has made room there.
 // - An edit that names a device whose addition is not saved, a route's ends or a note's device, waits for it, and holds
 //   back no other item (E01-REQ-28). It is sent once the store holds the device.
-// - A floor's analysis settings are one item under the floor's identifier, so another page may add it first. An addition
+// - A floor's placement and its analysis settings are each one item under the floor's identifier, so another page may add one first. An addition
 //   of it is then someone else's change, unless the store holds what this page sent.
 // - A deletion that is refused, or that may not be sent any more, is taken back: the page is given the item again
 //   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
@@ -426,7 +426,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // So is an item at version 1: only an addition of this page can have made it, as the page makes the identifier and the
     // server never lets one be used twice.
     const before = entry.sentBefore;
-    // Analysis settings have the floor's identifier: one there at version 1 is this page's own only with its values.
+    // A placement and analysis settings have the floor's identifier: one there at version 1 is this page's own only with its values.
     const isAnothers = change.action === 'add' && Boolean(ITEM_KINDS[entry.item].namedByFloor) && now !== null && !sameValue(now.values, wasSent)
       && !entry.openAdditions.some(values => sameValue(now.values, values));
     const isBefore = change.action === 'add' ? !isAnothers && now?.version === 1 : now?.version === (entry.held?.version ?? 0) + 1 && before.some(values => sameValue(now.values, { ...entry.held?.values, ...values }));

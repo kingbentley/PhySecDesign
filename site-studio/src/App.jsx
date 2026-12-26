@@ -7,7 +7,7 @@ import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
-import { createBlankPlan, hasPlacement, makeId, normalizeArea, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
+import { createBlankPlan, hasPlacement, withoutMissingDrawings, makeId, normalizeArea, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
@@ -24,6 +24,7 @@ import { TypedValues, createTypedValues, useTypedValue } from './sync/typedValue
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
 import { importedAgain, isImportedAgain, keptDrawing } from './drawing.js';
+import { planName } from '../shared/itemLimits.ts';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItem } from './catalog.js';
 import { buildBOM, bomToCsv } from './materials.js';
 import FloorManager from './FloorManager.jsx';
@@ -771,7 +772,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       if(token!==importRequest.current.token)return;
       const center=mapApi.current?.getCenter()||plan;
       setAlignmentUndo(null);
-      const again=placeDrawing({...INITIAL_PLAN,url,filename:file.name,name:file.name.replace(/\.[^.]+$/,''),lat:center.lat,lng:center.lng,width:140,height:140*dimensions.height/dimensions.width,opacity:0.75,locked:false},dimensions);
+      const again=placeDrawing({...INITIAL_PLAN,url,filename:file.name,name:planName(file.name),lat:center.lat,lng:center.lng,width:140,height:140*dimensions.height/dimensions.width,opacity:0.75,locked:false},dimensions);
       choose({kind:'plan'});setChanged(true);setModal(null);toast(again?IMPORTED_AGAIN:'Plan imported. Align it with the map, then lock its position.');
     } catch {if(token===importRequest.current.token)toast('That image could not be opened. Try a PNG or JPG.')}
     finally {if(token===importRequest.current.token){importRequest.current.reader=null;setImportBusy(false)}}
@@ -781,11 +782,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const center=mapApi.current?.getCenter()||plan;
     const width=Math.min(140,2000*image.width/image.height),height=width*image.height/image.width;
     if(width<5||height<1){toast('This sheet is too narrow for a site plan. Crop it to the drawing area and try again.');return;}
-    const label=image.pageLabel&&image.pageLabel!==String(image.pageNumber)?image.pageLabel:'Page '+image.pageNumber;
     const sourcePdf={filename:image.filename,pageNumber:image.pageNumber,pageCount:image.pageCount,pageLabel:image.pageLabel||String(image.pageNumber),widthPoints:image.widthPoints,heightPoints:image.heightPoints,rasterWidth:image.width,rasterHeight:image.height};
     cancelImport();
     setAlignmentUndo(null);
-    const again=placeDrawing({...INITIAL_PLAN,url:image.url,name:image.filename.replace(/\.pdf$/i,'')+' · '+label,filename:image.filename+' · Page '+image.pageNumber,lat:center.lat,lng:center.lng,width,height,opacity:0.65,visible:true,locked:false,sourcePdf},image);
+    const again=placeDrawing({...INITIAL_PLAN,url:image.url,name:planName(image.filename,sourcePdf),filename:image.filename+' · Page '+image.pageNumber,lat:center.lat,lng:center.lng,width,height,opacity:0.65,visible:true,locked:false,sourcePdf},image);
     choose({kind:'plan'});setMapStyle('satellite');setChanged(true);setModal(null);setPdfFile(null);
     toast(again?IMPORTED_AGAIN:'PDF page '+image.pageNumber+' imported. Use two-point alignment to match it to the building.');
   }
@@ -837,7 +837,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       if(file.size>MAX_PROJECT_FILE_BYTES)throw new Error('Project files must be under 100 MB.');
       const contents=await file.text();
       if(token!==importRequest.current.token)return;
-      const restored=normalizeProject(JSON.parse(contents),{labels:false});
+      const restored=withoutMissingDrawings(normalizeProject(JSON.parse(contents),{labels:false}));
       cancelImport();
       replaceProject(restored);resetEditing();setChanged(false);setModal(null);setActiveTab('Design');
       const f=restored.floors.find(f=>f.id===restored.activeFloorId)||restored.floors[0];mapApi.current?.goTo(f.plan.lat,f.plan.lng,19);

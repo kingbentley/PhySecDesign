@@ -18,8 +18,8 @@ test.describe.configure({ timeout: 240_000 });
 test.use({ actionTimeout: 20_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const VIEW_NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie. Drawings themselves are not saved, and nothing else is kept when a page closes. Do not use it for real project data.";
-const EDIT_NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie. Retention, costs and the drawings themselves are lost when you close the page. Do not use it for real project data.";
+const VIEW_NOTICE = "This build saves buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and drawing positions. Nothing else is kept when a page closes. Not for real project data.";
+const EDIT_NOTICE = "This build saves buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and drawing positions. Retention, costs and drawings are lost when you close the page. Not for real project data.";
 const BECAME_VIEWER = "You can no longer edit this project.";
 
 const originOf = (testInfo) => signInServers(testInfo.project.name)[1].origin;
@@ -378,7 +378,12 @@ test("Every control: each one an Editor is shown is in the one list of controls,
   await drawDesign(page);
 
   const editors = new Map();
-  const lookAsEditor = async (where) => { for (const control of await controlsOn(page)) if (!editors.has(control)) editors.set(control, where); };
+  // Changes are on their way while the drawing is aligned, locked and hidden (story 2.2): the header's button is looked at
+  // once none is, as its name says how many are.
+  const lookAsEditor = async (where) => {
+    await expect(page.locator(".project-save-state > button")).not.toContainText("Saving");
+    for (const control of await controlsOn(page)) if (!editors.has(control)) editors.set(control, where);
+  };
   await visitAll(page, lookAsEditor);
   await visitEditing(page, lookAsEditor);
   // The list of what is not saved, which holds each such item as one more button (unsaved-list.spec.mjs).

@@ -76,6 +76,13 @@ describe("a floor's placement (E01-REQ-04, 14)", { timeout: 120_000 }, () => {
     // The next page of the same file: the text of the file's name stays as it was read.
     const [next] = (await saved(change(editor, p.id, [changeItem(typed!, { filename: "Set.pdf · Page 3", sourcePdf: { ...PDF, pageNumber: 3, pageLabel: "A-102" } })]))).items as Placement[];
     expect(texts(next!)).toEqual([["East wing", "member"], ["Set.pdf · Page 3", "file_name"], ["Set.pdf", "file_name"], ["A-102", "pdf_text"]]);
+    // A file of the same name in place of the drawing sends the name the import read, without the file's.
+    const [swapped] = (await saved(change(editor, p.id, [changeItem(next!, { name: "Set · A-102" })]))).items as Placement[];
+    expect(texts(swapped!)[0]).toEqual(["Set · A-102", "file_name"]);
+    const [image] = (await saved(change(editor, p.id, [changeItem(swapped!, { filename: "Hall.png", sourcePdf: null, name: "Lobby" })]))).items as Placement[];
+    const [own] = (await saved(change(editor, p.id, [changeItem(image!, { name: "Mine" })]))).items as Placement[];
+    const [read] = (await saved(change(editor, p.id, [changeItem(own!, { name: "Hall" })]))).items as Placement[];
+    expect([texts(own!)[0], texts(read!)[0]]).toEqual([["Mine", "member"], ["Hall", "file_name"]]);
     const token = await tokenOf(editor, { name: "Drawing agent" });
     const level = addFloor(p.building.id, "Level 1");
     await saved(change(editor, p.id, [level]));

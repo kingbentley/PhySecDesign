@@ -17,6 +17,7 @@
 import { CAMERA_VALUES, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
+import { isSameFile } from '../drawing.js';
 import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
 import {
@@ -97,12 +98,14 @@ export const ITEM_KINDS = {
     namedByFloor: true,
     // A floor has none until a drawing is first imported: a blank plan names no file.
     read: floor => (floor.plan?.filename ? [placementOf(floor.id, floor.plan)] : []),
-    // The image stays as the floor has it. A placement is never deleted, so with none the floor stays as it is.
+    // The image stays while the placement names its file: another file's placement, taken in from the store, is shown as
+    // missing its drawing. A placement is never deleted, so with none the floor stays as it is.
     write: (floor, [now]) => {
       if (!now) return floor;
-      const { sourcePdf: before, ...plan } = floor.plan;
-      const { id, ...values } = now;
-      const next = { ...plan, ...values };
+      const { sourcePdf: _, ...plan } = floor.plan;
+      const { id, sourcePdf, ...values } = now;
+      const next = { ...plan, ...values, ...(sourcePdf ? { sourcePdf } : {}) };
+      if (next.url && !isSameFile(floor.plan, next)) next.url = '';
       placements.set(next, now);
       return { ...floor, plan: next };
     },

@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { computeCombinedCoverage } from '../src/coverage.js';
 import { defaultCoverageArea } from '../src/coverageArea.js';
 import { importedAgain, isImportedAgain, keptDrawing } from '../src/drawing.js';
-import { createBlankPlan, exportPortableProject, hasPlacement } from '../src/projectModel.js';
+import { createBlankPlan, exportPortableProject, hasPlacement, normalizeProject, withoutMissingDrawings } from '../src/projectModel.js';
 import { sharedProjectModel } from '../src/projects/sharedProject.js';
 import { drawReportPlan } from '../src/reportPlan.js';
-import { ITEM_KINDS, itemsIn } from '../src/sync/itemKinds.js';
+import { ITEM_KINDS, itemsIn, withTakenIn } from '../src/sync/itemKinds.js';
+import { planName } from '../shared/itemLimits.ts';
 
 const AT = { lat: 41.8898, lng: -87.6366 };
 const saved = { ...createBlankPlan(AT), url: '', name: 'East wing', filename: 'Ground.png', width: 120, height: 80, rotation: 15, opacity: 0.4, visible: false, locked: true };
@@ -110,4 +111,32 @@ test('the report names a drawing that it cannot show and says that it is not sav
   const [long] = written({ ...saved, filename: 'x'.repeat(240) });
   assert.ok(long.startsWith('xxx') && long.endsWith('…' + line), long);
   assert.deepEqual(written(createBlankPlan(AT)), ['Schematic floor view · no drawing supplied']);
+});
+
+test('a shared project\u2019s file opened with no server has no drawing where it holds none, and the area and report of no drawing', async () => {
+  const file = await exportPortableProject({ ...project([PLACEMENT]), revisions: [] });
+  const [floor] = withoutMissingDrawings(normalizeProject(JSON.parse(JSON.stringify(file)), { labels: false })).floors;
+  assert.deepEqual([hasPlacement(floor.plan), floor.plan.filename, floor.plan.visible, floor.plan.lat], [false, '', false, AT.lat]);
+  assert.equal(defaultCoverageArea(floor.plan, []).source, 'Map area');
+  // A floor that has its drawing keeps it.
+  const kept = { floors: [{ plan: { ...fresh } }] };
+  assert.deepEqual(withoutMissingDrawings(kept), kept);
+});
+
+test('the store\u2019s own placement keeps the page\u2019s image only while it names that image\u2019s file', () => {
+  const [opened] = project([PLACEMENT]).floors;
+  const floor = { ...opened, plan: { ...opened.plan, url: IMAGE } };
+  const taken = values => {
+    const [before] = ITEM_KINDS.placement.read(floor);
+    const object = ITEM_KINDS.placement.shown({ ...PLACEMENT, values: { ...PLACEMENT.values, ...values } });
+    return withTakenIn({ floors: [floor] }, [{ item: 'placement', floorId: floor.id, object, before }]).floors[0].plan;
+  };
+  assert.deepEqual([taken({ rotation: 40 }).url, taken({ rotation: 40 }).rotation], [IMAGE, 40]);
+  assert.deepEqual([taken({ filename: text('Other.png') }).url, taken({ filename: text('Other.png') }).filename], ['', 'Other.png']);
+});
+
+test('the name an import gives a drawing', () => {
+  assert.equal(planName('East.wing.png'), 'East.wing');
+  assert.equal(planName('Set.pdf', { filename: 'Set.pdf', pageNumber: 2, pageLabel: '2' }), 'Set \u00b7 Page 2');
+  assert.equal(planName('Set.pdf', { filename: 'Set.PDF', pageNumber: 2, pageLabel: 'A-101' }), 'Set \u00b7 A-101');
 });

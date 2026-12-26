@@ -22,7 +22,7 @@ const LINE = {
   deleted: "not saved: someone else deleted this.",
   access: "not saved: access changed",
   refused: "not saved: the server did not accept the height.",
-  empty: "Buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and where drawings lie are saved. Retention, costs and the drawings themselves are not saved yet: they are lost when you reload the page. A note, a shape or a name you have not finished is not saved.",
+  empty: "Buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes, analysis settings and drawing positions are saved. Retention, costs and the drawings themselves are not saved yet: they are lost when you reload the page. A note, a shape or a name you have not finished is not saved.",
 };
 const toast = (page) => page.locator(".toast");
 

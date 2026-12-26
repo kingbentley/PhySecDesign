@@ -216,8 +216,8 @@ interface SavedKind {
   /** The values that are an object or null with texts in it, each kept with where it came from too: the value, then its texts. */
   readonly nestedTexts?: Readonly<Record<string, readonly string[]>>;
   /**
-   * Where a member's text came from when an import read it (AD-22): a plan's name and file name sent with a file name, and
-   * the texts of a PDF, which an import alone sends. A text of the item is named by its value, one within a value by both.
+   * Where a member's text came from when an import read it (AD-22): a plan's file name, its name when sent with that or
+   * when it is the one an import gives the file, and the texts of a PDF, which an import alone sends. A text of the item is named by its value, one within a value by both.
    */
   readonly importedTexts?: Readonly<Record<string, "file_name" | "pdf_text">>;
   /** Whether a floor has one item of the kind, under the floor's identifier: two pages may then add it. */

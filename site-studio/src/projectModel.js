@@ -82,6 +82,15 @@ export function createBlankPlan(center = FALLBACK_CENTER) {
  * alone, as the image is not saved yet (story 2.2, E01-REQ-38).
  */
 export const hasPlacement = plan => Boolean(plan?.url || plan?.filename);
+/**
+ * `design` with no placement on a floor that has no image, for the package with no server, which saves drawings with the
+ * project: a shared project's file names a drawing that it does not hold, and there the floor has none.
+ */
+export function withoutMissingDrawings(design) {
+  const without = ({ sourcePdf, ...plan }) => ({ ...plan, filename: '', name: 'No plan imported', visible: false });
+  const floors = list => list.map(floor => (!floor.plan.url && floor.plan.filename ? { ...floor, plan: without(floor.plan) } : floor));
+  return { ...design, floors: floors(design.floors) };
+}
 function normalizeImageUrl(value, allowLocalAssets) {
   if (value === '') return '';
   if (typeof value !== 'string' || value.length > 32 * 1024 * 1024) throw new Error('A plan image is too large or invalid.');

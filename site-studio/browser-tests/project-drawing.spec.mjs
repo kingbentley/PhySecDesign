@@ -7,7 +7,7 @@ import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
   answered, changesOf, expectAccessible, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store,
 } from "./wall-helpers.mjs";
-import { centreOf, clearMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // A drawing in a shared project (story 2.2; E01-REQ-22, 37 to 41, 56): where it lies is saved by itself, the drawing is
 // not, and the page says so; imported again after a reload, it takes its saved place and nothing is sent.
@@ -81,6 +81,8 @@ test("An import, a drag, rotation, width, opacity, the lock and a two-point alig
   await openProperties(page);
   await expect(markOf(page)).toHaveText("Saved");
   await expect(said(inspector(page))).toHaveText(SAVED_LINE);
+  // The whole line, on a phone too: none of it is cut off.
+  expect(await said(inspector(page)).evaluate((line) => line.scrollWidth <= line.clientWidth)).toBe(true);
   await expect(said(planRow(page))).toHaveText(SAVED_LINE);
   await expect(planRow(page).locator(".save-state")).toHaveText("Saved");
   await expectAccessible(page, ".drawing-line");
@@ -102,7 +104,8 @@ test("An import, a drag, rotation, width, opacity, the lock and a two-point alig
   expect(await sent(async () => { await field(inspector(page), "Rotation").fill("12"); await field(inspector(page), "Rotation").blur(); })).toEqual({ rotation: 12 });
   expect(Object.keys(await sent(async () => { await field(inspector(page), "Width").fill("70"); await field(inspector(page), "Width").blur(); })).sort()).toEqual(["height", "width"]);
   const slider = inspector(page).locator("#opacity");
-  await slider.scrollIntoViewIfNeeded();
+  // In the middle of the properties: on a phone the map's attribution lies over their bottom edge.
+  await slider.evaluate((element) => element.scrollIntoView({ block: "center" }));
   const faded = await sent(async () => {
     const box = await slider.boundingBox();
     await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
@@ -177,9 +180,30 @@ test("After a reload the drawing is named as missing, to another Editor and to a
   await answered(page, async () => { await field(inspector(page), "Latitude").fill("51.50100"); await field(inspector(page), "Latitude").blur(); });
   await answered(page, async () => { await field(inspector(page), "Longitude").fill("-0.12400"); await field(inspector(page), "Longitude").blur(); });
   await expect(status(page)).toHaveText("Saved");
+  // A camera, so that the default analysis area has percentages, and the floor no card over its map.
+  await clearMap(page);
+  await pressTool(page, "Camera");
+  await answered(page, () => clickMap(page, [0.5, 0.5]));
+  await expect(status(page)).toHaveText("Saved");
+  /** A floor opens at its placement (E01-REQ-41): the map's tiles are those around it. */
+  const atPlacement = (on) => expect.poll(() => on.evaluate(() => [...document.querySelectorAll(".leaflet-tile")].map((tile) => tile.getAttribute("src")).join(" "))).toMatch(/\/19\/2619\d\d\/1743\d\d\.png/);
+  /** The source of the default area and what is covered of it, as the map's card says them. */
+  const analysed = async () => {
+    await pressTool(page, "Coverage");
+    const card = page.locator(".coverage-map-card");
+    await expect(card).toContainText("Site plan extent");
+    return (await card.locator("p").innerText()).replace(/\s+/g, " ");
+  };
+  const with_ = await analysed();
+  expect(with_).toMatch(/\d+% covered/);
   await page.reload();
   await expect(page.locator("main.workspace")).toBeVisible();
   const line = missing("Ground.png");
+  await atPlacement(page);
+  // The same without the image (E01-REQ-40), and the map itself names the drawing (E01-REQ-38).
+  expect(await analysed()).toBe(with_);
+  await press(page.locator(".app-header .brand"));
+  await expect(page.locator(".map-hint")).toContainText(line);
 
   async function says(on, text) {
     await expect(planImage(on)).toHaveCount(0);
@@ -187,16 +211,13 @@ test("After a reload the drawing is named as missing, to another Editor and to a
     await expect(sidebar(on).locator(".floor-select")).toHaveAttribute("aria-label", /drawing not saved/);
     await expect(planRow(on)).toContainText("Ground.png");
     await expect(said(planRow(on))).toHaveText(text);
-    await openProperties(on);
+    await choosePlan(on);
     await expect(said(inspector(on).locator(".inspector-header"))).toHaveText(text);
     await expect(on.locator("body")).not.toContainText(/no drawing/i);
     await expect(on.locator('[aria-label*="no drawing" i]')).toHaveCount(0);
     await expectAccessible(on, ".drawing-line");
-    // The map shows the placement's surroundings.
-    await expect.poll(() => on.evaluate(() => document.querySelector(".leaflet-tile-pane img, .leaflet-tile")?.getAttribute("src") ?? "")).toMatch(/\/19\//);
   }
   await says(page, line);
-  await expect(page.locator(".blank-floor-card p")).toHaveText(line);
   await expect(inspector(page).getByRole("button", { name: "Import drawing", exact: true, includeHidden: true })).not.toHaveCount(0);
   await expect(inspector(page).getByRole("button", { name: "Two-point alignment", includeHidden: true })).toBeDisabled();
 
@@ -209,6 +230,7 @@ test("After a reload the drawing is named as missing, to another Editor and to a
       const other = await context.newPage();
       await signInThroughApi(context, origin, who);
       await open(other, origin, project);
+      await atPlacement(other);
       await says(other, text);
       if (who === viewer) {
         await expect(other.locator("body")).not.toContainText("Import it again");
@@ -231,6 +253,8 @@ test("The same image, or the same PDF and page, imported again takes the saved p
     await page.reload();
     await expect(page.locator("main.workspace")).toBeVisible();
     await expect(planImage(page)).toHaveCount(0);
+    // With nothing else on the floor, the card over the map names the drawing.
+    await expect(page.locator(".blank-floor-card p")).toContainText("is placed on this floor, but the drawing is not saved yet.");
     changes = await changesOf(page);
   };
   /** Imports, and answers the changes it sent. */
