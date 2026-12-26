@@ -345,8 +345,6 @@ test("The plan's name, rotation, width, latitude and longitude count while typed
   expect(Object.keys(changes.sent.at(-1).changes[0].values).sort()).toEqual(["lat", "lng", "opacity"]);
   await expect(status(page)).toHaveText("Saved");
 
-  const second = await person(playwright, origin, { email: emailFor("typedsecond", testInfo, SPEC), name: "Walls typedsecond", projects: [{ projectId: project.id, role: "editor" }] });
-  expect(second.email).toBeTruthy();
   /** Types `good`, sent once when the field is left; then `bad`, which is neither sent nor corrected before that. */
   async function typed(name, good, bad, { shows = good, sheet = "Alignment" } = {}) {
     await choosePlan(page);
@@ -409,4 +407,72 @@ test("The plan's name, rotation, width, latitude and longitude count while typed
   await expect(inspector(page).getByRole("heading", { level: 1 })).toBeFocused();
   await expect(sidebar(page).locator(".floor-row.is-active")).toContainText("Ground floor");
   await expect(markOf(page)).toHaveText("Saving");
+});
+
+test("A width typed with more decimals than the field shows stays as typed when it is sent after two seconds, and the next key goes on from it (E01-REQ-64)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "typedon", SPEC);
+  const changes = await changesOf(page);
+  await answered(page, () => importFile(page, png("Ground.png", 300, 200)));
+  await expect(status(page)).toHaveText("Saved");
+  await openProperties(page);
+  const width = field(inspector(page), "Width");
+  await answered(page, () => width.fill("45.72"));
+  await expect(status(page)).toHaveText("Saved");
+  await expect(width).toHaveValue("45.72");
+  await answered(page, () => width.pressSequentially("5"));
+  await expect(width).toHaveValue("45.725");
+  expect(changes.sent.slice(-2).map(({ changes: [change] }) => change.values.width)).toEqual([45.72, 45.725]);
+  expect((await valuesOf(playwright, origin, project)).width).toBe(45.725);
+});
+
+test("Two Editors import a floor's first drawing: the one refused reads the whole reason in the drawing's properties; a plan with no name is headed by its file (E01-REQ-21, 26; axe)", async ({ browser, page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "firsttwo", SPEC);
+  const second = await person(playwright, origin, { email: emailFor("secondfirst", testInfo, SPEC), name: "Walls secondfirst", projects: [{ projectId: project.id, role: "editor" }] });
+  const context = await browser.newContext();
+  try {
+    await stayLocal(context);
+    await signInThroughApi(context, origin, second);
+    const other = await context.newPage();
+    await open(other, origin, project);
+    await answered(page, () => importFile(page, png("Ground.png", 300, 200)));
+    await expect(status(page)).toHaveText("Saved");
+    await importFile(other, png("Mine.png", 300, 200));
+    await expect(status(other)).toHaveText("Unsaved 1");
+    await openProperties(other);
+    const reason = inspector(other).locator(".save-reason");
+    await expect(reason).toHaveText("not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.");
+    expect(await reason.evaluate((line) => line.scrollWidth <= line.clientWidth), "none of the reason is cut off").toBe(true);
+    await expectAccessible(other, ".drawing-inspector-header :is(.save-reason, .drawing-line, .save-state)");
+  } finally {
+    await context.close();
+  }
+  await openProperties(page);
+  await tab(page, "Details");
+  await answered(page, async () => { await field(inspector(page), "Plan name").fill(""); await field(inspector(page), "Plan name").blur(); });
+  await expect(inspector(page).getByRole("heading", { level: 1 })).toHaveText("Ground.png");
+});
+
+test("The map's line of a missing drawing lies whole inside the map however long the file's name, and covers no control of it (E01-REQ-38)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "longname", SPEC);
+  const name = "E-101 First floor security plan - issued for construction.pdf";
+  await answered(page, () => importPage(page, pdf(name, 3), 3));
+  await expect(status(page)).toHaveText("Saved");
+  // A reader, so that the floor has no card over its map.
+  await clearMap(page);
+  await pressTool(page, "Reader");
+  await answered(page, () => clickMap(page, [0.5, 0.6]));
+  await expect(status(page)).toHaveText("Saved");
+  await page.reload();
+  await expect(page.locator("main.workspace")).toBeVisible();
+  await clearMap(page);
+  const hint = page.locator(".map-hint");
+  await expect(hint).toContainText(missing(`${name} · Page 3`));
+  const [box, within] = [await hint.boundingBox(), await page.locator(".map-viewport").boundingBox()];
+  expect(box.x >= within.x && box.x + box.width <= within.x + within.width && box.y + box.height <= within.y + within.height, "inside the map").toBe(true);
+  expect(await hint.locator("span").evaluate((line) => line.scrollWidth <= line.clientWidth), "no word cut off").toBe(true);
+  const covered = await page.locator(".map-viewport").evaluate((map) => [...map.querySelectorAll("button, input, select")].filter((control) => {
+    const at = control.getBoundingClientRect();
+    return at.width && document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest(".map-hint");
+  }).map((control) => control.getAttribute("aria-label") || control.textContent));
+  expect(covered, "controls under the line").toEqual([]);
 });

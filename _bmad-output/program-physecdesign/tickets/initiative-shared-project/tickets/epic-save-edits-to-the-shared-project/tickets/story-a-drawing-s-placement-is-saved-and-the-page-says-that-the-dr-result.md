@@ -106,3 +106,23 @@ The separate review's second look is not part of this file.
 - The report's line in a browser: its pages are pictures, so a unit test reads the line.
 - The whole server and browser suites, and the browser tests on CI's Linux, where text wraps differently.
 - The installed `vite` is 6.4.2 and `package.json` asks for 6.4.6 (seen by a reviewer, checked). The builds and browser tests here ran on 6.4.2.
+
+## Separate review
+
+A separate review of `a14b064..1ee8b7e` ran on 2026-12-26 at medium depth. Its reviewers were asked for on model `opus` at high effort and both reported `claude-opus-5-6`. All findings are fixed in one commit, "SCRUM-429 Story 2.2: the separate review's findings on drawing placements are fixed". Paths are under `site-studio/`. Each new unit and browser test was seen to fail without its fix.
+
+| Finding | What was done | Proof |
+| --- | --- | --- |
+| M1 (E01-REQ-64, from 8b79825): the width was rewritten while typed, as the page passes a rounded value back and the field took it for someone else's; rarer for a camera's field of view | `typedValues.js` takes the value of the one render that the field's own commit brought about as its own, whatever rounding made of it. A commit that changes nothing leaves a later value of someone else's to be shown. Width still passes its rounded value: the hook's fix covers it, and every other field that rounds, clamps or works out its value (rotation, position, opacity, the camera's numbers and sliders, zone, wall, route and analysis numbers, the typed texts and the Capacity window's) goes through the same hook | `typed-values` "a value that the field's own commit brought about", two tests; `project-drawing` "A width typed with more decimals" |
+| M2: the reason why a placement is not saved was cut to one grey line in the drawing's properties | Both headers of the drawing's properties have a class, and `save-state.css` gives their reason the look of the others' | `project-drawing` "Two Editors import a floor's first drawing": the whole reason, and axe. `view-only` no longer leaves `.save-reason` and `.drawing-line` out of its contrast rule; the older grey lines of the header (the file's name, a device's name) stay left out |
+| M3 (E01-REQ-38): on a desktop the map's line of a missing drawing was cut at both ends for a long file name | `.app .drawing-hint` takes more than one row, within 90 % of the map | `project-drawing` "The map's line of a missing drawing lies whole inside the map", which also finds no control under the line |
+| L1: an empty plan name left the focused heading empty | The heading is the file's name then, in a shared project | the M2 test |
+| Nit: a second Editor who was never used | Removed; the M2 test has its own two | read |
+| Nit: a PDF name of 241 to 243 characters had another plan name on the page than in the store | `keptDrawing` works the name out from the texts it has cut | `drawing` "the name of a file that was cut" |
+| Nit: with no server the "Align plan" hint no longer showed on a floor without an image | The condition on an image is a shared project's alone | read; not tested |
+
+## Leftover note from the separate review
+
+| Note | Owner |
+| --- | --- |
+| No placement of another member is ever taken in today, as one is always `changedFirst` or `changedSince` (`saveQueue.js`), so `heldOnMap`, `openIds` and the undo of an alignment have no test for a placement | Story 2.4, which brings others' changes in, has to test them |

@@ -56,7 +56,7 @@
 .save-list-name strong{min-width:0;font-weight:650}
 .save-list-place{color:var(--color-text-muted);font-size:var(--text-xs)}
 .save-reason{color:var(--color-warning-text)}
-.barrier-inspector-header .save-reason,.device-inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
+.barrier-inspector-header .save-reason,.device-inspector-header .save-reason,.drawing-inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
 /* Where the status has a line of its own, the list begins at the header's edge and is as wide as fits. */
 @media(max-width:900px){
  .shared-project .app-header:has(.project-save-state){position:relative}

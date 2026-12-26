@@ -96,7 +96,8 @@ export function createTypedValues({ mayEdit, onRows }) {
  * One field's text and handlers. `of` is its item, `{ item, id, floorId }`, `name` what the list of unsaved items calls the
  * field, and `value` the item's value there, shown by `show`. `read(text)` answers the value of a text, or undefined while it is not valid; `leave(text)` the same when
  * the field is left, where a field may correct the text. `onCommit(value)` hears of a committed value that is not the
- * item's. The text stays as typed until the field is left. `timed(text)` is for a value that may be valid and still not be
+ * item's. The text stays as typed until the field is left, also when the page rounds what was passed on, or works it out
+ * again: the value of the render that `onCommit` brought about is the field's own. `timed(text)` is for a value that may be valid and still not be
  * passed on while the field is in use, as it would change another value with it.
  *
  * The field belongs to one item: give it a `key` that changes with the item.
@@ -115,12 +116,17 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   field.current ??= {};
   /** The value that the field's text stands for: what it last passed on, or the item's as it was then. */
   const passedOn = useRef(value);
-  const [drawnFor, setDrawnFor] = useState(value);
+  /** How often the field has passed a value on: set with what `onCommit` sets, so that one render has both. */
+  const [commits, setCommits] = useState(0);
+  const [drawn, setDrawn] = useState({ value, commits });
   // The item's value changed under a text that was passed on: someone else's was taken in, and it is shown, so that the
-  // next key does not write over it. The field's own value coming back leaves the text as typed (E01-REQ-64).
-  if (!Object.is(drawnFor, value)) {
-    setDrawnFor(value);
-    if (draft !== null && pending.current === null && show(value) !== show(passedOn.current)) setDraft(null);
+  // next key does not write over it. The field's own value coming back leaves the text as typed (E01-REQ-64), whatever it
+  // came back as: that is the one of the render that has the commit, and of no later one.
+  const isNew = !Object.is(drawn.value, value);
+  if (isNew || drawn.commits !== commits) {
+    setDrawn({ value, commits });
+    if (isNew && drawn.commits !== commits) passedOn.current = value;
+    else if (isNew && draft !== null && pending.current === null && show(value) !== show(passedOn.current)) setDraft(null);
   }
   const now = useRef(null);
   useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
@@ -147,7 +153,9 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     typed.drop(field.current);
     if (next === undefined) return;
     passedOn.current = next;
-    if (next !== now.current.value) now.current.onCommit(next);
+    if (next === now.current.value) return;
+    setCommits(count => count + 1);
+    now.current.onCommit(next);
   }
   // An effect of its own kind on purpose: when it runs, the page knows already whether the person may still edit.
   useEffect(() => () => {

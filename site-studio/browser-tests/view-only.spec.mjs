@@ -66,7 +66,7 @@ const OLDER_FAULTS = {
   "color-contrast": [
     ".floor-manager *:not(.floor-refused, .floor-refused *)", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
     ".leaflet-control-attribution", ".plan-select small", ".plan-opacity", ".combined-sidebar-button small", ".workspace-label small",
-    ".eyebrow", ".combined-eyebrow", ".inspector-header > p", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
+    ".eyebrow", ".combined-eyebrow", ".inspector-header > p:not(.save-reason, .drawing-line)", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
     ".combined-metric-detail > span", ".combined-common-plane-note", ".combined-boundary-note", 
     ".source-menu small", ".address-results small", ".search-credit", ".search-credit a", ".property-found > p", ".measurement > span",

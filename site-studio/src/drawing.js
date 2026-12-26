@@ -1,17 +1,18 @@
 // A drawing imported in a shared project (story 2.2; E01-REQ-37, 39): what of it is saved, and what a floor that has a
 // saved placement takes from the file imported again. The image itself stays in the open page (version 6 story 2.9).
-import { PDF_PAGE_LABEL_MAX, PLAN_TEXT_MAX } from '../shared/itemLimits.ts';
+import { PDF_PAGE_LABEL_MAX, PLAN_TEXT_MAX, planName } from '../shared/itemLimits.ts';
 
 /** A text read from a file as the project's store takes it: the page cannot ask the person to correct it. */
 const kept = (value, max) => value.replace(/[\p{Cc}\p{Cs}]/gu, ' ').slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 
-/** `plan`, newly read from a file, with its texts as the store takes them. */
+/**
+ * `plan`, newly read from a file, with its texts as the store takes them. Its name is the one an import gives the file,
+ * worked out from those texts as the store works it out (planName), so that a long name is known there as the file's.
+ */
 export function keptDrawing(plan) {
-  const { sourcePdf } = plan;
-  return {
-    ...plan, name: kept(plan.name, PLAN_TEXT_MAX), filename: kept(plan.filename, PLAN_TEXT_MAX),
-    ...(sourcePdf ? { sourcePdf: { ...sourcePdf, filename: kept(sourcePdf.filename, PLAN_TEXT_MAX), pageLabel: kept(sourcePdf.pageLabel, PDF_PAGE_LABEL_MAX) } } : {}),
-  };
+  const filename = kept(plan.filename, PLAN_TEXT_MAX);
+  const sourcePdf = plan.sourcePdf && { ...plan.sourcePdf, filename: kept(plan.sourcePdf.filename, PLAN_TEXT_MAX), pageLabel: kept(plan.sourcePdf.pageLabel, PDF_PAGE_LABEL_MAX) };
+  return { ...plan, name: kept(planName(filename, sourcePdf), PLAN_TEXT_MAX), filename, ...(sourcePdf ? { sourcePdf } : {}) };
 }
 
 /** Whether two plans name one file, and one page of a PDF. */

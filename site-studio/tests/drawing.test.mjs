@@ -43,12 +43,20 @@ test('other proportions keep the saved position, rotation and width, and take th
 });
 
 test('a text read from a file is one the store takes: no control character, no longer than its limit, and no half of a character', () => {
-  const long = 'a'.repeat(239) + '\u{1F600}';
-  const kept = keptDrawing({ ...fresh, name: long, filename: 'Two\tparts\u0000.png', sourcePdf: { filename: 'x'.repeat(300), pageNumber: 1, pageCount: 1, pageLabel: 'y'.repeat(150) } });
-  assert.equal(kept.name, 'a'.repeat(239));
+  const kept = keptDrawing({ ...fresh, filename: 'Two\tparts\u0000.png', sourcePdf: { filename: 'x'.repeat(300), pageNumber: 1, pageCount: 1, pageLabel: 'y'.repeat(150) } });
   assert.equal(kept.filename, 'Two parts .png');
   assert.equal(kept.sourcePdf.filename.length, 240);
   assert.equal(kept.sourcePdf.pageLabel.length, 100);
+  const image = keptDrawing({ ...fresh, filename: 'a'.repeat(239) + '\u{1F600}.png' });
+  assert.deepEqual([image.filename, image.name], ['a'.repeat(239), 'a'.repeat(239)]);
+});
+
+test('the name of a file that was cut is worked out from what is kept of it, as the store works it out', () => {
+  // 242 characters: the cut takes part of ".pdf", which then is no ending to leave off.
+  const file = 'b'.repeat(238) + '.pdf';
+  const sourcePdf = { filename: file, pageNumber: 1, pageCount: 1, pageLabel: '1' };
+  const kept = keptDrawing({ ...fresh, filename: `${file} · Page 1`, name: planName(file, sourcePdf), sourcePdf });
+  assert.equal(kept.name, planName(kept.filename, kept.sourcePdf));
 });
 
 test('no value of a placement holds the image, or anything of a PDF but its name, page and sizes (E01-REQ-37)', () => {

@@ -200,6 +200,45 @@ describe("a text that was passed on while its field is still in use", () => {
   });
 });
 
+describe("a value that the field's own commit brought about", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  /** A field over a number of the page's own, which shows it rounded to one decimal, as the drawing's width does. */
+  async function rounding({ takes = (next) => next } = {}) {
+    const typed = createTypedValues({ mayEdit: () => true, onRows: () => {} });
+    let api, set;
+    function Owner() {
+      const [number, setNumber] = React.useState(12);
+      set = setNumber;
+      api = useTypedValue({ of: { item: "placement", id: "f", floorId: "f" }, name: "Width", value: Number(number.toFixed(1)), read: Number, onCommit: (next) => setNumber((before) => takes(next, before)) });
+      return null;
+    }
+    const root = createRoot(container());
+    await act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Owner))));
+    return { api: () => api, set: (next) => act(() => set(next)), type: (text) => act(() => api.onChange({ target: { value: text } })) };
+  }
+
+  test("leaves the text as typed, whatever rounding made of it, and the next key goes on from there (E01-REQ-64)", async () => {
+    const page = await rounding();
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.equal(page.api().text, "45.72");
+    // Someone else's value afterwards is shown.
+    await page.set(30);
+    assert.equal(page.api().text, "30");
+  });
+
+  test("that changed nothing does not make a later value of someone else's count as the field's own", async () => {
+    const page = await rounding({ takes: (_next, before) => before });
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.equal(page.api().text, "45.72");
+    await page.set(30);
+    assert.equal(page.api().text, "30");
+  });
+});
+
 describe("a text kept from a field that went away as the person became view-only", () => {
   test("is committed once they may edit again", async () => {
     const page = await field();
