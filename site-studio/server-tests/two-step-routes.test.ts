@@ -299,7 +299,7 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
 
       const recovered = await post(target, SECOND_STEP_PATH, { method: "recovery", code: on.recoveryCodes[0]! }, { cookies: jar });
       expect(recovered.status, await recovered.clone().text()).toBe(200);
-      expect(await recovered.json()).toEqual({ name: "Dana Admin" });
+      expect(await recovered.json()).toEqual({ name: "Dana Admin", accountId: expect.any(String) });
 
       const secondSteps = recorded.filter((call) => call.operation === "secondStep");
       expect(secondSteps).toHaveLength(2);
@@ -449,7 +449,7 @@ describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
     expect(await (await readSession(installed.env, { cookies })).json()).toMatchObject({ signedIn: true });
     const again = await signIn(installed.env, EMAIL, PASSWORD);
     expect(again.status).toBe(200);
-    expect(await again.json()).toEqual({ name: "Dana Admin" });
+    expect(await again.json()).toEqual({ name: "Dana Admin", accountId: expect.any(String) });
   });
 });
 

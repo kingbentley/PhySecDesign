@@ -327,12 +327,13 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
 }
 
 /**
- * A completed sign-in's page reply (story 1.11, D-6, D-14): the account's name, and the notice and
- * the offer only when the completing step answered them, so a reply without either is unchanged.
+ * A completed sign-in's page reply (story 1.11, D-6, D-14): the account's name and identifier
+ * (SCRUM-321), and the notice and the offer only when the completing step answered them.
  */
-function signedInValue(done: SignInCompleted): { name: string; passwordReset?: { by: string; at: string }; offerTwoStep?: true } {
+function signedInValue(done: SignInCompleted): { name: string; accountId: string; passwordReset?: { by: string; at: string }; offerTwoStep?: true } {
   return {
     name: done.account.name,
+    accountId: done.account.id,
     ...(done.passwordReset === undefined ? {} : { passwordReset: { by: done.passwordReset.by, at: done.passwordReset.at } }),
     ...(done.offerTwoStep === true ? { offerTwoStep: true as const } : {}),
   };

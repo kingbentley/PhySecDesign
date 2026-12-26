@@ -800,7 +800,7 @@ test("Turn off: a wrong password is refused and leaves it on; the password turns
   await expect(panel.getByRole("button", { name: "Turn on two-step verification" })).toBeVisible();
   const passwordOnly = await signInWithPassword(playwright, server.origin, account, { address });
   expect(passwordOnly.status).toBe(200);
-  expect(passwordOnly.body).toEqual({ name: account.name });
+  expect(passwordOnly.body).toEqual({ name: account.name, accountId: expect.any(String) });
 });
 
 /**
@@ -884,7 +884,7 @@ test("Offer, bound to the invited account (SCRUM-298): with the cookie now anoth
   const state = await (await page.context().request.get(`${server.origin}${STATE_PATH}`)).json();
   expect(state.enabled, "the other account's two-step verification").toBe(false);
   const invited = await signInWithPassword(playwright, server.origin, { email, password: PASSWORD });
-  expect(invited.body, "the invited account signs in with its password alone").toEqual({ name });
+  expect(invited.body, "the invited account signs in with its password alone").toEqual({ name, accountId: expect.any(String) });
 });
 
 test("Set up from the offer, Visibility (offer): the password and a code turn it on, the steps and codes stay on hide and show, Continue to Site Survey Design opens the app, and My account shows On", async ({ page, playwright }, testInfo) => {

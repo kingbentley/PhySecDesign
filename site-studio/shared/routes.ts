@@ -375,20 +375,21 @@ export type SessionReply = z.infer<typeof sessionReply>;
 
 /**
  * What a completed sign-in confirms, on either path (story 1.11, spec 2; D-6, D-14): the account's
- * name and, once each, the notice that an administrator's reset link set the password (who issued
+ * name and identifier (SCRUM-321) and, once each, the notice that an administrator's reset link set the password (who issued
  * it, by their name at issue, and when it was used, UTC, ISO 8601) and the offer to set up two-step
  * verification. Each is omitted when there is none; the completing step clears both.
  */
 const signedInReply = z
   .object({
     name: z.string(),
+    accountId: z.string(),
     passwordReset: z.object({ by: z.string(), at: z.iso.datetime() }).strict().optional(),
     offerTwoStep: z.literal(true).optional(),
   })
   .strict();
 
 /**
- * What a sign-in confirms (story 1.5, D-12): the account's name, or, for an account with two-step
+ * What a sign-in confirms (story 1.5, D-12): the account's name and identifier, or, for an account with two-step
  * verification on, that a second step is needed. The token, the marker and the pending token
  * travel only as cookies. Story 1.11 (D-6, D-14): a completed sign-in may add the notice and the
  * offer; a pending first step answers neither.
@@ -396,7 +397,7 @@ const signedInReply = z
 export const signInReply = z.union([signedInReply, z.object({ secondStep: z.literal(true) }).strict()]);
 
 /**
- * What a completed second step confirms: the account's name, with the notice and the offer as a
+ * What a completed second step confirms: the account's name and identifier, with the notice and the offer as a
  * completed sign-in answers them (story 1.11, D-6, D-14). The token and marker travel only as cookies.
  */
 export const secondStepReply = signedInReply;

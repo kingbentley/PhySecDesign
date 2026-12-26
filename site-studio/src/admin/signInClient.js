@@ -53,20 +53,16 @@ function refusalMessage(error, code) {
 }
 
 /**
- * The keys a completed sign-in's reply may carry beside `name` (story 1.11, spec 2; review A3): the
- * once-only password-reset notice and two-step offer. The notice is returned with the name (spec 4,
- * D-6), and so is the offer when it is true (spec 7, D-14).
+ * Whether a 2xx body is a completed sign-in: it has a name. `signedIn` takes only the fields it knows, so a
+ * field a newer server adds does not break a page already open.
  */
-const SIGNED_IN_EXTRAS = ['passwordReset', 'offerTwoStep'];
-
-/** Whether a 2xx body is a completed sign-in: a name, with nothing else but the optional extras. */
 function isSignedInBody(body) {
-  if (!body || typeof body !== 'object' || typeof body.name !== 'string') return false;
-  return Object.keys(body).every((key) => key === 'name' || SIGNED_IN_EXTRAS.includes(key));
+  return Boolean(body) && typeof body === 'object' && typeof body.name === 'string';
 }
 
 /**
  * The completed sign-in for a body `isSignedInBody` accepted: `{ kind: 'signedIn', name }`, with
+ * `accountId` when the reply names it as a string (an older server does not),
  * `passwordReset: { by, at }` (who issued the reset link, by their name at issue, and when it was
  * used) when the reply carries a notice of that shape (D-6), and `offerTwoStep: true` when the reply
  * offers two-step set-up (story 1.11, spec 7; D-14). A notice of any other shape, or an offer other
@@ -74,6 +70,7 @@ function isSignedInBody(body) {
  */
 function signedIn(body) {
   const result = { kind: 'signedIn', name: body.name };
+  if (typeof body.accountId === 'string') result.accountId = body.accountId;
   const notice = body.passwordReset;
   if (notice && typeof notice === 'object' && typeof notice.by === 'string' && typeof notice.at === 'string' && !Number.isNaN(Date.parse(notice.at))) {
     result.passwordReset = { by: notice.by, at: notice.at };
@@ -85,7 +82,7 @@ function signedIn(body) {
 /**
  * Maps a sign-in reply to what the page shows. `body` is the parsed JSON or `null`;
  * `retryAfter` is the `Retry-After` header or `null`. Returns one of
- * `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }` (the notice, D-6; the offer, D-14), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
+ * `{ kind: 'signedIn', name, accountId?, passwordReset?, offerTwoStep? }` (the notice, D-6; the offer, D-14), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
  * verification on, and the page asks for a code), `{ kind: 'field', field }` (the page words the
  * field's message) or `{ kind: 'refused', message }`.
  */
@@ -128,7 +125,7 @@ export function signInOutcome(status, body, retryAfter = null) {
 /**
  * Maps a second-step reply (story 1.5, D-13) to what the page shows, as `signInOutcome` does.
  * Returns one of
- * - `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }`: the code was right, a session is set
+ * - `{ kind: 'signedIn', name, accountId?, passwordReset?, offerTwoStep? }`: the code was right, a session is set
  *   (with the notice and the offer when the reply carries them, D-6, D-14);
  * - `{ kind: 'refused', message }`: a wrong or used code or recovery code, or any other failure;
  *   the page stays on the second step and keeps the field's value;
@@ -227,7 +224,7 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
     if (!bodyMissing) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
     // A 200 whose body did not arrive (the time limit passed, or it was cut off): its headers may
     // have set the session, or may be an intermediary's. The session read tells: signed in is a
-    // sign-in (the name from the session); signed out, or a read that fails, is the existing
+    // sign-in (the name and account from the session); signed out, or a read that fails, is the existing
     // refusal. A complete body of the wrong shape stays a refusal (pull request 13, review round 3;
     // orchestrator ruling of 2026-11-25). A read that fails (or throws) cannot rule out that the
     // browser holds the session, so its refusal asks the page to end it (`endSession`; review round
@@ -241,7 +238,7 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
       session = { kind: 'unknown' };
     }
     if (controller.signal.aborted) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
-    if (session.kind === 'signedIn') return { kind: 'signedIn', name: session.name };
+    if (session.kind === 'signedIn') return { kind: 'signedIn', name: session.name, accountId: session.accountId };
     if (session.kind === 'signedOut') return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
     return { kind: 'refused', message: SIGN_IN_MESSAGES.other, endSession: true };
   }

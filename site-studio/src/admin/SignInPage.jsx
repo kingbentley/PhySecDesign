@@ -101,17 +101,18 @@ export function SignInUnknown({ onRetry, variant = 'page' }) {
 
 /**
  * What `onSignedIn` is told of a completed sign-in: the name and, when the reply carried them, the
- * notice (D-6) and the two-step offer (story 1.11, spec 7; D-14).
+ * account's identifier (SCRUM-321), the notice (D-6) and the two-step offer (story 1.11, spec 7; D-14).
  */
 function signedInInfo(result) {
   const info = { name: result.name };
+  if (result.accountId) info.accountId = result.accountId;
   if (result.passwordReset) info.passwordReset = result.passwordReset;
   if (result.offerTwoStep === true) info.offerTwoStep = true;
   return info;
 }
 
 /**
- * The sign-in page. `onSignedIn({ name, passwordReset?, offerTwoStep? })` opens the app once the
+ * The sign-in page. `onSignedIn({ name, accountId?, passwordReset?, offerTwoStep? })` opens the app once the
  * server has signed the person in, with the once-only password-reset notice and two-step offer when
  * the reply carried them (story 1.11, spec 4, D-6; spec 7, D-14), on the page and in the
  * session-ended dialog alike;

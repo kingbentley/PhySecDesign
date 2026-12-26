@@ -451,7 +451,7 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
     expect(await verifyPassword(normalisePassword(NEW_PASSWORD), stored)).toBe(true);
     const signin = await signIn(admin.installed.env, INVITEE, NEW_PASSWORD);
     expect(signin.status).toBe(200);
-    expect(await signin.json()).toEqual({ name: INVITEE_NAME });
+    expect(await signin.json()).toEqual({ name: INVITEE_NAME, accountId: expect.any(String) });
   });
 
   it("of an administrator invitation answers role administrator in the session read", async () => {

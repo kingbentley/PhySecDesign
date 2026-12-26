@@ -368,7 +368,7 @@ describe("reading and using a code (D-6, D-9, D-11; criteria 3, 4, 5, 7, 11; def
     const signedIn = await signIn(ann.installed.env, ann.email, password);
     expect(signedIn.status).toBe(200);
     const body = await signedIn.json();
-    expect(body).toEqual({ name: "Ann Admin", offerTwoStep: true });
+    expect(body).toEqual({ name: "Ann Admin", accountId: expect.any(String), offerTwoStep: true });
     expect(signInReply.parse(body)).toEqual(body);
   });
 
