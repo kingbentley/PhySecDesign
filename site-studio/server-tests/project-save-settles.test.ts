@@ -122,6 +122,29 @@ const TOO_OLD: [string, (page: Page) => Promise<void>][] = [
   ["refused for its time at once", async (page) => page.refuse(0, "operation_from_future")],
 ];
 
+describe("a value put back while the earlier change may still arrive (INV-2)", () => {
+  it("is sent, on the version there is, and the page says Saved only when the store has it: also when the earlier one then arrives first", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.editing.may = false;
+    page.reading.answer = async () => page.found("viewer");
+    void page.queue.mayEditChanged();
+    await settled();
+    page.editing.may = true;
+    await page.edit(WALL, { height: 3 });
+    expect(page.change(1)).toEqual({ action: "change", item: "obstruction", id: WALL, version: 1, values: { height: 3 } });
+    expect(page.states()).toEqual([[WALL, SAVING]]);
+    // The first request arrives before this one does.
+    page.make(0);
+    page.reading.answer = async () => page.found();
+    await page.refuse(1, "item_changed", { current: [] });
+    await page.pass();
+    await page.save(2);
+    expect([page.states(), heightIn(page)]).toEqual([[], 3]);
+  });
+});
+
 describe("too old to be sent again: the project decides (E01-REQ-53)", () => {
   it("whatBecame, for each action and each version it can find", () => {
     const table: [string, number | undefined, number | null, boolean, string][] = [

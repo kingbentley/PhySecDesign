@@ -82,14 +82,14 @@ function SavedCameraNumberField({ of, label, value, min, max, step = 0.1, unit, 
 const bearingSlider = { className: 'coverage-bearing-slider', type: 'range', min: '0', max: '360', step: '1' };
 /** The slider of a saved camera: it passes its value on when it is let go (E01-REQ-03), and by keys as a typed value. */
 function SavedBearingSlider({ of, id, value, onCommit, onAim }) {
-  const { text, onChange, onBlur, onPointerDown, onPointerUp } = useTypedValue({ of, name: 'Aim / bearing', value, read: Number, onCommit });
+  const { text, onChange, onBlur, onKeyDown, onPointerDown, onPointerUp } = useTypedValue({ of, name: 'Aim / bearing', value, read: Number, onCommit });
   // Where the slider is, is shown at once, on the map too, until it is passed on or the slider goes.
   const aim = useRef(onAim);
   aim.current = onAim;
   useEffect(() => { aim.current?.(null); return () => aim.current?.(null); }, [value]);
-  const released = () => { onPointerUp(); aim.current?.(null); };
+  const released = event => { onPointerUp(event); aim.current?.(null); };
   return <input id={id} {...bearingSlider} value={text} onChange={event => { aim.current?.(Number(event.target.value)); onChange(event); }}
-    onBlur={() => { onBlur(); aim.current?.(null); }} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/>;
+    onBlur={event => { onBlur(event); aim.current?.(null); }} onKeyDown={event => { onKeyDown(event); if (event.key === 'Enter') aim.current?.(null); }} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/>;
 }
 
 /** Geometry controls only; model, mounting type, status and notes belong to the parent inspector. */

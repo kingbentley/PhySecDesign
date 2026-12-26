@@ -47,7 +47,8 @@ export const CAPACITY_LIMITS = {
 
 /** The values every device has, besides its type. */
 const COMMON_VALUES = ["name", "lat", "lng", "bearing", "height", "fov", "range", "lens", "catalogId", "model", "mounting", "requirement", "notes", "status"] as const;
-const CAMERA_VALUES = ["sensorWidth", "aspectRatio", "tilt", "targetHeight", "imageWidth"] as const;
+/** The values only a camera has, beside what every device has. */
+export const CAMERA_VALUES = ["sensorWidth", "aspectRatio", "tilt", "targetHeight", "imageWidth"] as const;
 
 /** The values of what a device needs of a switch, or a switch has to give. */
 export const capacityValues = (type: DeviceType): readonly string[] =>

@@ -6,7 +6,7 @@ import type { CurrentItem } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
 import type { LoggedChange } from "./changeLog";
-import { SavedItems } from "./savedItems";
+import { SavedItems, type DeviceLabels } from "./savedItems";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
 // format 1, as the installation's are (standing rule 8).
@@ -170,8 +170,9 @@ export class ProjectItems {
   apply(changes: readonly ItemChange[], actor: Actor): LoggedChange[] {
     this.check(changes);
     const from = writtenBy(actor);
+    const labels: DeviceLabels = {};
     const made = changes.flatMap((change, index) => {
-      if (isSavedItem(change)) return [this.saved.make(change, index, from)];
+      if (isSavedItem(change)) return [this.saved.make(change, index, from, labels)];
       return change.action === "rename" ? [this.rename(change, from)] : this.add(change, from);
     });
     changes.forEach((change, index) => {

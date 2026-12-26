@@ -13,10 +13,10 @@ export function listed(rows, project) {
   const floors = new Map(project.floors.map(floor => [floor.id, floor]));
   const buildings = new Map(project.buildings.map(building => [building.id, building]));
   return [...rows].map(([key, row]) => {
-    const { kind, name } = row.deleted ?? row.named ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
+    const { kind, name, spoken } = row.deleted ?? row.named ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
     const floor = floors.get(row.floorId);
     return {
-      key, row, kind, state: row.state, typed: row.typed, reasons: row.reasons,
+      key, row, kind, spoken, state: row.state, typed: row.typed, reasons: row.reasons,
       name: (name?.trim() || kind) + (row.deleted ? ' (deleted)' : ''),
       place: row.named ? row.named.place : floor ? [buildings.get(floor.buildingId)?.name, floor.name].filter(Boolean).join(' · ') : '',
     };
@@ -25,7 +25,7 @@ export function listed(rows, project) {
 
 /** What is told of the items `news`, as `listed` has them, that have just become Unsaved, or are so for another reason now. */
 export function newsText(news) {
-  if (news.length === 1) return `${news[0].name}: ${standingReasons(news[0].row).join(' ')}`;
+  if (news.length === 1) return `${news[0].spoken ?? news[0].name}: ${standingReasons(news[0].row).join(' ')}`;
   return [...new Set(news.flatMap(({ row }) => standingReasons(row)))].join(' ');
 }
 

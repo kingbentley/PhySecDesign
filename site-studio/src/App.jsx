@@ -7,7 +7,7 @@ import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
 import { computeTwoPointAlignment } from './alignment.js';
-import { createBlankPlan, makeId, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
+import { createBlankPlan, makeId, normalizeArea, normalizeProject, randomUuid, exportPortableProject, normalizeSecurityZone, normalizeSurveyNote, MAX_FLOOR_ZONES, createProjectRevision, MAX_PROJECT_FILE_BYTES } from './projectModel.js';
 import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
@@ -15,7 +15,7 @@ import { OBSTRUCTIONS_PER_FLOOR } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
-import { ITEM_KINDS, withNumbers, withPutBack, withTakenIn } from './sync/itemKinds.js';
+import { ITEM_KINDS, takeLabels, withNumbers, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
@@ -61,6 +61,10 @@ const EDITING_WINDOWS=['import','pdf','open-file'];
 const EMPTY_BARRIERS=[];
 const EMPTY_ZONES=[];
 const EMPTY_SURVEY_NOTES=[];
+// A shared project's control that removes the item whose field is in use: a press of it takes no focus, as leaving the
+// field would commit its text, send the item again and take the control away before the release. By keyboard the focus
+// moves to it, and the field waits (sync/typedValues.js). The text goes with the item.
+const PRESSED_OVER_TYPING={'data-keeps-typed':true,onMouseDown:event=>event.preventDefault()};
 /** A floor without its devices' labels, which the store gives as answers come in: no edit of the person's. */
 const unnumbered=floor=>({...floor,devices:floor.devices.map(({label,provisional,...device})=>device)});
 const TYPE_ICONS={camera:VideoCamera,reader:CreditCard,light:Lightbulb,door:Door,sensor:BellRinging,intercom:Phone,switch:Network,cabinet:HardDrives};
@@ -92,9 +96,9 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 //
 // `shared` is the project the server answered for this address (story 2.1), or null where there is no
 // server. A shared project shows the server's name, scope, buildings and floors, saves an added or renamed
-// building or floor on the server, outside undo and redo (story 2.1, story 3), sends each wall and obstruction as it is
-// drawn, changed or deleted (story 2.2), and says in the header, in the list that its status opens and on the wall
-// whether the server holds it and, if not, why (sync/).
+// building or floor on the server, outside undo and redo (story 2.1, story 3), sends each wall, obstruction and device as
+// it is drawn or placed, changed or deleted (story 2.2), and says in the header, in the list that its status opens and on
+// the item whether the server holds it and, if not, why (sync/).
 // It offers no undo and redo, which would change the page and not the server. It keeps everything else in
 // this page's memory alone, and never reads or writes the browser's stored project. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
@@ -150,8 +154,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
   const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
   const deviceItem=id=>({item:'device',id,floorId:floor.id});
-  // Every label the store has named to this page, of devices it does not show too: no guess takes one of their numbers.
-  const takenLabels=useRef([]);
+  // Every label the store has named to this page, of devices it does not show too, one entry for each: no guess takes one of their numbers.
+  const takenLabels=useRef(new Map());
   // The device that a pointer holds on the map, to move or to aim it, and nothing on the page says so yet.
   const draggedDevice=useRef(null);
   // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
@@ -289,8 +293,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   }
   // Where a floor is opened (E01-REQ-41): at its drawing, and in a shared project with none at the items on it. Only when
   // a floor is shown, never as an answer comes in.
+  const itemPoints=next=>shared&&!next.plan.url?[...next.devices,...(next.barriers??[]).flatMap(barrier=>barrier.points)]:[];
+  // "Fit plan" and the logo: the drawing, and in a shared project with none the items, as the floor was opened.
+  function fitFloor(){if(itemPoints(floor).length)openAt(floor);else mapApi.current?.fitPlan();}
   function openAt(next){
-    const points=shared&&!next.plan.url?[...next.devices,...(next.barriers??[]).flatMap(barrier=>barrier.points)]:[];
+    const points=itemPoints(next);
     if(points.length)mapApi.current?.fitArea(points.map(({lat,lng})=>({lat,lng})),19);
     else mapApi.current?.goTo(next.plan.lat,next.plan.lng,19);
   }
@@ -335,7 +342,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
     onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
-    onNumbered:devices=>{takenLabels.current.push(...devices);const taken=takenLabels.current;takeSaved(p=>withNumbers(p,devices,taken));},
+    onNumbered:devices=>{takeLabels(takenLabels.current,devices);const taken=[...takenLabels.current.values()];takeSaved(p=>withNumbers(p,devices,taken));},
     isInUse:item=>typedValues.holds(item)||working.current.reshapedId===item.id||draggedDevice.current===item.id,
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
@@ -381,12 +388,15 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const place=(type,pos)=>{
     const meta=TYPE_META[type];if(!meta)return;
     const item=placementItem?.type===type?placementItem:EQUIPMENT_CATALOG.find(i=>i.type===type);
-    const label=nextDeviceLabel([...allDevices,...takenLabels.current],type,meta.prefix);
+    const label=shared?undefined:nextDeviceLabel(allDevices,type,meta.prefix);
     // In a shared project two people may give one label, so the identity is random and the label the store's to give
-    // (story 2.2): until it has, the one shown is a guess, marked as provisional.
-    const identity=shared?{id:randomUuid(),label,provisional:true}:{id:label},id=identity.id;
+    // (story 2.2): until it has, the one shown is a guess, marked as provisional. The guess is worked out as the device is
+    // added (`withPlaced`), not from what the page last drew.
+    const identity=shared?{id:randomUuid(),provisional:true}:{id:label},id=identity.id;
     const defaults={bearing:180,fov:72,range:28,height:3.2,lens:4,mounting:'',...item?.defaults};
-    setDevices(ds=>[...ds,{...defaults,...identity,type,name:item?.name||'New '+meta.singular.toLowerCase(),catalogId:item?.id||'',model:item?.model||'Generic',lat:pos.lat,lng:pos.lng,notes:'',requirement:'',status:'proposed'}]);
+    const device={...defaults,...identity,type,name:item?.name||'New '+meta.singular.toLowerCase(),catalogId:item?.id||'',model:item?.model||'Generic',lat:pos.lat,lng:pos.lng,notes:'',requirement:'',status:'proposed'};
+    if(shared)setProject(p=>withPlaced(p,floor.id,device,meta.prefix,[...takenLabels.current.values()]));
+    else setDevices(ds=>[...ds,device]);
     if(type==='camera')setAnalysisCameraId(id);
     setSelected({kind:'device',id});setCompactPanel('inspector');setTool('select');setChanged(true);setVisibleTypes(v=>({...v,[type]:true}));toast((shared?meta.singular:label)+' placed on '+floor.name+'.');
   };
@@ -491,6 +501,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     openCombinedCoverage();setCoverageAreaDraft({points:[]});setTool('coverage-area');setMeasurement(null);setPlacementItem(null);
   }
   function normalizeCoverageArea(points){
+    // As for a wall: in a shared project only the one drawn, so that a device the store refuses does not stop it.
+    if(shared)return normalizeArea({points});
     return normalizeProject({...project,floors:project.floors.map(f=>f.id===floor.id?{...f,coverageArea:{points}}:f)},{allowLocalAssets:true}).floors.find(f=>f.id===floor.id).coverageArea;
   }
   function saveCoverageArea(){
@@ -931,7 +943,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const unsavedLine=unsavedNews&&<span key={unsavedNews.number}>{unsavedNews.text}</span>;
   return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><div className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
     <header className="app-header" inert={alignment?true:undefined}>
-      <a href="#" className="brand" onClick={e=>{e.preventDefault();mapApi.current?.fitPlan();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
+      <a href="#" className="brand" onClick={e=>{e.preventDefault();fitFloor();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
       <span className="studio-label">Site Survey Design</span>
       <div className="breadcrumb"><span>Projects</span><span className="slash">/</span><strong>{project.name}</strong><CaretDown size={13}/></div>
       <span className="stage-badge">Concept design</span>
@@ -1054,7 +1066,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
             </>}
           </>}
         </section>}
-        <div className="map-bottom"><div className="canvas-note"><span className="small-dot"/>Geometric coverage estimate{provider==='osm'&&mapStyle==='satellite'&&<span className="imagery-source-note">USGS aerial · U.S. coverage · dates & detail vary</span>}</div><div className="tool-dock" role="toolbar" aria-label="Map drawing tools">{[{type:'select',label:'Select',Icon:Cursor},{type:'camera',label:'Camera',Icon:VideoCamera},{type:'reader',label:'Reader',Icon:CreditCard},{type:'light',label:'Light',Icon:Lightbulb},{type:'wall',label:'Wall',Icon:Wall},{type:'obstacle',label:'Obstacle',Icon:Polygon},{type:'zone',label:'Zone',Icon:Polygon},{type:'survey',label:'Survey',Icon:NotePencil},{type:'coverage',label:'Coverage',Icon:Stack},{type:'catalog',label:'Catalog',Icon:Package},{type:'route',label:'Cable',Icon:Path},{type:'ruler',label:'Measure',Icon:Ruler}].filter(({type})=>mayEdit||['select','coverage','ruler'].includes(type)).map(({type,label,Icon})=><button key={type} aria-label={label+' tool'} className={tool===type?'active':''} onClick={()=>{if(type==='survey'){startSurveyPin();return;}if(type==='zone'){startZone();return;}if(type==='coverage'){openCombinedCoverage();return;}if(type==='wall'||type==='obstacle'){startBarrier(type);return}if(type==='catalog'){setModal('equipment');return}if(type==='route'){startRoute();return}clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');setPlacementItem(null);setTool(type);if(type==='ruler')setMeasurement(null)}} aria-pressed={tool===type}><Icon size={22} weight={tool===type?'fill':'regular'}/><span>{label}</span></button>)}</div><div className="map-controls"><IconButton label="Fit plan" onClick={()=>mapApi.current?.fitPlan()}><ArrowsOut size={19}/></IconButton><div className="zoom-group"><IconButton label="Zoom in" onClick={()=>mapApi.current?.zoomIn()}><Plus size={19}/></IconButton><IconButton label="Zoom out" onClick={()=>mapApi.current?.zoomOut()}><Minus size={19}/></IconButton></div></div></div>
+        <div className="map-bottom"><div className="canvas-note"><span className="small-dot"/>Geometric coverage estimate{provider==='osm'&&mapStyle==='satellite'&&<span className="imagery-source-note">USGS aerial · U.S. coverage · dates & detail vary</span>}</div><div className="tool-dock" role="toolbar" aria-label="Map drawing tools">{[{type:'select',label:'Select',Icon:Cursor},{type:'camera',label:'Camera',Icon:VideoCamera},{type:'reader',label:'Reader',Icon:CreditCard},{type:'light',label:'Light',Icon:Lightbulb},{type:'wall',label:'Wall',Icon:Wall},{type:'obstacle',label:'Obstacle',Icon:Polygon},{type:'zone',label:'Zone',Icon:Polygon},{type:'survey',label:'Survey',Icon:NotePencil},{type:'coverage',label:'Coverage',Icon:Stack},{type:'catalog',label:'Catalog',Icon:Package},{type:'route',label:'Cable',Icon:Path},{type:'ruler',label:'Measure',Icon:Ruler}].filter(({type})=>mayEdit||['select','coverage','ruler'].includes(type)).map(({type,label,Icon})=><button key={type} aria-label={label+' tool'} className={tool===type?'active':''} onClick={()=>{if(type==='survey'){startSurveyPin();return;}if(type==='zone'){startZone();return;}if(type==='coverage'){openCombinedCoverage();return;}if(type==='wall'||type==='obstacle'){startBarrier(type);return}if(type==='catalog'){setModal('equipment');return}if(type==='route'){startRoute();return}clearZoneDraft();setCoverageAreaDraft(null);setCoverageAreaError('');setRouteDraft(null);setBarrierDraft(null);setBarrierError('');setPlacementItem(null);setTool(type);if(type==='ruler')setMeasurement(null)}} aria-pressed={tool===type}><Icon size={22} weight={tool===type?'fill':'regular'}/><span>{label}</span></button>)}</div><div className="map-controls"><IconButton label="Fit plan" onClick={fitFloor}><ArrowsOut size={19}/></IconButton><div className="zoom-group"><IconButton label="Zoom in" onClick={()=>mapApi.current?.zoomIn()}><Plus size={19}/></IconButton><IconButton label="Zoom out" onClick={()=>mapApi.current?.zoomOut()}><Minus size={19}/></IconButton></div></div></div>
       </section>
       <aside className={'inspector'+(alignment?' alignment-inspector':'')}>
         {alignment?<AlignmentGuide alignment={alignment} error={alignmentError} onBack={backAlignment} onNext={()=>{setAlignment(a=>({...a,phase:'target',targetPoints:[]}));setAlignmentError('')}} onRestart={restartAlignment} onCancel={cancelAlignment} onApply={applyAlignment} onOpacity={value=>setAlignment(a=>({...a,previewOpacity:value}))}/>:currentSurvey&&!mayEdit?<SurveyNoteView key={floor.id + ':' + currentSurvey.id} note={currentSurvey} device={surveyDevice} floorName={floor.name}
@@ -1096,7 +1108,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
             ['Installation status',currentDevice.status==='existing'?'Existing · retain on plan':'Proposed · include in materials'],
             ['Mounting / installation',currentDevice.mounting],['Design intent',currentDevice.requirement],['Installation notes',currentDevice.notes],
           ]}/>}<div className="note amber"><WarningCircle size={19}/><span>Coverage models geometry and opaque barriers. Verify dimensions, lighting and image detail on site.</span></div>
-          {mayEdit&&(!shared||unsavedItems.get(itemKey(deviceItem(currentDevice.id)))?.unsent)&&<button className="button danger" onClick={()=>removeDevice(currentDevice.id)}><Trash size={17}/>Remove device{routes.some(r=>r.fromDeviceId===currentDevice.id||r.toDeviceId===currentDevice.id)?' & connected routes':''}</button>}
+          {mayEdit&&(!shared||unsavedItems.get(itemKey(deviceItem(currentDevice.id)))?.unsent)&&<button className="button danger" {...(shared?PRESSED_OVER_TYPING:{})} onClick={()=>removeDevice(currentDevice.id)}><Trash size={17}/>Remove device{routes.some(r=>r.fromDeviceId===currentDevice.id||r.toDeviceId===currentDevice.id)?' & connected routes':''}</button>}
         </div></>:!mayEdit?<><div className="inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1>{plan.name}</h1></div><p>{plan.filename}</p></div>
           <div className="inspector-body ui-focus-ring" {...READING_BODY}>{!hasPlan?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3></div>:<ItemValues items={[
             ...(plan.sourcePdf?[['Source PDF',plan.sourcePdf.filename],['Selected page',plan.sourcePdf.pageNumber+' of '+plan.sourcePdf.pageCount]]:[]),

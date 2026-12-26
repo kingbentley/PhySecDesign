@@ -46,6 +46,8 @@ const SCHEMA = [
 type Row = { id: string; kind: SavedKindName; floor_id: string; version: number; content: string };
 type Source = Pick<EnteredText, "source" | "ref">;
 type Values = Record<string, unknown>;
+/** The type and label of every device, as one operation has read them and added to them. Nothing of it is kept after. */
+export type DeviceLabels = { devices?: { type: string; label: string }[] };
 
 /** An item an operation added, changed or deleted: before it (null for an addition) and after it (null for a deletion). */
 export type SavedItemChanged = { item: SavedKindName; before: SavedItem | null; after: SavedItem | null };
@@ -85,12 +87,14 @@ export class SavedItems {
    * Makes one change of an operation, the `index`th of it, whose item, floor and version were checked. Refuses values
    * that, together with those the item keeps, break a rule: `invalid_input`, naming the value.
    */
-  make(change: SavedItemChange, index: number, from: Source): SavedItemChanged {
+  make(change: SavedItemChange, index: number, from: Source, labels: DeviceLabels = {}): SavedItemChanged {
     const { item, id } = change;
+    // A device changed or gone may count differently: the next number is then worked out from a new reading.
+    if (item === "device" && change.action !== "add") delete labels.devices;
     if (change.action === "add") {
       // The store alone gives a device its label, here in the addition's own transaction (E01-REQ-33). The operation's
       // stored result answers a repeated request, so a device is never given two.
-      const label = item === "device" ? { label: this.nextLabel(change.values.type) } : {};
+      const label = item === "device" ? { label: this.nextLabel(change.values.type, labels) } : {};
       this.storage.sql.exec(
         `INSERT INTO ${ITEMS_TABLE} (id, kind, floor_id, version, position, content)
          VALUES (?1, ?2, ?3, 1, (SELECT COALESCE(MAX(position), 0) + 1 FROM ${ITEMS_TABLE} WHERE floor_id = ?3 AND kind = ?2), ?4)`,
@@ -119,12 +123,14 @@ export class SavedItems {
     return { item, before, after: this.item(item, id) };
   }
 
-  /** The label of the next device of `type`, among every device of the project. */
-  private nextLabel(type: DeviceType): string {
-    const devices = this.storage.sql
+  /** The label of the next device of `type`, among every device of the project, read once for the whole operation. */
+  private nextLabel(type: DeviceType, labels: DeviceLabels): string {
+    labels.devices ??= this.storage.sql
       .exec<{ type: string; label: string }>(`SELECT json_extract(content, '$.type') AS type, json_extract(content, '$.label') AS label FROM ${ITEMS_TABLE} WHERE kind = 'device'`)
       .toArray();
-    return nextDeviceLabel(devices, type, DEVICE_PREFIXES[type]);
+    const label = nextDeviceLabel(labels.devices, type, DEVICE_PREFIXES[type]);
+    labels.devices.push({ type, label });
+    return label;
   }
 
   /** Refuses an operation that added an item to a floor which now holds more of its kind than it may: `item_limit`. */

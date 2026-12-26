@@ -4,10 +4,9 @@ import { DEVICE_PREFIXES, nextDeviceLabel } from "../shared/deviceRules";
 import type { RefusalCode } from "../shared/refusal";
 import type { SavedItem } from "../shared/savedItems";
 import { NO_ANSWER } from "../src/admin/postJson.js";
-import { nextDeviceLabel as guessFor } from "../src/deviceLabel.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
-import { withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
@@ -15,7 +14,7 @@ import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, 
 // The extra check of a high-risk story (story 2.2, devices): two members at once, each a page with its queue and its
 // numbering as the workspace has them, against one store that does what the server does, in random order.
 
-interface Device { id: string; label: string; type: string; name: string; bearing: number; lat: number; lng?: number; provisional?: boolean }
+interface Device { id: string; label: string; type: string; name: string; bearing: number; lat: number; lng: number; status: string; provisional?: boolean }
 type Project = { floors: { id: string; devices: Device[] }[] };
 interface Held { version: number; values: Record<string, unknown>; by: number }
 
@@ -38,12 +37,12 @@ const TEXTS = ["name", "model", "mounting", "requirement", "notes"];
 const cameraValues = { type: "camera", name: "Dome", model: "Generic", mounting: "", requirement: "", notes: "", ...CAMERA, poeWatts: 15.4, bitrateMbps: 4, recordingPercent: 100 };
 
 /** What of a device a random edit changes, on the page and in the store. */
-const same = (on: Device, held: Held) => on.name === held.values.name && on.bearing === held.values.bearing && on.lat === held.values.lat;
+const same = (on: Device, held: Held) => (["name", "bearing", "lat", "lng", "status"] as const).every((key) => on[key] === held.values[key]);
 
 function world(seed: number, shared: number) {
   const random = randomFrom(seed);
   const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!;
-  const store = { items: new Map<string, Held>(), results: new Map<string, unknown>(), now: Date.parse(SERVER_TIME), used: new Set<string>() };
+  const store = { items: new Map<string, Held>(), results: new Map<string, unknown>(), now: Date.parse(SERVER_TIME), used: new Set<string>(), holds: FLOOR_HOLDS };
   for (let n = 1; n <= shared; n += 1) store.items.set(uuid(), { version: 1, by: -1, values: { ...cameraValues, label: `C-0${n}` } });
   const problems: string[] = [];
   /** Devices that a page removed before the store had anything of them: they never arrive. */
@@ -60,7 +59,7 @@ function world(seed: number, shared: number) {
 
   function member(who: number) {
     const account = `account-${who + 1}`;
-    const state = { session: account as string | null, role: "editor" as "editor" | "viewer" | null, owesSetup: false, may: true, clockLost: false, inUse: null as string | null };
+    const state = { session: account as string | null, role: "editor" as "editor" | "viewer" | null, owesSetup: false, may: true, clockLost: false, inUse: null as string | null, isLate: false };
     const requests: { body: Body; answer: (reply: unknown) => void }[] = [];
     const readings: ((read: unknown) => void)[] = [];
     const times: ((read: unknown) => void)[] = [];
@@ -74,7 +73,7 @@ function world(seed: number, shared: number) {
     const isOwnValues = (id: string, now: Held) => sentChanges.some((change) => change.id === id && (change.version ?? 0) + 1 === now.version && Object.entries(change.values ?? {}).every(([key, value]) => JSON.stringify(now.values[key]) === JSON.stringify(value)));
 
     /** The store's answer to a request of this member's that reaches it now, in the server's order. */
-    function handle(body: Body) {
+    function handle(body: Body, isLate = false) {
       const [change] = body.changes;
       const age = operationIdAge(body.operationId, store.now);
       if (age !== "ok") return refused(age);
@@ -86,16 +85,25 @@ function world(seed: number, shared: number) {
       if (first) return first;
       const now = store.items.get(change.id);
       if (change.action === "delete") problems.push("a device's deletion was sent");
+      const wrong = () => {
+        const { lng } = { ...now?.values, ...change.values } as { lng: number };
+        return lng < -180 ? refused("invalid_input", { field: "changes.0.values.lng" }) : null;
+      };
       if (change.action === "add") {
         if (store.used.has(change.id)) return refused("item_exists", { field: "changes.0.id" });
-        if (store.items.size >= FLOOR_HOLDS) return refused("item_limit");
-        if (removed.has(change.id)) problems.push("a device removed as never sent arrived");
+        const bad = wrong();
+        if (bad) return bad;
+        if (store.items.size >= store.holds) return refused("item_limit");
+        // One of a request that was left without an answer may arrive after its device was removed (an accepted limit).
+        if (removed.has(change.id) && !isLate) problems.push("a device removed as never sent was sent");
         store.used.add(change.id);
         const all = [...store.items.values()].map(({ values }) => ({ type: values.type as string, label: values.label as string }));
         store.items.set(change.id, { version: 1, by: who, values: { ...change.values, label: nextDeviceLabel(all, "camera", DEVICE_PREFIXES.camera) } });
       } else {
         if (!now) return refused("item_not_found", { field: "changes.0.id" });
         if (now.version !== change.version) return refused("item_changed", { current: [] });
+        const bad = wrong();
+        if (bad) return bad;
         if (now.by !== who && now.by !== -1 && shownAt.get(change.id) !== now.version && !isOwnValues(change.id, now)) problems.push("a change made over a value of the other member's that the page never showed");
         store.items.set(change.id, { by: who, version: now.version + 1, values: { ...now.values, ...change.values } });
       }
@@ -106,11 +114,30 @@ function world(seed: number, shared: number) {
 
     let project = sharedProjectModel(contents()) as unknown as Project;
     const devices = () => project.floors[0]!.devices;
-    const take = (next: Project) => {
-      project = next;
+    /** What answers have the page show and it has not drawn yet: React draws them later, at once only for a person's own act. */
+    let pending: ((before: Project) => Project)[] = [];
+    const commit = () => {
+      const before = project;
+      project = pending.reduce((all, update) => update(all), project);
+      pending = [];
+      if (project === before) return;
+      isTaking = true;
       void queue.take(project);
+      isTaking = false;
     };
-    const show = (update: (list: Device[]) => Device[]) => take({ ...project, floors: project.floors.map((floor) => ({ ...floor, devices: update(floor.devices) })) });
+    /** While the queue is given the page's project: what it says then is drawn with it, before the person sees it. */
+    let isTaking = false;
+    const later = (update: (before: Project) => Project) => {
+      pending.push(update);
+      if (!state.isLate) commit();
+    };
+    const act = (update: (before: Project) => Project) => {
+      pending.push(update);
+      commit();
+    };
+    const show = (update: (list: Device[]) => Device[]) => act((before) => ({ ...before, floors: before.floors.map((floor) => ({ ...floor, devices: update(floor.devices) })) }));
+    /** The devices that the store has named to this page. */
+    const named = new Set<string>();
     const found = () => (state.role === null ? { kind: "notFound", message: "" } : { kind: "found", project: { ...contents(), role: state.role } });
     const read = () => (state.session === null ? { kind: "signedOut", message: "" } : state.session !== account ? { kind: "failed", otherAccount: true } : state.owesSetup ? { kind: "failed" } : found());
     const queue = createItemQueue({
@@ -124,16 +151,17 @@ function world(seed: number, shared: number) {
         state.may = may;
         void (may ? queue.resume() : queue.mayEditChanged());
       }),
-      onStates: (next: Row[]) => void (rows = next),
-      onPutBack: (back: unknown[]) => take(withPutBack(project as never, back as never) as unknown as Project),
+      onStates: (next: Row[]) => (isTaking ? void (rows = next) : later((before) => (rows = next, before))),
+      onPutBack: (back: unknown[]) => later((before) => withPutBack(before as never, back as never) as unknown as Project),
       onTakeIn: (values: { id: string }[]) => {
         for (const { id } of values) shownAt.set(id, store.items.get(id)!.version);
-        take(withTakenIn(project as never, values as never) as unknown as Project);
+        later((before) => withTakenIn(before as never, values as never) as unknown as Project);
       },
       // As App.jsx does: every label the store named is kept, and the page shows its own and moves its guesses.
-      onNumbered: (named: { id: string; type: string; label: string }[]) => {
-        taken.push(...named);
-        take(withNumbers(project as never, named as never, taken as never) as unknown as Project);
+      onNumbered: (given: { id: string; type: string; label: string }[]) => {
+        for (const { id } of given) named.add(id);
+        taken.push(...given);
+        later((before) => withNumbers(before as never, given as never, taken as never) as unknown as Project);
       },
       isInUse: ({ id }: { id: string }) => id === state.inUse,
       later: (run: () => void) => void putOff.push(run),
@@ -149,7 +177,8 @@ function world(seed: number, shared: number) {
     void queue.take(project);
 
     return {
-      state, requests, readings, times, late, queue, handle, show, devices, read, found,
+      state, requests, readings, times, late, queue, handle, show, devices, read, found, commit, named,
+      isBehind: () => pending.length > 0,
       rows: () => rows,
       waits: () => putOff.length,
       async pass() {
@@ -160,14 +189,14 @@ function world(seed: number, shared: number) {
       },
       /** As App.jsx's `place`: a guess, marked, and an identifier of its own. */
       place() {
-        const label = guessFor([...devices(), ...taken] as never, "camera", "C");
         const capacity = { networked: true, poeWatts: 15.4, bitrateMbps: 4, recordingPercent: 100 };
-        show((list) => [...list, { id: uuid(), label, provisional: true, type: "camera", name: "Dome", model: "Generic", mounting: "", requirement: "", notes: "", ...CAMERA, capacity } as Device]);
+        const device = { id: uuid(), provisional: true, type: "camera", name: "Dome", model: "Generic", mounting: "", requirement: "", notes: "", ...CAMERA, capacity };
+        act((before) => withPlaced(before as never, FLOOR, device as never, "C", taken as never) as unknown as Project);
       },
       /** As App.jsx's `removeDevice`, offered only for a device that the store has nothing of. */
       remove(id: string) {
         if (!queue.isUnsent({ item: "device", id } as never)) return false;
-        if (store.items.has(id)) problems.push("a saved device was offered removal");
+        if (store.items.has(id) && named.has(id)) problems.push("a device the page was told of was offered removal");
         removed.add(id);
         show((list) => list.filter((device) => device.id !== id));
         return true;
@@ -210,7 +239,7 @@ function check(run: World, where: string) {
 function arriveLate(run: World, member: World["members"][number]) {
   const body = member.late.shift()!;
   const isNew = !run.store.results.has(body.operationId);
-  if ((member.handle(body) as { status: number }).status === 200 && isNew) run.cameLate.add(body.changes[0].id);
+  if ((member.handle(body, true) as { status: number }).status === 200 && isNew) run.cameLate.add(body.changes[0].id);
 }
 
 const OPEN = ["updating", "data_newer_than_build", "update_not_completed", "may_have_been_saved"] as const satisfies readonly RefusalCode[];
@@ -228,13 +257,17 @@ async function randomRun(seed: number, shared: number) {
     void member.queue.resume();
     await settled();
   };
+  for (const member of members) member.state.isLate = true;
   /** The edits that each device's owner or members made last, to see that none is lost. */
   for (let step = 0; step < 200; step += 1) {
     const who = random() < 0.5 ? 0 : 1;
     const member = members[who]!;
     const what = random();
     const { requests, readings, times, late, state } = member;
-    if (requests.length > 0 && what < 0.5) {
+    if (member.isBehind() && random() < 0.4) {
+      member.commit();
+      await settled();
+    } else if (requests.length > 0 && what < 0.5) {
       const { body, answer } = requests.shift()!;
       const how = isGarbled && random() < 0.7 ? 0.85 : random();
       let reply: unknown;
@@ -263,17 +296,22 @@ async function randomRun(seed: number, shared: number) {
     else if (what < 0.595) { store.now += DAY + 60_000; store.results.clear(); }
     else if (what < 0.61) state.clockLost = true;
     else if (what < 0.67) await recover(who);
+    // The floor fills, or room is made on it.
+    else if (what < 0.69) store.holds = random() < 0.5 ? Math.max(store.items.size, 1) : FLOOR_HOLDS;
     else if (state.may) {
       const devices = member.devices();
       const one = devices.length > 0 ? pick(devices) : null;
       if (what < 0.77 && devices.length < FLOOR_HOLDS) member.place();
       else if (one && what < 0.82) member.remove(one.id);
-      else if (one) member.edit(one.id, pick([{ bearing: Math.floor(random() * 360) }, { name: `Dome ${Math.floor(random() * 4)}` }, { lat: 41.8 + Math.floor(random() * 9) / 100 }]));
+      // Few values of each, so that one is often put back; a longitude past 180 degrees is refused.
+      else if (one) member.edit(one.id, pick([{ bearing: pick([180, 10, 20]) }, { name: pick(["Dome", "Dome 1", "Dome 2"]) }, { lat: pick([CAMERA.lat, 41.81]) }, { status: pick(["proposed", "existing"]) }, { lng: pick([CAMERA.lng, CAMERA.lng, -190]) }]));
       await settled();
     }
     check(run, `seed ${seed}, shared ${shared}, step ${step}`);
   }
   // From here on everything answers, and every edit settles by itself.
+  store.holds = FLOOR_HOLDS;
+  for (const member of members) member.state.isLate = false, member.commit();
   await recover(0);
   await recover(1);
   for (const member of members) while (member.late.length > 0) arriveLate(run, member);
@@ -291,6 +329,9 @@ async function randomRun(seed: number, shared: number) {
         // Of the devices the full floor has no room for, the person removes each.
         const full = member.rows().find(({ reason }) => reason?.startsWith("not saved: this floor already has"));
         if (full && member.remove(full.id)) moved = true;
+        // And puts back a place that the store refused.
+        const astray = member.devices().find(({ lng }) => lng < -180);
+        if (!moved && astray) { member.edit(astray.id, { lng: CAMERA.lng }); moved = true; }
       }
       await settled();
       check(run, `seed ${seed}, shared ${shared}, at the end, turn ${turn}, member ${who}`);
@@ -317,7 +358,9 @@ function atRest(run: World, seed: number, shared: number, seen: Set<string>) {
     // Every label on the page is the store's, but for a device whose addition the page was told the server does not accept.
     for (const device of member.devices()) {
       const held = run.store.items.get(device.id);
-      if (held) expect([device.label, device.provisional], where).toEqual([held.values.label, undefined]);
+      // An addition that the page was told is refused may have arrived all the same, unseen (an accepted limit).
+      if (held && device.provisional && !member.named.has(device.id)) expect(member.rows().map(({ id }) => id), where).toContain(device.id);
+      else if (held) expect([device.label, device.provisional], where).toEqual([held.values.label, undefined]);
       else expect([seed % 4, device.provisional], `${where}: not in the store`).toEqual([0, true]);
     }
   }
@@ -426,6 +469,135 @@ describe("a device's number, in the page's queue (E01-REQ-36, 59)", () => {
     }
   });
 
+  /** A member whose one addition got no answer: a reading that did not find it has it sent anew, as the person may edit again. */
+  async function notFound(edit?: (member: World["members"][number], id: string) => void) {
+    const { run, member, id, first } = await placed();
+    first.answer(NO_ANSWER);
+    await settled();
+    edit?.(member, id);
+    await settled();
+    await lose(member);
+    await regain(member);
+    return { run, member, id, first };
+  }
+  /** The person may only view, and the project is read once for what is open. */
+  async function lose(member: World["members"][number]) {
+    member.state.role = "viewer";
+    member.state.may = false;
+    void member.queue.mayEditChanged();
+    await settled();
+    member.readings.shift()!(member.read());
+    await settled();
+  }
+  async function regain(member: World["members"][number]) {
+    member.state.role = "editor";
+    member.state.may = true;
+    void member.queue.resume();
+    await settled();
+  }
+  /** Answers every request with what the store does, and returns the changes that were sent. */
+  async function answerAll(member: World["members"][number]) {
+    const sent: Body["changes"][0][] = [];
+    while (member.requests.length > 0) {
+      const { body, answer } = member.requests.shift()!;
+      sent.push(body.changes[0]);
+      answer(member.handle(body));
+      await settled();
+    }
+    return sent;
+  }
+  /** Another device's addition gets no answer, and the reading made for it names everything the store holds. */
+  async function readForAnother(member: World["members"][number]) {
+    member.place();
+    await settled();
+    member.requests.shift()!.answer(NO_ANSWER);
+    await settled();
+    await lose(member);
+  }
+
+  it("an addition that arrived late, named by a reading made for another device, is in the store: it cannot be removed, and what the store refused of it stays refused, sent as a change (E01-REQ-36)", async () => {
+    const { run, member, id, first } = await notFound((member, id) => member.edit(id, { lng: -190 }));
+    member.requests.shift()!.answer(refused("invalid_input", { field: "changes.0.values.lng" }));
+    await settled();
+    expect(member.queue.isUnsent({ item: "device", id } as never), "refused, and not found").toBe(true);
+    member.handle(first.body, true);
+    await readForAnother(member);
+    expect([member.queue.isUnsent({ item: "device", id } as never), member.remove(id)]).toEqual([false, false]);
+    expect(member.devices()[0]!.provisional).toBeUndefined();
+    await regain(member);
+    expect((await answerAll(member)).filter((change) => change.id === id)).toEqual([{ action: "change", item: "device", id, version: 1, values: { lng: -190 } }]);
+    expect(member.rows().find((row) => row.id === id)).toMatchObject({ state: UNSAVED, reason: "not saved: the server did not accept the position." });
+    expect(run.problems).toEqual([]);
+  });
+
+  it("one that someone else has changed since says so, is not written over and cannot be removed (E01-REQ-57)", async () => {
+    const { run, member, id, first } = await notFound((member, id) => member.edit(id, { lng: -190 }));
+    member.requests.shift()!.answer(refused("invalid_input", { field: "changes.0.values.lng" }));
+    await settled();
+    member.handle(first.body, true);
+    const held = run.store.items.get(id)!;
+    run.store.items.set(id, { ...held, version: 2, by: 1, values: { ...held.values, bearing: 10 } });
+    await readForAnother(member);
+    await regain(member);
+    expect(member.queue.isUnsent({ item: "device", id } as never)).toBe(false);
+    expect(member.rows().find((row) => row.id === id)!.reason).toBe(REASONS.changed);
+    expect(member.requests.filter(({ body }) => body.changes[0].id === id)).toEqual([]);
+    expect(member.devices()[0]).toMatchObject({ lng: -190 });
+  });
+
+  it("a value put back while the earlier change may still arrive is sent, and Saved is said only when the store has it (INV-2)", async () => {
+    const run = world(1, 2);
+    const [id, other] = [...run.store.items.keys()] as [string, string];
+    const member = run.members[0]!;
+    await settled();
+    member.edit(id, { status: "existing" });
+    await settled();
+    const first = member.requests.shift()!;
+    first.answer(NO_ANSWER);
+    await settled();
+    // Another device's request is on its way as the first one grows too old for the page: the project is read for it, and
+    // the other device, edited again meanwhile, goes before it.
+    run.store.now += DAY - 60_000;
+    member.edit(other, { bearing: 9 });
+    await settled();
+    const held = member.requests.shift()!;
+    run.store.now += 121_000;
+    await member.pass();
+    held.answer(member.handle(held.body));
+    await settled();
+    member.edit(other, { bearing: 8 });
+    member.readings.shift()!(member.read());
+    await settled();
+    expect(member.requests.map(({ body }) => body.changes[0].id)).toEqual([other]);
+    // The first request reaches the store now, just inside its day there, and the person sets the status back.
+    run.store.now -= 121_000;
+    member.handle(first.body, true);
+    run.store.now += 121_000;
+    expect(run.store.items.get(id)!.values.status).toBe("existing");
+    member.edit(id, { status: "proposed" });
+    await settled();
+    expect(member.rows().map((row) => row.id), "not Saved while the store may hold the other value").toContain(id);
+    for (let turn = 0; turn < 6; turn += 1) {
+      await answerAll(member);
+      while (member.readings.length > 0) {
+        member.readings.shift()!(member.read());
+        await settled();
+      }
+      await member.pass();
+    }
+    expect([run.store.items.get(id)!.values.status, member.devices()[0]!.status ?? "proposed", member.rows()]).toEqual(["proposed", "proposed", []]);
+  });
+
+  it("a reading that names another member's device, which the page does not show, moves a guess of its number (E01-REQ-59)", async () => {
+    const { run, member, first } = await placed();
+    first.answer(NO_ANSWER);
+    await settled();
+    run.store.items.set(uuid(), { version: 1, by: 1, values: { ...cameraValues, label: "C-01" } });
+    expect(member.devices()).toMatchObject([{ label: "C-01", provisional: true }]);
+    await lose(member);
+    expect(member.devices()).toMatchObject([{ label: "C-02", provisional: true }]);
+  });
+
   it("a device held on the map as a reading finds it changed keeps the person's values, and says that someone else changed it", async () => {
     const { run, member, id, first } = await placed();
     member.handle(first.body);
@@ -446,9 +618,15 @@ describe("a device's number, in the page's queue (E01-REQ-36, 59)", () => {
 
 describe("devices, two members at once (E01-REQ-33, 59; INV-1 to 4)", () => {
   const RUNS = 150;
+  /**
+   * Seeds past those runs at which a fault of the queue was first found, and are run too: an item that the store holds and
+   * the page offered to remove (388, 1139), and "Saved" for a value put back while the earlier one still arrived (1816).
+   */
+  const FOUND = { own: [388, 1816], shared: [1139] };
+  const seeds = (first: number, found: number[]) => [...Array.from({ length: RUNS }, (_, n) => first + n), ...found];
 
   it("200 random steps each on devices of their own, with replies made and not made, lost, late or unreadable, every stop and a full floor: in the end every edit is Saved, no label is given twice and every label on each page is the store's", async () => {
-    for (let seed = 1; seed <= RUNS; seed += 1) {
+    for (const seed of seeds(1, FOUND.own)) {
       const run = await randomRun(seed, 0);
       atRest(run, seed, 0, new Set<string>());
       for (const member of run.members) {
@@ -460,7 +638,7 @@ describe("devices, two members at once (E01-REQ-33, 59; INV-1 to 4)", () => {
 
   it("the same with three devices both members edit: the other's value is never written over unseen, and what is not saved says that someone else changed it", async () => {
     const seen = new Set<string>();
-    for (let seed = 1001; seed <= 1000 + RUNS; seed += 1) {
+    for (const seed of seeds(1001, FOUND.shared)) {
       const run = await randomRun(seed, 3);
       atRest(run, seed, 3, seen);
     }

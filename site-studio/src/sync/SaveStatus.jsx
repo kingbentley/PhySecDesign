@@ -6,7 +6,7 @@ const TEXT = {
   open: 'Show what is not saved yet',
   title: 'Not saved yet',
   close: 'Close the list',
-  empty: 'Buildings, floors, walls, obstructions and devices are saved. Routes, zones, notes, analysis settings, retention, costs and drawings are not saved yet: they are lost when you reload the page. A shape or a name you have not finished is not saved.',
+  empty: 'Buildings, floors, walls, obstructions and devices are saved. Routes, zones, survey notes, analysis settings, retention, costs and drawings are not saved yet: they are lost when you reload the page. A shape or a name you have not finished is not saved.',
 };
 
 /**

@@ -10,6 +10,8 @@ import { buildCapacityPlan } from "../src/capacity.js";
 import { computeCombinedCoverage } from "../src/coverage.js";
 import { buildDesignReport } from "../src/designReport.js";
 import { deviceLabel, labelById, nextDeviceLabel } from "../src/deviceLabel.js";
+import { takeLabels, withPlaced } from "../src/sync/itemKinds.js";
+import { listed, newsText } from "../src/sync/unsavedList.js";
 import { exportPortableProject, normalizeProject, randomUuid } from "../src/projectModel.js";
 import { compareFloorDevices } from "../src/revisionComparison.js";
 import { prepareReviewRevision } from "../src/reviewModel.js";
@@ -250,4 +252,30 @@ test("a comparison of layouts shows labels, in the order of the labels and not o
   const device = (id, label) => ({ id, label, type: "camera", name: label, ...at, bearing: 0 });
   const changes = compareFloorDevices({ devices: [] }, { devices: [device("00000000-0000-4000-8000-000000000001", "C-10"), device("ffffffff-0000-4000-8000-000000000001", "C-09")] });
   assert.deepEqual(changes.map((change) => [change.label, change.id]), [["C-09", "ffffffff-0000-4000-8000-000000000001"], ["C-10", "00000000-0000-4000-8000-000000000001"]]);
+});
+
+test("the labels the store has named are kept once each, however many readings name them", () => {
+  const taken = new Map();
+  const devices = Array.from({ length: 200000 }, (_, at) => ({ id: String(at), type: "camera", label: `C-${at % 5000}` }));
+  for (let reading = 0; reading < 3; reading += 1) takeLabels(taken, devices);
+  assert.equal(taken.size, 5000);
+  assert.deepEqual(taken.get("C-7"), { type: "camera", label: "C-7" });
+});
+
+test("a device is added under a guess worked out from the project as it is then, and from the labels the store named", () => {
+  const floors = [{ id: "one", devices: [] }, { id: "two", devices: [{ id: "a", type: "camera", label: "C-01", provisional: true }] }];
+  const device = { id: "b", type: "camera", provisional: true };
+  const added = withPlaced({ floors }, "one", device, "C", [{ type: "camera", label: "C-04" }]);
+  assert.deepEqual(added.floors[0].devices, [{ ...device, label: "C-05" }]);
+  assert.equal(added.floors[1], floors[1]);
+  assert.equal(withPlaced({ floors }, "one", device, "C", []).floors[0].devices[0].label, "C-02");
+});
+
+test("a screen reader's news names a camera whose number is provisional by its kind, and one with its number by that", () => {
+  const camera = (id, more) => ({ id, type: "camera", name: "Dome", ...at, ...more });
+  const project = { buildings: [{ id: "b", name: "A" }], floors: [{ id: "f", buildingId: "b", name: "Ground floor", devices: [camera("one", { label: "C-01", provisional: true }), camera("two", { label: "C-02" })] }] };
+  const row = (id) => ({ item: "device", id, floorId: "f", state: "unsaved", reasons: ["No answer."], typed: [] });
+  const news = (id) => newsText(listed(new Map([[`device ${id}`, row(id)]]), project));
+  assert.equal(news("one"), "Camera: No answer.");
+  assert.equal(news("two"), "C-02: No answer.");
 });

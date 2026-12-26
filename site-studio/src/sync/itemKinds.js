@@ -9,7 +9,7 @@
 // - Why the store refused a value (unsavedReasons.js): `fields` has each value's name and, in `wrong(value, values)`, the
 //   rule it breaks, or undefined when that cannot be told; `limit` how many there may be, on each floor or in the project
 //   (`per`), and what they are called.
-import { DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
+import { CAMERA_VALUES, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
@@ -23,8 +23,6 @@ const between = (called, { min, max }) => value => (value >= min && value <= max
 
 /** The texts of a device that are saved with where they came from, and are one line but for the last two. */
 const DEVICE_TEXTS = ['name', 'model', 'mounting', 'requirement', 'notes'];
-/** The values only a camera has, beside what every device has. */
-const CAMERA_VALUES = ['sensorWidth', 'aspectRatio', 'tilt', 'targetHeight', 'imageWidth'];
 /** What the list of unsaved items calls each value of a device. */
 const DEVICE_CALLED = {
   type: 'its type', name: 'the name', lat: 'the position', lng: 'the position', bearing: 'the bearing', height: 'the mounting height',
@@ -69,7 +67,11 @@ export const ITEM_KINDS = {
         ...Object.fromEntries(capacityValues(type).map(key => [key, capacity[key]])),
       };
     },
-    about: device => ({ kind: DEVICE_TYPES[device.type]?.singular ?? 'Device', name: deviceLabel(device) ?? '' }),
+    // A screen reader's line stays on the page while numbers move: it names a device whose number is a guess by its kind.
+    about: device => {
+      const kind = DEVICE_TYPES[device.type]?.singular ?? 'Device';
+      return { kind, name: deviceLabel(device) ?? '', ...(device.provisional ? { spoken: kind } : {}) };
+    },
     select: id => ({ kind: 'device', id }),
     at: ({ lat, lng }) => ({ lat, lng }),
     fields: Object.fromEntries(Object.entries(DEVICE_CALLED).map(deviceField)),
@@ -191,6 +193,21 @@ export function withNumbers(project, given, taken) {
       ? { ...floor, devices: floor.devices.map(device => (renamed.has(device.id) ? { ...device, label: renamed.get(device.id) } : device)) }
       : floor)),
   };
+}
+
+/**
+ * `project` with `device` added to the floor `floorId`, under a guess of its number (E01-REQ-59): worked out from the
+ * devices that the project has as the change is made, so that two placed before the page is drawn again never have one
+ * number, and from `taken`, every label the store has named to this page.
+ */
+export function withPlaced(project, floorId, device, prefix, taken) {
+  const label = nextDeviceLabel([...project.floors.flatMap(floor => floor.devices), ...taken], device.type, prefix);
+  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? { ...floor, devices: [...floor.devices, { ...device, label }] } : floor)) };
+}
+
+/** Keeps in `taken`, a Map, the label of each of `devices` that the store has named: one entry for each label. */
+export function takeLabels(taken, devices) {
+  for (const { type, label } of devices) taken.set(label, { type, label });
 }
 
 /** What the project has of the item that a row of the save state names, as `itemsIn` answers it, or undefined. */

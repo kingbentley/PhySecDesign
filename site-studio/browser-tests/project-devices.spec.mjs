@@ -2,13 +2,13 @@ import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { refusalBody, REFUSALS } from "../shared/refusal.ts";
 import { signInServers } from "./playwright.config.mjs";
-import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { buildings, openWithoutServer, person, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
   answered, changesOf, expectAccessible, heading, heldRepeats, holdTimers, markOf, open, openList, openedBy, rows,
-  sentBy, setRole, status, stopClock, store,
+  sentBy, setRole, status, stopClock, store, told,
 } from "./wall-helpers.mjs";
-import { centreOf, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
+import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, freePlace, inspector, map, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // The devices of a shared project (story 2.2; E01-REQ-32, 33, 35, 36, 41, 59 and 60): every value is saved by itself, the
 // store gives each its label, and until it has, the label on the page is a guess that says so.
@@ -67,7 +67,7 @@ const watchNumbers = (page) => page.evaluate(() => {
   const read = () => {
     const numbers = [...document.querySelectorAll(".physec-device-marker")].map((marker) => marker.textContent.split(" ")[0]);
     window.twice.push(...numbers.filter((number, at) => numbers.indexOf(number) !== at));
-    for (const toast of document.querySelectorAll(".toast")) window.messages.push(toast.textContent);
+    for (const said of document.querySelectorAll(".toast, .sr-only[role=status], .sr-only:not([role]) > span")) window.messages.push(said.textContent);
   };
   new MutationObserver(read).observe(document.body, { subtree: true, childList: true, characterData: true });
 });
@@ -456,4 +456,260 @@ test("A Viewer sees each device by its label and cannot change it; the package w
   } finally {
     await context.close();
   }
+});
+
+const refusedFull = { status: REFUSALS.item_limit.status, contentType: "application/json", body: JSON.stringify(refusalBody("item_limit", { message: "A floor holds at most 5000 devices. Nothing was changed." })) };
+/** A camera whose addition the store refused, chosen, with its properties open. */
+async function refusedCamera(page, changes, at) {
+  const before = changes.held.length;
+  await place(page, at);
+  await openProperties(page);
+  await expect.poll(() => changes.held.length).toBe(before + 1);
+  await changes.held[before](refusedFull);
+  await expect(removeButton(page)).toBeVisible();
+}
+
+test("A refused camera is removed by a press or by the keyboard while a field of it holds typed text, which goes with it (E01-REQ-36)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "typedremove", SPEC);
+  const changes = await changesOf(page);
+  changes.hold = true;
+  const isPhone = testInfo.project.name !== "chromium";
+  const notes = () => field(inspector(page), "Installation notes");
+  // What is typed is never committed by its two seconds here: only leaving the field would.
+  await holdTimers(page, 2000);
+  await refusedCamera(page, changes, [0.4, 0.4]);
+  await notes().fill("Gone with it");
+  await removeButton(page).scrollIntoViewIfNeeded();
+  if (isPhone) await removeButton(page).tap();
+  else {
+    await page.mouse.move(...await centreOf(removeButton(page)));
+    await page.mouse.down();
+    // As long as a person's press.
+    await page.waitForTimeout(120);
+    await page.mouse.up();
+  }
+  await expect(markers(page)).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(1);
+  // A phone has no keyboard, and WebKit's Tab passes buttons over.
+  if (isPhone) return;
+  await refusedCamera(page, changes, [0.6, 0.6]);
+  await notes().fill("Gone with it");
+  await notes().press("Tab");
+  await expect(removeButton(page)).toBeFocused();
+  expect(await sentBy(page, changes), "the field waits").toBe(2);
+  await removeButton(page).press("Enter");
+  await expect(markers(page)).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(2);
+  // Passed by, the text is committed as when the field is left.
+  await refusedCamera(page, changes, [0.5, 0.5]);
+  await notes().fill("Kept");
+  await notes().press("Tab");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => changes.held.length).toBe(4);
+  expect(changes.sent.at(-1).changes[0].values.notes).toBe("Kept");
+});
+
+test("The line for a screen reader names a camera whose number is provisional by its kind, never by a number that becomes another's (E01-REQ-59)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "news", SPEC);
+  const changes = await changesOf(page);
+  await heldRepeats(page);
+  await watchNumbers(page);
+  changes.hold = true;
+  await place(page, [0.35, 0.4]);
+  await expect.poll(() => changes.held.length).toBe(1);
+  await changes.held[0]((route) => route.abort());
+  await expect(told(page)).toContainText("Unsaved 1. Camera: The server has not confirmed this");
+  await place(page, [0.65, 0.6]);
+  await expect.poll(() => changes.held.length).toBe(2);
+  // The second is saved and takes C-01, the guess that the first had.
+  await changes.held[1]();
+  await expect(markers(page)).toHaveText(["C-02 · provisional", "C-01"]);
+  expect((await page.evaluate(() => window.messages)).filter((message) => /C-\d/.test(message))).toEqual([]);
+});
+
+test("A new camera held on the map as the project is read for it, and changed by someone else, keeps the person's values and says so (E01-REQ-57)", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "drags with a mouse");
+  const { origin, project } = await openedBy(page, playwright, testInfo, "held", SPEC);
+  const changes = await changesOf(page);
+  const repeats = await heldRepeats(page);
+  const garbled = { status: 200, contentType: "application/json", body: '"saved"' };
+  changes.hold = true;
+  await place(page, [0.4, 0.45]);
+  await expect.poll(() => changes.held.length).toBe(1);
+  // The server makes it, and its reply is lost.
+  await changes.held[0](async (route) => { await route.fetch(); await route.abort(); });
+  await store(playwright, origin, project, ({ items: [device] }) => ({ action: "change", item: "device", id: device.id, version: 1, values: { name: "Theirs" } }));
+  for (let n = 1; n <= 4; n += 1) {
+    await expect(markOf(page)).toHaveText("Unsaved");
+    await expect.poll(async () => (await repeats.waits()).length).toBe(1);
+    await repeats.run();
+    await expect.poll(() => changes.held.length).toBe(n + 1);
+    if (n < 4) await changes.held[n](garbled);
+  }
+  // The fourth reply that the page cannot read has it read the project, while the marker is held.
+  await mapStill(page);
+  const [x, y] = await centreOf(markers(page).first());
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 40, { steps: 4 });
+  changes.hold = false;
+  await changes.held[4](garbled);
+  // Said while the marker is still held: the drag is not yet on the page.
+  await expect(inspector(page).locator(".save-reason")).toHaveText("not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.");
+  await page.mouse.up();
+  await expect(markOf(page)).toHaveText("Unsaved");
+  await expect(field(inspector(page), "Device name")).not.toHaveValue("Theirs");
+  const [held] = await devicesIn(playwright, origin, project);
+  expect([held.values.name.value, held.version]).toEqual(["Theirs", 2]);
+});
+
+test("On Google Maps a drag that a redrawn map ends without saying so holds no camera any more (a stand-in for the map script)", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "the phone's Google is the same code");
+  const { origin, project } = await openedBy(page, playwright, testInfo, "letgo", SPEC);
+  const changes = await changesOf(page);
+  const repeats = await heldRepeats(page);
+  const garbled = { status: 200, contentType: "application/json", body: '"saved"' };
+  changes.hold = true;
+  await place(page, [0.4, 0.45]);
+  await expect.poll(() => changes.held.length).toBe(1);
+  await changes.held[0](async (route) => { await route.fetch(); await route.abort(); });
+  await store(playwright, origin, project, ({ items: [device] }) => ({ action: "change", item: "device", id: device.id, version: 1, values: { name: "Theirs" } }));
+  const frame = await useGoogle(page);
+  for (let n = 1; n <= 4; n += 1) {
+    await expect.poll(async () => (await repeats.waits()).length).toBe(1);
+    await repeats.run();
+    await expect.poll(() => changes.held.length).toBe(n + 1);
+    if (n < 4) await changes.held[n](garbled);
+  }
+  await frame.evaluate(() => [...window.liveMarkers].find(({ options }) => options.title.startsWith("C-01")).listeners.dragstart());
+  // The map is drawn anew, as when the window has lost the focus during the drag: its dragend never comes.
+  await openProperties(page);
+  await press(inspector(page).getByRole("group", { name: "Coverage overlay", includeHidden: true }).getByRole("button", { name: "DORI", includeHidden: true }));
+  await changes.held[4](garbled);
+  await expect(field(inspector(page), "Device name")).toHaveValue("Theirs");
+  await expect(status(page)).toHaveText("Saved");
+});
+
+/** Shows the map as Google Maps, with the stand-in for its script, and answers the map's frame. */
+async function useGoogle(page) {
+  await page.route((url) => new URL(url).hostname === "maps.googleapis.com", (route) => route.fulfill({ contentType: "text/javascript", body: GOOGLE_STAND_IN }));
+  await pressIn(page.locator(".map-topbar"), "Choose map provider");
+  await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
+  await openWindow(page).getByLabel("Maps JavaScript API key").fill("made-up-for-this-test");
+  await openWindow(page).getByRole("button", { name: "Connect Google Maps" }).click();
+  const frame = await (await page.locator("iframe[title='Google Maps security site map']").elementHandle()).contentFrame();
+  await expect.poll(() => frame.evaluate(() => Boolean(window.liveMarkers?.size))).toBe(true);
+  return frame;
+}
+
+test("On Google Maps one place is shown at zoom 19, and a fit of several is limited once the map is idle unless the person has moved it (a stand-in for the map script; E01-REQ-41)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "fit", SPEC);
+  await store(playwright, origin, project, addCamera(undefined, { lat: 41.99, lng: -87.7 }));
+  await open(page, origin, project);
+  const frame = await useGoogle(page);
+  const moves = () => frame.evaluate(() => window.map.moves.splice(0));
+  const state = () => frame.evaluate(() => [window.map.getZoom(), window.map.mapListeners("idle"), window.map.mapListeners("dragstart")]);
+  await moves();
+  await press(page.getByRole("button", { name: "Fit plan", exact: true, includeHidden: true }));
+  const [[, lat, lng], zoomed, ...more] = await moves();
+  expect([lat.toFixed(4), lng.toFixed(4), zoomed, more], "a centre and a zoom, and no fit").toEqual(["41.9900", "-87.7000", ["zoom", 19], []]);
+  await store(playwright, origin, project, addCamera(undefined, { lat: 41.9901, lng: -87.7001 }));
+  await page.reload();
+  const second = await useGoogle(page);
+  const inFrame = (run) => second.evaluate(run);
+  const now = () => inFrame(() => [window.map.getZoom(), window.map.mapListeners("idle"), window.map.mapListeners("dragstart")]);
+  await press(page.getByRole("button", { name: "Fit plan", exact: true, includeHidden: true }));
+  expect(await now()).toEqual([19, 1, 1]);
+  await inFrame(() => window.map.settle(22));
+  expect(await now(), "limited, and nothing left listening").toEqual([19, 0, 0]);
+  await press(page.getByRole("button", { name: "Fit plan", exact: true, includeHidden: true }));
+  await inFrame(() => document.getElementById("map").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+  expect(await now(), "the person has the map").toEqual([19, 0, 0]);
+  await inFrame(() => window.map.settle(22));
+  expect((await now())[0]).toBe(22);
+});
+
+test("\"Fit plan\" and the logo show a floor's items where it has no drawing (E01-REQ-41)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await openedBy(page, playwright, testInfo, "fitplan", SPEC);
+  await store(playwright, origin, project, addCamera(undefined, { lat: 41.99, lng: -87.7 }));
+  await open(page, origin, project);
+  const inSight = () => expect.poll(async () => {
+    const [x, y] = await centreOf(markers(page).first());
+    const box = await map(page).boundingBox();
+    return x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height;
+  }).toBe(true);
+  for (const control of [page.getByRole("button", { name: "Fit plan", exact: true, includeHidden: true }), page.locator(".app-header .brand")]) {
+    await inSight();
+    await clearMap(page);
+    // From a free place each time: a drag that began on the marker, in the middle, would move the camera.
+    for (let n = 0; n < 4; n += 1) await drag(page, await freePlace(page, 0.8, 0.3), [-(await map(page).boundingBox()).width / 2, 0]);
+    await expect.poll(async () => (await centreOf(markers(page).first()))[0] < (await map(page).boundingBox()).x).toBe(true);
+    await press(control);
+    await mapStill(page);
+    await inSight();
+  }
+});
+
+test("An analysis area is saved on the page beside a camera placed past 180 degrees, which the store refuses", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "places beside the line with a wide map");
+  const { origin, project } = await openedBy(page, playwright, testInfo, "beyond", SPEC);
+  await store(playwright, origin, project, addCamera(undefined, { lat: 41.8898, lng: -179.99995 }));
+  await open(page, origin, project);
+  await place(page, [0.2, 0.5]);
+  await openProperties(page);
+  await expect(inspector(page).locator(".save-reason")).toHaveText("not saved: the server did not accept the position.");
+  await pressTool(page, "Coverage");
+  await pressIn(inspector(page), "Draw area");
+  await clickMap(page, [0.55, 0.3], [0.75, 0.35], [0.65, 0.65]);
+  await pressIn(inspector(page), "Finish area");
+  await expect(inspector(page).getByRole("button", { name: "Redraw area" })).toBeVisible();
+});
+
+test("The bearing slider is sent on Enter, and another button or a release that never comes holds nothing back (E01-REQ-02)", async ({ page, playwright }, testInfo) => {
+  await page.clock.install({ time: Date.now() });
+  await openedBy(page, playwright, testInfo, "slider", SPEC);
+  const changes = await changesOf(page);
+  await answered(page, () => place(page, [0.4, 0.45]));
+  await openProperties(page);
+  await stopClock(page);
+  const slider = inspector(page).locator(".coverage-bearing-slider");
+  const bearing = () => changes.sent.at(-1).changes[0].values.bearing;
+  await slider.focus();
+  await slider.press("ArrowLeft");
+  await answered(page, () => slider.press("Enter"));
+  expect(bearing()).toBe(179);
+  const down = (button) => slider.dispatchEvent("pointerdown", { button, bubbles: true });
+  // The other button: its release is not waited for.
+  await down(2);
+  await slider.press("ArrowLeft");
+  await answered(page, () => page.clock.runFor(2100));
+  expect(bearing()).toBe(178);
+  // The first button, and no release: the field is left, and later moves are sent as ever.
+  await down(0);
+  await answered(page, async () => { await slider.press("ArrowLeft"); await slider.blur(); });
+  expect(bearing()).toBe(177);
+  await slider.focus();
+  await slider.press("ArrowLeft");
+  await answered(page, () => page.clock.runFor(2100));
+  expect(bearing()).toBe(176);
+});
+
+test("A floor added while a camera's number comes in is still opened (E01-REQ-59)", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "floor", SPEC);
+  const changes = await changesOf(page);
+  changes.hold = true;
+  await place(page, [0.4, 0.4]);
+  await expect.poll(() => changes.held.length).toBe(1);
+  await showBuildings(page);
+  await buildings(page).getByRole("button", { name: "Manage" }).click();
+  await buildings(page).getByRole("button", { name: "Add floor" }).click();
+  await buildings(page).getByRole("textbox").fill("Level 2");
+  await buildings(page).getByRole("textbox").press("Enter");
+  await expect.poll(() => changes.held.length).toBe(2);
+  await changes.held[0]();
+  await expect(markers(page)).toHaveText(["C-01"]);
+  await changes.held[1]();
+  await expect(sidebar(page).locator(".floor-select[aria-current=page]")).toContainText("Level 2");
 });

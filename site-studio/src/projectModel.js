@@ -143,7 +143,8 @@ function normalizeCamera(d) {
 
 function normalizeDevice(raw, seen, labels, keepsBreaks) {
   const d = object(raw, 'Device');
-  // A saved value of a shared project is not changed (E01-REQ-35); a project with no server keeps the prototype's rule.
+  // A shared project's file and report keep a text's line breaks (E01-REQ-35), as one kind of break, and still trim the
+  // spaces around it; a project with no server keeps the prototype's rule, one line.
   const severalLines = keepsBreaks || (labels && d.label !== undefined) ? lines : text;
   if (!DEVICE_TYPES.includes(d.type)) throw new Error('A device has an unsupported type.');
   if (d.status !== undefined && !['proposed', 'existing'].includes(d.status)) throw new Error('A device has an unsupported status.');
@@ -221,6 +222,9 @@ function normalizeCoverageArea(raw) {
     points: canonicalPolygonPoints(points, 'The coverage area', 'Draw the coverage area outline without crossing its edges.'),
   };
 }
+
+/** One drawn analysis area, checked as the areas of a whole project are. */
+export const normalizeArea = normalizeCoverageArea;
 
 export const MAX_FLOOR_ZONES = 100;
 

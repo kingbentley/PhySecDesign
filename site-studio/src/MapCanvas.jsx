@@ -564,6 +564,8 @@ function makeLeaflet(host, current, viewport) {
   function render() {
     const props = current.current;
     updateBasemap();
+    // A marker that goes while it is dragged never says it was let go.
+    current.current.onDeviceHeld?.(null);
     scene.clearLayers(); analysisLayers.clear();
     if (planNode) { planNode.remove(); planNode = null; }
     const plan = props.plan;
@@ -666,7 +668,7 @@ function makeLeaflet(host, current, viewport) {
     goTo: (lat, lng, zoom = 19) => map.setView([lat, lng], limit(zoom, 3, 22)),
     getCenter: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng }; },
     getView: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng, zoom: map.getZoom() }; },
-    destroy: () => { resizeObserver.disconnect(); planNode?.remove(); map.off('zoom viewreset move', updateImage); map.remove(); },
+    destroy: () => { current.current.onDeviceHeld?.(null); resizeObserver.disconnect(); planNode?.remove(); map.off('zoom viewreset move', updateImage); map.remove(); },
   };
 }
 
@@ -938,6 +940,8 @@ function makeGoogle(host, maps, current, viewport) {
   }
 
   function render() {
+    // A marker that goes while it is dragged never says it was let go.
+    current.current.onDeviceHeld?.(null);
     clearObjects(scene); scene = []; analysisLayers.clear();
     overlay?.setMap(null); overlay = null;
     const props = current.current;
@@ -997,16 +1001,36 @@ function makeGoogle(host, maps, current, viewport) {
     });
     if (props.tool !== 'ruler') clearMeasure();
   }
+  // `fitBounds` may take effect later, so the limit of its zoom is applied again once the map is idle, unless the person
+  // or the app has moved it meanwhile. Nothing is left listening then.
+  let limiting = null;
+  function stopLimiting() { limiting?.(); limiting = null; }
+  function limitZoom(maxZoom) {
+    const apply = () => { if (map.getZoom() > maxZoom) map.setZoom(maxZoom); };
+    const moved = new AbortController();
+    const listeners = [map.addListener('idle', () => { stopLimiting(); apply(); }), map.addListener('dragstart', stopLimiting)];
+    for (const event of ['pointerdown', 'wheel', 'keydown']) host.addEventListener(event, stopLimiting, { capture: true, passive: true, signal: moved.signal });
+    limiting = () => { listeners.forEach((listener) => listener.remove()); moved.abort(); };
+    apply();
+  }
   return {
     render, clearMeasure,
-    zoomIn: () => map.setZoom(map.getZoom() + 1), zoomOut: () => map.setZoom(map.getZoom() - 1),
-    fitPlan: () => { const plan = current.current.plan; if (!plan.url) { map.setCenter({ lat: plan.lat, lng: plan.lng }); map.setZoom(Math.min(map.getZoom(), 19)); return; } const bounds = new maps.LatLngBounds(); planCorners(plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, 70); },
-    fitArea: (points, maxZoom) => { const bounds = analysisAreaBounds(points); if (!bounds) return; map.fitBounds({ south: bounds.south, north: bounds.north, west: normalizedMapPoint({ lat: 0, lng: bounds.west }).lng, east: normalizedMapPoint({ lat: 0, lng: bounds.east }).lng }, 30); if (maxZoom !== undefined && map.getZoom() > maxZoom) map.setZoom(maxZoom); },
-    fitPlanForAlignment: () => { const bounds = new maps.LatLngBounds(); planCorners(current.current.alignment?.originalPlan || current.current.plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, { top: 100, bottom: 260, left: 60, right: 60 }); },
-    goTo: (lat, lng, zoom = 19) => { map.setCenter({ lat, lng }); map.setZoom(limit(zoom, 3, 22)); },
+    zoomIn: () => { stopLimiting(); map.setZoom(map.getZoom() + 1); }, zoomOut: () => { stopLimiting(); map.setZoom(map.getZoom() - 1); },
+    fitPlan: () => { stopLimiting(); const plan = current.current.plan; if (!plan.url) { map.setCenter({ lat: plan.lat, lng: plan.lng }); map.setZoom(Math.min(map.getZoom(), 19)); return; } const bounds = new maps.LatLngBounds(); planCorners(plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, 70); },
+    fitArea: (points, maxZoom) => {
+      const bounds = analysisAreaBounds(points);
+      if (!bounds) return;
+      stopLimiting();
+      // One place has no bounds to fit.
+      if (maxZoom !== undefined && bounds.south === bounds.north && bounds.west === bounds.east) { map.setCenter(bounds.center); map.setZoom(maxZoom); return; }
+      map.fitBounds({ south: bounds.south, north: bounds.north, west: normalizedMapPoint({ lat: 0, lng: bounds.west }).lng, east: normalizedMapPoint({ lat: 0, lng: bounds.east }).lng }, 30);
+      if (maxZoom !== undefined) limitZoom(maxZoom);
+    },
+    fitPlanForAlignment: () => { stopLimiting(); const bounds = new maps.LatLngBounds(); planCorners(current.current.alignment?.originalPlan || current.current.plan).forEach((p) => bounds.extend(p)); map.fitBounds(bounds, { top: 100, bottom: 260, left: 60, right: 60 }); },
+    goTo: (lat, lng, zoom = 19) => { stopLimiting(); map.setCenter({ lat, lng }); map.setZoom(limit(zoom, 3, 22)); },
     getCenter: () => point(map.getCenter()),
     getView: () => ({ ...point(map.getCenter()), zoom: map.getZoom() }),
-    destroy: () => { clearObjects(scene); clearMeasure(); overlay?.setMap(null); clickListener.remove(); maps.event.clearInstanceListeners(map); host.replaceChildren(); },
+    destroy: () => { current.current.onDeviceHeld?.(null); stopLimiting(); clearObjects(scene); clearMeasure(); overlay?.setMap(null); clickListener.remove(); maps.event.clearInstanceListeners(map); host.replaceChildren(); },
   };
 }
 

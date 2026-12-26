@@ -113,17 +113,31 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
         if (next !== undefined) commit(next);
       }, TYPED_FOR_MS);
     },
-    onBlur() {
+    onBlur(event) {
+      held.current = false;
       if (!typed.mayEdit()) return;
-      if (pending.current !== null) commit(leave(pending.current));
-      setDraft(null);
+      const finish = () => {
+        if (pending.current !== null) commit(leave(pending.current));
+        setDraft(null);
+      };
+      // The focus is on a control that takes the item away, and its text with it: committed only if it goes on from there.
+      const next = event?.relatedTarget;
+      if (pending.current !== null && next?.hasAttribute('data-keeps-typed')) {
+        clearTimeout(timer.current);
+        next.addEventListener('blur', finish, { once: true });
+        return;
+      }
+      finish();
     },
     /** For a slider: what it is moved to is committed when it is let go. */
-    onPointerDown() {
+    onPointerDown(event) {
+      // Another button than the first drags nothing, and its release may not come.
+      if (event?.button > 0) return;
       held.current = true;
       clearTimeout(timer.current);
     },
-    onPointerUp() {
+    onPointerUp(event) {
+      if (event?.button > 0) return;
       held.current = false;
       if (pending.current !== null) commit(leave(pending.current));
       setDraft(null);

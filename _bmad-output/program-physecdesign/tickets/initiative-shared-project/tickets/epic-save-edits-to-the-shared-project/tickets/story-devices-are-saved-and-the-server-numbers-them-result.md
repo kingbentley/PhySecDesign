@@ -32,7 +32,7 @@ Paths are under `site-studio/`. A device that an Editor places or changes is sav
 | E01-REQ-22 | `placeOf`; `goToUnsaved` | `browser` "The map opens" (the list), "A device of a floor" (Locate) | Pass |
 | INV-2 to INV-4 | The queue | `random`, both runs; `browser` "The map opens" (someone else changed the camera) | Pass |
 
-**Extra check, high risk: random runs.** Two members, each a page with its queue and numbering as the workspace has them, against a store that does what the server does, 200 random steps each: replies made and not made, lost, late or unreadable, the server updating, every stop, requests grown too old, a full floor, removals. At every step no label is on two devices of a page or of the store, a device with no line is in the store with its label and values, and no value of the other member's is written over unseen. 2,500 seeds pass where each edits their own devices, and 2,500 where both edit three. The walls' two random kinds pass 2,500 seeds each too. The committed runs are 150 of each.
+**Extra check, high risk: random runs.** Two members, each a page with its queue and numbering as the workspace has them, against a store that does what the server does, 200 random steps each: replies made and not made, lost, late or unreadable, the server updating, every stop, requests grown too old, a full floor, removals. At every step no label is on two devices of a page or of the store (this was true only of the model, which drew every answer at once; the page could show one number twice, which the separate review found, below), a device with no line is in the store with its label and values, and no value of the other member's is written over unseen. 2,500 seeds pass where each edits their own devices, and 2,500 where both edit three. The walls' two random kinds pass 2,500 seeds each too. The committed runs are 150 of each.
 
 **Faults put in and taken out again**, each making its test fail:
 
@@ -45,6 +45,37 @@ Paths are under `site-studio/`. A device that an Editor places or changes is sav
 Checks on the final code: type check and build pass; `npm test` 1,740 pass; `npm run test:sites` 4 pass; the server files named `project-*` with `token-routes`, `gate-routes`, `api` and `route-classes`: 445 pass, 6 skipped, none of them this story's. In Chromium `device-labels`, `save-state`, `save-settles`, `unsaved-list`: 59 pass; `project-walls`, `view-only`, `shared-project`, `pending-input`: 44 pass; `project-changes`, `project-page`, `session-in-place`, `project-data`, `projects`, `window-messages`: 150 pass; `project-devices`: 9 pass. In the phone project (WebKit) `project-devices` and `device-labels`: 11 pass, 1 is for the desktop alone.
 
 **Looked at** in the built app at 1280 and 375 px: two Editors and a Viewer; provisional numbers, the blocked export, a saved project, a second member after a reload, a refused change and the list, the Capacity window, the view-only page and the package with no server. No page error.
+
+## Separate review
+
+A fresh review of the built part found the faults below (the reviewer's numbering). All are fixed. `queue` is `server-tests/project-save-devices.test.ts` (with `project-save-settles.test.ts` for walls), `browser` is `browser-tests/project-devices.spec.mjs`, `unit` is `tests/device-labels.test.mjs`. "Seen to fail" means on the code before the fix, or with the fault put back.
+
+| Finding | What was done | Proof |
+| --- | --- | --- |
+| M1: "Remove device" offered for a device that a reading had named | `meet` in `saveQueue.js`: an item that the page took the store to have nothing of, and that a reading names, is decided by the same rules as a reading made for it (`decide`). At version 1 a later edit goes on as a change; changed by someone else, it says so and is not written over | `queue` "an addition that arrived late", "one that someone else has changed since"; seen to fail; random seeds 388 and 1139 |
+| M2: the click on "Remove device" lost while a field held typed text | The button takes no focus on a press (`preventDefault` on mouse down). By keyboard the field waits while the focus is on the button, and commits if it goes on from there (`data-keeps-typed`, `typedValues.js`). The text goes with the device | `browser` "A refused camera is removed by a press" (a 120 ms mouse press, a tap on the phone, and the keyboard); seen to fail |
+| M3: "Saved" for a value put back while the earlier change may still arrive | The queue keeps every change that a reading did not find (`sentBefore`, a list) until the item is saved; their keys are sent also when the value is the store's (`changeOf`). A refusal does not clear them. Where nothing else differs, the line says "may have been saved", not "not saved:" | `queue` "a value put back", and the wall's "is sent, on the version there is"; seen to fail; random seed 1816 |
+| M4: the screen reader's line kept a number that became another's | News names a device with a provisional number by its kind | `browser` "The line for a screen reader", and the live region is now watched by "A number is marked"; `unit`; seen to fail |
+| M5: every addition of an operation read every label | The labels are read once for the operation and each new one is added to that list; a change or deletion of a device in the same operation reads again | `server-tests/project-devices.test.ts` "an operation with many additions": one reading for 20 additions, 20 with the fault |
+| M6: two guesses could show one number | `withPlaced` in `itemKinds.js` works the guess out inside the state updater | random seeds 4 and 1024 with the guess worked out from the page as last drawn, the random page now drawing answers late; `unit` |
+| M7: test gaps | A reading that names another member's device; the random page takes states in late, refuses a place, fills and empties the floor and puts values back; the held marker and `unnumbered`; the angle at 0.101 and 0.099 | each seen to fail with its fault, but the angle, which the code had right |
+| L1: the slider stayed held | Other buttons are ignored; leaving the field lets go | `browser` "The bearing slider"; each seen to fail |
+| L2: Enter did not send the slider | It does | the same test |
+| L3: a redrawn map left a device held | Both maps call `onDeviceHeld(null)` where they clear or destroy markers. Leaflet itself ends a drag when a marker is removed; Google does not | `browser` "On Google Maps a drag" (stand-in); seen to fail |
+| L4: the taken labels only grew | A `Map`, one entry per label, filled in a loop (`takeLabels`) | `unit` |
+| L5: "notes" are lost | "survey notes" in the notice and the empty list | the tests that hold the text |
+| L6: a device past 180 degrees stopped an analysis area | A shared project checks the drawn area alone (`normalizeArea`). Zones and notes were checked one at a time already, and routes and the plan are not checked so | `browser` "An analysis area"; seen to fail |
+| L7: the comment about saved values | Corrected | - |
+| L8: two lists of camera values; the header comment; "Fit plan" and the logo | One list, from `shared/deviceRules.ts`; comment corrected; both show a floor's items where it has no drawing | `browser` "Fit plan"; seen to fail |
+| G: Google's zoom limit after a late `fitBounds` | One place is set with `setCenter` and `setZoom`. Otherwise the limit is applied at once and again at the next idle, unless the person or the app has moved the map; no listener is left after that | `browser` "On Google Maps one place" (the stand-in's `fitBounds` is now late); seen to fail |
+
+**Looking again through the queue** for what the page believes after a reading made for another item: an addition refused as more than the floor or the project holds, and since arrived, is now taken in too (it was the second half of an accepted limit, for the cases a reading names). Left as they are: an item that the page has removed and a reading then names stays in the store (the accepted limit of 2026-12-25, until story 2.4); a saved item that a reading shows as changed or deleted by someone else is not looked at until the page sends an edit of it (story 2.4).
+
+**Ruling (Claude, orchestrator, 2026-12-25):** the project file and the report go on trimming the spaces around a text and writing one kind of line break; only the comment in `src/projectModel.js` that said a saved value is never changed there was wrong.
+
+**Not verified:** real Google Maps (both Google fixes rest on the stand-in map script); a real phone and a real screen reader; a touch press on a real device. Keyboard removal is tested in Chromium alone.
+
+Checks after these fixes: type check and build pass; `npm test` 1,743 pass; `npm run test:sites` 4 pass; the server files named `project-*`: 308 pass. The random kinds of the queue (devices, walls and story 2's walls) pass 2,500 seeds each; the committed runs are as before, with the seeds at which M1 and M3 were found added. In Chromium `device-labels`, `project-devices`, `save-settles`, `save-state`, `unsaved-list`, `project-walls`, `view-only`, `shared-project`, `pending-input` and `projects` pass; in the phone project `project-devices`: 14 pass, 4 are for the desktop alone.
 
 ## What the next stories can reuse
 

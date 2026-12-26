@@ -102,9 +102,23 @@ export async function readAgain(page, member) {
 export const GOOGLE_STAND_IN = `(() => {
   const live = window.liveMarkers = new Set();
   class Thing { constructor(options = {}) { this.options = options; } setMap(map) { this.options.map = map; } setOptions() {} setPath() {} setStyle() {} setPosition() {} setIcon() {} add() {} addListener() { return { remove() {} }; } }
-  class Marker extends Thing { constructor(options) { super(options); live.add(this); } setMap(map) { if (!map) live.delete(this); } }
+  class Marker extends Thing { constructor(options) { super(options); this.listeners = {}; live.add(this); } setMap(map) { if (!map) live.delete(this); } addListener(name, run) { this.listeners[name] = run; return { remove() {} }; } }
   class LatLng { constructor(lat, lng) { this.at = [lat, lng]; } lat() { return this.at[0]; } lng() { return this.at[1]; } }
-  class Map extends Thing { getCenter() { return new LatLng(this.options.center.lat, this.options.center.lng); } getZoom() { return 19; } setCenter() {} setZoom() {} fitBounds() {} setMapTypeId() {} }
+  // Its fitBounds takes effect later, as the real one may: settle() then has it zoom to 22 and say that it is idle.
+  // mapListeners is how many it has for each event, and moves every move it was told to make.
+  class Map extends Thing {
+    constructor(options) { super(options); this.zoom = 19; this.listeners = new Set(); this.moves = []; this.pending = null; window.map = this; }
+    getCenter() { return new LatLng(this.options.center.lat, this.options.center.lng); }
+    getZoom() { return this.zoom; }
+    setCenter(center) { this.moves.push(["center", center.lat, center.lng]); }
+    setZoom(zoom) { this.zoom = zoom; this.moves.push(["zoom", zoom]); }
+    fitBounds(bounds) { this.moves.push(["fit"]); this.pending = bounds; }
+    addListener(name, run) { const listener = { name, run }; this.listeners.add(listener); return { remove: () => this.listeners.delete(listener) }; }
+    fire(name) { for (const listener of [...this.listeners]) if (listener.name === name) listener.run({}); }
+    mapListeners(name) { return [...this.listeners].filter((listener) => listener.name === name).length; }
+    settle(zoom = 22) { if (this.pending) { this.zoom = zoom; this.pending = null; } this.fire("idle"); }
+    setMapTypeId() {}
+  }
   class Data extends Thing {} Data.MultiPolygon = class {};
   window.google = { maps: { Map, Marker, LatLng, Data, Polyline: Thing, Polygon: Thing, OverlayView: Thing, Size: class {}, Point: class {}, LatLngBounds: class { extend() {} }, SymbolPath: { CIRCLE: 0 }, event: { clearInstanceListeners() {} } } };
   window[new URL(document.currentScript.src).searchParams.get("callback")]();

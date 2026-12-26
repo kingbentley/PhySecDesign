@@ -90,6 +90,27 @@ describe("identity and label (E01-REQ-32, 33)", { timeout: 120_000 }, () => {
     expect([changed!.values.label, changed!.version]).toEqual([first!.values.label, 2]);
   });
 
+  it("an operation with many additions reads the project's devices once, and numbers each after the one before", async () => {
+    const p = await opened(world, "Many at once");
+    await deviceOn(p.id, p.floor.id);
+    let readings = 0;
+    await runInDurableObject(roomOf(p.id), (_room: ProjectRoom, state) => {
+      const sql = state.storage.sql;
+      const exec = sql.exec.bind(sql);
+      sql.exec = ((query: string, ...bound: unknown[]) => {
+        if (query.includes("json_extract")) readings += 1;
+        return exec(query, ...bound);
+      }) as typeof sql.exec;
+    });
+    await saved(change(world.editor, p.id, Array.from({ length: 20 }, (_, n) => addDevice(p.floor.id, n % 2 ? "reader" : "camera"))));
+    expect(readings).toBe(1);
+    const labels = await labelsOf(world.editor, p.id);
+    expect([labels.length, new Set(labels).size, labels.at(-1)]).toEqual([21, 21, "R-10"]);
+    // Nothing is kept after the operation: the next one reads again.
+    await deviceOn(p.id, p.floor.id);
+    expect(readings).toBe(2);
+  });
+
   it("a request sent again answers the label it got the first time, and adds no second device or number", async () => {
     const { installed, editor, viewer } = world;
     const p = await opened(world, "Sent again");
@@ -216,6 +237,15 @@ describe("wrong values (E01-REQ-11, 35)", { timeout: 120_000 }, () => {
     // The lens and its angle in one.
     const [now] = (await saved(change(editor, p.id, [changeItem(camera, { lens: 8, fov: lensAngle(6.4, 8) })]))).items as Device[];
     expect([now!.values.lens, now!.version]).toEqual([8, 2]);
+  });
+
+  it("an angle just past the 0.1 degree that it may differ from its lens is refused, and one just within it is kept", async () => {
+    const p = await opened(world, "Tolerance");
+    for (const by of [0.101, -0.101]) {
+      expect(await refusal(change(world.editor, p.id, [addDevice(p.floor.id, "camera", { fov: OPTICS.fov + by })])), String(by)).toMatchObject({ code: "invalid_input", field: "changes.0.values.fov" });
+    }
+    for (const by of [0.099, -0.099]) await deviceOn(p.id, p.floor.id, "camera", { fov: OPTICS.fov + by });
+    expect((await devicesOf(world.editor, p.id)).length).toBe(2);
   });
 
   it("design intent and notes of three lines are kept with their line breaks, in the store and on reading (E01-REQ-35)", async () => {
