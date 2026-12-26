@@ -61,7 +61,7 @@ Allow extra for spare disks and busy periods.
 
 If you see "This report is too large. Export one floor at a time or omit survey photos.", export one floor at a time.
 
-**Review design**, in the top row, shows a short summary and reminds you of what to check. It does not send your design to anyone.
+**Review design**, in the top row, is not available yet in a project.
 
 ## Save a copy of the project
 

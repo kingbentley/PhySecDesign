@@ -154,16 +154,22 @@ describe("one item of every kind (E01-REQ-05, 06)", { timeout: 120_000 }, () => 
     const changes = added.filter((item, index) => added.findIndex((other) => other.item === item.item) === index).map((item) => changeItem(item, newValues[item.item]!));
     expect(changes).toHaveLength(8);
     const [building] = (await read(editor, p.id)).buildings;
-    await saved(change(editor, p.id, [rename("building", building!, "North wing"), rename("floor", p.floor, "Lobby"), ...changes]));
+    const changed = (await saved(change(editor, p.id, [rename("building", building!, "North wing"), rename("floor", p.floor, "Lobby"), ...changes]))).items;
+    // Each item as it was last answered: changed, or else as it was added. A value that a change lost would differ.
+    const expected = added.map((item) => changed.find((now) => now.item === item.item && now.id === item.id) ?? item);
 
     await evictDurableObject(roomOf(p.id));
     const log = await logOf(p.id);
     const held = await read(viewer, p.id);
     expect([held.buildings.map(({ name }) => name.value), held.floors.map(({ name }) => name.value)]).toEqual([["North wing"], ["Lobby", "Level 1"]]);
     const texts = JSON.stringify(held.items);
-    for (const item of added) {
-      const now = held.items.find(({ item: kind, id }) => kind === item.item && id === item.id)!;
-      expect(now, item.item).toBeDefined();
+    expect(held.items).toHaveLength(expected.length);
+    expect(held.items).toEqual(expect.arrayContaining(expected));
+    // A change keeps every value that it does not name.
+    for (const now of changed) {
+      const before = added.find(({ item, id }) => item === now.item && id === now.id)!.values as Record<string, unknown>;
+      const named = Object.keys(newValues[now.item]!);
+      expect(Object.entries(now.values).filter(([key]) => !named.includes(key)), now.item).toEqual(Object.entries(before).filter(([key]) => !named.includes(key)));
     }
     for (const [item, values] of Object.entries(newValues)) {
       const now = held.items.find((one_) => one_.item === item && one_.version === 2)!;

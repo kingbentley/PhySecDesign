@@ -307,9 +307,8 @@ export const ITEM_KINDS = {
 
 /** Whether a kind has one item only, under the identifier of its floor or of the project: two pages may then add it. */
 export const isOnlyOne = item => Boolean(ITEM_KINDS[item].namedByFloor || ITEM_KINDS[item].namedByProject);
-/** The kinds that a floor holds, and those of the whole project. */
-const FLOOR_KINDS = Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].namedByProject);
-const PROJECT_KINDS = Object.keys(ITEM_KINDS).filter(kind => ITEM_KINDS[kind].namedByProject);
+/** The kinds that the whole project holds, or with `ofProject` false those that a floor holds. */
+const kindsHeld = ofProject => Object.keys(ITEM_KINDS).filter(kind => Boolean(ITEM_KINDS[kind].namedByProject) === ofProject);
 
 /** What `owner`, the floor or for a kind named by it the project, has of the kind `item`. */
 export const listOf = (owner, item) => ITEM_KINDS[item].read?.(owner) ?? owner[ITEM_KINDS[item].list] ?? [];
@@ -324,7 +323,8 @@ const withKinds = (owner, kinds, items) => kinds.reduce(
 export function withItems(project, items) {
   const on = new Map(project.floors.map(({ id }) => [id, []]));
   for (const saved of items) on.get(saved.floorId)?.push(saved);
-  return withKinds({ ...project, floors: project.floors.map(floor => withKinds(floor, FLOOR_KINDS, on.get(floor.id))) }, PROJECT_KINDS, items);
+  const floors = project.floors.map(floor => withKinds(floor, kindsHeld(false), on.get(floor.id)));
+  return withKinds({ ...project, floors }, kindsHeld(true), items);
 }
 
 /**
@@ -333,7 +333,7 @@ export function withItems(project, items) {
  */
 export function itemsIn(project) {
   const of = (owner, floorId, kinds) => kinds.flatMap(item => listOf(owner, item).map(object => ({ item, id: object.id, floorId, object })));
-  return [...project.floors.flatMap(floor => of(floor, floor.id, FLOOR_KINDS)), ...of(project, null, PROJECT_KINDS)];
+  return [...project.floors.flatMap(floor => of(floor, floor.id, kindsHeld(false))), ...of(project, null, kindsHeld(true))];
 }
 
 /**

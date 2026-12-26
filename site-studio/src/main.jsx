@@ -695,9 +695,8 @@ function Start() {
   // the page leaves the session-ended state signed in (the dialog's sign-in, or a read finding the
   // session signed in again; pull request 18, review round 1) and on the project page's Try again. A read that fails or answers signed out claims nothing and clears
   // nothing; so does a sign-out (it only forgets the last claim, `forgetClaim`). Claims run one after another, so an earlier account's claim can never complete after a
-  // later one's: `claimProjectData` runs them in the order asked for, and is asked at once, so a
-  // draft write made while one runs waits for it (pull request 18, review round 2). The Sites
-  // package (`none`) never claims.
+  // later one's: `claimProjectData` runs them in the order asked for. The Sites package (`none`)
+  // never claims.
   const [claim, setClaim] = useState(null);
   const claimNow = useRef(null);
   const runClaim = useCallback((accountId) => {

@@ -82,7 +82,6 @@ Seen while writing. The manual works around them, and nothing in the product was
 - The sign-in page tells reviewers to open their review link. Such links cannot be made on a server.
 - The **Maps** group in Settings saves a Google Maps key that the map does not use yet.
 - Set-up does not offer two-step verification to the first administrator, although every invited person is offered it.
-- The save status is hidden in windows 1250 pixels wide or less.
 - On a phone, **Properties** opens over the map as soon as a drawing tool is chosen.
 - Two printed commands in the deploy output leave out `npx`, so they do not run as shown.
 - A grey (disabled) button gives no reason, for example **Two-point alignment** while the drawing is locked.

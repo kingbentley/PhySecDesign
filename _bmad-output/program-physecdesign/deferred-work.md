@@ -1917,7 +1917,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
   summary: `useProjectStore`'s `accountId` option and its write after a claim (`src/projectStorage.js`) have no signed-in user since a shared project keeps nothing in the browser. They remain with their unit tests; the clearing of another account's draft is separate and still used.
   owner: version 6 story 2.2, which changes how a project is saved.
-  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+  Status: closed.
+  update (2026-12-26, version 6 story 2.2, ticket 9, built): the option, the write after a claim and the store's notice of a claim are removed with their unit tests. The clearing of another account's draft and of its review owner keys stays.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
   summary: In full local runs of the server suite, email tests waiting on the email stand-in failed in two of three runs, different ones each time, and passed by themselves. The cause is not known. Story 2.1 changes no email code.
@@ -1957,4 +1958,5 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
   summary: The user manual (`docs/user-manual/`, edition of 2026-12-21) describes a design kept in the browser. Story 6 added one note on devices to chapter 7; the chapter's other statements about where a design is kept, and the PDF, are not brought up to date for a shared project.
   owner: ticket 9 of version 6 story 2.2, or the next edition of the manual.
-  Status: open, deferred (2026-12-25; Claude, builder).
+  Status: closed.
+  update (2026-12-26, version 6 story 2.2, ticket 9, built): the statements on where a design is kept, what is saved and costs are corrected and the PDF is rebuilt (edition of 2026-12-26). The pictures are still those of 2026-12-21, as `docs/user-manual/COVERAGE.md` says.

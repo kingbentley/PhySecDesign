@@ -120,11 +120,11 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 //
 // `shared` is the project the server answered for this address (story 2.1), or null where there is no
 // server. A shared project shows the server's name, scope, buildings and floors, saves an added or renamed
-// building or floor on the server, outside undo and redo (story 2.1, story 3), sends each wall, obstruction and device as
-// it is drawn or placed, changed or deleted (story 2.2), and says in the header, in the list that its status opens and on
-// the item whether the server holds it and, if not, why (sync/).
-// It offers no undo and redo, which would change the page and not the server. It keeps everything else in
-// this page's memory alone, and never reads or writes the browser's stored project. It says so in a
+// building or floor on the server, outside undo and redo (story 2.1, story 3), sends every other item, the capacity
+// settings among them, as it is drawn or placed, changed or deleted (story 2.2), and says in the header, in the list that
+// its status opens and on the item whether the server holds it and, if not, why (sync/).
+// It offers no undo and redo, which would change the page and not the server. Of what is in the project, a drawing's
+// image alone stays in this page's memory, and the browser's stored project is never read or written. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
 // and opening a project file. `saving` comes with it: how its items are saved and its buildings' and floors' names'
 // rules (projects/projectChanges.js), passed in so that a page with no server does not load them; and `readInVain`, a count

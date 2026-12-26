@@ -18,6 +18,6 @@ The commands are in `README.md`, under "Commands". This file says how to use the
 
 ## When you add something
 
-- A control in the workspace goes into `browser-tests/editing-controls.mjs`, as one that edits or one that stays for a Viewer. `view-only.spec.mjs` fails otherwise.
+- A control in the workspace goes into `browser-tests/editing-controls.mjs`, as one that edits or one that stays for a Viewer. `view-only.spec.mjs` fails otherwise. Give it a use in `every-control.spec.mjs` too, with what it saves, or why it saves nothing.
 - A screen's tests call `expectSharedClasses` (see `AGENTS.md`, "Shared parts").
 - Show that a new test can fail: put the fault in, see the test fail, and take it out again.

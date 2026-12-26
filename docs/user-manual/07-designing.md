@@ -38,17 +38,17 @@ If the **Camera coverage** card is in the way, select the eye on it. To see the 
 
 The project's name is not shown on a phone or in a narrow window. Select **Overview** to see it.
 
+![The workspace on a phone](images/first-project-phone.png)
+
 ### What is saved
 
-There is no Save button. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is saved when you leave the field, press Enter, or stop typing for two seconds.
+There is no Save button. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is saved when you leave the field, press Enter (in a text of several lines, Enter only starts a new line), or stop typing for two seconds. A building's or floor's name is saved by its **Add** or **Save** button, and a survey note by **Save survey note**: a note, a shape or a name you have not finished is not saved.
 
 - The top of the page says **Saved**, **Saving** or **Unsaved**, with the number of items. Select it to see what is not saved and why.
 - **Saved** means that your installation has the change. A change made just before you close the page may be lost.
 - Floor drawings are not saved: only where each one lies. After you reload the page, import each drawing again.
 - What you only look at is not saved: the floor shown, the map, the layers you hide, a measurement, and a Google Maps key.
 - **Undo**, saved versions, sharing for review and opening a project file are not available yet.
-
-![The workspace on a phone](images/first-project-phone.png)
 
 ## Add buildings and floors
 

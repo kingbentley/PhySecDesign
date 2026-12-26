@@ -91,12 +91,20 @@ test("Every control of an Editor: each that changes the project adds one entry n
     await expect(statusButton(page).locator(".save-state")).toHaveText("Saved");
   };
   await settled();
+  // The reader asks for a switch port and has no route, so that the Capacity window's Unassigned view holds a field.
+  await chooseDevice(page, "R-01");
+  await press(inspector(page).getByRole("checkbox", { name: "Requires a switch port", includeHidden: true }));
+  await settled();
 
   // Every control an Editor is shown, in each state of view-only.spec.mjs.
   const found = new Map();
   const look = async (where) => {
     await expect(statusButton(page)).not.toContainText("Saving");
-    for (const control of await controlsOn(page)) if (!found.has(control)) found.set(control, where);
+    // The opacity slider's name holds where it stands: it is one control.
+    for (const each of await controlsOn(page)) {
+      const control = each.replace(/Opacity\d+%$/, "Opacity75%");
+      if (!found.has(control)) found.set(control, where);
+    }
   };
   await visitAll(page, look);
   await visitEditing(page, look);
@@ -169,6 +177,29 @@ test("Every control of an Editor: each that changes the project adds one entry n
     await expect(page.locator(".toast")).toBeVisible();
     await open();
   };
+  /** The sample PDF's pages, open in their window. */
+  const openPdfPages = async () => {
+    await pressIn(sidebar(page), "Import site plan");
+    await press(openWindow(page).getByRole("button", { name: "Try a sample PDF drawing set" }));
+    await expect(openWindow(page).getByRole("button", { name: /^Use page/ })).toBeEnabled({ timeout: 60_000 });
+  };
+  const pdfPages = async () => { await reset(); await openPdfPages(); };
+  /** How each window is opened from the workspace, by its title, which is the project's name for the overview. */
+  const windows = {
+    "Bill of materials": () => press(nav(page, "Materials")),
+    "Capacity planning": () => press(nav(page, "Capacity")),
+    Equipment: () => press(nav(page, "Equipment")),
+    "Design revisions": () => press(nav(page, "Revisions")),
+    "Review the design": () => press(nav(page, "Review")),
+    [project.name]: () => press(nav(page, "Overview")),
+    "Export design": () => pressIn(page.locator(".app-header"), "Export"),
+    "Bring your site into focus": () => pressIn(sidebar(page), "Import site plan"),
+    "Choose a PDF page": openPdfPages,
+    "Connect Google Maps": async () => {
+      await pressIn(page.locator(".map-topbar"), "Choose map provider");
+      await press(page.locator(".source-menu button", { hasText: "Google Maps" }));
+    },
+  };
   const found_ = async () => {
     await reset();
     await fillHidden(page.getByLabel("Search address or coordinates"), "41.8899, -87.6369");
@@ -187,6 +218,8 @@ test("Every control of an Editor: each that changes the project adds one entry n
   const dragBy = (dx, dy) => async (element) => {
     await clearMap(page);
     await mapStill(page);
+    // On a phone the coverage card can lie over a handle: it is taken out of the way, which changes nothing of the project.
+    await page.locator(".coverage-map-card").evaluateAll((cards) => cards.forEach((card) => { card.style.visibility = "hidden"; }));
     const place = await element.evaluate((marker) => {
       const box = marker.getBoundingClientRect();
       for (const [x, y] of [[0.5, 0.5], [0.3, 0.3], [0.7, 0.3], [0.3, 0.7], [0.7, 0.7], [0.5, 0.2], [0.5, 0.8]]) {
@@ -278,6 +311,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
         await aligning(3)();
         await pressIn(inspector(page), "Apply alignment");
         await settled();
+        return 1;
       }, click, plan(["lat"], PLACED)),
     ],
     "another drawing": [
@@ -332,6 +366,8 @@ test("Every control of an Editor: each that changes the project adds one entry n
       }),
     ],
     "a reader, a switch and every device on the map": [
+      changing("inspector / field / R-01 PoE allocation", reader, type("12"), device(["poeWatts"])),
+      changing("window Capacity planning / field / R-01 PoE allocation", async () => { await window_("Capacity")(); await press(openWindow(page).getByRole("button", { name: /^Unassigned/ })); }, type("9"), device(["poeWatts"])),
       changing("inspector / field / Requires a switch port", reader, click, device(["networked"])),
       nothing(VIEW, "inspector / button / Network & PoE", reader),
       nothing(VIEW, "inspector / button / Switch capacity", switched),
@@ -556,34 +592,27 @@ test("Every control of an Editor: each that changes the project adds one entry n
       nothing(VIEW, "panels / button / Project & layers"),
       nothing(VIEW, "panels / button / Properties"),
       nothing(VIEW, "page / button / Dismiss notification", withToast(async () => {})),
-      nothing("removes a message", /window .+ \/ button \/ Dismiss notification/, withToast(async () => press(nav(page, "Materials")))),
-      nothing(VIEW, /window .+ \/ button \/ Close dialog/, window_("Equipment")),
+      ...Object.entries(windows).flatMap(([title, open]) => [
+        nothing("removes a message", `window ${title} / button / Dismiss notification`, withToast(open)),
+        nothing(VIEW, `window ${title} / button / Close dialog`, async () => { await reset(); await open(); }),
+      ]),
       nothing(VIEW, "window Equipment / button / Close", window_("Equipment")),
       nothing(VIEW, "window Bill of materials / button / Close", window_("Materials")),
       nothing(VIEW, /window Equipment \/ button \/ Equipment catalog \d+/, window_("Equipment")),
       nothing(VIEW, /window Equipment \/ button \/ Project schedule \d+/, window_("Equipment")),
-      nothing(READS, /window Equipment \/ button \/ Locate .+/, async () => { await window_("Equipment")(); await press(openWindow(page).getByRole("tab", { name: /Project schedule/ })); }),
+      ...["C-01", "R-01", "SW-01"].map((id) => nothing(READS, `window Equipment / button / Locate ${id} on Ground floor`,
+        async () => { await window_("Equipment")(); await press(openWindow(page).getByRole("tab", { name: /Project schedule/ })); })),
       nothing(VIEW, "window Equipment / field / Search equipment", window_("Equipment"), type("camera")),
       nothing(VIEW, "window Equipment / field / Filter equipment type", window_("Equipment"), choose("camera")),
       nothing(EXPORTS, "window Bill of materials / button / Export materials CSV", window_("Materials")),
       nothing(READS, "window Bill of materials / button / Quantities", window_("Materials")),
       nothing(VIEW, /window .+ \/ button \/ Continue designing/, window_("Overview")),
       nothing("says that opening a project file is not available yet", /window .+ \/ button \/ Open project/, window_("Overview")),
-      ...["Cancel", "Next PDF page", "Previous PDF page", /Select page \d · .+/].map((name) => nothing(typeof name === "string" && name === "Cancel" ? LEAVES : VIEW,
-        typeof name === "string" ? `window Choose a PDF page / button / ${name}` : new RegExp(`window Choose a PDF page / button / ${name.source}`),
-        async () => {
-          await reset();
-          await pressIn(sidebar(page), "Import site plan");
-          await press(openWindow(page).getByRole("button", { name: "Try a sample PDF drawing set" }));
-          await expect(openWindow(page).getByRole("button", { name: /^Use page/ })).toBeEnabled({ timeout: 60_000 });
-          if (name === "Previous PDF page") await press(openWindow(page).getByRole("button", { name: "Next PDF page" }));
-        })),
-      nothing(VIEW, "window Choose a PDF page / field / PDF page number", async () => {
-        await reset();
-        await pressIn(sidebar(page), "Import site plan");
-        await press(openWindow(page).getByRole("button", { name: "Try a sample PDF drawing set" }));
-        await expect(openWindow(page).getByRole("button", { name: /^Use page/ })).toBeEnabled({ timeout: 60_000 });
-      }, type("2")),
+      nothing(LEAVES, "window Choose a PDF page / button / Cancel", pdfPages),
+      nothing(VIEW, "window Choose a PDF page / button / Next PDF page", pdfPages),
+      nothing(VIEW, "window Choose a PDF page / button / Previous PDF page", async () => { await pdfPages(); await press(openWindow(page).getByRole("button", { name: "Next PDF page" })); }),
+      ...["1 · a-001", "2 · a-101", "3 · a-201"].map((name) => nothing(VIEW, `window Choose a PDF page / button / Select page ${name}`, pdfPages)),
+      nothing(VIEW, "window Choose a PDF page / field / PDF page number", pdfPages, type("2")),
       nothing(VIEW, "window Connect Google Maps / field / Maps JavaScript API key", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); }, type("made-up-for-this-test")),
       nothing(VIEW, "window Connect Google Maps / button / Keep current map", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); }),
       nothing(READS, "window Connect Google Maps / link / Google Maps setup guide", async () => { await reset(); await pressIn(page.locator(".map-topbar"), "Choose map provider"); await press(page.locator(".source-menu button", { hasText: "Google Maps" })); }, link),
@@ -606,12 +635,7 @@ test("Every control of an Editor: each that changes the project adds one entry n
         }, name === "Report page" ? choose("1") : click)),
     ],
     "a drawing dropped on the map, and a PDF page": [
-      changing(/window Choose a PDF page \/ button \/ Use page \d/, async () => {
-        await reset();
-        await pressIn(sidebar(page), "Import site plan");
-        await press(openWindow(page).getByRole("button", { name: "Try a sample PDF drawing set" }));
-        await expect(openWindow(page).getByRole("button", { name: /^Use page/ })).toBeEnabled({ timeout: 60_000 });
-      }, async (element) => { await press(element); drawing = null; }, plan(["filename"], ["name", "sourcePdf", ...PLACED])),
+      changing(/window Choose a PDF page \/ button \/ Use page \d/, pdfPages, async (element) => { await press(element); drawing = null; }, plan(["filename"], ["name", "sourcePdf", ...PLACED])),
     ],
   };
   /** Not a control: a drawing dropped on the map, which the list above cannot find. */
@@ -633,6 +657,9 @@ test("Every control of an Editor: each that changes the project adds one entry n
   expect(unlisted, "give each of these controls a use in this test, or a reason why it saves nothing").toEqual([]);
   const both = [...found.keys()].filter((control) => new Set(all.filter(({ name }) => whole(name).test(control)).map(({ saves }) => Boolean(saves))).size > 1);
   expect(both, "a control is in one list alone").toEqual([]);
+  // One use shows one control: a pattern that took two could leave one of them never used.
+  const wide = all.map(({ name }) => [...found.keys()].filter((control) => whole(name).test(control))).filter((controls) => controls.length > 1);
+  expect(wide, "give each of these a use of its own").toEqual([]);
 
   /** The project file as the page makes it, without what only tells of the page: the floor shown, the time and the images. */
   const projectFile = async () => {
@@ -651,8 +678,11 @@ test("Every control of an Editor: each that changes the project adds one entry n
     }
     return file;
   };
+  /** How many entries the change log has when nothing but what was expected was saved. */
+  let entries;
   const reload = async (group) => {
-    const [before, entries] = [await projectFile(), log().length];
+    const before = await projectFile();
+    expect(log().length, `${group}: no edit that was not expected`).toBe(entries);
     await page.reload();
     await expect(page.locator("main.workspace")).toBeVisible();
     await expect(statusButton(page).locator(".save-state")).toHaveText("Saved");
@@ -666,21 +696,27 @@ test("Every control of an Editor: each that changes the project adds one entry n
     expect(log().length, `${group}: a reload writes nothing`).toBe(entries);
   };
 
+  entries = log().length;
   await reload("the design");
   const used = new Set();
   for (const [group, steps] of Object.entries(groups)) {
     for (const { name, at, use, saves, why } of steps) {
       const what = `${group}: ${name.source}`;
       await test.step(`${what}${why ? ` (saves nothing: ${why})` : ""}`, async () => {
-        await at();
+        // What a control saves late would be met here, at the next one, or at the group's reload.
+        expect(log().length, `before ${what}: nothing saved by what went before`).toBe(entries);
+        // A way to a control answers how many edits it made itself.
+        entries += (await at()) ?? 0;
         const element = await controlOn(page, name);
-        const [entries, requests] = [log().length, sent];
+        expect(log().length, `${what}: nothing saved on the way to it`).toBe(entries);
+        const requests = sent;
         await use(element);
         if (saves) {
           await settled();
           await expect.poll(() => log().length, `${what}: one new entry`).toBe(entries + 1);
           await settled();
           const added = log().slice(entries);
+          entries += added.length;
           expect(added.length, `${what}: one new entry and no more`).toBe(1);
           // A new building always comes with its first floor.
           expect(added[0].map(({ item }) => item), `${what}: one change`).toEqual(saves.item === "building" && saves.action === "add" ? ["building", "floor"] : [saves.item]);
@@ -702,10 +738,10 @@ test("Every control of an Editor: each that changes the project adds one entry n
   expect([...found.keys()].filter((control) => !used.has(control)), "every control was used").toEqual([]);
 
   // A drawing dropped on the map.
-  const entries = log().length;
   await dropped();
   await settled();
   await expect.poll(() => log().length).toBe(entries + 1);
+  entries += 1;
   expect(changeIn(log().at(-1)[0])).toMatchObject({ item: "placement", action: "change", keys: expect.arrayContaining(["filename"]) });
   await reload("a dropped drawing");
 });
