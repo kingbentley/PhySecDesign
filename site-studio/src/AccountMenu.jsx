@@ -16,6 +16,8 @@ import './account-menu.css';
 
 /** What each Sign out says when the server did not confirm it (E-6): it may have been made (story 12.1, E01-REQ-21). */
 export const SIGN_OUT_NOT_CONFIRMED = 'You may still be signed in. Sign out again.';
+/** The window event for a session signed in again under the open page: that message is then untrue. */
+export const SIGNED_IN_AGAIN_EVENT = 'site-survey-design:signed-in-again';
 /** What the menu says when My account's code could not be loaded (the dialog's own load-failure text; story 1.6, D-18). */
 export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the connection and try again.';
 // The warning before a deliberate sign-out with pending input (story 1.6, spec 8; CA-48, D-14).
@@ -23,6 +25,8 @@ const WARNING_HEADING = 'Sign out and remove your unsaved change?';
 const WARNING_TEXT = 'Your name change on My account has not been saved. Signing out removes it from this browser.';
 // The notice offering pending input again (CA-20).
 const NOTICE_TEXT = 'A change to your name was not saved.';
+// A dialog of the app over the page, one of the workspace's native ones included.
+const DIALOG = '[aria-modal="true"], dialog[open]';
 
 /**
  * The warning before a deliberate sign-out while the account has pending input (story 1.6, spec 8;
@@ -117,9 +121,15 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   const root = useRef(null);
   const trigger = useRef(null);
   // The latest dialog request: each choice of My account takes the next number, and closing the
-  // menu takes one too, so only the latest choice still loading may open its dialog, and none once
-  // the menu was dismissed (pull request 13, review round 1).
+  // menu takes one too, unless focus only moved on, so only the latest choice still loading may open
+  // its dialog, and none once the menu was dismissed (pull request 13, review round 1).
   const request = useRef(0);
+  // Whether focus leaving closed the menu since the latest choice: a press outside then still cancels it.
+  const focusClosed = useRef(false);
+  // An unconfirmed sign-out's message that no open menu has held yet (SCRUM-290).
+  const untold = useRef(false);
+  // Whether a sign-out went unconfirmed since My account was last chosen: its code may still be loading.
+  const failedSinceChosen = useRef(false);
   const panelId = useId();
   const isAdministrator = role === 'administrator';
 
@@ -137,17 +147,44 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
     if (!isAdministrator && (active === null || active === document.body)) trigger.current?.focus();
   });
 
+  useLayoutEffect(() => {
+    if (open) untold.current = false;
+  });
+
+  useEffect(() => {
+    const again = () => {
+      untold.current = false;
+      failedSinceChosen.current = false;
+      setError((shown) => (shown === SIGN_OUT_NOT_CONFIRMED ? '' : shown));
+    };
+    window.addEventListener(SIGNED_IN_AGAIN_EVENT, again);
+    return () => window.removeEventListener(SIGNED_IN_AGAIN_EVENT, again);
+  }, []);
+
+  useEffect(() => {
+    const press = (event) => { if (focusClosed.current && !root.current.contains(event.target)) request.current += 1; };
+    document.addEventListener('pointerdown', press);
+    return () => document.removeEventListener('pointerdown', press);
+  }, []);
+
   async function openMyAccount() {
-    setError('');
+    if (!untold.current) setError('');
+    focusClosed.current = false;
+    failedSinceChosen.current = false;
     const mine = ++request.current;
     try {
       // Loaded only when chosen, as the sign-in page is (review finding 27).
       const module = await import('./account/MyAccount.jsx');
       if (mine !== request.current) return;
+      // A sign-out that failed meanwhile has its menu closed here, so it is not yet told.
+      if (failedSinceChosen.current) {
+        untold.current = true;
+        setError(SIGN_OUT_NOT_CONFIRMED);
+      }
       // Another dialog opened while the code was loading (the invite panel, or the session-ended
       // dialog): the last chosen wins, and My account never opens beside it, as the invite panel
       // does not (story 1.10, whole-story review, ruling 8).
-      if (document.querySelector('[aria-modal="true"]')) {
+      if (document.querySelector(DIALOG)) {
         setOpen(false);
         return;
       }
@@ -163,6 +200,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   function closeMyAccount() {
     setMyAccount(null);
     trigger.current?.focus();
+    if (untold.current) setOpen(true);
   }
 
   // The notice's Review (spec 8): My account opens as from the menu, a deliberate opening.
@@ -174,28 +212,50 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs for each new request only
   }, [myAccountRequest]);
 
-  // Opening or closing the menu clears a failed sign-out's message: it described that attempt only.
-  function setMenu(next) {
-    setError('');
+  // Opening or closing the menu clears a failed sign-out's message, once a menu has held it: it
+  // described that attempt only.
+  function setMenu(next, { keepRequest = false } = {}) {
+    if (!untold.current) setError('');
     setWarning(false);
-    // Closing the menu (Escape, a press outside, the trigger) cancels a dialog still loading.
-    if (!next) request.current += 1;
+    // Closing the menu (Escape, a press outside, the trigger) cancels a dialog still loading; focus
+    // moving on does not (`keepRequest`).
+    if (!next && !keepRequest) request.current += 1;
     setOpen(next);
   }
 
   useEffect(() => {
     if (!open) return undefined;
-    const outside = (event) => { if (!root.current?.contains(event.target)) setMenu(false); };
+    const menu = root.current;
+    // A press in a dialog over the page is not one outside the menu (signing in again in place).
+    const outside = (event) => { if (!menu.contains(event.target) && !event.target.closest(DIALOG)) setMenu(false); };
+    // SCRUM-290: focus moving from the menu to an element outside it closes it; focus lost to nothing
+    // does not, nor does a dialog taking it, which gives it back (the session-ended dialog). A native
+    // listener, so My account's portal is not taken for part of the menu.
+    const left = (event) => {
+      const to = event.relatedTarget;
+      if (!to || menu.contains(to) || to.closest(DIALOG)) return;
+      focusClosed.current = true;
+      setMenu(false, { keepRequest: true });
+    };
+    // Escape closes the menu wherever focus is, unless a dialog is open; focus goes to the trigger
+    // only from the menu or from nowhere. Taken on the window's capture, so nothing behind the menu
+    // acts on the same press.
     const escape = (event) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || document.querySelector(DIALOG)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const active = document.activeElement;
+      const here = !active || active === document.body || menu.contains(active);
       setMenu(false);
-      trigger.current?.focus();
+      if (here) trigger.current?.focus();
     };
     document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape);
+    menu.addEventListener('focusout', left);
+    window.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape);
+      menu.removeEventListener('focusout', left);
+      window.removeEventListener('keydown', escape, true);
     };
   }, [open]);
 
@@ -227,6 +287,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   async function sendSignOut() {
     if (busy) return;
     setBusy(true);
+    untold.current = false;
     setError('');
     let confirmed = false;
     try {
@@ -238,8 +299,16 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       confirmed = false;
     }
     setBusy(false);
-    if (confirmed) onSignedOut();
-    else setError(SIGN_OUT_NOT_CONFIRMED);
+    if (confirmed) {
+      onSignedOut();
+      return;
+    }
+    setError(SIGN_OUT_NOT_CONFIRMED);
+    untold.current = true;
+    failedSinceChosen.current = true;
+    // The menu may have been closed meanwhile: it is opened again to show this, unless a dialog is
+    // open. Then it shows as My account closes, or when the menu is next opened.
+    if (!document.querySelector(DIALOG)) setOpen(true);
   }
 
   return (
@@ -252,7 +321,11 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
         aria-controls={open ? panelId : undefined}
         aria-label={`Account: ${name}`}
         title={name}
-        onClick={() => setMenu(!open)}
+        onClick={() => {
+          // Safari does not focus a clicked button: the menu closes on focus leaving it.
+          if (!open) trigger.current.focus();
+          setMenu(!open);
+        }}
       >
         <UserCircle size={20} aria-hidden="true"/>
         <span className="account-name" data-testid="account-name">{name}</span>

@@ -274,6 +274,24 @@ test("Criterion 12: a session ended under My account asks to sign in again in pl
   await expectAccessible(page);
 });
 
+test("The account menu open under the dialog stays, and focus returns to its item after signing in again (SCRUM-290)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "menu", "Mina Menu");
+  await signIn(page, server.origin, account);
+  await page.locator(".account-trigger").click();
+  const menu = page.getByRole("group", { name: "Account" });
+  const item = menu.getByRole("button", { name: "My account" });
+  await item.focus();
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await expect(endedDialog(page).getByRole("heading", { name: ENDED_HEADING })).toBeFocused();
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(menu).toBeVisible();
+  await expect(item).toBeFocused();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
 test("Criterion 13: signing in again in place as the same account closes the dialog; the typed name is still there and Save stores it", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "same", "Sami Same");

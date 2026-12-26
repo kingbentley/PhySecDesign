@@ -10,6 +10,8 @@ import "./theme/components.css";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.jsx";
+import { Opening } from "./Opening.jsx";
+import { SIGNED_IN_AGAIN_EVENT } from "./AccountMenu.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
@@ -335,7 +337,7 @@ class PageLoadBoundary extends React.Component {
 }
 
 function Lazy({ page, children }) {
-  return <PageLoadBoundary page={page}><Suspense fallback={null}>{children}</Suspense></PageLoadBoundary>;
+  return <PageLoadBoundary page={page}><Suspense fallback={<Opening/>}>{children}</Suspense></PageLoadBoundary>;
 }
 
 // Story 1.11, spec 7: a dialog drawn over the page whose code could not be loaded shows nothing, and
@@ -764,6 +766,7 @@ function Start() {
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
     sessionApplied.current += 1;
+    if (before === "ended" && next.kind === "signedIn") window.dispatchEvent(new Event(SIGNED_IN_AGAIN_EVENT));
     // Story 1.7, spec 4 (D-4): signed in, the project data is claimed before anything reads it; the
     // claim's pending state is set with the session, in the same render. Leaving `ended` signed in
     // claims again even as the same account: while the session-ended dialog was up, another tab may
@@ -1756,7 +1759,8 @@ function Start() {
     checkSessionNow.current?.(kind);
   }), [dropPending]);
 
-  if (setup === null) return null;
+  // One element for both waits, so its delay and line carry from the first read to the second.
+  if (setup === null) return <Opening/>;
   if (setup.state === "open" || setup.state === "unknown" || (setup.state === "closed" && isSetupPath(location.pathname))) {
     return (
       <Lazy page="set-up">
@@ -1778,7 +1782,7 @@ function Start() {
   if (isRecoverPath(location.pathname)) {
     return <Lazy page="recovery"><RecoverPage/></Lazy>;
   }
-  if (session === null) return null;
+  if (session === null) return <Opening/>;
   const setupLine = setupNotice !== null && setupNotice.accountId === session.accountId ? setupNotice.line : null;
   return (
     <>

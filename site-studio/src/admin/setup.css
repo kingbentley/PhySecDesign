@@ -23,6 +23,11 @@ body.setup-open{min-width:0;background:var(--color-surface-sunken)}
 .setup-summary div{display:flex;flex-wrap:wrap;gap:4px 12px}
 .setup-summary dt{font-weight:600;min-width:110px}
 .setup-summary dd{margin:0;overflow-wrap:anywhere}
+/* "Sign in" on the done page: a target of full height and the width of its words, around the line, which stays where it was. */
+.setup-card>a.ui-focus-ring{display:flex;align-items:center;width:fit-content;min-height:var(--target-desktop);margin-block:calc((1lh - var(--target-desktop))/2)}
+@media (max-width:850px){
+  .setup-card>a.ui-focus-ring{min-height:var(--target-field);margin-block:calc((1lh - var(--target-field))/2)}
+}
 @media (max-width:640px){
   .setup-page{padding:24px 16px}
   .setup-card{padding:22px 18px}
