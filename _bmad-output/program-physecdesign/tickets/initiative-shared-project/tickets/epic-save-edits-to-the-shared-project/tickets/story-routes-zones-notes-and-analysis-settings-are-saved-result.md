@@ -1,0 +1,107 @@
+---
+title: "Routes, zones, notes and analysis settings are saved"
+ticket: 7
+status: built
+interactive: false
+review: "medium"
+review_model: "opus"
+baseline_revision: "b77ff80"
+---
+
+# Routes, zones, notes and analysis settings are saved: result
+
+Paths are under `site-studio/`. A cable route, a security zone, a survey note and a floor's analysis settings are saved by themselves, through the path that walls and devices use. An edit that names a device which is not saved waits for it. Removing such a device deletes nothing that is saved. A shared project's note takes no photo and a saved note has no "Delete note". The data format stays 1. The package with no server behaves as it did.
+
+## Verification & AC Proof
+
+`store` is `server-tests/project-drawn-items.test.ts`, `queue` is `server-tests/project-save-drawn.test.ts` (its random run has two members at once), `browser` is `browser-tests/project-drawn.spec.mjs`; each test is named by its first words.
+
+| ID | Implementation | Executed Test / Command | Observed Result |
+| --- | --- | --- | --- |
+| E01-REQ-01, 04, 09 for these kinds | `shared/savedItems.ts`; `server/project-room/savedItems.ts`; `ITEM_KINDS` in `src/sync/itemKinds.js` | `store` "is added, changed and read by a second member"; `browser` "A route, a zone, an analysis area and a note are saved" | Pass |
+| E01-REQ-02, 03, 20: waypoint, zone corner, area corner | The queue; `MapCanvas.jsx` passes a handle on when it is let go | `browser` the same test: one request each | Pass |
+| E01-REQ-02, 20, 62 to 64 for these kinds | `RouteInspector.jsx`, `ZoneInspector.jsx`, `CombinedCoveragePanel.jsx` over `src/sync/typedValues.js` | `browser` "A zone's name and percentage", "A zone's name and a route's slack are saved after two seconds" | Pass |
+| E01-REQ-22 | `placeOf`; `goToUnsaved` in `src/App.jsx` | `browser` "Unsaved analysis settings, a route, a zone and a note are chosen"; `queue` "the list goes to each" | Pass |
+| E01-REQ-04: analysis settings at versions 1, 2, 3 | `analysis` in `ITEM_KINDS` | `store` "a height, an area and the default area again"; `browser` "A zone's name and percentage" | Pass |
+| E01-REQ-04: two first settings at once | `check` in `server/project-room/projectItems.ts`; `decide` in `saveQueue.js` | `store` "of two pages that make a floor's first settings"; `queue` "a floor's first settings made by two pages", "a first addition of settings that was lost" | Pass |
+| E01-REQ-12 | `checkDevices` in `server/project-room/savedItems.ts` | `store` "a route to itself, to a device of another floor" | Pass |
+| E01-REQ-28 | `awaited` in `saveQueue.js` | `queue` "a route and a note on a camera whose answer is held back", the random run; `browser` "A route and a note on a camera" | Pass |
+| E01-REQ-28: the camera refused, then removed | `withoutDevice` in `itemKinds.js` | `queue` "with the camera refused both stay waiting"; `browser` the same | Pass |
+| E01-REQ-28, 58, INV-3: a saved route goes back | `withoutDevice`; `stored` in `saveQueue.js` | `queue` "a saved route and a saved note pointed at a camera"; `browser` the same, which counts requests | Pass |
+| E01-REQ-45, 36 | `SurveyInspector.jsx` | `browser` "The note form of a shared project" | Pass |
+| E01-REQ-11, 13 to 18, 35 for these kinds, INV-1 | `shared/savedItems.ts`, `shared/itemLimits.ts` | `store` "each is refused naming the field", "one more", "an addition and a change of each kind", "a token's texts" | Pass |
+| INV-2 to INV-4 | The queue | `queue` "an item of each kind that someone else changed first"; `browser` (a zone) | Pass |
+| E01-REQ-41 for these kinds | `itemPoints` in `src/App.jsx` | `browser` "A floor with a zone and nothing else" | Pass |
+
+**Faults put in and taken out again**, each making its test fail: no waiting; a saved route or note deleted with a removed device; another page's settings taken for this page's own; no reference check in the store; values naming a device the page does not have; a deletion taken back with the removed device; no reading after a refused first addition of settings; an open note counted as edited; a zone's message that stays; the floor not opening at a zone.
+
+**Changed tests, for behaviour that changed on purpose:** the notices and the empty list (`projects`, `shared-project`, `unsaved-list`, `view-only`); `view-only`'s design has no survey photo, and `editing-controls.mjs` takes the photo controls and "Delete note" as shown with no server only; `device-labels` passes over the save mark in a note's row.
+
+Checks on the final code: see **Checks**.
+
+## Checks
+
+On the final code (commit 7bdc23c):
+
+- `npm run typecheck` and `npm run build`: pass. `npm test`: 1,749 pass. `npm run test:sites`: 4 pass.
+- Server files named `project*`: 371 pass.
+- Random queue suites at 2,500 seeds each (devices, walls, drawn items): 143 tests pass.
+- Chromium, `npm run test:browser:built`: `project-drawn`, `project-devices`, `device-labels`, `project-walls`, `shared-project`, `projects`, `unsaved-list`, `save-state`, `save-settles`, `pending-input`, `project-changes`, `project-page`, `session-in-place`, `project-data`, `window-messages`, `may-have-been-saved` and `view-only` pass.
+- Phone project (`webkit-iphone`): `project-drawn` 8 pass; `project-devices`, `device-labels`, `projects` and `unsaved-list` pass. In `shared-project` two tests fail ("Earlier draft", "On this page only": the map never stands still for a click) and in `view-only` one fails ("Every control": no "Obstruction 1" in the list). All three fail the same way on `b77ff80`, the commit before this ticket, on this computer. The other tests of both files pass. So `view-only`'s check of every control is shown in Chromium alone.
+
+## Rulings (Claude, accepted on the product owner's instruction)
+
+- **Limits are the prototype's**, and texts are counted as it counts them (`String.length`), so that a file never cuts one: route name 100, 500 waypoints; zone name 80; note title 100, text 5,000, 12 measurements with a label of 80.
+- **A measurement's label is an entered text** with its source. A change sends the whole list; a row whose label was there keeps that label's source, each old row counted once.
+- **Analysis settings** are named by their floor. A second addition is refused as changed. One found in the store with the very values the page sent is taken as the page's own, as nothing tells them apart and nothing is lost.
+- **The waiting line names the device by its name**, or its kind, never by its provisional number.
+- **A refused reference** reads "not saved: it names a device that is not on this floor.", a route to itself "not saved: it joins a device to itself."
+- **Removing a refused or unsent device**: a route or note that the store has or may have goes back to the devices or place it had there, and its other unsaved edits stay. Values that name a device the page does not have are passed over. The message says "Its other routes and notes are back at their earlier devices or places.", not that they are saved.
+- **A form or a drawing writes back only what was changed in it**, so that another person's or an agent's text is not rewritten.
+- **An open note with no edit** takes what the store holds; only a form with an edit counts as in use. A shape or path held by a handle counts too.
+- **A floor with no drawing opens at these items too** (E01-REQ-41 says "its saved items").
+- **A control character in a new route's name** becomes a space, and a route takes no 501st waypoint, with a message.
+- **The notices and the empty list** name what is saved now; story 9 owns their final wording.
+
+## Review
+
+Medium: three fresh reviewer subagents, each asked for on model `opus` at high effort, as the product owner instructed. All reported Claude Opus 5.6 (`claude-opus-5-6`); none could tell its effort. They had: the shared rules, the store and the page-to-store contracts; the queue, the item kinds and removal; the inspectors, `App.jsx`, texts and browser tests.
+
+All findings were fixed. None was rejected.
+
+| Finding | Fixed in | Proof |
+| --- | --- | --- |
+| Medium: removing a device could point a route at a device the page does not have; a deletion taken back could show a removed one | `keptValues` in `saveQueue.js` | `queue`, two tests; seen to fail |
+| Medium: a floor with only zones, pins or an area did not open at them | `itemPoints` | `browser`; seen to fail |
+| Medium: a zone's error stayed beside a saved value | `ZoneInspector.jsx` | `browser`; seen to fail |
+| Medium to low: a saved note said "not saved" because it was open | The form says when it holds an edit, and takes the page's note while it holds none | `browser` "An open note"; seen to fail |
+| Low: late first settings called someone else's | `settle` reads the project | `queue`; seen to fail |
+| Low: removal could claim a save not known, and lose a route put back but not yet drawn | New wording; asked as the state is worked out | wording by `queue` and `browser`; the second is not tested |
+| Low: a Viewer saw no mark or reason on a note | `SurveyNoteView` | not tested |
+| Low: a tab in a new route's name; a 501st waypoint | `saveRoute`, `pickRoutePoint` | not tested |
+| Low: the new panel key lost focus, also with no server | The key is on the two typed fields | `shared-project`, `view-only` and the route tests pass |
+| Low: a held handle could write back an old shape; a long route name fell under its icon | `MapCanvas.jsx`; `save-state.css` | not tested |
+| Low: the page's limits were a second copy; README left out two rules | `projectModel.js` and `survey.js` read `itemLimits.ts`; README | `npm test` |
+| Low (tests): no two-second commit or refusal message was shown | A new test | `browser` |
+
+## Leftover notes
+
+| Note | Verdict |
+| --- | --- |
+| Ticket 6: removal of an unsent device still deletes routes and makes notes pins | Done here |
+| Ticket 6: the waiting line could use `deviceLabel` | Not taken: the ticket asks for the device's name |
+| A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it | Story 2.4 |
+| An item that only the store has (added elsewhere) is not shown | Story 2.4 |
+| The opening place: a saved drawing placement must come before the items | Ticket 8 |
+| Retention is not saved; the manual's statements on where a design is kept, and its PDF | Ticket 9 |
+| Survey notes become entries that cannot be edited; photos | Stories 2.16, 2.17 |
+
+## What the next tickets can reuse
+
+- A kind with no list of its own on a floor gives `read` and `write` in `ITEM_KINDS`; a kind that names devices gives `names` and `withDevicesOf`; a kind named by its floor gives `namedByFloor`. Ticket 8's placement is named by its floor and needs the same store check as `analysis` (`check` in `projectItems.ts`), which now names `analysis` alone.
+
+## Not verified
+
+- Real Google Maps: the handle reports and the saving of its shapes rest on the Leaflet tests.
+- A real phone and a real screen reader. Which browser files ran in the phone project is under **Checks**.
+- The whole server and browser suites; CI runs them.
