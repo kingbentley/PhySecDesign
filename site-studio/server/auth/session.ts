@@ -109,33 +109,32 @@ export const MAX_COOKIE_VALUE = 512;
 const PASSED_COOKIE_NAME = new RegExp(`^${COOKIE_PREFIX}(?:m-|p-)?${IDENTIFIER_PATTERN.source.slice(1, -1)}$`);
 
 /**
- * The session, marker and pending cookies of a `Cookie` header, the last 64, for the installation
+ * The session, marker and pending cookies of a `Cookie` header, at most 64, for the installation
  * object, which uses the ones named with its own identifier. A value over the bound is passed on as
  * the empty string, present and naming nothing, so the session read clears such a cookie (SCRUM-289);
- * a cookie that is kept (tombstoned, or of a deactivated account) holds a 43-character token.
+ * a cookie that is kept (tombstoned, or of a deactivated account) holds a 43-character token. Those
+ * empty ones take only the places the usable values leave.
  */
 export function prefixedCookies(header: string | null): Record<string, string> {
   if (!header) return {};
-  const matches = new Map<string, string>();
-  const seen = new Set<string>();
+  const usable = new Map<string, string>();
+  const overlong = new Set<string>();
   for (const part of header.split(";")) {
     const equals = part.indexOf("=");
     if (equals === -1) continue;
     const name = part.slice(0, equals).trim();
-    // The first occurrence of a repeated name wins.
-    if (!PASSED_COOKIE_NAME.test(name) || seen.has(name)) continue;
+    // The first usable occurrence of a repeated name wins.
+    if (!PASSED_COOKIE_NAME.test(name) || usable.has(name)) continue;
     const value = part.slice(equals + 1).trim();
-    if (value.length > MAX_COOKIE_VALUE) {
-      // Not yet seen, so a later usable value of the name still takes its place.
-      matches.set(name, "");
-      continue;
-    }
-    seen.add(name);
-    // Deleted first, so the value stands in the order of its own occurrence.
-    matches.delete(name);
-    matches.set(name, value);
+    if (value.length > MAX_COOKIE_VALUE) overlong.add(name);
+    else usable.set(name, value);
   }
   // Browsers send older cookies first, so the last ones are kept: stale cookies of re-created
-  // installations cannot push out this installation's live session and marker.
-  return Object.fromEntries([...matches].slice(-MAX_PASSED_COOKIES));
+  // installations cannot push out this installation's live session and marker, and neither can
+  // over-long ones, which fill only the places left.
+  const kept = [...usable].slice(-MAX_PASSED_COOKIES);
+  const left = MAX_PASSED_COOKIES - kept.length;
+  // `slice(-0)` would take them all.
+  const emptied = left > 0 ? [...overlong].filter((name) => !usable.has(name)).slice(-left) : [];
+  return Object.fromEntries([...emptied.map((name): [string, string] => [name, ""]), ...kept]);
 }

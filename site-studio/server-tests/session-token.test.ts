@@ -122,6 +122,31 @@ describe("the session cookie", () => {
     expect(passed[`__Host-ssd-${ID}`]).toBe("live");
     expect(passed[`__Host-ssd-m-${ID}`]).toBe("mark");
   });
+
+  it("gives over-long values only the places the usable ones leave, so they cannot push out the live ones", () => {
+    const other = (index: number) => `${COOKIE_PREFIX}${index.toString(16).padStart(32, "0")}`;
+    const long = "v".repeat(MAX_COOKIE_VALUE + 1);
+    const overlong = (count: number) => Array.from({ length: count }, (_, index) => `${other(index)}=${long}`);
+    const live = [`__Host-ssd-${ID}=live`, `__Host-ssd-m-${ID}=mark`];
+    const passed = prefixedCookies([...live, ...overlong(64)].join("; "));
+    expect(Object.keys(passed)).toHaveLength(MAX_PASSED_COOKIES);
+    expect(passed[`__Host-ssd-${ID}`]).toBe("live");
+    expect(passed[`__Host-ssd-m-${ID}`]).toBe("mark");
+    // The places left go to the last over-long names.
+    expect(passed[other(0)]).toBeUndefined();
+    expect(passed[other(1)]).toBeUndefined();
+    expect(passed[other(2)]).toBe("");
+    expect(passed[other(63)]).toBe("");
+    // With room for all, every one is passed empty.
+    expect(prefixedCookies([...live, ...overlong(3)].join("; "))).toEqual({
+      [`__Host-ssd-${ID}`]: "live", [`__Host-ssd-m-${ID}`]: "mark", [other(0)]: "", [other(1)]: "", [other(2)]: "",
+    });
+    // No place left, none passed.
+    const full = Array.from({ length: 64 }, (_, index) => `${other(index + 100)}=tok`);
+    const none = prefixedCookies([...full, ...overlong(3)].join("; "));
+    expect(Object.keys(none)).toHaveLength(MAX_PASSED_COOKIES);
+    expect(Object.values(none)).not.toContain("");
+  });
 });
 
 describe("the marker", () => {
