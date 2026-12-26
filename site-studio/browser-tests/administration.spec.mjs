@@ -339,12 +339,20 @@ test("Standard user: no Administration in the menu; /administration/users and a 
     await page.goto(`${origin}${path}`);
     await expect(standardOnly(page)).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to Projects" })).toHaveAttribute("href", "/projects");
-    await expect(pageHeading(page)).toHaveCount(0);
+    // Under the heading an administrator sees (SCRUM-308).
+    await expect(pageHeading(page)).toBeVisible();
     await expect(usersTable(page)).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Administration" })).toHaveCount(0);
     await expect(page).toHaveURL(`${origin}${path}`);
     await menuOffersAdministration(page, false, "still no Administration");
   }
+  await expectAccessible(page);
+  // On a phone too (SCRUM-308).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(pageHeading(page)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
+  const [headingBox, textBox] = [await pageHeading(page).boundingBox(), await standardOnly(page).boundingBox()];
+  expect(headingBox.y + headingBox.height, "the heading stands above the text").toBeLessThanOrEqual(textBox.y);
   await expectAccessible(page);
   await page.waitForLoadState("networkidle");
   expect(reads, "no request to /api/v1/accounts").toEqual([]);
@@ -522,4 +530,355 @@ test("Chunk retry: the Administration page's code or stylesheet failing once to 
     await expect(current, `${kind}: styled`).toHaveCSS("border-left-color", "rgb(0, 126, 115)");
     await page.unroute(chunk);
   }
+});
+
+// SCRUM-308: the pages say they are loading, keep focus through Try again, and open a person without
+// a load.
+
+const DETAIL_URL = "/api/v1/accounts/detail";
+const DETAIL_FAILED = "This person's details could not be loaded. Check the connection and try again.";
+const detailMatcher = (url) => new URL(url).pathname === DETAIL_URL;
+const personHeading = (page, name) => page.getByRole("heading", { name, exact: true, level: 2 });
+const nameLink = (page, person) => rowFor(page, person.email).getByRole("link", { name: person.name });
+
+/** Holds every request `matcher` finds until `release(how)`, `how` being "continue" or "abort"; `held` counts them. */
+async function holdRequests(page, matcher) {
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  const state = { held: 0 };
+  const settled = [];
+  const handler = (route) => {
+    state.held += 1;
+    const done = released.then((how) => (how === "abort" ? route.abort("failed") : route.continue()));
+    settled.push(done);
+    return done;
+  };
+  await page.route(matcher, handler);
+  return {
+    state,
+    /** Lets every held request go, then stops holding; the removal waits, so none is handled twice. */
+    async release(how = "continue") {
+      await expect.poll(() => state.held, { message: "a request is held" }).toBeGreaterThan(0);
+      release(how);
+      await Promise.all(settled);
+      await page.unroute(matcher, handler);
+    },
+  };
+}
+
+/** Makes an administrator and a standard person, and opens the Users table as the first. */
+async function openTableWithPerson(page, playwright, testInfo, label) {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor(label, testInfo), name: `${label} admin`, role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor(`${label}person`, testInfo), name: `${label} person`, role: "standard" });
+  await openAt(page, origin, admin);
+  await expect(usersTable(page)).toBeVisible();
+  return { origin, admin, person };
+}
+
+test("Loading and Try again: Users says Loading users…; Try again keeps focus on the Users heading while it reads, then goes to the new Try again or stays over the table (SCRUM-308; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("loading", testInfo), name: "Lou Loading", role: "administrator" });
+  const loading = page.getByText("Loading users…", { exact: true });
+  const tryAgain = page.getByRole("button", { name: "Try again" });
+  let read = await holdRequests(page, usersReadMatcher);
+  await openAt(page, origin, admin);
+  await expect(loading).toBeVisible();
+  // A load moves no focus.
+  await expect(usersHeading(page)).not.toBeFocused();
+  await expectAccessible(page);
+  await read.release("abort");
+  await expect(tryAgain).toBeVisible();
+
+  read = await holdRequests(page, usersReadMatcher);
+  await tryAgain.click();
+  await expect(loading).toBeVisible();
+  await expect(usersHeading(page)).toBeFocused();
+  await read.release("abort");
+  await expect(tryAgain).toBeFocused();
+
+  read = await holdRequests(page, usersReadMatcher);
+  await tryAgain.click();
+  await expect(usersHeading(page)).toBeFocused();
+  await read.release();
+  await expect(usersTable(page)).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  await expect(usersHeading(page)).toBeFocused();
+});
+
+test("Try again elsewhere: in Projects and Settings focus holds on the section's heading while it reads, in Activity on the loading status (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("retries", testInfo), name: "Ren Retries", role: "administrator" });
+  await signInThroughApi(page.context(), origin, admin);
+  const sections = [
+    ["projects", "/api/v1/projects/all", page.getByRole("heading", { name: "Projects", exact: true, level: 2 })],
+    ["settings", "/api/v1/settings", page.getByRole("heading", { name: "Settings", exact: true, level: 2 })],
+    ["activity", "/api/v1/activity", page.locator(".activity-status")],
+  ];
+  for (const [section, path, holder] of sections) {
+    const matcher = (url) => new URL(url).pathname === path;
+    await page.route(matcher, (route) => route.abort("failed"));
+    await page.goto(`${origin}/administration/${section}`);
+    const tryAgain = page.getByRole("button", { name: "Try again" });
+    await expect(tryAgain).toBeVisible();
+    await page.unroute(matcher);
+    const read = await holdRequests(page, matcher);
+    await tryAgain.click();
+    await expect(tryAgain).toHaveCount(0);
+    await expect.poll(() => read.state.held, { message: `${section}: the read is held` }).toBe(1);
+    await expect(holder).toBeFocused();
+    await read.release();
+    await expect(page.getByText(/^Loading/)).toHaveCount(0);
+  }
+});
+
+test("Open in the page: a plain click on a name opens the person without a load, focus on the loading line and then their heading; Back returns to Users with focus on its heading and Forward to the person (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "inpage");
+  await markDocument(page);
+  const address = await nameLink(page, person).getAttribute("href");
+  const read = await holdRequests(page, detailMatcher);
+  await nameLink(page, person).click();
+  await expect(page).toHaveURL(`${origin}${address}`);
+  await expect(page.getByText("Loading this person…", { exact: true })).toBeFocused();
+  await expectAccessible(page);
+  await read.release();
+  await expect(personHeading(page, person.name)).toBeFocused();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
+  await expect(usersTable(page)).toBeVisible();
+  await expect(usersHeading(page)).toBeFocused();
+  await page.goForward();
+  await expect(personHeading(page, person.name)).toBeFocused();
+  expect(await documentMarked(page), "Back and Forward did not reload").toBe(true);
+  // Loaded afresh, nothing is focused for the person.
+  await page.reload();
+  await expect(personHeading(page, person.name)).toBeVisible();
+  await expect(personHeading(page, person.name)).not.toBeFocused();
+});
+
+test("Open in the page, the keyboard and focus moved meanwhile: Enter opens the person; focus moved elsewhere while they are read stays there; a failed read gives it to Try again, an unknown person to Back to Users (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { person } = await openTableWithPerson(page, playwright, testInfo, "keyboard");
+  await markDocument(page);
+  let read = await holdRequests(page, detailMatcher);
+  await nameLink(page, person).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Loading this person…", { exact: true })).toBeFocused();
+  await menuButton(page).focus();
+  await read.release();
+  await expect(personHeading(page, person.name)).toBeVisible();
+  await expect(menuButton(page)).toBeFocused();
+  await page.goBack();
+  await expect(usersTable(page)).toBeVisible();
+
+  read = await holdRequests(page, detailMatcher);
+  await nameLink(page, person).click();
+  await expect(page.getByText("Loading this person…", { exact: true })).toBeFocused();
+  await read.release("abort");
+  await expect(page.getByRole("alert").filter({ hasText: DETAIL_FAILED }).getByRole("button", { name: "Try again" })).toBeFocused();
+  await page.goBack();
+  await expect(usersTable(page)).toBeVisible();
+
+  await page.route(detailMatcher, (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "account_not_found", message: "There is no such account on this installation." } }) }));
+  await nameLink(page, person).click();
+  await expect(page.getByRole("link", { name: "Back to Users", exact: true })).toBeFocused();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Other clicks are the browser's: Ctrl, Shift, Meta and middle click on a name open it in a new tab, and this page stays on Users (SCRUM-308)", async ({ page, playwright, context }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "modified and middle clicks open a tab in desktop Chromium");
+  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "newtab");
+  await markDocument(page);
+  const address = await nameLink(page, person).getAttribute("href");
+  for (const click of [{ modifiers: ["Control"] }, { modifiers: ["Shift"] }, { button: "middle" }]) {
+    const what = click.button ?? click.modifiers[0];
+    const [opened] = await Promise.all([context.waitForEvent("page"), nameLink(page, person).click(click)]);
+    await expect(opened, `${what}: a new tab`).toHaveURL(`${origin}${address}`);
+    await opened.close();
+    await expect(page, `${what}: this page stays`).toHaveURL(`${origin}${USERS_PATH}`);
+    await expect(usersTable(page)).toBeVisible();
+  }
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  // Meta is the platform's key for a new tab only on macOS. Elsewhere the browser follows the link
+  // itself, with a load: either way the click is left to it.
+  const [opened] = await Promise.all([
+    context.waitForEvent("page", { timeout: 5_000 }).catch(() => null), nameLink(page, person).click({ modifiers: ["Meta"] }),
+  ]);
+  await expect(personHeading(opened ?? page, person.name)).toBeVisible();
+  expect(await documentMarked(page), "not opened in the page").toBe(opened !== null);
+  await opened?.close();
+});
+
+test("Open in the page sends the use ping a load would have sent (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  await page.clock.install();
+  const { person } = await openTableWithPerson(page, playwright, testInfo, "ping");
+  const pings = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/session/use") pings.push(request.method()); });
+  // Past the minute within which no second ping is sent (D-1 of story 1.6).
+  await page.clock.fastForward("02:00");
+  await nameLink(page, person).click();
+  await expect.poll(() => pings, { message: "one ping for the opening" }).toEqual(["POST"]);
+});
+
+test("Back with My account open: the address is loaded, so the unsaved name is offered again as before (SCRUM-308; story 1.6's D-14)", async ({ page, playwright }, testInfo) => {
+  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "backdialog");
+  await nameLink(page, person).click();
+  await expect(personHeading(page, person.name)).toBeVisible();
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "My account" }).click();
+  await page.getByRole("dialog").getByLabel("Name", { exact: true }).fill("Not Yet Saved");
+  await markDocument(page);
+  await page.goBack();
+  await expect(page.getByTestId("pending-notice")).toBeVisible();
+  await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
+  expect(await documentMarked(page), "the address was loaded").toBe(false);
+  await page.getByTestId("pending-notice").getByRole("button", { name: "Discard" }).click();
+});
+
+/** Types `name` in My account and closes it, leaving it unsaved. */
+async function leaveUnsavedName(page, name) {
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "My account" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill(name);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("pending-notice")).toHaveCount(0);
+}
+
+test("Unsaved name, then a name in the table: the click is left to the browser, so the person's page is loaded and offers the name again (SCRUM-308; story 1.6's D-14)", async ({ page, playwright }, testInfo) => {
+  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "unsavedclick");
+  const address = await nameLink(page, person).getAttribute("href");
+  await leaveUnsavedName(page, "Not Yet Saved");
+  await markDocument(page);
+  // Kept in the tab's storage, which outlives the document: whether the page took the click.
+  await page.evaluate(() => window.addEventListener("click", (event) => sessionStorage.setItem("taken", String(event.defaultPrevented)), { once: true }));
+  await nameLink(page, person).click();
+  await expect(page.getByTestId("pending-notice")).toBeVisible();
+  await expect(page).toHaveURL(`${origin}${address}`);
+  await expect(personHeading(page, person.name)).toBeVisible();
+  expect(await documentMarked(page), "the address was loaded").toBe(false);
+  expect(await page.evaluate(() => sessionStorage.getItem("taken")), "the browser followed the link").toBe("false");
+  await page.getByTestId("pending-notice").getByRole("button", { name: "Discard" }).click();
+});
+
+test("Unsaved name, then Back from a person opened in the page: the address is loaded once and offers the name again (SCRUM-308; story 1.6's D-14)", async ({ page, playwright }, testInfo) => {
+  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "unsavedback");
+  await nameLink(page, person).click();
+  await expect(personHeading(page, person.name)).toBeVisible();
+  await leaveUnsavedName(page, "Not Yet Saved");
+  await markDocument(page);
+  let loads = 0;
+  page.on("load", () => { loads += 1; });
+  await page.goBack();
+  await expect(page.getByTestId("pending-notice")).toBeVisible();
+  await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
+  await expect(usersTable(page)).toBeVisible();
+  expect(await documentMarked(page), "the address was loaded").toBe(false);
+  await page.waitForLoadState("networkidle");
+  expect(loads, "loaded once, not again and again").toBe(1);
+  await page.getByTestId("pending-notice").getByRole("button", { name: "Discard" }).click();
+});
+
+test("Standard user's page reached in the page: demoted while the table is open, a click on a name and then Back each give focus to the Administration heading (SCRUM-308; D-17)", async ({ page, playwright }, testInfo) => {
+  const { origin, admin, person } = await openTableWithPerson(page, playwright, testInfo, "standardfocus");
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows the demotion");
+  await markDocument(page);
+  await nameLink(page, person).click();
+  await expect(standardOnly(page)).toBeVisible();
+  await expect(pageHeading(page)).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
+  await expect(pageHeading(page)).toBeFocused();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  // Loaded, it takes none.
+  await page.reload();
+  await expect(standardOnly(page)).toBeVisible();
+  await expect(pageHeading(page)).not.toBeFocused();
+});
+
+test("Try again, then focus moved: in Users, Projects, Settings and Activity focus moved during the read stays there, and focus left alone goes to what the read shows (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("moves", testInfo), name: "Mo Moves", role: "administrator" });
+  await signInThroughApi(page.context(), origin, admin);
+  const heading = (name) => page.getByRole("heading", { name, exact: true, level: 2 });
+  const sections = [
+    ["users", "/api/v1/accounts", usersHeading(page), usersTable(page)],
+    ["projects", "/api/v1/projects/all", heading("Projects"), page.getByRole("button", { name: "Create project" }).and(page.locator(":visible"))],
+    ["settings", "/api/v1/settings", heading("Settings"), page.getByRole("heading", { level: 3 }).first()],
+    ["activity", "/api/v1/activity", page.locator(".activity-scroll"), page.locator(".activity-scroll")],
+  ];
+  for (const [section, path, target, shown] of sections) {
+    const matcher = (url) => new URL(url).pathname === path;
+    for (const moved of [false, true]) {
+      await page.route(matcher, (route) => route.abort("failed"));
+      await page.goto(`${origin}/administration/${section}`);
+      const tryAgain = page.getByRole("button", { name: "Try again" });
+      await expect(tryAgain).toBeVisible();
+      await page.unroute(matcher);
+      const read = await holdRequests(page, matcher);
+      await tryAgain.click();
+      await expect.poll(() => read.state.held, { message: `${section}: the read is held` }).toBe(1);
+      if (moved) await menuButton(page).focus();
+      await read.release();
+      await expect(shown).toBeVisible();
+      await expect(page.getByText(/^Loading/)).toHaveCount(0);
+      // The focus a reply brings is set as its view is drawn: two frames, so a late move is seen.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(moved ? menuButton(page) : target, `${section}, ${moved ? "moved" : "left alone"}`).toBeFocused();
+    }
+  }
+});
+
+/** A standard user's page reached in the page, at the person's address: `admin` demoted, then a click on the person's name. */
+async function openStandardArrival(page, playwright, testInfo, label) {
+  const made = await openTableWithPerson(page, playwright, testInfo, label);
+  await asSecond(playwright, made.origin, (api) => api.setRole(made.admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows the demotion");
+  await nameLink(page, made.person).click();
+  await expect(pageHeading(page)).toBeFocused();
+  return made;
+}
+
+/** `admin` made an administrator again, and the page reading the session. */
+async function promote(page, playwright, origin, admin) {
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+}
+
+test("Promoted after arriving in the page: at a person's address focus goes to the loading line and then their heading; at the table to the Users heading (SCRUM-308; D-17)", async ({ page, playwright }, testInfo) => {
+  const { origin, admin, person } = await openStandardArrival(page, playwright, testInfo, "promotedfocus");
+  const read = await holdRequests(page, detailMatcher);
+  await promote(page, playwright, origin, admin);
+  await expect(page.getByText("Loading this person…", { exact: true })).toBeFocused();
+  await read.release();
+  await expect(personHeading(page, person.name)).toBeFocused();
+  // The same from the table: demoted again, back to the standard user's page there.
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows the demotion");
+  await page.goBack();
+  await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
+  await expect(pageHeading(page)).toBeFocused();
+  await promote(page, playwright, origin, admin);
+  await expect(usersTable(page)).toBeVisible();
+  await expect(usersHeading(page)).toBeFocused();
+});
+
+test("Promoted with focus elsewhere, or after a load: no focus is taken (SCRUM-308; D-17)", async ({ page, playwright }, testInfo) => {
+  const { origin, admin, person } = await openStandardArrival(page, playwright, testInfo, "promotedelsewhere");
+  await menuButton(page).focus();
+  await promote(page, playwright, origin, admin);
+  await expect(personHeading(page, person.name)).toBeVisible();
+  await expect(menuButton(page)).toBeFocused();
+  // A load, as a standard user's page: a promotion seen there moves nothing.
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await page.reload();
+  await expect(standardOnly(page)).toBeVisible();
+  await promote(page, playwright, origin, admin);
+  await expect(personHeading(page, person.name)).toBeVisible();
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is not moved").toBe(true);
 });

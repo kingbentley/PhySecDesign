@@ -21,6 +21,7 @@ import {
   savedKeyText, savedPasswordText, sendEmailTest, sendSettingsSave,
 } from './settingsClient.js';
 import { linkExpiryText } from './usersClient.js';
+import { focusStayed } from './focusStayed.js';
 import './settings.css';
 
 // Administration's Settings (S-33; story 1.15, spec 6; CAP-5; D-4, D-9, D-10, D-12 to D-14, D-18;
@@ -586,9 +587,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   });
 
   async function retry() {
+    // The pressed button goes: the heading holds focus while the settings are read (SCRUM-308).
+    const holder = heading.current;
+    holder?.focus();
     setLoad({ state: 'loading' });
     const outcome = await read();
-    if (!live.current) return;
+    // Focus moved elsewhere meanwhile is left.
+    if (!live.current || !focusStayed(holder)) return;
     if (!outcome || outcome.kind === 'settings' || outcome.kind === 'adminOnly') requestFocus({ heading: true });
     else requestFocus({ retry: true });
   }

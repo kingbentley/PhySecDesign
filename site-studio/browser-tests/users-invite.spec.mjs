@@ -226,6 +226,16 @@ test("No projects; projects fail: an empty list and a failed read each show thei
   await page.unroute(pathIs(PROJECTS_PATH));
 });
 
+test("Projects refused as signed out: the session ended elsewhere before the panel opened brings the session-ended dialog, not only the projects line (SCRUM-308; story 1.6's E1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("outprojects", testInfo), name: "Ola Outside", role: "administrator" });
+  await openUsers(page, origin, admin);
+  await expect(usersTable(page)).toBeVisible();
+  await page.context().clearCookies();
+  await inviteButton(page).click();
+  await expect(endedDialog(page)).toBeVisible();
+});
+
 test("Projects cut (mocked): the panel says when the projects read was cut, and not otherwise (story 2.1: E01-REQ-08; axe)", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await openUsers(page, origin);

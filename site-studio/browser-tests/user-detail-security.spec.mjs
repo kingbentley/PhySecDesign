@@ -321,7 +321,7 @@ test("Issue: Issue a reset link (with its hint) shows the link panel with focus 
     await signIn.dispose();
   }
   // Leaving the page drops the link (D-12): Back to Users and the person's row again show no panel.
-  // (These links load a new document, so in-app navigation drops the link with the page.)
+  // (The first link loads a new document; the second opens in the page, which mounts the person afresh.)
   await backLink(page).click();
   await rowFor(page, person.email).getByRole("link", { name: person.name, exact: true }).click();
   await expect(detailHeading(page, person.name)).toBeVisible();

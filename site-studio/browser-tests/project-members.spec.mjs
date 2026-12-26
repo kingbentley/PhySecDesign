@@ -820,6 +820,47 @@ test("Project read fails: a project read answered 500 shows its line and Try aga
   await page.unroute(pathIs("/api/v1/project"));
 });
 
+test("Try again holds focus: while the project, the members or the people are read, focus is on the loading line or the part's heading; a failure gives it to the new Try again, and focus moved elsewhere meanwhile stays (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "holds", testInfo, "Hal Holds");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Holds"], testInfo));
+  const parts = [
+    { path: "/api/v1/project", line: PROJECT_FAILED, holder: page.getByText("Loading the project…", { exact: true }), shown: projectHeading(page, project.name) },
+    { path: MEMBERS_API, line: MEMBERS_FAILED, holder: membersHeading(page), shown: page.getByText(EMPTY, { exact: true }) },
+    { path: ACCOUNTS_API, line: PEOPLE_FAILED, holder: page.getByRole("heading", { name: "Add a member", exact: true, level: 3 }), shown: personField(page) },
+  ];
+  // Every read of the three fails until it is let through; `next` answers the one after a Try again.
+  const next = new Map();
+  for (const { path } of parts) {
+    await page.route(pathIs(path), async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const answer = next.get(path);
+      if (await answer === "answer") return route.fallback();
+      return route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500));
+    });
+  }
+  await openAt(page, origin, admin, membersPath(project.id));
+  const elsewhere = page.getByRole("link", { name: "Back to Projects", exact: true });
+  for (const { path, line, holder, shown } of parts) {
+    const tryAgain = page.getByRole("alert").filter({ hasText: line }).getByRole("button", { name: "Try again" });
+    await expect(tryAgain).toBeVisible();
+    let release;
+    next.set(path, new Promise((resolve) => { release = resolve; }));
+    await tryAgain.click();
+    await expect(holder).toBeFocused();
+    release("fail");
+    await expect(tryAgain).toBeFocused();
+    next.set(path, new Promise((resolve) => { release = resolve; }));
+    await tryAgain.click();
+    await expect(holder).toBeFocused();
+    await elsewhere.focus();
+    release("answer");
+    await expect(shown).toBeVisible();
+    await expect(elsewhere).toBeFocused();
+    next.delete(path);
+  }
+});
+
 test("Cap and no one left (people read modified): truncated with no one left shows the cap line and no Person; truncated with people left shows the form with the cap line; not truncated with no one left shows Everyone who can be added is already a member. (D-6)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "cap", testInfo, "Cap Capped People");

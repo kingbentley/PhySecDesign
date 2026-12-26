@@ -540,8 +540,8 @@ function Start() {
   const [session, setSession] = useState(null);
   const sessionNow = useRef(null);
   // Story 1.11, spec 4 (D-6): the password-reset notice the last sign-in's reply carried, `{ by, at }`
-  // or null. In memory only, so a reload or the next page (every move to another page loads a new
-  // document) shows none; Dismiss and leaving signed in (`applySession`) drop it, and every sign-in
+  // or null. In memory only, so a reload or a move that loads a new document shows none (a person
+  // opened in Administration's page, SCRUM-308, keeps it); Dismiss and leaving signed in (`applySession`) drop it, and every sign-in
   // here replaces it.
   // Shown only while signed in, and (spec 7, D-6) only once neither the two-step offer nor the
   // set-up-only dialog is due: it waits in memory meanwhile and shows on the page reached after.

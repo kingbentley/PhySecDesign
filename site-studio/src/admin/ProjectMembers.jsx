@@ -4,6 +4,7 @@ import { readProject } from '../projects/projectsClient.js';
 import { PROJECTS_PATH, userPath } from './administrationAddress.js';
 import { readUsers } from './usersClient.js';
 import { RoleChip, StateChip } from './UsersTable.jsx';
+import { focusStayed } from './focusStayed.js';
 import {
   MEMBERS_MESSAGES as TEXT, addedDate, memberRoleText, offeredPeople, otherRole, readMembers, sendMemberChange,
 } from './membersClient.js';
@@ -109,6 +110,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const personErrorId = useId();
   const roleName = useId();
   const heading = useRef(null);
+  const projectLoading = useRef(null);
   const membersHeading = useRef(null);
   const addHeading = useRef(null);
   const statusLine = useRef(null);
@@ -302,7 +304,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     focusAfter.current = null;
     if (document.querySelector('[aria-modal="true"]')) return;
     const elements = {
-      status: statusLine, heading, members: membersHeading, add: addHeading, person: personField,
+      status: statusLine, heading, projectLoading, members: membersHeading, add: addHeading, person: personField,
       projectRetry, membersRetry, peopleRetry, step: stepHeading,
     };
     const element = elements[target]?.current ?? standardArea.current ?? heading.current;
@@ -465,11 +467,17 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     stepClosedByRead.current = false;
   }
 
-  /** A part's Try again: that read again, focus on its heading, or on the failure's own Try again. */
-  async function retry(setPart, readPart, headingTarget, retryTarget) {
+  /**
+   * A part's Try again: that read again, focus on its heading, or on the failure's own Try again. The
+   * pressed button goes, so `holder` has focus meanwhile (SCRUM-308): the part's heading, or the
+   * project's loading line, as its heading is empty then. Focus moved elsewhere meanwhile is left.
+   */
+  async function retry(setPart, readPart, headingTarget, retryTarget, holder) {
     setPart({ state: 'loading' });
+    requestFocus(holder.target);
     const kind = await readPart();
     if (!live.current || kind === null) return;
+    if (!focusStayed(holder.ref.current)) return;
     const answered = kind === 'found' || kind === 'notFound' || kind === 'members' || kind === 'projectGone' || kind === 'users' || kind === 'adminOnly';
     requestFocus(answered ? headingTarget : retryTarget);
   }
@@ -553,7 +561,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     membersBody = (
       <div className="users-failure" role="alert">
         <p>{members.message}</p>
-        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry')}>{TEXT.tryAgain}</button>
+        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading })}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {
@@ -567,7 +575,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     addBody = (
       <div className="users-failure" role="alert">
         <p>{people.message}</p>
-        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry')}>{TEXT.tryAgain}</button>
+        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading })}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (offered && offered.length === 0) {
@@ -615,11 +623,11 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     <section className="administration-section project-members" aria-labelledby={headingId}>
       <p className="projects-admin-back"><a href={PROJECTS_PATH} className="ui-focus-ring">{TEXT.backToProjects}</a></p>
       <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{project.state === 'loaded' ? project.name : ''}</h2>
-      {project.state === 'loading' && <p className="projects-admin-quiet">{TEXT.loadingProject}</p>}
+      {project.state === 'loading' && <p ref={projectLoading} tabIndex={-1} className="ui-focus-target projects-admin-quiet">{TEXT.loadingProject}</p>}
       {project.state === 'failed' && (
         <div className="users-failure" role="alert">
           <p>{project.message}</p>
-          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry')}>{TEXT.tryAgain}</button>
+          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading })}>{TEXT.tryAgain}</button>
         </div>
       )}
       <p className="project-members-open"><a href={projectPath(projectId)} className="ui-focus-ring">{TEXT.openProject}</a></p>

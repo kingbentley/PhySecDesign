@@ -87,7 +87,9 @@ An administrator who becomes a standard user keeps only the projects they are a 
 | Message | What it means and what to do |
 | --- | --- |
 | "This is the only active administrator. Make another person an administrator first." | You see this under **Change role** and **Deactivate**, which cannot be selected. An installation must always have an administrator. Make someone else an administrator first. |
-| "The request is not valid." | The name is empty or too long, or the email address is not complete. Correct it and try again. |
+| "Checking whether this is the only active administrator…" | **Change role** and **Deactivate** cannot be selected yet. Wait a moment. |
+| "Whether this is the only active administrator could not be checked." | **Change role** and **Deactivate** cannot be selected until the check succeeds. Select **Try again** beside them. |
+| "Enter the person's name, 1 to 80 characters.", or "Enter an email address, such as name@example.com…" | The name is empty or too long, or the email address is not complete. Nothing was sent. Correct it and try again. |
 | "Remove the hidden characters from this name." | Delete the name and type it by hand. |
 | "That is already their email. Nothing was sent.", or "your email" on your own account | The address is the same as before. |
 | "Another account already uses that email. Nothing was changed." | Use another address. |
