@@ -1,7 +1,7 @@
 ---
 title: "A drawing's placement is saved, and the page says that the drawing is not"
 ticket: 8
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

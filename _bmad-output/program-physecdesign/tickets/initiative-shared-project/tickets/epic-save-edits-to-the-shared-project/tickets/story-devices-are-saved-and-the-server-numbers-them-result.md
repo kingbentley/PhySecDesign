@@ -1,7 +1,7 @@
 ---
 title: "Devices are saved, and the server numbers them"
 ticket: 6
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

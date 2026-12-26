@@ -1,7 +1,7 @@
 ---
 title: "Routes, zones, notes and analysis settings are saved"
 ticket: 7
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
