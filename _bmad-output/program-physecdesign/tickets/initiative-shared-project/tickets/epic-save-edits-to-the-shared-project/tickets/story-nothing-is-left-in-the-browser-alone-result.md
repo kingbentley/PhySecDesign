@@ -1,0 +1,119 @@
+---
+title: "Nothing is left in the browser alone"
+ticket: 9
+status: built
+interactive: false
+review: "medium"
+review_model: "opus"
+baseline_revision: "1ee8b7e"
+---
+
+# Nothing is left in the browser alone: result
+
+Paths are under `site-studio/`. Retention is saved for the project through the path that every other item uses. A shared project's materials window and CSV file have quantities alone. The notices name what is not saved. A browser test uses every control that an Editor is shown and reads the project's change log after each one. The data format stays 1. The package with no server keeps its costs, prices and browser draft.
+
+## Verification & AC Proof
+
+`every` is `browser-tests/every-control.spec.mjs`, `capacity` is `browser-tests/project-capacity.spec.mjs`, `store` is `server-tests/project-capacity.test.ts`, `queue` is `server-tests/project-save-drawn.test.ts`; each test is named by its first words.
+
+| ID | Implementation | Executed Test / Command | Observed Result |
+| --- | --- | --- | --- |
+| E01-REQ-42 | `capacity` in `shared/savedItems.ts`, `server/project-room/` and `ITEM_KINDS` of `src/sync/itemKinds.js`; `src/CapacityPanel.jsx` | `capacity` "Retention and each device's inputs": one operation for each value, the device's form shows the same, a second member sees the same figures; `store` "are one item of the project" | Pass |
+| E01-REQ-43 | `QuantitiesPanel` in `src/MaterialsPanel.jsx`; `bomToCsv` in `src/materials.js` | `capacity` "Materials lists what is proposed and existing" (Editor and Viewer, window and file); `tests/materials.test.mjs` "a shared project's CSV" | Pass |
+| E01-REQ-44 | `costsUnavailable` in `src/projects/sharedProject.js` | the same browser test: "Costs are not available yet in a shared project." | Pass |
+| E01-REQ-46 | unchanged from story 2.1 | `browser-tests/shared-project.spec.mjs` "Not available yet" | Pass |
+| E01-REQ-48, INV-5 | every kind through `src/sync/` | `every` "Every control of an Editor", with a drawing dropped on the map; `capacity`; `project-walls` and `project-drawing` read the browser's storage | Pass, see the notes on the method below |
+| E01-REQ-49 | `src/projects/projectsClient.js`, `sharedProject.js`, `src/sync/SaveStatus.jsx` | `projects`, `shared-project`, `view-only`, `unsaved-list` read the new words; a search of `src/`, `shared/`, `server/`, the README and the manual for the old sentences finds nothing | Pass |
+| E01-REQ-51 | | 20 saves of one reader's position by hand, on the locally run server (below) | 20 of 20 within 2 seconds, the slowest 66 ms |
+| E01-REQ-05, 06 for every kind | | `store` "is changed, and after a restart another member reads every value": one item of every kind, the store evicted, a Viewer reads every item as it was last answered, and reading adds nothing to the log. `capacity` closes the first browser before the second member opens | Pass |
+| E01-REQ-22 for capacity settings | `placeOf` in `src/sync/unsavedList.js`; `goToUnsaved` in `src/App.jsx` | `capacity` "Unsaved capacity settings are listed"; `queue` "the capacity settings are one change for each edit" | Pass |
+| E01-REQ-02, 20, 62 to 64 in the Capacity window | `src/sync/typedValues.js`, unchanged for this | `capacity` "Half typed values count as unsaved": retention, a bitrate and a port count, each with Escape, then an empty one | Pass |
+| INV-1 | `server/project-room/projectItems.ts` | `store` "take the whole days" and "are refused to a Viewer": a refusal changes no table; one log entry for each change | Pass |
+| INV-2 to INV-4 | the queue | `queue` "capacity settings made by two pages"; the random runs with capacity settings in them: every edit ends Saved or says why, and what reads Saved the store holds | Pass |
+
+**Faults put in and taken out again**, each making its test fail: any identifier taken for the project's capacity settings; another page's settings taken for this page's own; a change that loses the values it does not name; capacity settings never saved (`every` and `capacity`); a price word in the materials window; a control that no list names (`every`).
+
+**How `every` reads "one new log entry" and "after a reload":**
+
+- The change log is read from the test server's own SQLite file. Before and after each control it is as long as the edits made it.
+- A control that changes the project adds one entry that names the item and, for a change, the values. A new building makes two changes in its entry, the building and its floor.
+- The page is reloaded after each group of controls, not after each control. The project file made after the reload is compared with the one made before. The drawing is imported again after a reload, which adds no entry. A floor with no drawing keeps no position, so its blank plan's place is not compared.
+- A control is known by "place / kind / name". Two fields of one name in different views of a window count as one. The test gives the reader a switch port first, so that the Capacity window's Unassigned view has a field.
+
+**E01-REQ-51, the times** (milliseconds from the release of the marker to the server's answer, Chromium, 2026-12-26, a development measurement): 56, 55, 57, 53, 56, 56, 54, 66, 53, 54, 54, 54, 50, 54, 55, 54, 56, 55, 53, 53. The header read Saved 2 to 4 ms later. The store then held the device at version 21.
+
+**Looked at** at 1280 and 375 pixels, as an Editor and a Viewer, with a temporary spec, deleted after: the workspace with its notice, the Materials window, the Capacity window's views, unsaved retention and bitrate, the list, and the window opened from the list. This found the "Existing" column of the materials table cut off on a phone, which is fixed.
+
+## Faults found and fixed on the way
+
+- **Two-point alignment on a phone.** The shorter notice makes a phone's map a little taller than the room that the alignment keeps clear for its guide (360 px). Leaflet then zoomed out until the drawing was a dot, and two WebKit tests failed. With less than 60 px to spare the map now goes to the drawing as it did on a shorter map (`src/MapCanvas.jsx`). Google Maps is unchanged.
+- **Materials table on a phone**: see above.
+
+## Rulings (Claude, accepted on the product owner's instruction, 2026-12-26)
+
+- **Capacity settings are the kind `capacity`**, one item under the project's identifier, on no floor (`floorId` null), in the table of the other items. A second addition is refused as changed. A project has none until the retention is first changed, so opening a project sends nothing. Cost if wrong: a change of the item's shape before release.
+- **The Capacity window shows how each value stands**: a mark and, when unsaved, its reason by the retention and by each device's name. The retention has no mark until it was changed once.
+- **The CSV file leaves out its two cost columns and says nothing else.** A line about costs would break the file's shape. The window says it.
+- **The materials window of a shared project** has two totals (proposed and existing equipment, metres of cable) and the columns Item, Proposed and Existing.
+- **The list's line for unsaved capacity settings** reads "Capacity settings", and choosing it opens the Capacity window.
+- **The notices and the empty list** use the epic's wording of 2026-12-24 unchanged. Costs and photos are not named: there is nothing of them to lose, and their places say that they are not available.
+- **The browser store has no account at all.** With the `accountId` option of `useProjectStore` went the option of the IndexedDB adapter, the notice of a claim and the wait of a write for a claim. The store reads and writes only data that no account owns. The claim that clears another account's draft stays.
+- **The manual's pictures were not retaken.** Three that showed costs and revisions are removed with their sections.
+
+## Review
+
+Medium: two fresh reviewer subagents, each asked for on model `opus` at high effort, as the product owner instructed. Both reported Claude Opus 5.6 (`claude-opus-5-6`); neither could tell its effort. One had the shared rules, the store, the queue, the unit and server tests and the contracts into the page; the other the page, the styles, the browser tests and the documents. They reviewed `1ee8b7e..a964fd1`. No high finding, and no defect in the application's behaviour.
+
+All findings were fixed. None was rejected.
+
+| Finding | Fixed in | Proof |
+| --- | --- | --- |
+| Medium (test): the Unassigned view's PoE field was never used | The reader gets a switch port before the controls are collected; both its fields are used | `every` |
+| Medium (test): a control listed as saving nothing could save late and pass | The log's length is kept from control to control and checked before each and at each reload | `every` |
+| Low (test): one use marked every control of a pattern, such as each window's Close | Each window, device and page has its own use, and a pattern that takes two controls fails | `every` |
+| Low (test): the restart test compared only the changed values | Every item is compared with what was last answered | `store`; seen to fail |
+| Medium (manual): "Review design" was described as showing a summary | Corrected | read |
+| Low (manual): "a typed value is saved after two seconds" was too broad; a picture under the wrong heading; a note on the save status that was no longer true | Corrected, and the PDF rebuilt | read |
+| Low: TESTING.md did not name the new test | Added | read |
+| Low: two comments described what is gone (`main.jsx`, `App.jsx`) | Corrected | read |
+| Low: the deferred-work entry was still open | Closed | read |
+
+Found after the review by the server tests named `project*`: `itemKinds.js` listed the kinds once as it loaded, so a kind that a test adds later was not seen. The kinds are listed as they are asked for again.
+
+No fix of this review changes how a page or the server keeps state, so none was reviewed again. The separate review's fixes of story 8 (`typedValues.js`) were part of what these two reviewers read.
+
+## Leftover notes
+
+| Note | Verdict |
+| --- | --- |
+| Ticket 6: the Capacity window holds its device fields; retention is not saved | Done |
+| Tickets 6, 7: the notices and the empty list need their final wording | Done |
+| Tickets 7, 8: the manual's statements on where a design is kept, and its PDF | Done; the `deferred-work.md` entry of ticket 6 is closed. Its pictures are still those of 2026-12-21 |
+| Ticket 8: retention is not saved | Done |
+| Ticket 6: two switches of floor within a quarter of a second | Unchanged: story 3.1 |
+| Ticket 6: a project with very many devices reads every label | Unchanged: story 2.11 |
+| Ticket 7: an item that only the store has is not shown; one changed by someone else is looked at when this page edits it | Story 2.4, for capacity settings too |
+| Ticket 8: no placement of another member is taken in, so three guards have no test for one | Story 2.4 |
+| Ticket 8: on a phone two-point alignment's guide lies over most of the drawing | Unchanged, as in the prototype; the zoom fault beside it is fixed |
+| `src/projects/projectAddress.js`: its header comment | Corrected when `develop` is merged, by the orchestrator |
+
+## Checks
+
+All on this computer, on 2026-12-26.
+
+- On the final code: `npm run typecheck` and `npm run build` pass; `npm test` 1,765 pass; `npm run test:sites` 4 pass.
+- On the final code: server files named `project*` and `token-routes`, 465 pass and 6 skipped (skips that were there before).
+- On the final code: the random queue suites of the `project-save*` files at 2,500 seeds each, 152 tests pass. The counts in the files are 150 and 30 again.
+- Browser, `webkit-iphone`, 21 files of the workspace and its session and message dialogs, after story 8's review fixes: 319 pass, 13 skip (as those tests do on that project), 1 failed. It was `every`: on a phone the coverage card lay over a handle that the test drags. The test now takes the card out of the way, and passes.
+- Browser, Chromium: `session-in-place`, `window-messages`, `may-have-been-saved`, `membership` and `admin-projects`, 118 pass.
+- Browser, on the final code: `every` and `capacity` in Chromium and `webkit-iphone`, 10 pass.
+- Browser, on the final code, Chromium: the 15 other affected files (`view-only`, `shared-project`, `projects`, `unsaved-list`, `project-drawing`, `project-drawn`, `project-devices`, `save-state`, `save-settles`, `project-page`, `project-data`, `device-labels`, `project-walls`, `project-changes`, `pending-input`), 234 pass.
+
+## Not verified
+
+- A real restart of a server: the restart test evicts the project's store in the Workers test runtime. The self-hosted server was not started.
+- Real Google Maps: its alignment fit was not changed, and its handles rest on the Leaflet tests.
+- A real phone and a real screen reader.
+- The manual's text was not followed on a fresh installation, and the scripts that take its pictures still walk the earlier pages.
+- The 2-second figure at acceptance size: stories 2.11 and 10.2.
+- The whole server and browser suites, and the browser tests on CI's Linux, where text wraps differently and the machine is slower: `every` takes about 5 minutes in Chromium here.
