@@ -106,7 +106,8 @@ async function drawDesign(page) {
   await clickMap(page, [0.35, 0.5], [0.55, 0.6]);
   await pressIn(inspector(page), "Save wall");
   await pressTool(page, "Obstacle");
-  await clickMap(page, [0.5, 0.2], [0.6, 0.2], [0.55, 0.3]);
+  // To the right: on a phone the coverage card lies over the left of the map, and places under it would all become one.
+  await clickMap(page, [0.62, 0.42], [0.85, 0.45], [0.72, 0.55]);
   await pressIn(inspector(page), "Save obstruction");
   await pressTool(page, "Zone");
   await clickMap(page, [0.4, 0.3], [0.65, 0.35], [0.5, 0.55]);

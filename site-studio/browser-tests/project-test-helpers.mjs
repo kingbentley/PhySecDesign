@@ -14,6 +14,7 @@
 
 import { expect } from "@playwright/test";
 import { createDemoProject } from "../src/projectModel.js";
+import { freePlace } from "./workspace-helpers.mjs";
 
 const APP = { "x-site-survey-design": "1" };
 
@@ -205,10 +206,12 @@ export async function openWithoutServer(page, origin) {
 }
 
 /** In an open project, places the catalog's first device on the map, at `position` in it, and names it `name` in its properties. */
-export async function placeNamedDevice(page, name, position = { x: 120, y: 260 }) {
+export async function placeNamedDevice(page, name, position) {
   await page.getByRole("button", { name: "Equipment", exact: true }).click();
   await page.getByRole("dialog", { name: "Equipment" }).getByRole("button", { name: /^Place / }).first().click();
-  await page.locator(".leaflet-container").click({ position });
+  // With no place given, one that nothing lies over: how much of a phone's map is free depends on how its text wraps.
+  if (position) await page.locator(".leaflet-container").click({ position });
+  else await page.mouse.click(...await freePlace(page, 0.3, 0.45));
   const field = page.getByLabel("Device name");
   if (!(await field.isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
   await field.fill(name);

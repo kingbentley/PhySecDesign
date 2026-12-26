@@ -4,6 +4,7 @@ import {
   SECOND, buildings, openWithoutServer, person, placeNamedDevice, readProjectData, readStoredDraft, renameDraft, secondServerProjects, seedProjectData,
   setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
+import { freePlace } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 
 // A project as one shared copy on the server (Story 2.1, story 2; E01-REQ-09 to 12, 24 to 26 and 33)
@@ -155,12 +156,12 @@ test("On this page only: finishing a wall says it was applied, and no window or 
   await claimsNoSave("as opened");
   await showBuildings(page);
   await page.getByRole("button", { name: "Wall", exact: true }).first().click();
-  const map = page.locator(".leaflet-container");
-  await map.click({ position: { x: 100, y: 250 } });
+  // Places that nothing lies over: how much of a phone's map is free depends on how its text wraps.
+  await page.mouse.click(...await freePlace(page, 0.25, 0.4));
   // On a phone the wall's properties are open over the map: closed for the next point, then opened to save.
   const properties = page.getByRole("button", { name: "Properties", exact: true });
   if ((await properties.isVisible()) && (await properties.getAttribute("aria-pressed")) === "true") await properties.click();
-  await map.click({ position: { x: 180, y: 290 } });
+  await page.mouse.click(...await freePlace(page, 0.45, 0.5));
   const save = page.getByRole("button", { name: "Save wall" });
   if (!(await save.isVisible())) await properties.click();
   await save.click();
