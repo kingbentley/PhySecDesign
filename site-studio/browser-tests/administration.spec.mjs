@@ -685,28 +685,45 @@ test("Open in the page, the keyboard and focus moved meanwhile: Enter opens the 
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Other clicks are the browser's: Ctrl, Shift, Meta and middle click on a name open it in a new tab, and this page stays on Users (SCRUM-308)", async ({ page, playwright, context }, testInfo) => {
-  test.skip(testInfo.project.name !== "chromium", "modified and middle clicks open a tab in desktop Chromium");
-  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "newtab");
+test("Which clicks on a name the page takes: a click with Ctrl, Shift, Meta or Alt and a middle click are left to the browser; a plain click opens the person in the page (SCRUM-308)", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "modifier and middle clicks are a desktop pointer's; checked in Chromium only");
+  const { origin, person } = await openTableWithPerson(page, playwright, testInfo, "clicks");
   await markDocument(page);
-  const address = await nameLink(page, person).getAttribute("href");
-  for (const click of [{ modifiers: ["Control"] }, { modifiers: ["Shift"] }, { button: "middle" }]) {
-    const what = click.button ?? click.modifiers[0];
-    const [opened] = await Promise.all([context.waitForEvent("page"), nameLink(page, person).click(click)]);
-    await expect(opened, `${what}: a new tab`).toHaveURL(`${origin}${address}`);
-    await opened.close();
+  const link = nameLink(page, person);
+  const address = `${USERS_PATH}/${(await asSecond(playwright, origin, (api) => api.entry(person.email))).id}`;
+  await expect(link).toHaveAttribute("href", address);
+  // What the page left of each click on a link. React listens below `window`, so it has had its turn;
+  // the browser's own action (a tab, a window, a download) is then stopped, as none of it is ours.
+  await page.evaluate(() => {
+    window.__clicks = [];
+    const record = (event) => {
+      if (!event.target.closest("a")) return;
+      const { type, button, ctrlKey, shiftKey, metaKey, altKey, defaultPrevented } = event;
+      window.__clicks.push({ type, button, ctrlKey, shiftKey, metaKey, altKey, defaultPrevented, href: event.target.closest("a").getAttribute("href") });
+      event.preventDefault();
+    };
+    window.addEventListener("click", record);
+    window.addEventListener("auxclick", record);
+  });
+  const clicks = () => page.evaluate(() => window.__clicks.splice(0));
+  const plain = { type: "click", button: 0, ctrlKey: false, shiftKey: false, metaKey: false, altKey: false, href: address };
+  for (const [what, options, seen] of [
+    ["Control", { modifiers: ["Control"] }, { ctrlKey: true }],
+    ["Shift", { modifiers: ["Shift"] }, { shiftKey: true }],
+    ["Meta", { modifiers: ["Meta"] }, { metaKey: true }],
+    ["Alt", { modifiers: ["Alt"] }, { altKey: true }],
+    ["middle", { button: "middle" }, { type: "auxclick", button: 1 }],
+  ]) {
+    await link.click(options);
+    expect(await clicks(), `${what}: left to the browser`).toEqual([{ ...plain, ...seen, defaultPrevented: false }]);
     await expect(page, `${what}: this page stays`).toHaveURL(`${origin}${USERS_PATH}`);
     await expect(usersTable(page)).toBeVisible();
   }
+  await link.click();
+  expect(await clicks(), "a plain click: taken by the page").toEqual([{ ...plain, defaultPrevented: true }]);
+  await expect(page).toHaveURL(`${origin}${address}`);
+  await expect(personHeading(page, person.name)).toBeVisible();
   expect(await documentMarked(page), "the page did not reload").toBe(true);
-  // Meta is the platform's key for a new tab only on macOS. Elsewhere the browser follows the link
-  // itself, with a load: either way the click is left to it.
-  const [opened] = await Promise.all([
-    context.waitForEvent("page", { timeout: 5_000 }).catch(() => null), nameLink(page, person).click({ modifiers: ["Meta"] }),
-  ]);
-  await expect(personHeading(opened ?? page, person.name)).toBeVisible();
-  expect(await documentMarked(page), "not opened in the page").toBe(opened !== null);
-  await opened?.close();
 });
 
 test("Open in the page sends the use ping a load would have sent (SCRUM-308)", async ({ page, playwright }, testInfo) => {
