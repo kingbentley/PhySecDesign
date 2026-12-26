@@ -4,6 +4,7 @@ import { ACCEPT_FIELDS, INVITATION_MESSAGES, readInvitation, submitAccept } from
 import { ACCEPT_FIELD_MESSAGES, checkAcceptFields, invitedAsLine, ruleItems, signedInNotice } from './invitationRules.js';
 import { readTwoStepState } from '../account/twoStepClient.js';
 import TwoStepOffer from '../account/TwoStepOffer.jsx';
+import { postSessionChange } from '../sessionChannel.js';
 import { CardPage } from '../ui/CardPage.jsx';
 import { Field as SharedField } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
@@ -146,6 +147,8 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       setSending(false);
     }
     if (result.kind === 'accepted') {
+      // The browser now holds the new account's session: the other tabs are told (SCRUM-297).
+      postSessionChange('session-changed');
       // The offer, when two-step verification is available; otherwise the app (story 1.5, D-11).
       // The button stays busy while the state is read: the link is used now.
       inFlight.current = true;
@@ -163,6 +166,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
     if (result.kind === 'busy') return setGeneral({ message: INVITATION_MESSAGES.busy, retry: false });
     if (result.kind === 'updating') return setGeneral({ message: INVITATION_MESSAGES.updating, retry: false });
     afterNoAnswer.current = true;
+    if (result.sessionMayBeSet) postSessionChange('session-changed');
     if (result.kind === 'mayExist') return setGeneral({ message: INVITATION_MESSAGES.mayExist, retry: false, signIn: true });
     setGeneral({ message: INVITATION_MESSAGES.acceptFailed, retry: true });
   }

@@ -8,6 +8,8 @@ import {
   FORGOT_MESSAGES,
   SIGN_IN_MESSAGES,
   createSecondStepRun,
+  newSignInRun,
+  requestLeaveSignIn,
   passwordForgotOutcome,
   requestPasswordReset,
   requestSignOut,
@@ -26,7 +28,7 @@ const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code]?
 describe("sign-in refusals", () => {
   test("a success with the declared reply signs in with the name", () => {
     assert.deepEqual(signInOutcome(200, { name: "Robin Example" }), { kind: "signedIn", name: "Robin Example" });
-    assert.equal(signInOutcome(200, { name: "Robin", token: "x" }).kind, "refused");
+    assert.equal(signInOutcome(200, {}).kind, "refused");
     assert.equal(signInOutcome(200, null).kind, "refused");
   });
 
@@ -81,14 +83,13 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
     assert.deepEqual(signInOutcome(200, { secondStep: true }), { kind: "secondStep" });
     assert.equal(signInOutcome(200, { secondStep: false }).kind, "refused");
     assert.equal(signInOutcome(200, { secondStep: "true" }).kind, "refused");
-    assert.equal(signInOutcome(200, { secondStep: true, name: "Robin" }).kind, "refused");
     assert.equal(signInOutcome(200, { secondStep: true, token: "x" }).kind, "refused");
     assert.equal(signInOutcome(401, { secondStep: true }).kind, "refused");
   });
 
   test("a correct code signs in with the name, as a sign-in does", () => {
     assert.deepEqual(secondStepOutcome(200, { name: "Robin Example" }), { kind: "signedIn", name: "Robin Example" });
-    assert.deepEqual(secondStepOutcome(200, { name: "Robin", token: "x" }), { kind: "refused", message: SIGN_IN_MESSAGES.other });
+    assert.deepEqual(secondStepOutcome(200, { name: 7 }), { kind: "refused", message: SIGN_IN_MESSAGES.other });
     assert.deepEqual(secondStepOutcome(200, { secondStep: true }), { kind: "refused", message: SIGN_IN_MESSAGES.other });
     assert.deepEqual(secondStepOutcome(200, null), { kind: "refused", message: SIGN_IN_MESSAGES.other });
   });
@@ -115,10 +116,22 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
       const returned = outcome(200, { name: "Robin", passwordReset: { ...passwordReset } }).passwordReset;
       assert.deepEqual(Object.keys(returned).sort(), ["at", "by"]);
     }
-    // Anything else beside the name is still refused, and the second step keeps its own shape.
-    assert.equal(signInOutcome(200, { name: "Robin", passwordReset, token: "x" }).kind, "refused");
-    assert.equal(secondStepOutcome(200, { name: "Robin", offerTwoStep: true, token: "x" }).kind, "refused");
+    // A field this page does not know is left out, so a newer server's reply still signs in (SCRUM-321).
+    for (const outcome of [signInOutcome, secondStepOutcome]) {
+      assert.deepEqual(outcome(200, { name: "Robin", offerTwoStep: true, added: "x" }), { kind: "signedIn", name: "Robin", offerTwoStep: true });
+    }
+    // Without a name it is no completed sign-in, and the second step keeps its own shape.
     assert.equal(signInOutcome(200, { secondStep: true, passwordReset }).kind, "refused");
+    assert.equal(signInOutcome(200, { passwordReset }).kind, "refused");
+  });
+
+  test("a completed sign-in carries the reply's accountId when it is a string, and completes without one (SCRUM-321)", () => {
+    for (const outcome of [signInOutcome, secondStepOutcome]) {
+      assert.deepEqual(outcome(200, { name: "Robin", accountId: "acc-1", offerTwoStep: true }), { kind: "signedIn", name: "Robin", accountId: "acc-1", offerTwoStep: true });
+      for (const odd of [undefined, 7, null]) {
+        assert.deepEqual(outcome(200, { name: "Robin", accountId: odd }), { kind: "signedIn", name: "Robin" });
+      }
+    }
   });
 
   test("submitSignIn and submitSecondStep pass the notice on (D-6)", async () => {
@@ -159,6 +172,28 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
     const run = createSecondStepRun(fetcher, { loadHeaders: async () => ({}) });
     assert.deepEqual(await run.send({ method: "code", code: "123456" }), expected);
     assert.equal(requests, 1);
+  });
+
+  test("the run says whether the server may have done the step unseen: no reply, a 200 cut off, may_have_been_saved, a server fault (SCRUM-293)", async () => {
+    const unanswered = async (fetcher) => {
+      const run = createSecondStepRun(fetcher, { loadHeaders: async () => ({}), sessionReader: async () => ({ kind: "signedOut" }) });
+      await run.send({ method: "code", code: "123456" });
+      return run.unanswered;
+    };
+    const replying = (status, body) => async () => new Response(body, { status });
+    const refused = (status, code) => replying(status, JSON.stringify(refusal(code)));
+    assert.equal(await unanswered(async () => { throw new TypeError("offline"); }), true);
+    const cut = async () => new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("connection reset")); } }), { status: 200 });
+    assert.equal(await unanswered(cut), true);
+    assert.equal(await unanswered(refused(500, "may_have_been_saved")), true);
+    assert.equal(await unanswered(refused(500, "internal_error")), true);
+    assert.equal(await unanswered(replying(502, "Bad gateway")), true);
+    assert.equal(await unanswered(replying(200, '{"name":"Robin"}')), false);
+    // A complete success of another shape: it may have made the session.
+    for (const body of ["{}", '{"secondStep":true}', "<html>", ""]) assert.equal(await unanswered(replying(200, body)), true, body);
+    assert.equal(await unanswered(refused(401, "second_step_code_wrong")), false);
+    assert.equal(await unanswered(refused(503, "deployment_key_mismatch")), false);
+    assert.equal(await unanswered(refused(503, "updating")), false);
   });
 
   test("a deployment key mismatch is its own kind with its message (finding 26)", () => {
@@ -205,6 +240,16 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
 describe("an abandoned second step (pull request 13, review round 2)", () => {
   const loaded = { loadHeaders: async () => ({ "content-type": "application/json" }), timeoutMs: 60_000 };
   const input = { method: "code", code: "123456" };
+
+  test("the request the page can abandon carries the password step's run (SCRUM-293)", async () => {
+    const bodies = [];
+    const fetcher = async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ name: "Robin Example" }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    await createSecondStepRun(fetcher, loaded).send({ ...input, run: "ab", extra: "x" });
+    assert.deepEqual(bodies, [{ method: "code", code: "123456", run: "ab" }]);
+  });
   // A fetch that answers only when the test lets it, and fails as a browser does when aborted.
   function heldFetch() {
     const state = { signal: null };
@@ -245,7 +290,7 @@ describe("an abandoned second step (pull request 13, review round 2)", () => {
     const reads = [];
     const reader = (session) => async () => { reads.push(session.kind); return session; };
     const signedIn = { kind: "signedIn", name: "Ada", accountId: "a1", role: "member", installationName: "Site" };
-    assert.deepEqual(await createSecondStepRun(async () => stalled(), { ...loaded, timeoutMs: 30, sessionReader: reader(signedIn) }).send(input), { kind: "signedIn", name: "Ada" });
+    assert.deepEqual(await createSecondStepRun(async () => stalled(), { ...loaded, timeoutMs: 30, sessionReader: reader(signedIn) }).send(input), { kind: "signedIn", name: "Ada", accountId: "a1" });
     assert.deepEqual(
       await createSecondStepRun(async () => stalled(), { ...loaded, timeoutMs: 30, sessionReader: reader({ kind: "signedOut", installationName: "Site" }) }).send(input),
       { kind: "refused", message: SIGN_IN_MESSAGES.other },
@@ -266,7 +311,7 @@ describe("an abandoned second step (pull request 13, review round 2)", () => {
     // A 200 whose body is cut off (the stream errors) is settled by the session the same way (review layer).
     reads.length = 0;
     const cut = () => new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('{"na')); controller.error(new TypeError("connection reset")); } }), { status: 200 });
-    assert.deepEqual(await createSecondStepRun(async () => cut(), { ...loaded, sessionReader: reader(signedIn) }).send(input), { kind: "signedIn", name: "Ada" });
+    assert.deepEqual(await createSecondStepRun(async () => cut(), { ...loaded, sessionReader: reader(signedIn) }).send(input), { kind: "signedIn", name: "Ada", accountId: "a1" });
     assert.deepEqual(reads, ["signedIn"]);
     // A read that throws is treated as one that failed: the page is asked to end the session (review round 4).
     assert.deepEqual(
@@ -567,5 +612,26 @@ describe("Forgot password: the session read and the request", () => {
     assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, replying(409, refusal("password_reset_email_off")).fetcher, loaded), { kind: "off" });
     assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, never, { ...loaded, timeoutMs: 20 }), { kind: "mayBeReceived" });
     assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, async () => { throw new TypeError("network"); }, loaded), { kind: "mayBeReceived" });
+  });
+});
+
+describe("leaving a second step (SCRUM-293)", () => {
+  const loaded = { loadHeaders: async () => ({}) };
+
+  test("a run is 32 hex digits and new each time", () => {
+    const runs = new Set(Array.from({ length: 20 }, newSignInRun));
+    assert.equal(runs.size, 20);
+    for (const run of runs) assert.match(run, /^[0-9a-f]{32}$/);
+  });
+
+  test("sends the run to the leave route and answers whether it had made a session, or null when not confirmed", async () => {
+    let sent;
+    const answer = (reply) => async (url, init) => { sent = [url, init.body]; return reply; };
+    assert.equal(await requestLeaveSignIn("ab", answer(Response.json({ sessionEnded: true })), loaded), true);
+    assert.deepEqual(sent, ["/api/v1/session/leave-sign-in", '{"run":"ab"}']);
+    assert.equal(await requestLeaveSignIn("ab", answer(Response.json({ sessionEnded: false })), loaded), false);
+    assert.equal(await requestLeaveSignIn("ab", answer(Response.json({ signedIn: false })), loaded), null);
+    assert.equal(await requestLeaveSignIn("ab", answer(Response.json({ sessionEnded: true }, { status: 503 })), loaded), null);
+    assert.equal(await requestLeaveSignIn("ab", async () => { throw new TypeError("offline"); }, loaded), null);
   });
 });

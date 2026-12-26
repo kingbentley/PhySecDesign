@@ -13,8 +13,9 @@ import { servedRoutesForPath, type ServedRoute } from "../../shared/testRoutes";
 import { prefixedCookies } from "../auth/session";
 import type { Env } from "../env";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
+import { refusalBody } from "../../shared/refusal";
 import { admitToken, classRefusal, gateFor, presentedToken } from "./gate";
-import { HANDLERS, recordRouteUse, type HandlerResult, type RequestContext } from "./handlers";
+import { HANDLERS, recordRouteUse, unusablePendingLines, type HandlerResult, type RequestContext } from "./handlers";
 import { ACTIVITY_SEED_HANDLERS } from "./activitySeedHandler";
 import { TEST_HANDLERS } from "./testHandlers";
 
@@ -57,9 +58,13 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   if (tokenHash === null && isOriginChecked(route) && !isFromAppOrigin(request, url)) return refusalResponse("origin_refused");
 
   const raw = await readInput(request, url, route);
-  if (!raw.ok) return refusalResponse("invalid_input");
-  const input = checkInput(route.input, raw.value);
-  if (!input.ok) return refusalResponse("invalid_input", { field: input.field });
+  const input = raw.ok ? checkInput(route.input, raw.value) : null;
+  if (!input || !input.ok) {
+    const field = input?.ok === false ? input.field : undefined;
+    // The two sign-in steps also clear a pending sign-in cookie that names nothing usable (SCRUM-297).
+    const cookies = route.id === "signIn" || route.id === "secondStep" ? await unusablePendingLines(env, requestContext(request, url, route)) : [];
+    return refusalBodyResponse(refusalBody("invalid_input", { field }), {}, cookies);
+  }
   // The one place that asks for the operation identifier (story 1.19, build 8; D-7 step 10) of every draft change,
   // a person's and an agent's (story 2.1); its age is judged later, by the objects. And for the page's account,
   // which a session's change names, for the gate to compare, and a token's does not.

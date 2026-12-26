@@ -6,16 +6,22 @@
 // A tab posts only for its own change: `session-changed` after its own sign-in, its own token
 // rotation (a password change, "Sign out everywhere else", or, story 1.16, a set-up's confirm that
 // answered with the recovery codes, which may have rotated the session as owed set-up does, D-19) or
-// its own first move into `ended` that no message started; `signed-out` after its own confirmed
-// deliberate sign-out. It never posts in
-// reaction to a message. A message carries its kind and nothing else, no account data. A browser
+// its own first move into `ended` that no message started; `session-changed` too after accepting an
+// invitation, also when the success could not be read; `signed-out` after its own confirmed
+// deliberate sign-out. It posts `recovery-codes-ended` after its own fresh recovery codes or turning
+// two-step verification off (SCRUM-294), and `recovery-codes-may-have-ended` when either has no known
+// outcome. Only a view showing codes hears those two, and it reads the session for itself. A tab never
+// posts in reaction to a message. A message carries its kind and nothing else, no account data. A browser
 // without `BroadcastChannel` (or Node, which runs the unit tests) has no channel: posting and
-// subscribing do nothing, and the visibility check is the only way a tab learns of a change.
+// subscribing do nothing, the visibility check is the only way a tab learns of a session change, and
+// nothing tells a codes view.
 
 export const SESSION_CHANNEL_NAME = 'site-survey-design-session';
 /** A read answered signed out is confirmed when a `session-changed` message came this recently (or while it ran). */
 export const CONFIRM_WINDOW_MS = 2_000;
-const KINDS = new Set(['session-changed', 'signed-out']);
+const SESSION_KINDS = new Set(['session-changed', 'signed-out']);
+const CODES_KINDS = new Set(['recovery-codes-ended', 'recovery-codes-may-have-ended']);
+const KINDS = new Set([...SESSION_KINDS, ...CODES_KINDS]);
 
 function openChannel() {
   if (typeof window === 'undefined' || typeof BroadcastChannel !== 'function') return null;
@@ -28,7 +34,7 @@ function openChannel() {
 
 const channel = openChannel();
 
-/** A message's kind when it is exactly `{ kind }` with one of the two kinds; otherwise null. */
+/** A message's kind when it is exactly `{ kind }` with one of the known kinds; otherwise null. */
 export function messageKind(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const keys = Object.keys(data);
@@ -45,16 +51,21 @@ export function postSessionChange(kind) {
   }
 }
 
-/** Calls `listener(kind)` for each well-formed message from another tab; answers the unsubscribe. */
-export function subscribeSessionChanges(listener) {
+function subscribe(wanted, listener) {
   if (!channel) return () => {};
   const handle = (event) => {
     const kind = messageKind(event.data);
-    if (kind) listener(kind);
+    if (wanted.has(kind)) listener(kind);
   };
   channel.addEventListener('message', handle);
   return () => channel.removeEventListener('message', handle);
 }
+
+/** Calls `listener(kind)` for each well-formed session message from another tab; answers the unsubscribe. */
+export const subscribeSessionChanges = (listener) => subscribe(SESSION_KINDS, listener);
+
+/** Calls `listener(kind)` when another tab says recovery codes ended, or may have; answers the unsubscribe. */
+export const subscribeRecoveryCodesEnded = (listener) => subscribe(CODES_KINDS, listener);
 
 /**
  * Ruling 1's confirming read: a read answered signed out in a tab that did not make the change is

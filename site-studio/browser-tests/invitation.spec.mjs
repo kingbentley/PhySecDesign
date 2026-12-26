@@ -954,3 +954,61 @@ test("a second link opened in a tab already at /invite shows that invitation, wi
   await expect(page.getByTestId("invitation-email")).toHaveText(emailFor("secondlink"));
   await expect(page).toHaveURL(`${server.origin}/invite`);
 });
+
+test("a completed accept tells the other tabs once that the session changed, and one that failed tells them nothing (SCRUM-297)", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const name = "Tilly Told";
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("told", testInfo), name });
+  await answerInTurn(page, "/api/v1/invitations/accept", [{ status: 500, body: "" }]);
+  await page.goto(link);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  await expect(other.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await other.evaluate(() => {
+    window.__messages = [];
+    new BroadcastChannel("site-survey-design-session").onmessage = (event) => window.__messages.push(event.data);
+  });
+  const heard = () => other.evaluate(() => window.__messages);
+
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  // A message of the test's own, sent after: whatever the page had posted would have arrived before it.
+  const marker = { kind: "marker" };
+  await page.evaluate((message) => new BroadcastChannel("site-survey-design-session").postMessage(message), marker);
+  await expect.poll(heard).toEqual([marker]);
+
+  // Told as soon as the accept is confirmed: the two-step state read is still held.
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  await page.route((url) => url.pathname === "/api/v1/account/two-step", async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect.poll(heard).toEqual([marker, { kind: "session-changed" }]);
+  release();
+  await expect(page.getByRole("heading", { name: "Protect your account" })).toBeVisible();
+  await expect(other.getByTestId("account-name")).toHaveText(name);
+  expect(await heard()).toEqual([marker, { kind: "session-changed" }]);
+});
+
+test("an accept answered with a success that cannot be read still tells the other tabs that the session changed", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("toldcut", testInfo), name: "Cass Cut" });
+  await answerInTurn(page, "/api/v1/invitations/accept", [{ status: 200, contentType: "application/json", body: "{}" }]);
+  await page.goto(link);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  const other = await context.newPage();
+  await other.goto(`${server.origin}/`);
+  await expect(other.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await other.evaluate(() => {
+    window.__messages = [];
+    new BroadcastChannel("site-survey-design-session").onmessage = (event) => window.__messages.push(event.data);
+  });
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect.poll(() => other.evaluate(() => window.__messages)).toEqual([{ kind: "session-changed" }]);
+});

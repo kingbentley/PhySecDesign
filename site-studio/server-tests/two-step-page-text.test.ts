@@ -138,7 +138,7 @@ describe("the replies as the page shows them", () => {
     expect(startOutcome(400, { error: { code: "invalid_input", message: "", field: "password" } })).toEqual({ kind: "field", field: "password" });
   });
 
-  it("composes the wait and uses the sign-in page's busy, updating and network wording", () => {
+  it("composes the wait and uses the sign-in page's busy and updating wording", () => {
     expect(refusalOutcome(429, { error: { code: "signin_wait", message: "", retryAfterSeconds: 60 } })).toEqual({
       kind: "refused", message: "Too many attempts. Wait 1 minute before trying again.",
     });
@@ -151,7 +151,30 @@ describe("the replies as the page shows them", () => {
     expect(refusalOutcome(403, { error: { code: "access_changed", message: "" } })).toEqual({ kind: "signedOut", message: REFUSALS.access_changed.message });
     // Another account's cookie (SCRUM-298): the message is shown and the page reads the session.
     expect(refusalOutcome(409, { error: { code: "account_changed", message: "" } })).toEqual({ kind: "accountChanged", message: REFUSALS.account_changed.message });
-    expect(refusalOutcome(502, null).message).toBe("The server could not be reached. Check the connection and try again.");
+  });
+
+  // SCRUM-294: a reply that arrived is never said to be a connection that failed.
+  it("words a refusal it does not know, and a start of the wrong shape, as a server fault", () => {
+    const fault = { kind: "refused", message: "Something went wrong on the server. Try again." };
+    for (const status of [400, 404, 500, 502]) expect(refusalOutcome(status, null)).toEqual(fault);
+    expect(startOutcome(502, null)).toEqual(fault);
+    expect(startOutcome(200, { ...SETUP, setupId: "x" })).toEqual(fault);
+    expect(startOutcome(200, null)).toEqual(fault);
+    // For a change, only below 500: it was refused.
+    const refused = { error: { code: "made_up_code", message: "" } };
+    for (const outcome of [codesOutcome, turnOffOutcome]) expect(outcome(404, refused)).toEqual(fault);
+  });
+
+  it("says a change may have been made after a success of the wrong shape or an unknown server fault", () => {
+    const saved = { kind: "noAnswer", message: REFUSALS.may_have_been_saved.message };
+    for (const outcome of [codesOutcome, turnOffOutcome]) {
+      for (const status of [500, 502, 599]) expect(outcome(status, null)).toEqual(saved);
+      expect(outcome(503, { error: { code: "made_up_code", message: "" } })).toEqual(saved);
+      expect(outcome(200, null)).toEqual(saved);
+      expect(outcome(503, { error: { code: "updating", message: "" } }).kind).toBe("refused");
+    }
+    expect(turnOffOutcome(200, { enabled: true })).toEqual(saved);
+    expect(codesOutcome(200, { recoveryCodes: CODES.slice(1) })).toEqual(saved);
   });
 
   it("maps confirm, fresh codes and turning off", () => {
@@ -159,9 +182,8 @@ describe("the replies as the page shows them", () => {
     expect(codesOutcome(200, { recoveryCodes: CODES })).toEqual({ kind: "codes", codes: CODES });
     // Fresh codes' reply (story 1.6, D-9): the codes and the checked account's email.
     expect(codesOutcome(200, { recoveryCodes: CODES, email: "dana@acme.test" })).toEqual({ kind: "codes", codes: CODES, email: "dana@acme.test" });
-    expect(codesOutcome(200, { recoveryCodes: CODES, email: 7 }).kind).toBe("refused");
-    expect(codesOutcome(200, { recoveryCodes: CODES.slice(1), email: "dana@acme.test" }).kind).toBe("refused");
-    expect(codesOutcome(200, { recoveryCodes: CODES.slice(1) }).kind).toBe("refused");
+    expect(codesOutcome(200, { recoveryCodes: CODES, email: 7 }).kind).toBe("noAnswer");
+    expect(codesOutcome(200, { recoveryCodes: CODES.slice(1), email: "dana@acme.test" }).kind).toBe("noAnswer");
     expect(codesOutcome(409, { error: { code: "two_step_setup_expired", message: "" } })).toEqual({
       kind: "expired", message: "This set-up has expired or was replaced. Start again.",
     });
@@ -228,13 +250,14 @@ describe("the client's requests", () => {
 
 // The confirm may have been done when its reply says little (story 1.16, D-19: a set-up that was owed
 // gives the session a new cookie), so only the replies that leave that open carry `noAnswer: true`,
-// and the page reads the session once more. The outcome's kind and message do not change.
+// and the page reads the session once more.
 describe("what the confirm's outcome says about whether it was answered", () => {
   const network = "The server could not be reached. Check the connection and try again.";
   const confirm = (fetcher: typeof fetch, timeoutMs = 1000) =>
     confirmTwoStep({ setupId: SETUP.setupId, code: "123456" }, fetcher, { timeoutMs }) as Promise<Record<string, unknown>>;
   const raw = (status: number, text: string) => (async () => new Response(text, { status })) as unknown as typeof fetch;
   const refusal = (code: string) => JSON.stringify({ error: { code, message: "" } });
+  const mayBeOn = { kind: "noAnswer", message: TWO_STEP_MESSAGES.mayBeOn, noAnswer: true };
 
   it("carries no noAnswer for the codes", async () => {
     const outcome = await confirm(stub(200, { recoveryCodes: CODES }).fetcher);
@@ -245,7 +268,7 @@ describe("what the confirm's outcome says about whether it was answered", () => 
   it("carries noAnswer for a success without the codes, and for one whose body is not JSON", async () => {
     for (const fetcher of [stub(200, { enabled: true }).fetcher, raw(200, "<html>"), raw(200, "")]) {
       const outcome = await confirm(fetcher);
-      expect(outcome).toEqual({ kind: "refused", message: network, noAnswer: true });
+      expect(outcome).toEqual(mayBeOn);
     }
   });
 
@@ -255,14 +278,14 @@ describe("what the confirm's outcome says about whether it was answered", () => 
       headers: new Headers(),
       text: async () => { throw new TypeError("reset"); },
     })) as unknown as typeof fetch;
-    expect(await confirm(cutOff)).toEqual({ kind: "refused", message: network, noAnswer: true });
+    expect(await confirm(cutOff)).toEqual(mayBeOn);
   });
 
   it("carries noAnswer for a 5xx with no body code, and for internal_error under any status", async () => {
     for (const status of [500, 502, 504]) {
-      expect(await confirm(raw(status, ""))).toEqual({ kind: "refused", message: network, noAnswer: true });
-      expect(await confirm(raw(status, "not json"))).toEqual({ kind: "refused", message: network, noAnswer: true });
-      expect(await confirm(raw(status, refusal("made_up_code")))).toEqual({ kind: "refused", message: network, noAnswer: true });
+      expect(await confirm(raw(status, ""))).toEqual(mayBeOn);
+      expect(await confirm(raw(status, "not json"))).toEqual(mayBeOn);
+      expect(await confirm(raw(status, refusal("made_up_code")))).toEqual(mayBeOn);
     }
     const internal = await confirm(raw(500, refusal("internal_error")));
     expect(internal.kind).toBe("refused");
@@ -300,8 +323,34 @@ describe("what the confirm's outcome says about whether it was answered", () => 
   });
 
   it("keeps the outcome's kind and message when it adds noAnswer", async () => {
-    const outcome = await confirm(raw(502, ""));
+    const outcome = await confirm(raw(500, refusal("internal_error")));
     expect(outcome.kind).toBe("refused");
-    expect(outcome.message).toBe(network);
+    expect(outcome.message).toBe("Something went wrong on the server. Try again.");
+  });
+
+  it("words fresh codes' and turning off's unsaid replies as each does may_have_been_saved (SCRUM-294)", async () => {
+    const input = { accountId: "acc-1", password: "a password", code: "123456" };
+    for (const fetcher of [raw(502, ""), raw(200, "<html>")]) {
+      expect(await freshRecoveryCodes(input, fetcher)).toEqual({ kind: "noAnswer", message: TWO_STEP_MESSAGES.mayHaveFreshCodes, noAnswer: true });
+      expect(await turnOffTwoStep(input, fetcher)).toEqual({ kind: "noAnswer", message: REFUSALS.may_have_been_saved.message, noAnswer: true });
+    }
+    // Lost, timed out or internal_error: fresh codes say the same, their kind kept; turning off keeps its message.
+    const mayHave = { kind: "refused", message: TWO_STEP_MESSAGES.mayHaveFreshCodes, noAnswer: true };
+    expect(await freshRecoveryCodes(input, unreachable)).toEqual(mayHave);
+    expect(await freshRecoveryCodes(input, never, { timeoutMs: 20 })).toEqual(mayHave);
+    expect(await freshRecoveryCodes(input, raw(500, refusal("internal_error")))).toEqual(mayHave);
+    expect(await turnOffTwoStep(input, unreachable)).toEqual({ kind: "refused", message: network, noAnswer: true });
+  });
+
+  it("says fresh codes' and turning off's outcome is not known only when the change may have been made (SCRUM-294)", async () => {
+    const input = { accountId: "acc-1", password: "a password", code: "123456" };
+    for (const change of [freshRecoveryCodes, turnOffTwoStep]) {
+      const unknown = [raw(200, "<html>"), raw(502, ""), raw(500, refusal("may_have_been_saved")), raw(500, refusal("internal_error")), unreachable];
+      for (const fetcher of unknown) expect((await change(input, fetcher)) as Record<string, unknown>).toMatchObject({ noAnswer: true });
+      expect((await change(input, never, { timeoutMs: 20 })) as Record<string, unknown>).toMatchObject({ noAnswer: true });
+      for (const fetcher of [raw(403, refusal("account_password_wrong")), raw(503, refusal("updating")), raw(401, refusal("not_signed_in")), raw(404, refusal("made_up_code"))]) {
+        expect("noAnswer" in (await change(input, fetcher))).toBe(false);
+      }
+    }
   });
 });

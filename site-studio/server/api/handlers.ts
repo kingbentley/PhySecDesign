@@ -327,12 +327,13 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
 }
 
 /**
- * A completed sign-in's page reply (story 1.11, D-6, D-14): the account's name, and the notice and
- * the offer only when the completing step answered them, so a reply without either is unchanged.
+ * A completed sign-in's page reply (story 1.11, D-6, D-14): the account's name and identifier
+ * (SCRUM-321), and the notice and the offer only when the completing step answered them.
  */
-function signedInValue(done: SignInCompleted): { name: string; passwordReset?: { by: string; at: string }; offerTwoStep?: true } {
+function signedInValue(done: SignInCompleted): { name: string; accountId: string; passwordReset?: { by: string; at: string }; offerTwoStep?: true } {
   return {
     name: done.account.name,
+    accountId: done.account.id,
     ...(done.passwordReset === undefined ? {} : { passwordReset: { by: done.passwordReset.by, at: done.passwordReset.at } }),
     ...(done.offerTwoStep === true ? { offerTwoStep: true as const } : {}),
   };
@@ -419,6 +420,24 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
   }
   if (!discarded.ok) return pendingClearLines(env, context);
   return pendingClearLines(env, context, discarded.value.identifier);
+}
+
+/**
+ * For a sign-in or second-step request refused as invalid (SCRUM-297): the line clearing this installation's pending
+ * cookie when it names nothing the second step would take; a usable one is kept. No call without a pending cookie,
+ * and no line when the call fails.
+ */
+export async function unusablePendingLines(env: Env, context: RequestContext): Promise<string[]> {
+  if (!Object.keys(context.cookies).some((name) => name.startsWith(PENDING_COOKIE_PREFIX))) return [];
+  const { namespace, id } = installation(env);
+  try {
+    const found = await callObject<{ identifier: string; kept?: true }>(namespace, id, "discardPending", { cookies: context.cookies, onlyUnusable: true });
+    return found.ok && !found.value.kept ? pendingClearLines(env, context, found.value.identifier) : [];
+  } catch (error) {
+    // Only the error's own text, which names the operation and never a cookie value.
+    console.error(`discardPending failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    return [];
+  }
 }
 
 /** The refusal of days a new access token may not have, stating the maximum the object answered (story 1.19, D-2). */
@@ -625,6 +644,8 @@ export const HANDLERS: RouteHandlers = {
       // The new session's details (story 1.6, D-4), recorded only when a session is written.
       client: sessionClient(context.request, env),
       address,
+      // SCRUM-293: kept only with a pending sign-in.
+      ...(input.run === undefined ? {} : { run: input.run }),
     });
     if (!completed.ok) return { ...completed, cookies: await pendingClearLines(env, context, identifier) };
     const done = completed.value;
@@ -648,8 +669,9 @@ export const HANDLERS: RouteHandlers = {
   // `invalid_input` and nothing is counted. The installation object checks the code for the pending
   // sign-in of the presented pending cookie, counted at the request's address (finding 4). A write:
   // never retried after a bare reset. Success sets a new session and the marker and clears the
-  // pending cookie; `second_step_expired` and `signin_wait` clear it too; a wrong code, a wrong
-  // recovery code and a key mismatch keep it, so the person can try again.
+  // pending cookie; `second_step_expired` and `signin_wait` clear it too, except for a run that does
+  // not own the pending sign-in (another tab's cookie); a wrong code, a wrong recovery code and a key
+  // mismatch keep it, so the person can try again.
   async secondStep(input, env, context) {
     const { namespace, id } = installation(env);
     const result = await callObject<SignInCompleted>(namespace, id, "secondStep", {
@@ -657,12 +679,15 @@ export const HANDLERS: RouteHandlers = {
       address: clientAddressKey(context.request, env),
       method: input.method,
       code: input.code,
+      ...(input.run === undefined ? {} : { run: input.run }),
       ...deploymentKeyInput(env),
       // The new session's details (story 1.6, D-4).
       client: sessionClient(context.request, env),
     });
     if (!result.ok) {
       const code = result.body.error.code;
+      // Another tab's pending sign-in (SCRUM-293): its cookie stays, and the reply names no field.
+      if (code === "second_step_expired" && result.body.error.field === "run") return refused(code);
       if (code === "second_step_expired" || code === "signin_wait") return { ...result, cookies: await pendingClearLines(env, context) };
       return result;
     }
@@ -706,6 +731,15 @@ export const HANDLERS: RouteHandlers = {
     const result = await callObject<SessionEnded>(namespace, id, "endSession", { cookies: context.cookies });
     if (!result.ok) return result;
     return { ok: true, value: { signedIn: false }, cookies: [clearSessionCookieLine(result.value.identifier)] };
+  },
+
+  // Leaving a second step (SCRUM-293): ends only what the page's run made. It reads no cookie and sets none, so
+  // another sign-in's session and cookie stay.
+  async leaveSignIn(input, env) {
+    const { namespace, id } = installation(env);
+    const result = await callObject<{ sessionEnded: boolean }>(namespace, id, "endSession", { run: input.run });
+    if (!result.ok) return result;
+    return { ok: true, value: { sessionEnded: result.value.sessionEnded } };
   },
 
   // The invite request (story 1.4, CAP-1, CAP-6, CAP-7). The router has already checked the origin

@@ -132,7 +132,7 @@ function createWorld({
   const agentAccess = { version: 1, enabled: false, maxDays: 365, apiAddress: `${ORIGIN}/api/v1/`, mcpAddress: null };
   const bodies = {
     setup: ({ installationName, email }) => ({ installationName, email }),
-    signIn: () => ({ name: ADMIN.name }),
+    signIn: () => ({ name: ADMIN.name, accountId: secrets.accountId }),
     session: () => ({ signedIn: true, name: ADMIN.name, accountId: secrets.accountId, role: "administrator", installationName: ADMIN.installationName, twoStepSetupRequired: false }),
     settings: () => ({ ...SETTINGS, agentAccess: { ...agentAccess, version: 4 } }),
     settingsAgentAccess: ({ enabled, maxDays }) => ({

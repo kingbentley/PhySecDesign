@@ -17,6 +17,7 @@ import {
   readEmailWorking,
   readOutcome,
   sendInvitationEmail,
+  submitAccept,
   submitInvite,
 } from "../src/admin/invitationClient.js";
 import { EMAIL_SEND_TIMEOUT_MS } from "../src/admin/settingsClient.js";
@@ -209,6 +210,18 @@ describe("accept", () => {
     assert.deepEqual(acceptOutcome(410, refusal("invitation_cancelled"), after), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
     assert.deepEqual(acceptOutcome(503, refusal("signin_busy"), after), { kind: "busy" });
     assert.deepEqual(acceptOutcome(200, { name: "Sam", accountId: "acc-1" }, after), { kind: "accepted", name: "Sam", accountId: "acc-1" });
+  });
+
+  test("an accept answered with a success that cannot be used says the session may be set; a refusal and no answer do not", async () => {
+    const accept = (fetcher) => submitAccept({ secret: "s", name: "Sam", password: "p" }, fetcher, { loadHeaders: async () => ({}) });
+    const replying = (status, body) => async () => new Response(body, { status });
+    const cut = async () => new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("reset")); } }), { status: 200 });
+    for (const fetcher of [replying(200, "{}"), replying(200, "<html>"), cut]) {
+      assert.deepEqual(await accept(fetcher), { kind: "failed", sessionMayBeSet: true });
+    }
+    assert.deepEqual(await accept(replying(500, "")), { kind: "failed" });
+    assert.deepEqual(await accept(async () => { throw new TypeError("offline"); }), { kind: "failed" });
+    assert.deepEqual(await accept(replying(200, '{"name":"Sam","accountId":"acc-1"}')), { kind: "accepted", name: "Sam", accountId: "acc-1" });
   });
 
   test("updating says so, as nothing was saved (story 12.1, E01-REQ-23)", () => {

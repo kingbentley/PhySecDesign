@@ -26,6 +26,7 @@ import {
   MARKER_FAILURES_TABLE,
   MARKER_FLOORS_TABLE,
   PENDING_TABLE,
+  SIGNIN_RUNS_TABLE,
   SESSION_DETAILS_TABLE,
   SESSION_ROTATIONS_TABLE,
   SESSIONS_DEACTIVATED_TABLE,
@@ -50,6 +51,7 @@ import {
   jarFrom,
   post,
   SECOND_STEP_PATH,
+  SIGN_IN_PATH,
   setCookiesOf,
   SETUP_PATH,
   signIn,
@@ -146,6 +148,7 @@ const SECRET_COLUMNS: Record<string, readonly string[]> = {
   [MARKER_FAILURES_TABLE]: ["marker_id"],
   [TICKETS_TABLE]: ["ticket", "email_key", "marker_id", "hash_identity", "presented_session_hash"],
   [PENDING_TABLE]: ["token_hash", "email_key", "marker_id", "hash_identity", "presented_session_hash"],
+  [SIGNIN_RUNS_TABLE]: ["run_hash", "pending_hash", "session_hash"],
   [TWO_STEP_TABLE]: ["secret_ciphertext"],
   [TWO_STEP_SETUPS_TABLE]: ["secret_ciphertext"],
   [RECOVERY_CODES_TABLE]: ["code_hash"],
@@ -255,6 +258,7 @@ const OTHER_COLUMNS: Record<string, string> = {
   [ADDRESS_FAILURES_TABLE]: "id address at clears_at",
   [TICKETS_TABLE]: "user_id address_failure_id expires_at",
   [PENDING_TABLE]: "user_id address_failure_id expires_at",
+  [SIGNIN_RUNS_TABLE]: "expires_at",
   [PASSWORD_RESETS_TABLE]: "link_id account_id source issuer_id issuer_name issuer_via issued_at expires_at used_at cancelled_at",
   [PROJECTS_TABLE]: "id name created_by created_by_name created_via created_at scope_id scope_name scope_state scope_started_by scope_started_by_name scope_started_at " +
     "last_activity_at",
@@ -569,7 +573,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     // pending sign-in: each sign-in's first step and each wrong code raise the email's count, and
     // separate pending sign-ins would reach its fifth failure and a wait before the right code. Sent
     // from the browser already signed in, so its marker and session hash reach the ticket and pending rows.
-    const pendingForCode = await sent(search, "Two-step sign-in, first step", signIn(env, DANA.email, danaPassword, { cookies: dana, address: ORIGIN_ADDRESS.twoStep }));
+    // The page's name for the password submit (SCRUM-293), stored only as its hash.
+    const run = "5c".repeat(16);
+    await search.addWithHash("sign-in run", run);
+    const pendingForCode = await sent(search, "Two-step sign-in, first step", post(env, SIGN_IN_PATH, { email: DANA.email, password: danaPassword, run }, { cookies: dana, address: ORIGIN_ADDRESS.twoStep }));
     const pendingJar = jarFrom(pendingForCode, dana);
     const wrongCode = await wrongCodeLive(on.secret);
     await search.addWithHash("wrong two-step code", wrongCode);

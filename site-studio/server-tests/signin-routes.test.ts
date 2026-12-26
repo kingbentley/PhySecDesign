@@ -259,7 +259,7 @@ describe("POST /api/v1/session/sign-in", { timeout: 120_000 }, () => {
     for (const cookie of cookies) expect(cookie.line.toLowerCase()).not.toContain("domain");
 
     const text = await response.text();
-    expect(JSON.parse(text)).toEqual({ name: "Dana Admin" });
+    expect(JSON.parse(text)).toEqual({ name: "Dana Admin", accountId: expect.any(String) });
     expect(signInReply.parse(JSON.parse(text))).toEqual(JSON.parse(text));
     for (const cookie of cookies) expect(text).not.toContain(cookie.value);
 
@@ -891,7 +891,7 @@ describe("sign-in and deactivation (story 1.9, criteria 2 and 5; D-9)", { timeou
 
     const back = await signIn(installed.env, eve.email, GATE_PASSWORD);
     expect(back.status, await back.clone().text()).toBe(200);
-    expect(await back.json()).toEqual({ name: "Eve Person" });
+    expect(await back.json()).toEqual({ name: "Eve Person", accountId: eve.accountId });
     expect(await (await readSession(installed.env, { cookies: jarFrom(back) })).json()).toMatchObject({ signedIn: true, accountId: eve.accountId });
 
     const pending = await signIn(installed.env, pat.email, GATE_PASSWORD);
@@ -900,7 +900,7 @@ describe("sign-in and deactivation (story 1.9, criteria 2 and 5; D-9)", { timeou
     expect(await sessionsFor(installed, pat.accountId)).toBe(0);
     const done = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: jarFrom(pending) });
     expect(done.status, await done.clone().text()).toBe(200);
-    expect(await done.json()).toEqual({ name: "Pat Person" });
+    expect(await done.json()).toEqual({ name: "Pat Person", accountId: pat.accountId });
     expect(await sessionsFor(installed, pat.accountId)).toBe(1);
   });
 });

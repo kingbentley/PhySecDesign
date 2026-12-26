@@ -299,7 +299,7 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
 
       const recovered = await post(target, SECOND_STEP_PATH, { method: "recovery", code: on.recoveryCodes[0]! }, { cookies: jar });
       expect(recovered.status, await recovered.clone().text()).toBe(200);
-      expect(await recovered.json()).toEqual({ name: "Dana Admin" });
+      expect(await recovered.json()).toEqual({ name: "Dana Admin", accountId: expect.any(String) });
 
       const secondSteps = recorded.filter((call) => call.operation === "secondStep");
       expect(secondSteps).toHaveLength(2);
@@ -449,7 +449,7 @@ describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
     expect(await (await readSession(installed.env, { cookies })).json()).toMatchObject({ signedIn: true });
     const again = await signIn(installed.env, EMAIL, PASSWORD);
     expect(again.status).toBe(200);
-    expect(await again.json()).toEqual({ name: "Dana Admin" });
+    expect(await again.json()).toEqual({ name: "Dana Admin", accountId: expect.any(String) });
   });
 });
 
@@ -745,6 +745,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       session: () => readSession(installed.env, { cookies }),
       signIn: () => signIn(installed.env, EMAIL, PASSWORD),
       signOut: () => signOut(installed.env, {}),
+      leaveSignIn: () => post(installed.env, ROUTES.leaveSignIn.path, { run: "0".repeat(32) }),
       // Bound to the signed-in account (story 1.10, D-6), so the invite succeeds and its link is swept.
       invite: () => post(installed.env, ROUTES.invite.path, { accountId, email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies }),
       invitationRead: () => post(installed.env, ROUTES.invitationRead.path, { secret: "a".repeat(43) }),

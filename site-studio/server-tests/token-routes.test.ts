@@ -175,6 +175,7 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
     const pending = await signIn(world.installed.env, forPublic.twoStep.email, forPublic.twoStep.password);
     return { cookies: jarFrom(pending), input: { method: "recovery", code: forPublic.recoveryCodes.shift()! } };
   },
+  leaveSignIn: () => ({ input: { run: "0".repeat(32) } }),
   signOut: async ({ world }) => {
     const { email, password } = await personOn(world.installed, "Sid Signedin");
     return { cookies: await signedIn(world.installed.env, email, password), input: {} };

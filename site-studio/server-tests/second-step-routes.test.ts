@@ -60,10 +60,9 @@ beforeAll(async () => {
   hash = await hashPassword(normalisePassword(PASSWORD));
 });
 
-async function seeded(name: string): Promise<Installed> {
+async function seeded(name: string): Promise<Installed & { userId: string }> {
   const installed = installationFor(`second-step-routes:${name}`);
-  await seedAccount(installed.stub, { email: EMAIL, hash });
-  return installed;
+  return Object.assign(installed, { userId: await seedAccount(installed.stub, { email: EMAIL, hash }) });
 }
 
 /** An account with two-step verification on, turned on through the routes from a signed-in browser. */
@@ -158,7 +157,7 @@ describe("POST /api/v1/session/sign-in with two-step verification (story 1.5)", 
     const done = await secondStep(installed.env, { method: "code", code: await on.codes.next() }, { cookies: jar });
     expect(done.status, await done.clone().text()).toBe(200);
     const doneBody = await done.json();
-    expect(doneBody).toEqual({ name: "Dana Admin" });
+    expect(doneBody).toEqual({ name: "Dana Admin", accountId: installed.userId });
     expect(secondStepReply.parse(doneBody)).toEqual(doneBody);
     const after = jarFrom(done, jar);
     expect(after[pendingCookieName(identifier)]).toBeUndefined();
@@ -170,7 +169,7 @@ describe("POST /api/v1/session/sign-in with two-step verification (story 1.5)", 
     const identifier = await identifierOf(installed);
     const plain = await signIn(installed.env, EMAIL, PASSWORD);
     expect(plain.status).toBe(200);
-    expect(await plain.json()).toEqual({ name: "Dana Admin" });
+    expect(await plain.json()).toEqual({ name: "Dana Admin", accountId: installed.userId });
     expect(setCookiesOf(plain).map((cookie) => cookie.name).sort()).toEqual([markerCookieName(identifier), sessionCookieName(identifier)].sort());
 
     const foreign = pendingCookieName("b".repeat(32));
@@ -178,7 +177,7 @@ describe("POST /api/v1/session/sign-in with two-step verification (story 1.5)", 
       cookies: { [pendingCookieName(identifier)]: newSessionToken(), [foreign]: newSessionToken() },
     });
     expect(withPending.status).toBe(200);
-    expect(await withPending.json()).toEqual({ name: "Dana Admin" });
+    expect(await withPending.json()).toEqual({ name: "Dana Admin", accountId: installed.userId });
     expect(setCookiesOf(withPending).map((cookie) => cookie.name).sort()).toEqual(
       [markerCookieName(identifier), pendingCookieName(identifier), sessionCookieName(identifier)].sort(),
     );
@@ -300,7 +299,7 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
 
     const done = await secondStep(installed.env, { method: "code", code: await on.codes.next() }, { cookies: jar });
     expect(done.status, await done.clone().text()).toBe(200);
-    expect(await done.json()).toEqual({ name: "Dana Admin" });
+    expect(await done.json()).toEqual({ name: "Dana Admin", accountId: installed.userId });
     const set = setCookiesOf(done);
     expect(set.map((cookie) => cookie.name).sort()).toEqual([markerCookieName(identifier), pendingCookieName(identifier), sessionCookieName(identifier)].sort());
     expect(pendingClears(done)).toEqual([pendingCookieName(identifier)]);
@@ -321,7 +320,7 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
     const first = await pendingSignIn(installed.env);
     const used = await secondStep(installed.env, { method: "recovery", code }, { cookies: first });
     expect(used.status, await used.clone().text()).toBe(200);
-    expect(await used.json()).toEqual({ name: "Dana Admin" });
+    expect(await used.json()).toEqual({ name: "Dana Admin", accountId: installed.userId });
     const session = jarFrom(used, first);
 
     const second = await pendingSignIn(installed.env);
@@ -449,7 +448,8 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
       expect(await refusalOf(response, [body.code]), body.code).toEqual({ code: "invalid_input", message: REFUSALS.invalid_input.message, field: "code" });
       expect(response.headers.getSetCookie()).toEqual([]);
     }
-    expect(installed.calls.size).toBe(0);
+    // Only the look at the pending cookie, which is usable and so kept (SCRUM-297).
+    expect([...installed.calls]).toEqual([["discardPending", 5]]);
     expect(await countsOf(installed)).toEqual(before);
     expect(await pendingCount(installed)).toBe(1);
   });
@@ -496,7 +496,7 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
 
     const recovered = await secondStep(other, { method: "recovery", code: on.recoveryCodes[1]! }, { cookies: jar });
     expect(recovered.status, await recovered.clone().text()).toBe(200);
-    expect(await recovered.json()).toEqual({ name: "Dana Admin" });
+    expect(await recovered.json()).toEqual({ name: "Dana Admin", accountId: installed.userId });
   });
 
   for (const [what, options] of [

@@ -82,7 +82,7 @@ import type { ActivityLog } from "./activityLog";
 //
 // Story 1.11, spec 3 (D-13, D-14, D-18): an administrator's two-step reset deletes, through
 // `resetForAccount`, the account's `two_step` row, set-ups, recovery codes, account checks and pending
-// second steps; `turnOffTwoStep` keeps its own behaviour. While an administrator requires two-step
+// second steps; `turnOffTwoStep` deletes the pending second steps too (SCRUM-297). While an administrator requires two-step
 // verification for the account (`users.two_step_required`), the `turn_off` account check and
 // `turnOffTwoStep` refuse `two_step_required` before the password is counted or the ticket consumed,
 // writing nothing; the state read answers `required`; a confirmed set-up clears the account's set-up
@@ -957,8 +957,8 @@ export class TwoStepStore implements TwoStepAccess {
 
   /**
    * Turns two-step verification off after a correct password (ticket purpose `turn_off`): deletes
-   * the secret, any set-up and every recovery code of the account, and clears the counts. Ends no
-   * session (D-10). Story 1.11 (D-18): refused `two_step_required` while an administrator requires
+   * the secret, any set-up, every recovery code and pending second step of the account, and clears
+   * the counts. Ends no session (D-10). Story 1.11 (D-18): refused `two_step_required` while an administrator requires
    * it, before the ticket is consumed and again in the deciding step before the ticket is checked,
    * so nothing is written and no count changes. Needs no key, so it works under a key mismatch
    * (D-15). `decidingClock` is read once, after the last await, for the ticket's consumption and the
@@ -988,6 +988,8 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, account.id);
+      // SCRUM-297: a second step under way can no longer be completed, so it goes now.
+      this.signIn.deletePendingSignIns(account.id);
       this.clearCounts(row!);
       // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
       this.recordOwn("two_step_off", admitted.actor, account.email, decideAt);

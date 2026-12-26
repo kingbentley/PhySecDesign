@@ -113,7 +113,10 @@ export const signInEmailField = z
 /** The sign-in password: present, at most 1,024 UTF-16 units as typed; checked after NFKC. */
 export const signInPasswordField = z.string().min(1).max(SIGNIN_PASSWORD_MAX_UNITS).transform(normalisePassword);
 
-/** The sign-in request's input. A refusal names `email` or `password`, never a value. */
-export const signInInput = z.object({ email: signInEmailField, password: signInPasswordField }).strict();
+/** The page's own name for one password submit (SCRUM-293): 16 random bytes as hex. It signs no one in. */
+export const signInRunField = z.string().regex(/^[0-9a-f]{32}$/);
+
+/** The sign-in request's input. A refusal names `email`, `password` or `run`, never a value. */
+export const signInInput = z.object({ email: signInEmailField, password: signInPasswordField, run: signInRunField.optional() }).strict();
 
 export type SignInInput = z.infer<typeof signInInput>;

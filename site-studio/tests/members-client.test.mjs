@@ -91,6 +91,8 @@ describe("the wording", () => {
     assert.equal(text.noneLeft, "Everyone who can be added is already a member.");
     assert.equal(text.peopleCapped, "Only the first 2,000 people, by name, can be chosen.");
     assert.equal(text.peopleFailed, "People could not be loaded, so no one can be added now.");
+    assert.equal(text.administratorsUnmarked, "Administrators are not marked, because the people could not be loaded.");
+    assert.equal(text.removeMayBeAdministrator, "They may be an administrator, who could still open this project as an Editor.");
     assert.equal(text.readAgain, "Read again");
     assert.equal(text.accessChanged, "Not saved: access changed.");
     assert.equal(text.noAnswer, "Not known whether this was saved: there was no answer from the server. The members were read again: check them before trying once more.");
