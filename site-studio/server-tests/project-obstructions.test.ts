@@ -47,13 +47,14 @@ beforeAll(async () => {
   world = await worldOf("obstructions");
 }, 120_000);
 
-const itemsOf = async (who: GateBrowser, projectId: string) => (await read(who, projectId)).items;
+type Wall = Extract<SavedItem, { item: "obstruction" }>;
+const itemsOf = async (who: GateBrowser, projectId: string) => (await read(who, projectId)).items as Wall[];
 const byMember = ({ accountId }: GateBrowser) => ({ source: "member" as const, ref: accountId });
 const runIn = (projectId: string, statement: string) => runInDurableObject(roomOf(projectId), (_room: ProjectRoom, state) => state.storage.sql.exec(statement).toArray());
 
 /** One wall saved by the Editor, as the reply has it. */
-async function wallOn(projectId: string, floorId: string, values: Parameters<typeof addWall>[1] = {}): Promise<SavedItem> {
-  return (await saved(change(world.editor, projectId, [addWall(floorId, values)]))).items[0]!;
+async function wallOn(projectId: string, floorId: string, values: Parameters<typeof addWall>[1] = {}): Promise<Wall> {
+  return (await saved(change(world.editor, projectId, [addWall(floorId, values)]))).items[0] as Wall;
 }
 
 describe("adding, changing and deleting (E01-REQ-04 to 07, 09)", { timeout: 120_000 }, () => {
@@ -83,8 +84,8 @@ describe("adding, changing and deleting (E01-REQ-04 to 07, 09)", { timeout: 120_
     const { installed, editor } = world;
     const p = await opened(world, "Height alone");
     const token = await tokenOf(editor);
-    const wall = (await saved(agentChange(installed, token, p.id, [addWall(p.floor.id)]))).items[0]!;
-    const [higher] = (await saved(change(editor, p.id, [changeItem(wall, { height: 4.5 })]))).items;
+    const wall = (await saved(agentChange(installed, token, p.id, [addWall(p.floor.id)]))).items[0] as Wall;
+    const [higher] = (await saved(change(editor, p.id, [changeItem(wall, { height: 4.5 })]))).items as Wall[];
     expect(higher).toEqual({ ...wall, version: 2, values: { ...wall.values, height: 4.5 } });
     expect(higher!.values.name).toEqual({ value: "Wall 1", source: "agent", ref: token.id });
   });
@@ -227,7 +228,7 @@ describe("values (E01-REQ-11)", { timeout: 120_000 }, () => {
     ];
     const walls = kept.map((values) => addWall(p.floor.id, values));
     await saved(change(editor, p.id, walls));
-    const plain = ({ id, values }: SavedItem) => ({ id, values: { ...values, name: values.name.value } });
+    const plain = ({ id, values }: Wall) => ({ id, values: { ...values, name: values.name.value } });
     expect((await itemsOf(editor, p.id)).map(plain)).toEqual(walls.map(({ id, values }) => ({ id, values })));
   });
 });
@@ -269,9 +270,9 @@ describe("who (E01-REQ-14 to 16)", { timeout: 120_000 }, () => {
       }
     }
     for (const [who, asks] of admitted) {
-      wall = (await saved(asks([actions.change()]))).items[0]!;
+      wall = (await saved(asks([actions.change()]))).items[0] as Wall;
       await saved(asks([actions.delete()]));
-      wall = (await saved(asks([actions.add()]))).items[0]!;
+      wall = (await saved(asks([actions.add()]))).items[0] as Wall;
       expect(await itemsOf(viewer, p.id), who).toEqual([wall]);
     }
     expect((await logOf(p.id)).length).toBe(1 + 3 * admitted.length);
@@ -281,7 +282,7 @@ describe("who (E01-REQ-14 to 16)", { timeout: 120_000 }, () => {
     const { installed, editor, viewer } = world;
     const p = await opened(world, "By an agent");
     const token = await tokenOf(editor, { name: "Survey agent" });
-    const wall = (await saved(agentChange(installed, token, p.id, [addWall(p.floor.id, { name: "Found wall" })]))).items[0]!;
+    const wall = (await saved(agentChange(installed, token, p.id, [addWall(p.floor.id, { name: "Found wall" })]))).items[0] as Wall;
     expect((await itemsOf(viewer, p.id))[0]!.values.name).toEqual({ value: "Found wall", source: "agent", ref: token.id });
     await saved(change(editor, p.id, [changeItem(wall, { name: "Lobby" })]));
     expect((await itemsOf(viewer, p.id))[0]!.values.name).toEqual({ value: "Lobby", ...byMember(editor) });

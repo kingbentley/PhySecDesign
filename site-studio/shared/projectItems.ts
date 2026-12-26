@@ -1,7 +1,22 @@
 import { z } from "zod";
 import { itemVersion } from "./fields";
 import { projectIdField, projectItem, projectFloor, isShowableName } from "./projects";
-import { addDevice, addObstruction, changeDevice, changeObstruction, deleteItem, savedItem } from "./savedItems";
+import {
+  addAnalysis,
+  addDevice,
+  addNote,
+  addObstruction,
+  addRoute,
+  addZone,
+  changeAnalysis,
+  changeDevice,
+  changeNote,
+  changeObstruction,
+  changeRoute,
+  changeZone,
+  deleteItem,
+  savedItem,
+} from "./savedItems";
 import { normaliseName, trimmedText } from "./setup";
 
 // The rules of a change to a project's saved items (story 2.1; AD-5), written once for the page and the server
@@ -47,9 +62,9 @@ const addFloor = z.object({ action: z.literal("add"), item: z.literal("floor"), 
 const rename = z.object({ action: z.literal("rename"), item: z.enum(["building", "floor"]), id: projectIdField, version: itemVersion, name: itemNameField }).strict();
 
 export const itemChange = z.discriminatedUnion("action", [
-  z.discriminatedUnion("item", [addBuilding, addFloor, addObstruction, addDevice]),
+  z.discriminatedUnion("item", [addBuilding, addFloor, addObstruction, addDevice, addRoute, addZone, addNote, addAnalysis]),
   rename,
-  z.discriminatedUnion("item", [changeObstruction, changeDevice]),
+  z.discriminatedUnion("item", [changeObstruction, changeDevice, changeRoute, changeZone, changeNote, changeAnalysis]),
   deleteItem,
 ]);
 export const itemChanges = z.array(itemChange).min(1).max(CHANGES_MAX);

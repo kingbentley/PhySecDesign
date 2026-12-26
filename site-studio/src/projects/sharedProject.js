@@ -10,7 +10,7 @@ export const SHARED_PROJECT_MESSAGES = {
   noticeLabel: PROJECTS_MESSAGES.noticeLabel,
   notice: PROJECTS_MESSAGES.notice,
   // For a Viewer, who makes no changes: why the project may show so little.
-  noticeViewOnly: 'This build saves only buildings, floors, walls, obstructions and devices. Nothing else is kept when a page closes. Do not use it for real project data.',
+  noticeViewOnly: 'This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes and analysis settings. Nothing else is kept when a page closes. Do not use it for real project data.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
@@ -48,6 +48,15 @@ export function editedBarrier(before, after) {
   const clean = normalizeBarrier(after);
   if (!before) return clean;
   return Object.fromEntries(Object.entries(clean).map(([key, value]) => [key, sameDesignValue(after[key], before[key]) ? before[key] : value]));
+}
+
+/**
+ * What a form or a drawing changed of an item of a shared project (story 2.2): the values of `after`, as the page's rules
+ * made them, whose values in `draft` are not as they were `before`. The rest is not rewritten, so what another person or an
+ * agent saved stays as they saved it.
+ */
+export function editedFields(before, draft, after) {
+  return Object.fromEntries(Object.entries(after).filter(([key]) => !sameDesignValue(draft[key], before[key])));
 }
 
 /** What an edit of a stored wall changed: the values of `editedBarrier` that are not as they were `before`. */

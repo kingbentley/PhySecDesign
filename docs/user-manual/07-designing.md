@@ -145,6 +145,7 @@ Equipment you have already placed does not move with the drawing. Line up the dr
 
 - Drag a device to move it.
 - In a project that your installation keeps on the server, each device is saved by itself and the server gives its number. Until it has, the number reads like "C-07 · provisional", and no project file or report can be made. A saved device cannot be removed there yet.
+- In such a project, cable routes, security zones, survey notes and each floor's analysis settings are saved by themselves too. A saved survey note cannot be deleted there yet, and a note takes no photos there yet.
 - Select **Remove device** at the bottom of the right side to delete it. This also deletes cables connected to it: the button is then called **Remove device & connected routes**.
 - Select **Equipment** in the second row, then **Project schedule**, for a list of everything on all floors.
 

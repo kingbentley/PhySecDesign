@@ -31,13 +31,14 @@ export function newsText(news) {
 
 /**
  * Where the workspace shows the item of a row: `{ floorId, select, at }`, what to select on its floor and its place on the
- * map. Both are undefined for one that is not there any more: its floor alone is shown. A building or a floor has `inList`
+ * map. Both are undefined for one that is not there any more: its floor alone is shown. A floor's analysis settings are
+ * shown also before they are an item, while a value of them is typed, and have a place only with an area of their own. A building or a floor has `inList`
  * instead: it is edited in the list of buildings and floors, and `floorId` is undefined for a building not there yet.
  */
 export function placeOf(row, project) {
   if (row.named) return { floorId: row.floorId, inList: true };
   const found = itemOf(project, row);
-  if (!found) return { floorId: row.floorId };
-  const { select, at } = ITEM_KINDS[row.item];
-  return { floorId: found.floorId, select: select(row.id), at: at(found.object) };
+  const { select, at, namedByFloor } = ITEM_KINDS[row.item];
+  if (!found) return namedByFloor ? { floorId: row.floorId, select: select(row.id) } : { floorId: row.floorId };
+  return { floorId: found.floorId, select: select(row.id), at: at(found.object, project.floors.find(floor => floor.id === found.floorId)) };
 }

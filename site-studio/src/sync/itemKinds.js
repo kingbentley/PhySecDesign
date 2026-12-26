@@ -3,7 +3,12 @@
 // around it, say, is not taken for an edit.
 //
 // - `list` is where a floor keeps them, `shown` makes the page's object of what the server answers, and `values` reads
-//   the values to save back from it.
+//   the values to save back from it. A kind that a floor keeps in no list of its own has `read(floor)` and
+//   `write(floor, objects)` in place of `list`.
+// - `names(values)`, for a kind whose values name devices: their identifiers, of all the values or of the changed ones.
+//   An edit that names a device whose addition is not saved waits for it (saveQueue.js). `withDevicesOf(object, values)`
+//   is the object naming the devices that `values` names.
+// - `namedByFloor`, for a kind with one item on a floor, under the floor's identifier: two pages may then add it.
 // - What the list of unsaved items (SaveStatus.jsx, unsavedList.js) shows and does: `about` answers the object's kind and name, `select`
 //   what the workspace selects to show where it is edited, and `at` its place on the map.
 // - Why the store refused a value (unsavedReasons.js): `fields` has each value's name and, in `wrong(value, values)`, the
@@ -12,8 +17,13 @@
 import { CAMERA_VALUES, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
+import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
-import { OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR, OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX } from '../../shared/itemLimits.ts';
+import {
+  COMMON_TARGET_HEIGHT, NOTES_CALLED, NOTES_PER_FLOOR, NOTE_TEXT_MAX, NOTE_TITLE_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR,
+  OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, ROUTES_CALLED, ROUTES_PER_FLOOR, ROUTE_NAME_MAX, SLACK_PERCENT, ZONES_CALLED, ZONES_PER_FLOOR,
+  ZONE_NAME_MAX, ZONE_PERCENT,
+} from '../../shared/itemLimits.ts';
 import { outlineProblem } from '../../shared/outline.ts';
 
 /** The rule for a text of at most `max` characters, counted as the server counts them. */
@@ -44,6 +54,31 @@ const deviceField = ([name, called]) => [name, {
 }];
 /** What a camera needs of a switch is fixed: it has a port. */
 const capacityShown = (type, values) => ({ ...(type === 'camera' ? { networked: true } : {}), ...Object.fromEntries(capacityValues(type).map(key => [key, values[key]])) });
+
+/** The rule for a text as the store counts it for a kind of story 2.2: by its length. */
+const noLonger = max => value => (value?.length > max ? `use ${max} characters or fewer.` : undefined);
+const NOT_ON_FLOOR = 'it names a device that is not on this floor.';
+/** The places of a path or an outline, as they are saved. */
+const places = points => points.map(({ lat, lng }) => ({ lat, lng }));
+/** The middle of an outline, to show it on the map. */
+const middle = points => {
+  const between = values => (Math.min(...values) + Math.max(...values)) / 2;
+  return { lat: between(points.map(({ lat }) => lat)), lng: between(points.map(({ lng }) => lng)) };
+};
+const onFloor = (floor, id) => floor?.devices.find(device => device.id === id);
+
+// A floor's analysis settings are two values of the floor's own, and one item. Its object is made of them, and is the
+// same one as long as they are, so that another change of the floor is not taken for an edit of the settings.
+const NO_AREA = {};
+const settings = new WeakMap();
+function settingsOf(id, area, targetHeight) {
+  const by = area ?? NO_AREA;
+  if (!settings.has(by)) settings.set(by, new Map());
+  const made = settings.get(by);
+  const key = `${id} ${targetHeight}`;
+  if (!made.has(key)) made.set(key, { id, area: area ?? null, targetHeight });
+  return made.get(key);
+}
 
 export const ITEM_KINDS = {
   device: {
@@ -87,10 +122,7 @@ export const ITEM_KINDS = {
     }),
     about: ({ kind, name }) => ({ kind: kind === 'wall' ? 'Wall' : 'Solid obstruction', name }),
     select: id => ({ kind: 'barrier', id }),
-    at: ({ points }) => {
-      const middle = values => (Math.min(...values) + Math.max(...values)) / 2;
-      return { lat: middle(points.map(({ lat }) => lat)), lng: middle(points.map(({ lng }) => lng)) };
-    },
+    at: ({ points }) => middle(points),
     fields: {
       name: { called: 'the name', wrong: atMost(OBSTRUCTION_NAME_MAX) },
       height: { called: 'the height', wrong: between('the height', OBSTRUCTION_HEIGHT) },
@@ -101,7 +133,91 @@ export const ITEM_KINDS = {
     },
     limit: { per: 'floor', max: OBSTRUCTIONS_PER_FLOOR, called: OBSTRUCTIONS_CALLED },
   },
+  route: {
+    list: 'routes',
+    shown: ({ id, values }) => ({ id, ...values, name: values.name.value }),
+    values: ({ name = '', fromDeviceId, toDeviceId, via = [], cableType, slackPercent }) => ({ name, fromDeviceId, toDeviceId, via: places(via), cableType, slackPercent }),
+    about: ({ name }) => ({ kind: 'Cable route', name }),
+    select: id => ({ kind: 'route', id }),
+    at: ({ fromDeviceId }, floor) => onFloor(floor, fromDeviceId),
+    names: ({ fromDeviceId, toDeviceId }) => [fromDeviceId, toDeviceId].filter(Boolean),
+    withDevicesOf: (route, { fromDeviceId, toDeviceId }) => ({ ...route, fromDeviceId, toDeviceId }),
+    fields: {
+      name: { called: 'the name', wrong: noLonger(ROUTE_NAME_MAX) },
+      fromDeviceId: { called: 'the first device', wrong: () => NOT_ON_FLOOR },
+      toDeviceId: { called: 'the second device', wrong: (value, { fromDeviceId } = {}) => (value === fromDeviceId ? 'it joins a device to itself.' : NOT_ON_FLOOR) },
+      via: { called: 'the path' },
+      cableType: { called: 'the cable type' },
+      slackPercent: { called: 'the slack', wrong: between('the slack', SLACK_PERCENT) },
+    },
+    limit: { per: 'floor', max: ROUTES_PER_FLOOR, called: ROUTES_CALLED },
+  },
+  zone: {
+    list: 'zones',
+    shown: ({ id, values }) => ({ id, ...values, name: values.name.value }),
+    values: ({ name, type, targetLevel, targetPercent, points }) => ({ name, type, targetLevel, targetPercent, points: places(points) }),
+    about: ({ name }) => ({ kind: 'Security zone', name }),
+    select: id => ({ kind: 'zone', id }),
+    at: ({ points }) => middle(points),
+    fields: {
+      name: { called: 'the name', wrong: noLonger(ZONE_NAME_MAX) },
+      type: { called: 'the zone type' },
+      targetLevel: { called: 'the DORI target' },
+      targetPercent: { called: 'the required coverage', wrong: between('the required coverage', ZONE_PERCENT) },
+      points: { called: 'the outline', wrong: points => (outlineProblem(points) === 'crossing' ? 'this outline crosses itself.' : undefined) },
+    },
+    limit: { per: 'floor', max: ZONES_PER_FLOOR, called: ZONES_CALLED },
+  },
+  note: {
+    list: 'surveyNotes',
+    // A shared project's note has no photo (E01-REQ-45).
+    shown: ({ id, values }) => ({
+      id, title: values.title.value, notes: values.notes.value, anchor: values.anchor,
+      measurements: values.measurements.map(row => ({ ...row, label: row.label.value })), photos: [],
+    }),
+    values: ({ title, notes, anchor, measurements }) => ({
+      title, notes, anchor: anchor.kind === 'device' ? { kind: 'device', deviceId: anchor.deviceId } : { kind: 'point', lat: anchor.lat, lng: anchor.lng },
+      measurements: measurements.map(({ label, value, unit }) => ({ label, value, unit })),
+    }),
+    about: ({ title }) => ({ kind: 'Survey note', name: title }),
+    select: id => ({ kind: 'survey', id }),
+    at: ({ anchor }, floor) => (anchor.kind === 'point' ? anchor : onFloor(floor, anchor.deviceId)),
+    names: ({ anchor }) => (anchor?.kind === 'device' ? [anchor.deviceId] : []),
+    withDevicesOf: (note, { anchor }) => ({ ...note, anchor }),
+    fields: {
+      title: { called: 'the title', wrong: noLonger(NOTE_TITLE_MAX) },
+      notes: { called: 'the installation notes', wrong: noLonger(NOTE_TEXT_MAX) },
+      measurements: { called: 'the measurements' },
+      anchor: { called: 'the place of the note', wrong: (anchor) => (anchor?.kind === 'device' ? NOT_ON_FLOOR : undefined) },
+    },
+    limit: { per: 'floor', max: NOTES_PER_FLOOR, called: NOTES_CALLED },
+  },
+  analysis: {
+    namedByFloor: true,
+    // A floor has no settings until they are first changed: neither value is on it then.
+    read: floor => (floor.coverageArea === undefined && floor.coverageTargetHeight === undefined ? []
+      : [settingsOf(floor.id, floor.coverageArea, floor.coverageTargetHeight ?? 0)]),
+    write: (floor, [now]) => {
+      const { coverageArea, coverageTargetHeight, ...rest } = floor;
+      return now ? { ...rest, coverageArea: now.area, coverageTargetHeight: now.targetHeight } : rest;
+    },
+    shown: ({ id, values }) => settingsOf(id, values.area, values.targetHeight),
+    values: ({ area, targetHeight }) => ({ area: area ? { points: places(area.points) } : null, targetHeight }),
+    about: () => ({ kind: 'Analysis settings', name: 'Analysis settings' }),
+    select: () => ({ kind: 'coverage' }),
+    at: ({ area }) => (area ? middle(area.points) : undefined),
+    fields: {
+      area: { called: 'the analysis area', wrong: area => (area && outlineProblem(area.points) === 'crossing' ? 'this outline crosses itself.' : undefined) },
+      targetHeight: { called: 'the target height', wrong: between('the target height', COMMON_TARGET_HEIGHT) },
+    },
+    limit: { per: 'floor', max: 1, called: 'analysis settings' },
+  },
 };
+
+/** What `floor` has of the kind `item`. */
+export const listOf = (floor, item) => ITEM_KINDS[item].read?.(floor) ?? floor[ITEM_KINDS[item].list] ?? [];
+/** `floor` with `objects` in place of what it has of the kind. */
+const withList = (floor, item, objects) => ITEM_KINDS[item].write?.(floor, objects) ?? { ...floor, [ITEM_KINDS[item].list]: objects };
 
 /** `project` with `items`, as the server answers them, each on its floor in the order given. */
 export function withItems(project, items) {
@@ -109,17 +225,15 @@ export function withItems(project, items) {
   for (const saved of items) on.get(saved.floorId)?.push(saved);
   return {
     ...project,
-    floors: project.floors.map(floor => {
-      const lists = Object.entries(ITEM_KINDS).map(([kind, { list, shown }]) => [list, on.get(floor.id).filter(({ item }) => item === kind).map(shown)]);
-      return { ...floor, ...Object.fromEntries(lists) };
-    }),
+    floors: project.floors.map(floor => Object.entries(ITEM_KINDS).reduce(
+      (made, [kind, { shown }]) => withList(made, kind, on.get(floor.id).filter(({ item }) => item === kind).map(shown)), floor)),
   };
 }
 
 /** Every item of a saved kind in `project`, as `{ item, id, floorId, object }`, `object` being the page's own. */
 export function itemsIn(project) {
-  return project.floors.flatMap(floor => Object.entries(ITEM_KINDS).flatMap(([item, { list }]) =>
-    (floor[list] ?? []).map(object => ({ item, id: object.id, floorId: floor.id, object }))));
+  return project.floors.flatMap(floor => Object.keys(ITEM_KINDS).flatMap(item =>
+    listOf(floor, item).map(object => ({ item, id: object.id, floorId: floor.id, object }))));
 }
 
 /**
@@ -127,18 +241,15 @@ export function itemsIn(project) {
  * identifiers of those that come after it. One that is there already stays as it is.
  */
 export function withPutBack(project, items) {
-  return items.reduce((before, { item, id, floorId, after, object }) => {
-    const { list } = ITEM_KINDS[item];
-    return {
-      ...before,
-      floors: before.floors.map(floor => {
-        const now = floor[list] ?? [];
-        if (floor.id !== floorId || now.some(other => other.id === id)) return floor;
-        const next = now.findIndex(other => after.includes(other.id));
-        return { ...floor, [list]: now.toSpliced(next < 0 ? now.length : next, 0, object) };
-      }),
-    };
-  }, project);
+  return items.reduce((before, { item, id, floorId, after, object }) => ({
+    ...before,
+    floors: before.floors.map(floor => {
+      const now = listOf(floor, item);
+      if (floor.id !== floorId || now.some(other => other.id === id)) return floor;
+      const next = now.findIndex(other => after.includes(other.id));
+      return withList(floor, item, now.toSpliced(next < 0 ? now.length : next, 0, object));
+    }),
+  }), project);
 }
 
 /**
@@ -146,10 +257,32 @@ export function withPutBack(project, items) {
  * page's own, `before`. One that the page has changed or removed since stays as it is.
  */
 export function withTakenIn(project, items) {
-  return items.reduce((all, { item, floorId, object, before }) => {
-    const { list } = ITEM_KINDS[item];
-    return { ...all, floors: all.floors.map(floor => (floor.id === floorId ? { ...floor, [list]: (floor[list] ?? []).map(now => (now === before ? object : now)) } : floor)) };
-  }, project);
+  return items.reduce((all, { item, floorId, object, before }) => ({
+    ...all,
+    floors: all.floors.map(floor => (floor.id === floorId && listOf(floor, item).includes(before)
+      ? withList(floor, item, listOf(floor, item).map(now => (now === before ? object : now))) : floor)),
+  }), project);
+}
+
+/**
+ * `floor` without `device`, one of its devices, which only one that the store has nothing of may be (E01-REQ-36, 58).
+ * `stored(item, id)` answers what the store holds of a route or a note, or may come to hold (saveQueue.js), or null. A
+ * route or a note that was pointed at the device and has that goes back to the devices or the place it names there, so
+ * that nothing saved is deleted; one that the store has nothing of goes with the device, a note staying as a pin at its
+ * place.
+ */
+export function withoutDevice(floor, device, stored) {
+  const back = (item, object) => {
+    const values = stored(item, object.id);
+    return values ? [ITEM_KINDS[item].withDevicesOf(object, values)] : null;
+  };
+  const onIt = (item, object) => ITEM_KINDS[item].names(object).includes(device.id);
+  return {
+    ...floor,
+    devices: floor.devices.filter(other => other.id !== device.id),
+    routes: (floor.routes ?? []).flatMap(route => (onIt('route', route) ? back('route', route) ?? [] : [route])),
+    surveyNotes: (floor.surveyNotes ?? []).flatMap(note => (onIt('note', note) ? back('note', note) ?? preserveDeviceSurveys([note], device) : [note])),
+  };
 }
 
 /**

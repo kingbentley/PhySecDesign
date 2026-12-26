@@ -8,6 +8,14 @@
 .barrier-sidebar-list>button:has(.save-row){flex-wrap:wrap}
 .barrier-sidebar-list>button>.save-row{flex-basis:100%;padding-left:25px;line-height:1}
 .save-row .save-state{padding:1px 7px 1px 4px}
+/* The same on the rows of routes and of survey notes. */
+.route-sidebar-list:has(.save-row),.survey-note-list:has(.save-row){grid-template-columns:minmax(0,1fr)}
+.route-sidebar-list button:has(.save-row),.survey-note-list button:has(.save-row){flex-wrap:wrap}
+.route-sidebar-list button>.save-row,.survey-note-list button>.save-row{flex-basis:100%;padding-left:25px;line-height:1}
+.survey-note-list button:has(.save-row)>span{flex-basis:calc(100% - 25px)}
+/* In the heading of a zone's and of the combined coverage's properties, on a line of its own. */
+.combined-panel-heading>.save-state{display:inline-flex;margin-bottom:6px}
+.combined-panel-heading>.save-reason,.route-inspector-header .save-reason,.survey-inspector .inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
 /* A wall that blocks no view is drawn pale; its save state is not. */
 .barrier-sidebar-list>button.disabled-barrier:has(.save-row){opacity:1}
 .barrier-sidebar-list>button.disabled-barrier:has(.save-row)>:not(.save-row){opacity:.55}

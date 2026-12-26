@@ -4,27 +4,32 @@ import { makeId } from './projectModel.js';
 import { deviceLabel, labelById } from './deviceLabel.js';
 import { MEASUREMENT_UNITS, prepareSurveyPhoto, SURVEY_LIMITS } from './survey.js';
 import ItemValues from './ItemValues.jsx';
+import SaveMark from './sync/SaveMark.jsx';
 import './survey.css';
 
-export function SurveyNoteList({ notes, selectedId, onOpen, showAnchor = false, devices = [] }) {
+/** `markOf(note)` is the mark of how it stands in the project's store, where there is one. */
+export function SurveyNoteList({ notes, selectedId, onOpen, showAnchor = false, devices = [], markOf }) {
   return <div className="survey-note-list">
     {notes.map(note => <button key={note.id} type="button" className={note.id === selectedId ? 'selected' : ''}
       onClick={() => onOpen(note)}>
       {note.anchor.kind === 'point' && showAnchor ? <MapPin size={16}/> : <NotePencil size={16}/>}
       <span><strong>{note.title}</strong>{showAnchor && <small>{note.anchor.kind === 'device' ? labelById(devices, note.anchor.deviceId) : 'Map pin'}</small>}</span>
       {note.photos.length > 0 && <small className="survey-note-count" title={note.photos.length + ' photos'}><Camera size={14}/>{note.photos.length}</small>}
+      {markOf?.(note)}
     </button>)}
   </div>;
 }
 
-function SurveyHeading({ title, device, floorName, onClose }) {
+function SurveyHeading({ title, device, floorName, onClose, saveState, reasons = [] }) {
   return <div className="inspector-header">
     <span className="eyebrow">SITE SURVEY</span>
     <div className="title-row">
-      <h1>{title}</h1>
+      <h1 tabIndex={-1} className="ui-focus-target">{title}</h1>
+      {saveState && <SaveMark state={saveState}/>}
       <button type="button" className="icon-button" aria-label="Close survey note" onClick={onClose}><X size={18}/></button>
     </div>
     <p>{floorName} · {device ? deviceLabel(device) + ' · ' + device.name : 'Map pin'}</p>
+    {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
   </div>;
 }
 
@@ -68,7 +73,11 @@ export function SurveyNoteView({ note, device, floorName, onClose, onLocate }) {
   </section>;
 }
 
-export default function SurveyInspector({ note, isNew, device, floorName, onSave, onClose, onLocate, onRemove }) {
+/**
+ * The form of a survey note. `shared` is a note of a shared project, which takes no photos (E01-REQ-45), and whose
+ * `saveState` and `reasons` say how it stands there. `onRemove` is left out for a note that may not be removed.
+ */
+export default function SurveyInspector({ note, isNew, device, floorName, shared = false, saveState, reasons, onSave, onClose, onLocate, onRemove }) {
   const [draft, setDraft] = useState(() => ({
     ...note, measurements: note.measurements.map(row => ({ ...row, rowId: makeId('measurement'), value: String(row.value) })),
     photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
@@ -143,7 +152,7 @@ export default function SurveyInspector({ note, isNew, device, floorName, onSave
   const previewPhoto = draft.photos.find(photo => photo.rowId === preview);
 
   return <section className="survey-inspector" aria-label="Survey note">
-    <SurveyHeading title={isNew ? 'New survey note' : note.title} device={device} floorName={floorName} onClose={onClose}/>
+    <SurveyHeading title={isNew ? 'New survey note' : note.title} device={device} floorName={floorName} onClose={onClose} saveState={saveState} reasons={reasons}/>
     <form className="inspector-body survey-body" onSubmit={save}>
       <label className="text-field"><span>Survey title</span>
         <input value={draft.title} maxLength={100} required autoFocus={isNew} placeholder="e.g. Entrance mounting check" onChange={event => change({ title: event.target.value })}/>
@@ -177,6 +186,10 @@ export default function SurveyInspector({ note, isNew, device, floorName, onSave
       </div>)}
 
       <div className="side-divider"/>
+      {shared ? <>
+        <div className="survey-section-heading"><h3><Camera size={17}/>Photos</h3></div>
+        <p className="survey-help">Photos are not available yet in a shared project.</p>
+      </> : <>
       <div className="survey-section-heading"><h3><Camera size={17}/>Photos</h3>
         <button type="button" className="text-button" disabled={busy || draft.photos.length >= SURVEY_LIMITS.photosPerNote}
           onClick={() => photoInput.current?.click()}><Plus size={14}/>Add photos</button>
@@ -195,6 +208,7 @@ export default function SurveyInspector({ note, isNew, device, floorName, onSave
         </div>)}
       </div>
       {previewPhoto && <SurveyPhotoPreview photo={previewPhoto}/>}
+      </>}
 
       {error && <p className="survey-error" role="alert">{error}</p>}
       <div className="survey-actions">
@@ -203,11 +217,11 @@ export default function SurveyInspector({ note, isNew, device, floorName, onSave
       </div>
       {!isNew && <div className="survey-secondary-actions">
         <button type="button" className="text-button" onClick={onLocate}><Crosshair size={15}/>Locate on map</button>
-        {confirmRemove ? <>
-          <p>Remove this note and its photos?</p>
+        {onRemove && (confirmRemove ? <>
+          <p>{shared ? 'Remove this note?' : 'Remove this note and its photos?'}</p>
           <button type="button" className="text-button survey-delete" onClick={onRemove}>Remove note</button>
           <button type="button" className="text-button" onClick={() => setConfirmRemove(false)}>Keep</button>
-        </> : <button type="button" className="text-button survey-delete" onClick={() => setConfirmRemove(true)}><Trash size={15}/>Delete note</button>}
+        </> : <button type="button" className="text-button survey-delete" onClick={() => setConfirmRemove(true)}><Trash size={15}/>Delete note</button>)}
       </div>}
     </form>
   </section>;

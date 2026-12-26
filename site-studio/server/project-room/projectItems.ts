@@ -163,7 +163,8 @@ export class ProjectItems {
    *   since deleted, or that comes twice; `item_not_found` for an item, a floor's building or an item's floor that is
    *   not in the project; `invalid_input` for a second change of one item; then `item_changed`, with every item whose
    *   version is no longer the one named;
-   * - `invalid_input` for a changed value that breaks a rule together with those the item keeps;
+   * - `invalid_input` for a changed value that breaks a rule together with those the item keeps, and for a device that
+   *   an item names and its floor does not have;
    * - then the rules that span items, on the project as the whole operation leaves it, so that two items may
    *   exchange their names: `item_name_taken` and `item_limit`.
    */
@@ -178,6 +179,7 @@ export class ProjectItems {
     changes.forEach((change, index) => {
       if (!isSavedItem(change)) this.checkNames(change, index);
     });
+    this.saved.checkDevices(changes.filter(isSavedItem));
     this.saved.checkLimits(changes.filter(isSavedItem));
     const { buildings, floors } = this.storage.sql
       .exec<{ buildings: number; floors: number }>(`SELECT (SELECT COUNT(*) FROM ${BUILDINGS_TABLE}) AS buildings, (SELECT COUNT(*) FROM ${FLOORS_TABLE}) AS floors`)
@@ -210,7 +212,18 @@ export class ProjectItems {
         staleField ??= `${at}.version`;
       } else if (isSavedItem(change)) {
         if (added.get(change.floorId) !== "floor" && this.item("floor", change.floorId) === null) throw new OperationRefusal("item_not_found", `${at}.floorId`);
-        addNew(change.item, change.id, `${at}.id`);
+        if (change.item !== "analysis") {
+          addNew(change.item, change.id, `${at}.id`);
+          return;
+        }
+        // Analysis settings are named by their floor, which has one of them. Those it has already are another's first.
+        const key = `${change.item} ${change.id}`;
+        if (change.id !== change.floorId || named.has(key)) throw new OperationRefusal("invalid_input", `${at}.id`);
+        named.add(key);
+        const now = this.saved.item(change.item, change.id);
+        if (now === null) return;
+        stale.push(now);
+        staleField ??= `${at}.id`;
       } else if (change.item === "building") {
         addNew("building", change.id, `${at}.id`);
         addNew("floor", change.floor.id, `${at}.floor.id`);

@@ -1,6 +1,6 @@
 // Why an item is not saved, in the words the list of the save status shows (story 2.2, E01-REQ-21; the wording is the
 // epic's). "not saved:" is said only of what is known not to be in the project's store; of an edit that got no answer the
-// line says that it may be. No line repeats what was typed.
+// line says that it may be. No line repeats what was typed, but for the name of a device that another item waits for.
 import { ITEM_KINDS } from './itemKinds.js';
 
 export const REASONS = {
@@ -33,6 +33,9 @@ export const REASONS = {
   notSent: 'not saved: this could not be sent. It is sent again with your next edit.',
   refused: 'not saved: the server did not accept this change.',
 };
+
+/** An edit that names a device whose addition is not saved (E01-REQ-28). */
+export const waitingFor = name => `Waiting for ${name} to be saved.`;
 
 /** The refusals that come before the project's store has looked, by their code; any other is `refused`. */
 const STOPPED = {

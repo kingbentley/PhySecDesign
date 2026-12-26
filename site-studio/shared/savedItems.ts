@@ -2,7 +2,36 @@ import { z } from "zod";
 import { DEVICE_TYPE_KEYS, DEVICES_CALLED, DEVICES_PER_FLOOR, MULTILINE_TEXTS, wrongDeviceValue } from "./deviceRules";
 import { enteredText } from "./enteredText";
 import { CONTROL_CHARACTER, itemVersion, projectIdField } from "./fields";
-import { LATITUDE_LIMIT, LONGITUDE_LIMIT, OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX } from "./itemLimits";
+import {
+  CABLE_TYPE_KEYS,
+  COMMON_TARGET_HEIGHT,
+  LATITUDE_LIMIT,
+  LONGITUDE_LIMIT,
+  MEASUREMENT_LABEL_MAX,
+  MEASUREMENT_UNIT_KEYS,
+  MEASUREMENT_VALUE,
+  MEASUREMENTS_MAX,
+  NOTE_TEXT_MAX,
+  NOTE_TITLE_MAX,
+  NOTES_CALLED,
+  NOTES_PER_FLOOR,
+  OBSTRUCTION_HEIGHT,
+  OBSTRUCTION_NAME_MAX,
+  OBSTRUCTIONS_CALLED,
+  OBSTRUCTIONS_PER_FLOOR,
+  POINTS_MAX,
+  ROUTE_NAME_MAX,
+  ROUTE_WAYPOINTS_MAX,
+  ROUTES_CALLED,
+  ROUTES_PER_FLOOR,
+  SLACK_PERCENT,
+  ZONE_LEVEL_KEYS,
+  ZONE_NAME_MAX,
+  ZONE_PERCENT,
+  ZONE_TYPE_KEYS,
+  ZONES_CALLED,
+  ZONES_PER_FLOOR,
+} from "./itemLimits";
 import { lineProblem, outlineProblem, type MapPoint } from "./outline";
 import { characterCount } from "./setup";
 
@@ -70,6 +99,65 @@ const deviceShape = {
   poePerPortWatts: optionalNumber,
 };
 const deviceType = z.enum(DEVICE_TYPE_KEYS);
+/** A text of at most `max` characters, counted as the prototype counts them, with no control character. */
+const shortText = (max: number) => z.string().refine((value) => value.length <= max && !CONTROL_CHARACTER.test(value));
+/** The same, with something in it besides spaces. */
+const namingText = (max: number) => shortText(max).refine((value) => value.trim() !== "");
+const UNSEEN_BUT_BREAKS = /(?![\n\r\t])[\p{Cc}\p{Cs}]/u;
+
+/** A cable route between two devices of its floor, which the store checks (E01-REQ-12). Its length is worked out. */
+const routeShape = {
+  name: shortText(ROUTE_NAME_MAX),
+  fromDeviceId: projectIdField,
+  toDeviceId: projectIdField,
+  /** The waypoints between the two. */
+  via: z.array(mapPoint).max(ROUTE_WAYPOINTS_MAX),
+  cableType: z.enum(CABLE_TYPE_KEYS),
+  slackPercent: z.number().min(SLACK_PERCENT.min).max(SLACK_PERCENT.max),
+};
+
+/** A security zone: a closed outline that does not repeat its first point. */
+const zoneShape = {
+  name: namingText(ZONE_NAME_MAX),
+  type: z.enum(ZONE_TYPE_KEYS),
+  targetLevel: z.enum(ZONE_LEVEL_KEYS).nullable(),
+  targetPercent: z.number().min(ZONE_PERCENT.min).max(ZONE_PERCENT.max),
+  points: z.array(mapPoint).min(3).max(POINTS_MAX),
+};
+
+/** Where a survey note is: on a device of its floor, which the store checks (E01-REQ-12), or at a place on the map. */
+const noteAnchor = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("device"), deviceId: projectIdField }).strict(),
+  z.object({ kind: z.literal("point"), ...mapPoint.shape }).strict(),
+]);
+const measurement = z
+  .object({
+    label: namingText(MEASUREMENT_LABEL_MAX),
+    value: z.number().min(MEASUREMENT_VALUE.min).max(MEASUREMENT_VALUE.max),
+    unit: z.enum(MEASUREMENT_UNIT_KEYS),
+  })
+  .strict();
+/** A survey note. It has no photo: the store takes none before version 6 story 2.17. */
+const noteShape = {
+  title: namingText(NOTE_TITLE_MAX),
+  /** Its text, which keeps its line breaks (E01-REQ-35). */
+  notes: z.string().refine((value) => value.length <= NOTE_TEXT_MAX && !UNSEEN_BUT_BREAKS.test(value)),
+  measurements: z.array(measurement).max(MEASUREMENTS_MAX),
+  anchor: noteAnchor,
+};
+
+/**
+ * A floor's analysis settings, one item: the custom analysis area, or null for the default one, and the common target
+ * height. It is named by its floor, and a floor has none until they are first changed.
+ */
+const analysisShape = {
+  area: z
+    .object({ points: z.array(mapPoint).min(3).max(POINTS_MAX) })
+    .strict()
+    .nullable(),
+  targetHeight: z.number().min(COMMON_TARGET_HEIGHT.min).max(COMMON_TARGET_HEIGHT.max),
+};
+
 /** The label is the store's own to give (E01-REQ-33): one that is sent is refused by name. */
 const noLabel = { label: z.never().optional() };
 
@@ -81,6 +169,10 @@ interface SavedKind {
   readonly texts: readonly string[];
   /** The texts among them that keep their line breaks. */
   readonly multiline?: readonly string[];
+  /** The values that are lists of rows with a text in each, kept with where it came from too: the value, then the text. */
+  readonly rowTexts?: Readonly<Record<string, string>>;
+  /** The devices that values name, each with the value that names it. Each has to be a device of the item's floor. */
+  readonly devices?: (values: Values) => readonly (readonly [string, string])[];
   /** The most of them on one floor, and what they are called when there are too many. */
   readonly perFloor: { readonly max: number; readonly called: string };
   /** The value that breaks a rule that needs other values of the item too, or null. The values are whole, each text as sent. */
@@ -98,6 +190,36 @@ export const SAVED_KINDS = {
     multiline: MULTILINE_TEXTS,
     perFloor: { max: DEVICES_PER_FLOOR, called: DEVICES_CALLED },
     wrongValue: wrongDeviceValue,
+  },
+  route: {
+    texts: ["name"],
+    perFloor: { max: ROUTES_PER_FLOOR, called: ROUTES_CALLED },
+    devices: ({ fromDeviceId, toDeviceId }) => [
+      ["fromDeviceId", fromDeviceId as string],
+      ["toDeviceId", toDeviceId as string],
+    ],
+    wrongValue: ({ fromDeviceId, toDeviceId }) => (fromDeviceId === toDeviceId ? "toDeviceId" : null),
+  },
+  zone: {
+    texts: ["name"],
+    perFloor: { max: ZONES_PER_FLOOR, called: ZONES_CALLED },
+    wrongValue: ({ points }) => (outlineProblem(points as readonly MapPoint[]) === null ? null : "points"),
+  },
+  note: {
+    texts: ["title", "notes"],
+    multiline: ["notes"],
+    rowTexts: { measurements: "label" },
+    perFloor: { max: NOTES_PER_FLOOR, called: NOTES_CALLED },
+    devices: ({ anchor }) => {
+      const at = anchor as { kind: string; deviceId?: string };
+      return at.kind === "device" ? [["anchor", at.deviceId!]] : [];
+    },
+    wrongValue: () => null,
+  },
+  analysis: {
+    texts: [],
+    perFloor: { max: 1, called: "analysis settings" },
+    wrongValue: ({ area }) => (area === null || outlineProblem((area as { points: MapPoint[] }).points) === null ? null : "area"),
   },
 } as const satisfies Record<string, SavedKind>;
 
@@ -149,8 +271,21 @@ export const changeDevice = z
     values: z.object(deviceShape).partial().extend(noLabel).strict().refine(someValue),
   })
   .strict();
-/** A saved device is not removed here: version 6 story 2.10 guards that. */
-export const deleteItem = z.object({ action: z.literal("delete"), item: z.enum(["obstruction"]), id: projectIdField, version: itemVersion }).strict();
+const added = <Item extends string>(item: Item) => ({ action: z.literal("add"), item: z.literal(item), id: projectIdField, floorId: projectIdField });
+const changed = <Item extends string>(item: Item) => ({ action: z.literal("change"), item: z.literal(item), id: projectIdField, version: itemVersion });
+
+export const addRoute = z.object({ ...added("route"), values: z.object(routeShape).strict().superRefine(wholeValues("route")) }).strict();
+export const changeRoute = z.object({ ...changed("route"), values: z.object(routeShape).partial().strict().refine(someValue) }).strict();
+export const addZone = z.object({ ...added("zone"), values: z.object(zoneShape).strict().superRefine(wholeValues("zone")) }).strict();
+export const changeZone = z.object({ ...changed("zone"), values: z.object(zoneShape).partial().strict().refine(someValue) }).strict();
+export const addNote = z.object({ ...added("note"), values: z.object(noteShape).strict() }).strict();
+export const changeNote = z.object({ ...changed("note"), values: z.object(noteShape).partial().strict().refine(someValue) }).strict();
+/** Its `id` is its floor's, which the store checks. */
+export const addAnalysis = z.object({ ...added("analysis"), values: z.object(analysisShape).strict().superRefine(wholeValues("analysis")) }).strict();
+export const changeAnalysis = z.object({ ...changed("analysis"), values: z.object(analysisShape).partial().strict().refine(someValue) }).strict();
+
+/** A saved device is not removed here (version 6 story 2.10 guards that), nor a saved note (story 2.16). */
+export const deleteItem = z.object({ action: z.literal("delete"), item: z.enum(["obstruction", "route", "zone"]), id: projectIdField, version: itemVersion }).strict();
 
 const savedObstruction = z
   .object({
@@ -174,8 +309,19 @@ const savedDevice = z
   })
   .strict();
 
+const saved = <Item extends string>(item: Item) => ({ item: z.literal(item), id: projectIdField, version: itemVersion, floorId: projectIdField });
+const savedRoute = z.object({ ...saved("route"), values: z.object({ ...routeShape, name: enteredText }).strict() }).strict();
+const savedZone = z.object({ ...saved("zone"), values: z.object({ ...zoneShape, name: enteredText }).strict() }).strict();
+const savedNote = z
+  .object({
+    ...saved("note"),
+    values: z.object({ ...noteShape, title: enteredText, notes: enteredText, measurements: z.array(measurement.extend({ label: enteredText })) }).strict(),
+  })
+  .strict();
+const savedAnalysis = z.object({ ...saved("analysis"), values: z.object(analysisShape).strict() }).strict();
+
 /** An item of one of `SAVED_KINDS` as it is answered: its values, each text with where it came from. */
-export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice]);
+export const savedItem = z.discriminatedUnion("item", [savedObstruction, savedDevice, savedRoute, savedZone, savedNote, savedAnalysis]);
 
 export type SavedItem = z.infer<typeof savedItem>;
 export type SavedKindName = keyof typeof SAVED_KINDS;

@@ -23,6 +23,10 @@
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
 //   longer the refused ones, also when they were changed before the refusal came. One refused because a floor or the
 //   project is full goes again as it is once a deletion of this page has made room there.
+// - An edit that names a device whose addition is not saved, a route's ends or a note's device, waits for it, and holds
+//   back no other item (E01-REQ-28). It is sent once the store holds the device.
+// - A floor's analysis settings are one item under the floor's identifier, so another page may add it first. An addition
+//   of it is then someone else's change, unless the store holds what this page sent.
 // - A deletion that is refused, or that may not be sent any more, is taken back: the page is given the item again
 //   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
 //   as its addition was refused or never sent or someone else deleted it, is gone with its deletion, and nothing is sent.
@@ -39,7 +43,7 @@
 import { whatBecame } from './arrived.js';
 import { ITEM_KINDS, itemsIn } from './itemKinds.js';
 import { SAVING, UNSAVED, itemKey } from './saveState.js';
-import { MAY_BE, REASONS, refusalReason, stopReason } from './unsavedReasons.js';
+import { MAY_BE, REASONS, refusalReason, stopReason, waitingFor } from './unsavedReasons.js';
 
 /** How long after the `n`th try that settled nothing, from 0, the next one is made: a request, or a reading of the project. */
 export const waitAfter = n => [2000, 5000, 15000][n] ?? 30000;
@@ -76,7 +80,7 @@ function changeOf({ item, id, floorId, wanted, held, sentBefore }) {
 const GONE = ['deleted', 'deletedSince', 'used'];
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: [], openAdditions: [], kept: null, comingBack: false, coming: null });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: [], openAdditions: [], kept: null, comingBack: false, coming: null, sending: null });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -97,8 +101,12 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * begun an edit of the item that the page does not show yet. `onTakeIn(items)` hears of items that the page is to show as
  * the store holds them, `{ item, id, floorId, object, before }`, in place of the object `before`.
  *
+ * `stored(item)` answers the values that the store holds of an item, or may come to hold by what is on its way or without
+ * an answer, and null for one that it has nothing of. A route's and a note's devices go back to those when a device they
+ * were pointed at is removed (E01-REQ-58).
+ *
  * `onNumbered(devices)` hears of the labels the store named, `{ id, type, label }` each, also of devices the page does not
- * show. A device's row has `unsent` while the store has nothing of it and none of its additions may still arrive, so that
+ * show. A device's row, and a note's, has `unsent` while the store has nothing of it and none of its additions may still arrive, so that
  * the page may offer to remove it (E01-REQ-36), and `isUnsent(item)` answers the same as it stands now.
  *
  * `later(run, ms)` is the clock.
@@ -162,6 +170,13 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   /** Whether the person may no longer edit, as the page says or as a refusal did. */
   const isBarred = () => stopped === 'access' || !mayEdit();
   const isRefused = ({ refused, wanted }) => Boolean(refused) && sameValue(refused.values, wanted);
+  const device = id => entries.get(itemKey({ item: 'device', id }));
+  /** The device that `change` names and the store does not hold yet, which the change waits for, or undefined. */
+  const awaited = (entry, change) => (change && change.action !== 'delete'
+    ? ITEM_KINDS[entry.item].names?.(change.values).map(device).find(named => named && named.held === null)
+    : undefined);
+  /** Whether `values` names a device that the page does not have. */
+  const namesMissing = (item, values) => Boolean(ITEM_KINDS[item].names?.(values).some(id => !device(id)?.object));
 
   /**
    * How an item stands: null when the page shows what the store holds, SAVING while its edit is on its way or waits its
@@ -171,8 +186,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // First: a request sent again does not make the item look as if all were well.
     if (entry.stuck) return UNSAVED;
     if (entry === onItsWay) return SAVING;
-    if (!changeOf(entry)) return entry.kept ? UNSAVED : null;
-    return waiting.has(key) && !isRefused(entry) && maySend() ? SAVING : UNSAVED;
+    const change = changeOf(entry);
+    if (!change) return entry.kept ? UNSAVED : null;
+    return waiting.has(key) && !isRefused(entry) && maySend() && !awaited(entry, change) ? SAVING : UNSAVED;
   }
 
   /** Why an Unsaved item is not saved. */
@@ -186,6 +202,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (stuck) return REASONS[stuck];
     // Before the deletion's: this is what the person has to correct.
     if (isRefused(entry)) return entry.refused.reason;
+    const named = maySend() && awaited(entry, changeOf(entry));
+    // By its name, as its number is not final.
+    if (named) {
+      const shown = named.object ?? named.last;
+      return waitingFor(shown.name?.trim() || ITEM_KINDS.device.about(shown).kind);
+    }
     // Listed only as an earlier change may still arrive: the store held what the page shows when it was last heard of, so
     // "not saved:" is not said of it.
     if (entry.held && entry.wanted && entry.sentBefore.length && !changeOf({ ...entry, sentBefore: [] })) return isBarred() ? REASONS.mayBeAccess : MAY_BE[stopped] ?? REASONS.unanswered;
@@ -212,12 +234,14 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const reason = stuck === 'changed' || stuck === 'changedSince' ? REASONS[stuck] : refused?.values === null ? refused.reason : isBarred() ? REASONS.access : null;
       if (reason === null) continue;
       // What the store refused of its values stays refused.
-      Object.assign(entry, { object: last, wanted: ITEM_KINDS[entry.item].values(last), refused: refused?.values === null ? undefined : refused, kept: reason, comingBack: true });
+      // A device that was removed since is no longer named: it goes back to those the store holds.
+      const object = entry.held && namesMissing(entry.item, ITEM_KINDS[entry.item].values(last)) ? ITEM_KINDS[entry.item].withDevicesOf(last, entry.held.values) : last;
+      Object.assign(entry, { object, last: object, wanted: ITEM_KINDS[entry.item].values(object), refused: refused?.values === null ? undefined : refused, kept: reason, comingBack: true });
       // An edit made before the deletion, which went in its place, is still to be sent.
       if (!entry.stuck && !isRefused(entry) && changeOf(entry)) waiting.add(key);
       const all = [...entries.values()];
       const after = all.slice(all.indexOf(entry) + 1).filter(({ item, floorId }) => item === entry.item && floorId === entry.floorId).map(({ id }) => id);
-      back.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object: last, after });
+      back.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object, after });
     }
     return back;
   }
@@ -235,7 +259,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         item: entry.item, id: entry.id, floorId: entry.floorId, state,
         ...(state === UNSAVED ? { reason: reasonOf(entry) } : {}),
         ...(entry.object === null ? { deleted: ITEM_KINDS[entry.item].about(entry.last) } : {}),
-        ...(entry.item === 'device' && isUnsent(entry) ? { unsent: true } : {}),
+        ...((entry.item === 'device' || entry.item === 'note') && isUnsent(entry) ? { unsent: true } : {}),
       });
     }
     const now = JSON.stringify(rows);
@@ -267,6 +291,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const entry = entries.get(key);
       if (entry.stuck) continue;
       const change = isRefused(entry) ? null : changeOf(entry);
+      // It keeps its turn, and the others go on.
+      if (awaited(entry, change)) continue;
       if (change) return { entry, change };
       waiting.delete(key);
     }
@@ -384,10 +410,15 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // So is an item at version 1: only an addition of this page can have made it, as the page makes the identifier and the
     // server never lets one be used twice.
     const before = entry.sentBefore;
-    const isBefore = change.action === 'add' ? now?.version === 1 : now?.version === (entry.held?.version ?? 0) + 1 && before.some(values => sameValue(now.values, { ...entry.held?.values, ...values }));
+    // Analysis settings have the floor's identifier: one there at version 1 is this page's own only with its values.
+    const isAnothers = change.action === 'add' && Boolean(ITEM_KINDS[entry.item].namedByFloor) && now !== null && !sameValue(now.values, wasSent)
+      && !entry.openAdditions.some(values => sameValue(now.values, values));
+    const isBefore = change.action === 'add' ? !isAnothers && now?.version === 1 : now?.version === (entry.held?.version ?? 0) + 1 && before.some(values => sameValue(now.values, { ...entry.held?.values, ...values }));
     /** What may still arrive if this one was not made either. */
     const mayArrive = change.action === 'change' ? [...before, change.values] : before;
-    const became = whatBecame(change, now?.version ?? null, now !== null && sameValue(now.values, wasSent));
+    let became = whatBecame(change, now?.version ?? null, now !== null && sameValue(now.values, wasSent));
+    // Another's from the start when this page sent nothing that may have arrived, or when it was never changed since.
+    if (isAnothers) became = entry.openAdditions.length === 0 || now.version === 1 ? 'changedFirst' : 'changedSince';
     const isUnreadable = unreadable >= UNREADABLE_MAX;
     const { wasUnreadable } = entry;
     Object.assign(answered(entry), { triesBefore: 0, wasUnreadable: false, sentBefore: [] });
@@ -420,6 +451,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (isOwn) waiting.add(key);
       // What is on the page may be what one of the additions left open saved.
       else entry.stuck = !isInUse(entry) && entry.openAdditions.some(values => sameValue(values, entry.wanted)) ? 'changedSince' : 'changed';
+    } else if (became === 'madeThenChanged' && namesMissing(entry.item, now.values)) {
+      // The store's own names a device that the page does not have: it is not shown in place of the page's.
+      entry.stuck = 'changedSince';
     } else if (became === 'madeThenChanged') {
       const object = ITEM_KINDS[entry.item].shown(found);
       takenIn.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object, before: entry.object });
@@ -500,6 +534,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       waiting.delete(itemKey(entry));
     }
     onItsWay = entry;
+    entry.sending = sending;
     // A device on its way may no longer be removed.
     tell();
     try {
@@ -510,6 +545,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       return null;
     } finally {
       onItsWay = null;
+      entry.sending = null;
     }
   }
 
@@ -587,6 +623,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     },
     /** Whether the store has nothing of the item, and nothing of it may still arrive. */
     isUnsent: item => isUnsent(entries.get(itemKey(item))),
+    /** The values that the store holds of the item, or may come to hold, or null for one that it has nothing of. */
+    stored(item) {
+      const entry = entries.get(itemKey(item));
+      if (isUnsent(entry)) return null;
+      return (entry === onItsWay ? entry.sending?.sent : entry.asked?.sent) ?? entry.held?.values ?? entry.openAdditions.at(-1) ?? null;
+    },
     /** Goes on if it was `reason`, one of the names in `REASONS`, that stopped it. */
     resumeFrom(reason) {
       return stopped === reason ? this.resume() : undefined;

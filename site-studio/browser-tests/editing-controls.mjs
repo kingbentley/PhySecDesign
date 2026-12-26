@@ -6,8 +6,11 @@
 // A control is written "place / kind / name", as `controlsOn` answers it. The place is the window or the part of the
 // page it is in; the kind is button, field, file, link or drag (something on the map that can be dragged).
 
-/** Shown only where there is no server: a shared project offers no undo and redo (story 2.2, E01-REQ-47). */
-export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/];
+/**
+ * Shown only where there is no server: a shared project offers no undo and redo (story 2.2, E01-REQ-47), takes no photo
+ * in a survey note (E01-REQ-45), and removes no note that its store has (E01-REQ-36).
+ */
+export const NO_SERVER_ONLY = [/^nav \/ button \/ (Undo|Redo)$/, /^inspector \/ button \/ (Add photos|Remove photo \d+|Delete note|Remove note)$/];
 
 export const EDITING = [
   ...NO_SERVER_ONLY,
@@ -45,7 +48,7 @@ export const EDITING = [
   /^inspector \/ field \/ Combined coverage target height$/,
   /^inspector \/ button \/ (Draw area|Redraw area|Edit boundary|Use default area|Finish area)$/,
   /^inspector \/ field \/ (Survey title|Measurement \d+|Value|Unit)$/,
-  /^inspector \/ button \/ (Add measurement|Remove measurement \d+|Add photos|Remove photo \d+|Save survey note|Delete note|Remove note)$/,
+  /^inspector \/ button \/ (Add measurement|Remove measurement \d+|Save survey note)$/,
   /^inspector \/ button \/ (Cancel|Close)$/,
   // Windows
   /^page \/ file \/ /,

@@ -14,7 +14,7 @@ import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } f
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const NOTICE = "This build saves only buildings, floors, walls, obstructions and devices. Routes, zones, survey notes, analysis settings, retention, costs and drawings are lost when you close the page. Do not use it for real project data.";
+const NOTICE = "This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes and analysis settings. Retention, costs and drawings are lost when you close the page. Do not use it for real project data.";
 const UNAVAILABLE = "Not available yet in a shared project.";
 const BACKUP_ADVICE = "Export a project file to transfer or back up your work.";
 const OLD_DRAFT = "Old drawings from an earlier build";

@@ -14,3 +14,31 @@ export const POINTS_MAX = 100;
 /** Where the map ends, in degrees: north and south, east and west. */
 export const LATITUDE_LIMIT = 85;
 export const LONGITUDE_LIMIT = 180;
+
+/** The most cable routes, security zones and survey notes on one floor, and what each are called when there are too many. */
+export const ROUTES_PER_FLOOR = 5000;
+export const ROUTES_CALLED = "cable routes";
+export const ZONES_PER_FLOOR = 100;
+export const ZONES_CALLED = "security zones";
+export const NOTES_PER_FLOOR = 100;
+export const NOTES_CALLED = "survey notes";
+/**
+ * The limits of their texts and lists, which are the prototype's own. A text is counted as the prototype counts it
+ * (`String.length`), so that an exported file never cuts one.
+ */
+export const ROUTE_NAME_MAX = 100;
+export const ROUTE_WAYPOINTS_MAX = 500;
+export const CABLE_TYPE_KEYS = ["cat6", "fiber", "security"] as const;
+export const SLACK_PERCENT = { min: 0, max: 100 } as const;
+export const ZONE_NAME_MAX = 80;
+export const ZONE_TYPE_KEYS = ["entrance", "restricted", "parking", "perimeter", "other"] as const;
+export const ZONE_LEVEL_KEYS = ["detect", "observe", "recognize", "identify"] as const;
+export const ZONE_PERCENT = { min: 0.1, max: 100 } as const;
+export const NOTE_TITLE_MAX = 100;
+export const NOTE_TEXT_MAX = 5000;
+export const MEASUREMENTS_MAX = 12;
+export const MEASUREMENT_LABEL_MAX = 80;
+export const MEASUREMENT_VALUE = { min: 0, max: 1000000 } as const;
+export const MEASUREMENT_UNIT_KEYS = ["m", "cm", "mm", "ft", "in"] as const;
+/** A floor's common target height, in metres. */
+export const COMMON_TARGET_HEIGHT = { min: 0, max: 10 } as const;

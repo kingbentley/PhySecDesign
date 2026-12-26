@@ -14,7 +14,8 @@ export const uuid = () => crypto.randomUUID();
 export const [PROJECT, BUILDING, FLOOR, WALL, OTHER] = [uuid(), uuid(), uuid(), uuid(), uuid()];
 export const nameOf = (value: string, source: "member" | "agent" = "member") => ({ value, source, ref: "account-1" });
 export const POINTS = [{ lat: 41.8898, lng: -87.6366 }, { lat: 41.8899, lng: -87.6366 }];
-export const wallOf = (id: string, version: number, name = "Wall 1"): SavedItem => ({ item: "obstruction", id, version, floorId: FLOOR, values: { type: "wall", name: nameOf(name), points: POINTS, height: 3, blocksViews: true } });
+type Wall = Extract<SavedItem, { item: "obstruction" }>;
+export const wallOf = (id: string, version: number, name = "Wall 1"): Wall => ({ item: "obstruction", id, version, floorId: FLOOR, values: { type: "wall", name: nameOf(name), points: POINTS, height: 3, blocksViews: true } });
 
 export interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
 export interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
@@ -25,7 +26,7 @@ export type Project = { buildings: { id: string; name: string }[]; floors: { id:
 export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
 
 /** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
-export function pageWith(...items: SavedItem[]) {
+export function pageWith(...items: Wall[]) {
   const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items };
   const sent: { body: Body; answer: (reply: unknown) => Promise<void> }[] = [];
   const told: unknown[] = [];
@@ -83,14 +84,14 @@ export function pageWith(...items: SavedItem[]) {
   /** Has the store make the `n`th request's change, and answers its reply. */
   const make = (n: number) => {
     const change = sent[n]!.body.changes[0];
-    const body = { buildings: [], floors: [], items: [] as SavedItem[], deleted: [] as unknown[] };
+    const body = { buildings: [], floors: [], items: [] as Wall[], deleted: [] as unknown[] };
     if (change.action === "delete") {
       held.delete(change.id);
       body.deleted.push({ item: change.item, id: change.id });
     } else {
       const { name, ...values } = change.values!;
       const before = held.get(change.id) ?? { item: "obstruction", id: change.id, version: 0, floorId: change.floorId!, values: {} };
-      const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as SavedItem;
+      const now = { ...before, version: before.version + 1, values: { ...before.values, ...values, ...(name === undefined ? {} : { name: nameOf(name as string) }) } } as Wall;
       held.set(change.id, now);
       body.items.push(now);
     }
@@ -136,7 +137,7 @@ export function pageWith(...items: SavedItem[]) {
     /** Someone else changes a wall in the store. */
     theirs: (id: string, values: Record<string, unknown>) => {
       const before = held.get(id)!;
-      held.set(id, { ...before, version: before.version + 1, values: { ...before.values, ...values } } as SavedItem);
+      held.set(id, { ...before, version: before.version + 1, values: { ...before.values, ...values } } as Wall);
     },
     change: (n: number) => sent[n]!.body.changes[0],
     /** An edit of a wall on the page, a new wall, and a wall removed. */

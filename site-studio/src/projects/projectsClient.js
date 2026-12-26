@@ -24,7 +24,7 @@ export const PROJECTS_MESSAGES = {
   title: 'Projects · Site Survey Design',
   heading: 'Projects',
   noticeLabel: 'Testing only',
-  notice: 'This build saves only buildings, floors, walls, obstructions and devices. Routes, zones, survey notes, analysis settings, retention, costs and drawings are lost when you close the page. Do not use it for real project data.',
+  notice: 'This build saves only buildings, floors, walls, obstructions, devices, cable routes, security zones, survey notes and analysis settings. Retention, costs and drawings are lost when you close the page. Do not use it for real project data.',
   create: 'Create project',
   standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
   administratorEmpty: 'There are no projects yet.',

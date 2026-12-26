@@ -16,9 +16,10 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // - `deleted_items`: the identifiers of deleted items, which are never used again. Their last values are in the
 //   change log.
 //
-// Restoring a revision (story 4.2) returns walls and obstructions to the revision's values. Of devices it returns the
-// Proposed ones and every device's capacity inputs, and leaves the recorded attributes of Existing ones as they are; a
-// label is the device's and is not restored. Each later kind says here what it does (standing rule 9).
+// Restoring a revision (story 4.2) returns walls, obstructions, cable routes, security zones and analysis settings to
+// the revision's values. Of devices it returns the Proposed ones and every device's capacity inputs, and leaves the
+// recorded attributes of Existing ones as they are; a label is the device's and is not restored. Survey notes stay as
+// they are. Each later kind says here what it does (standing rule 9).
 //
 // Everything here is one step of an operation (ProjectItems.apply), inside its transaction.
 
@@ -56,12 +57,40 @@ export type SavedItemChanged = { item: SavedKindName; before: SavedItem | null; 
 const itemOf = ({ id, kind, floor_id, version, content }: Row) => ({ item: kind, id, version, floorId: floor_id, values: JSON.parse(content) as unknown }) as SavedItem;
 
 const isText = (item: SavedKindName, key: string) => (SAVED_KINDS[item].texts as readonly string[]).includes(key);
-/** `values` as sent, each text with where it comes from. */
-const written = (item: SavedKindName, values: Values, from: Source): Values =>
-  Object.fromEntries(Object.entries(values).map(([key, value]) => [key, isText(item, key) ? { value, ...from } : value]));
+/** The text of each row that has one, for a value that is a list of such rows (`rowTexts`), or undefined. */
+const rowText = (item: SavedKindName, key: string): string | undefined => (SAVED_KINDS[item] as { rowTexts?: Record<string, string> }).rowTexts?.[key];
+
+/**
+ * `rows` as sent, the `text` of each with where it comes from: of a row whose text the list had `before`, from where it
+ * came then, each old row counted once, so that a change of one row leaves the source of the others' texts.
+ */
+function writtenRows(rows: Values[], text: string, from: Source, before: Values[] = []): Values[] {
+  const old = before.map((row) => row[text] as EnteredText);
+  return rows.map((row) => {
+    const at = old.findIndex((entered) => entered.value === row[text]);
+    const entered = at < 0 ? { value: row[text], ...from } : old.splice(at, 1)[0];
+    return { ...row, [text]: entered };
+  });
+}
+
+/** `values` as sent, each text with where it comes from; `before` is the item's stored values, if it has some. */
+const written = (item: SavedKindName, values: Values, from: Source, before: Values = {}): Values =>
+  Object.fromEntries(
+    Object.entries(values).map(([key, value]) => {
+      const text = rowText(item, key);
+      if (text !== undefined) return [key, writtenRows(value as Values[], text, from, before[key] as Values[] | undefined)];
+      return [key, isText(item, key) ? { value, ...from } : value];
+    }),
+  );
 /** The values of an item as a change sends them, each text alone. */
 const plain = ({ item, values }: SavedItem): Values =>
-  Object.fromEntries(Object.entries(values).map(([key, value]) => [key, isText(item, key) ? (value as EnteredText).value : value]));
+  Object.fromEntries(
+    Object.entries(values).map(([key, value]) => {
+      const text = rowText(item, key);
+      if (text !== undefined) return [key, (value as Values[]).map((row) => ({ ...row, [text]: (row[text] as EnteredText).value }))];
+      return [key, isText(item, key) ? (value as EnteredText).value : value];
+    }),
+  );
 
 export class SavedItems {
   constructor(private readonly storage: DurableObjectStorage) {
@@ -116,7 +145,7 @@ export class SavedItems {
     if (wrong !== null) throw new OperationRefusal("invalid_input", `changes.${index}.values.${wrong}`);
     this.storage.sql.exec(
       `UPDATE ${ITEMS_TABLE} SET version = version + 1, content = ? WHERE id = ? AND kind = ?`,
-      JSON.stringify({ ...before.values, ...written(item, change.values, from) }),
+      JSON.stringify({ ...before.values, ...written(item, change.values, from, before.values as Values) }),
       id,
       item,
     );
@@ -131,6 +160,24 @@ export class SavedItems {
     const label = nextDeviceLabel(labels.devices, type, DEVICE_PREFIXES[type]);
     labels.devices.push({ type, label });
     return label;
+  }
+
+  /**
+   * Refuses an operation that leaves an item naming a device that is not one of its floor's (E01-REQ-12):
+   * `invalid_input`, naming the value. Looked at when every change is made, so that a device may come in the same
+   * operation as what names it.
+   */
+  checkDevices(changes: readonly SavedItemChange[]): void {
+    changes.forEach((change, index) => {
+      if (change.action === "delete") return;
+      const { devices } = SAVED_KINDS[change.item] as { devices?: (values: Values) => readonly (readonly [string, string])[] };
+      const now = devices && this.item(change.item, change.id);
+      if (!devices || !now) return;
+      for (const [key, id] of devices(now.values as Values)) {
+        const held = this.storage.sql.exec(`SELECT 1 FROM ${ITEMS_TABLE} WHERE id = ? AND kind = 'device' AND floor_id = ?`, id, now.floorId).toArray();
+        if (held.length === 0) throw new OperationRefusal("invalid_input", `changes.${index}.values.${key}`);
+      }
+    });
   }
 
   /** Refuses an operation that added an item to a floor which now holds more of its kind than it may: `item_limit`. */
