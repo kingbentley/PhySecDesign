@@ -478,8 +478,10 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       void page.queue.mayEditChanged();
       await settled();
       expect([page.told, page.reading.count, page.sent.length, await page.pass()], what).toEqual([[null, "viewer"], 1, 2, []]);
-      // Known not to be there: that is not saved, and a wall whose deletion was not made is back.
-      expect([page.reasons(), page.restored], what).toEqual(isMade ? [[], []] : [[[WALL, REASONS.access]], kind === "delete" ? [WALL] : []]);
+      // Not there as it was read: a wall whose deletion was not made is back, and that is not saved. An addition and a
+      // change may still arrive, so they are not said to be not saved (E01-REQ-52).
+      const line = kind === "delete" ? REASONS.access : REASONS.mayBeAccess;
+      expect([page.reasons(), page.restored], what).toEqual(isMade ? [[], []] : [[[WALL, line]], kind === "delete" ? [WALL] : []]);
     }
   });
 
@@ -1181,4 +1183,82 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
     }
     for (const line of [REASONS.changed, REASONS.deleted, REASONS.changedSince, REASONS.deletedSince]) expect(seen, line).toContain(line);
   }, 120_000);
+});
+
+describe("what a reading did not find may still arrive (the second separate review of saved devices)", () => {
+  /** The `n`th request gets no answer and grows too old to be sent again: the project is read, and does not hold it. */
+  async function lost(page: Page, n: number) {
+    await page.sent[n]!.answer(NO_ANSWER);
+    page.clock.now += DAY + 60_000;
+    await page.pass();
+  }
+
+  it("three changes that readings did not find: the first arrives, and is this page's own", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.reading.answer = async () => page.found();
+    await page.edit(WALL, { height: 4 });
+    await lost(page, 0);
+    await page.edit(WALL, { height: 5 });
+    await lost(page, 1); // height 4 again
+    await lost(page, 2); // height 5
+    expect([0, 1, 2, 3].map((n) => page.change(n).values)).toEqual([{ height: 4 }, { height: 4 }, { height: 5 }, { height: 5 }]);
+    page.make(0); // the first arrives late
+    await page.refuse(3, "item_changed");
+    await page.pass();
+    expect(page.reasons()).toEqual([[WALL, undefined]]);
+    await page.save(4);
+    expect([page.states(), page.held.get(WALL)!.values.height]).toEqual([[], 5]);
+  });
+
+  it("a refusal between: the earlier change arrives, and is this page's own", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.reading.answer = async () => page.found();
+    await page.edit(WALL, { height: 4 });
+    await lost(page, 0);
+    await page.edit(WALL, { height: 99 });
+    await page.sent[1]!.answer(refused("invalid_input", { field: "changes.0.values.height" }));
+    if (page.sent[2]) await page.sent[2].answer(refused("invalid_input", { field: "changes.0.values.height" }));
+    const n = page.sent.length;
+    await page.edit(WALL, { height: 5 });
+    page.make(0);
+    await page.refuse(n, "item_changed");
+    expect(page.reasons()).toEqual([[WALL, undefined]]);
+    await page.save(n + 1);
+    expect([page.states(), page.held.get(WALL)!.values.height]).toEqual([[], 5]);
+  });
+
+  it("while the person is barred or the queue stopped, it is said that it may have been saved, not that it is not; a refusal of the values comes first (E01-REQ-52)", async () => {
+    for (const [code, line] of [["access_changed", REASONS.mayBeAccess], ["not_signed_in", REASONS.mayBeSignedOut]] as const) {
+      for (const isAddition of [true, false]) {
+        const what = `${code}, ${isAddition ? "an addition" : "a change"}`;
+        const page = pageWith(wallOf(WALL, 1));
+        const id = isAddition ? uuid() : WALL;
+        if (isAddition) await page.draw(id);
+        else await page.edit(WALL, { height: 4 });
+        await page.sent[0]!.answer(NO_ANSWER);
+        // The role is lost, a reading does not find the request, and the role returns.
+        page.reading.answer = async () => page.found("viewer");
+        page.editing.may = false;
+        void page.queue.mayEditChanged();
+        await settled();
+        page.editing.may = true;
+        void page.queue.resume();
+        await settled();
+        // Sent anew, it is refused before the store looks.
+        await page.refuse(1, code);
+        page.make(0); // the first arrives late: the store holds what the page shows
+        expect(page.reasons(), what).toEqual([[id, line]]);
+      }
+    }
+    const page = pageWith(wallOf(WALL, 1));
+    page.reading.answer = async () => page.found();
+    await page.edit(WALL, { height: 4 });
+    await lost(page, 0);
+    await page.refuse(1, "invalid_input", { field: "changes.0.values.height" });
+    page.editing.may = false;
+    void page.queue.mayEditChanged();
+    await settled();
+    expect(page.reasons()[0]![1]).toMatch(/^not saved: /);
+    expect(page.reasons()[0]![1]).not.toBe(REASONS.access);
+  });
 });

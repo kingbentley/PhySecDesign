@@ -202,6 +202,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (stuck) return REASONS[stuck];
     // Before the deletion's: this is what the person has to correct.
     if (isRefused(entry)) return entry.refused.reason;
+    // A change or an addition that may still arrive: what the person may no longer send, or cannot for now, is not said to
+    // be not saved (E01-REQ-52). A deletion that was taken back keeps its own reason.
+    const mayArrive = entry.sentBefore.length > 0 || (entry.held === null && entry.openAdditions.length > 0);
+    if (mayArrive && (isBarred() || stopped) && !(entry.kept && !(waiting.has(itemKey(entry)) && changeOf(entry)))) {
+      return isBarred() ? REASONS.mayBeAccess : MAY_BE[stopped] ?? REASONS.unanswered;
+    }
     const named = maySend() && awaited(entry, changeOf(entry));
     // By its name, as its number is not final.
     if (named) {

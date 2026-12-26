@@ -324,7 +324,7 @@ async function randomRun(seed: number, shared: number) {
       else if (member.waits() > 0) { await member.pass(); moved = true; }
       // A reading asked for while the role was gone, and answered after, is believed once (projectChanges.js): the queue
       // goes on at the project's next reading, or the next edit.
-      else if (member.rows().some(({ reason }) => reason === REASONS.access)) { await recover(who); moved = true; }
+      else if (member.rows().some(({ reason }) => reason === REASONS.access || reason === REASONS.mayBeAccess)) { await recover(who); moved = true; }
       else {
         // Of the devices the full floor has no room for, the person removes each.
         const full = member.rows().find(({ reason }) => reason?.startsWith("not saved: this floor already has"));

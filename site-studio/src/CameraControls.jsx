@@ -87,7 +87,7 @@ function SavedBearingSlider({ of, id, value, onCommit, onAim }) {
   const aim = useRef(onAim);
   aim.current = onAim;
   useEffect(() => { aim.current?.(null); return () => aim.current?.(null); }, [value]);
-  const released = event => { onPointerUp(event); aim.current?.(null); };
+  const released = () => { if (onPointerUp()) aim.current?.(null); };
   return <input id={id} {...bearingSlider} value={text} onChange={event => { aim.current?.(Number(event.target.value)); onChange(event); }}
     onBlur={event => { onBlur(event); aim.current?.(null); }} onKeyDown={event => { onKeyDown(event); if (event.key === 'Enter') aim.current?.(null); }} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/>;
 }

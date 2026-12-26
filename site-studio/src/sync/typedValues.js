@@ -10,6 +10,8 @@ import { REASONS } from './unsavedReasons.js';
 
 /** How long a valid value must stay unchanged to be committed while its field is still in use. */
 export const TYPED_FOR_MS = 2000;
+/** How long after a press is let go the timers that came due under it run: after the click that the release makes. */
+const AFTER_PRESS_MS = 100;
 
 /** What `createTypedValues` made for the page, or null where typed values are not held back. */
 export const TypedValues = createContext(null);
@@ -21,9 +23,33 @@ export const TypedValues = createContext(null);
  */
 export function createTypedValues({ mayEdit, onRows }) {
   const fields = new Map();
+  /** While a control that takes an item away is pressed: what came due meanwhile, by field. */
+  let due = null;
   const tell = () => onRows([...fields.values()].map(({ of, typed }) => ({ ...of, state: UNSAVED, ...(typed ? { reason: REASONS.access, typed } : { reason: REASONS.typing }) })));
   return {
     mayEdit,
+    /** Runs `run`, the timer of `field`, now, or once a press is let go (`press`). */
+    whenNotPressed(field, run) {
+      if (due) due.set(field, run);
+      else run();
+    },
+    /**
+     * A control that takes an item away, and its typed text with it, is pressed: until it is let go, wherever that is, no
+     * field commits by itself, as the save would take the control away from under the press. `page` hears of the release.
+     */
+    press(page) {
+      if (due) return;
+      due = new Map();
+      const letGo = () => {
+        for (const name of ['pointerup', 'pointercancel']) page.removeEventListener(name, letGo, true);
+        setTimeout(() => {
+          const runs = [...due.values()];
+          due = null;
+          for (const run of runs) run();
+        }, AFTER_PRESS_MS);
+      };
+      for (const name of ['pointerup', 'pointercancel']) page.addEventListener(name, letGo, true);
+    },
     /** `field` (any object that stands for it) holds a typed value of the item `of`. */
     hold(field, of) {
       if (fields.has(field)) return;
@@ -72,9 +98,21 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   const field = useRef(null);
   /** A pointer holds the field, a slider's: nothing of it is committed until it is let go (E01-REQ-03). */
   const held = useRef(false);
+  /** A control that takes the item away has the focus, and the text waits for it: `{ next, finish, onBlur }`, or null. */
+  const waits = useRef(null);
   field.current ??= {};
   const now = useRef(null);
   useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
+  function stopWaiting() {
+    waits.current?.next.removeEventListener('blur', waits.current.onBlur);
+    waits.current = null;
+  }
+  // The control may leave the page while it has the focus, and a browser may then say nothing of it. A moment later, so that
+  // the page knows by then whether the person may still edit.
+  useLayoutEffect(() => {
+    const waited = waits.current;
+    if (waited && !waited.next.isConnected) queueMicrotask(waited.finish);
+  });
 
   /**
    * Commits `next`, or drops the text when that is undefined. Not once the person may no longer edit: the page would refuse
@@ -90,6 +128,7 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   }
   // An effect of its own kind on purpose: when it runs, the page knows already whether the person may still edit.
   useEffect(() => () => {
+    stopWaiting();
     const text = pending.current;
     if (text === null) return;
     const { read: valid } = now.current;
@@ -108,13 +147,16 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       typed.hold(field.current, of);
       clearTimeout(timer.current);
       if (held.current) return;
-      timer.current = setTimeout(() => {
+      timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {
+        // Left or typed on meanwhile, it is committed or waits for its own two seconds.
+        if (pending.current !== text) return;
         const next = now.current.timed(text);
         if (next !== undefined) commit(next);
-      }, TYPED_FOR_MS);
+      }), TYPED_FOR_MS);
     },
     onBlur(event) {
       held.current = false;
+      stopWaiting();
       if (!typed.mayEdit()) return;
       const finish = () => {
         if (pending.current !== null) commit(leave(pending.current));
@@ -124,7 +166,19 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       const next = event?.relatedTarget;
       if (pending.current !== null && next?.hasAttribute('data-keeps-typed')) {
         clearTimeout(timer.current);
-        next.addEventListener('blur', finish, { once: true });
+        const waited = { next };
+        waited.finish = () => {
+          if (waits.current !== waited) return;
+          stopWaiting();
+          finish();
+        };
+        // A control that leaves the page may say that it lost the focus: the effect above decides then, once the page knows
+        // whether the person may still edit.
+        waited.onBlur = () => {
+          if (next.isConnected) queueMicrotask(() => { if (next.isConnected) waited.finish(); });
+        };
+        waits.current = waited;
+        next.addEventListener('blur', waited.onBlur);
         return;
       }
       finish();
@@ -136,11 +190,13 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       held.current = true;
       clearTimeout(timer.current);
     },
-    onPointerUp(event) {
-      if (event?.button > 0) return;
+    /** Answers whether it let go of the field. Which button is released says nothing: with two held, one release is heard. */
+    onPointerUp() {
+      if (!held.current) return false;
       held.current = false;
       if (pending.current !== null) commit(leave(pending.current));
       setDraft(null);
+      return true;
     },
     /** For a field that stays in use on Enter. One that is left on Enter needs only `onBlur`. */
     onKeyDown(event) {

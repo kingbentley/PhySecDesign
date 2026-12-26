@@ -118,8 +118,6 @@ export class SavedItems {
    */
   make(change: SavedItemChange, index: number, from: Source, labels: DeviceLabels = {}): SavedItemChanged {
     const { item, id } = change;
-    // A device changed or gone may count differently: the next number is then worked out from a new reading.
-    if (item === "device" && change.action !== "add") delete labels.devices;
     if (change.action === "add") {
       // The store alone gives a device its label, here in the addition's own transaction (E01-REQ-33). The operation's
       // stored result answers a repeated request, so a device is never given two.
@@ -137,6 +135,8 @@ export class SavedItems {
     const before = this.item(item, id);
     if (before === null) throw new Error("An item was changed that the operation's check did not find.");
     if (change.action === "delete") {
+      // No device is deleted here yet. Once one is (story 2.10), the next number is worked out from a new reading.
+      if ((item as SavedKindName) === "device") delete labels.devices;
       this.storage.sql.exec(`DELETE FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, item);
       this.storage.sql.exec(`INSERT INTO ${DELETED_ITEMS_TABLE} (id, kind) VALUES (?, ?)`, id, item);
       return { item, before, after: null };

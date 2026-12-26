@@ -713,3 +713,49 @@ test("A floor added while a camera's number comes in is still opened (E01-REQ-59
   await changes.held[1]();
   await expect(sidebar(page).locator(".floor-select[aria-current=page]")).toContainText("Level 2");
 });
+
+test("A text typed in a camera whose removal is focused is saved when the camera is sent and the button goes, whatever the browser says of that", async ({ page, playwright }, testInfo) => {
+  await openedBy(page, playwright, testInfo, "gonebutton", SPEC);
+  const changes = await changesOf(page);
+  changes.hold = true;
+  const notes = () => field(inspector(page), "Installation notes");
+  // What is typed is never committed by its two seconds here: only leaving the field would.
+  await holdTimers(page, 2000);
+  await place(page, [0.4, 0.4]);
+  await openProperties(page);
+  await expect.poll(() => changes.held.length).toBe(1);
+  await place(page, [0.6, 0.6]);
+  await openProperties(page);
+  await expect(removeButton(page), "it waits behind the first").toBeVisible();
+  await notes().fill("Not lost");
+  // WebKit's Tab passes buttons over: there the focus is moved to it as a screen reader moves it.
+  if (testInfo.project.name === "chromium") await notes().press("Tab");
+  else await removeButton(page).focus();
+  await expect(removeButton(page)).toBeFocused();
+  await changes.held[0]();
+  await expect.poll(() => changes.held.length).toBe(2);
+  await expect(removeButton(page), "sent, it cannot be removed").toHaveCount(0);
+  changes.hold = false;
+  await changes.held[1]();
+  await expect.poll(() => changes.sent.at(-1).changes[0].values.notes).toBe("Not lost");
+  await expect(status(page)).toHaveText("Saved");
+});
+
+test("The two seconds of a typed text that end while the removal of a refused camera is pressed commit nothing, and the camera goes", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "a touch cannot be held by a test");
+  await openedBy(page, playwright, testInfo, "longpress", SPEC);
+  const changes = await changesOf(page);
+  changes.hold = true;
+  await refusedCamera(page, changes, [0.4, 0.4]);
+  await removeButton(page).scrollIntoViewIfNeeded();
+  await field(inspector(page), "Installation notes").fill("Gone with it");
+  await page.mouse.move(...await centreOf(removeButton(page)));
+  await page.mouse.down();
+  await page.waitForTimeout(2600);
+  await expect(removeButton(page)).toBeVisible();
+  expect(changes.sent.length).toBe(1);
+  await page.mouse.up();
+  await expect(markers(page)).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(1);
+});
