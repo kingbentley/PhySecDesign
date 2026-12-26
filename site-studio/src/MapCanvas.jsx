@@ -674,7 +674,14 @@ function makeLeaflet(host, current, viewport) {
     zoomIn: () => map.zoomIn(), zoomOut: () => map.zoomOut(),
     fitPlan: () => { const plan = current.current.plan; if (!hasPlacement(plan)) { map.setView([plan.lat, plan.lng], Math.min(map.getZoom(), 19)); return; } map.fitBounds(L.latLngBounds(planCorners(plan)), { padding: [80, 70], maxZoom: 20 }); },
     fitArea: (points, maxZoom = 20) => { const bounds = analysisAreaBounds(points); if (bounds) map.fitBounds(L.latLngBounds(bounds.path), { padding: [30, 30], maxZoom }); },
-    fitPlanForAlignment: () => map.fitBounds(L.latLngBounds(planCorners(current.current.alignment?.originalPlan || current.current.plan)), { paddingTopLeft: [60, 100], paddingBottomRight: [60, 260], maxZoom: 20 }),
+    fitPlanForAlignment: () => {
+      const bounds = L.latLngBounds(planCorners(current.current.alignment?.originalPlan || current.current.plan));
+      // Room is kept clear above and below for the guide. A map with next to none left over, as on some phones, would zoom
+      // out until the drawing is a dot: it goes as near as one with no room at all, which Leaflet takes to the limit.
+      const room = map.getSize().y - 360;
+      if (room >= 0 && room < 60) { const zoom = 20; map.setView(map.unproject(map.project(bounds.getCenter(), zoom).add([0, 80]), zoom), zoom); return; }
+      map.fitBounds(bounds, { paddingTopLeft: [60, 100], paddingBottomRight: [60, 260], maxZoom: 20 });
+    },
     goTo: (lat, lng, zoom = 19) => map.setView([lat, lng], limit(zoom, 3, 22)),
     getCenter: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng }; },
     getView: () => { const p = map.getCenter(); return { lat: p.lat, lng: p.lng, zoom: map.getZoom() }; },
