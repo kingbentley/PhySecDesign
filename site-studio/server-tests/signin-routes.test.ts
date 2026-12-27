@@ -278,10 +278,12 @@ describe("POST /api/v1/session/sign-in", { timeout: 120_000 }, () => {
   });
 
   it("signs in with a 128-emoji password and with an NFKC-shrinking password set at set-up (A-10, E-10)", async () => {
-    const emoji = "\u{1F600}".repeat(128);
+    // Two characters in turn: one character repeated, or a run, is refused at set-up (story 12.2).
+    const emoji = "\u{1F600}\u{1F601}".repeat(64);
     expect(emoji.length).toBe(256);
     // 128 Hangul syllables typed as 384 decomposed jamo: NFKC composes them back to 128.
-    const hangul = "한".repeat(128);
+    const hangul = "\uD55C\uAE00".normalize("NFD").repeat(64);
+    expect(hangul.length).toBe(384);
     expect(normalisePassword(hangul).length).toBe(128);
     for (const [label, password] of [["emoji", emoji], ["hangul", hangul]] as const) {
       const installed = installationFor(`signin-long-${label}`);

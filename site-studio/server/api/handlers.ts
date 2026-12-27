@@ -517,7 +517,9 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // The set-up request (story 1.2). The router has already checked the origin and the app's header
-  // (standing rule 13) and the input. Order: the configured code must exist; the installation
+  // (standing rule 13) and the input. Order: the configured code must exist; a full hash queue is
+  // refused as busy; a password too easy to guess is refused, or a completed set-up told instead,
+  // with nothing counted (story 12.2); the installation
   // object raises the wrong-code counts (or refuses: closed, or a wait); the entered code is
   // compared with the configured one here, in constant time; only an accepted code costs a
   // password hash; then the object creates the administrator in one synchronous step.

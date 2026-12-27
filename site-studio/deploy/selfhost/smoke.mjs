@@ -552,8 +552,6 @@ async function readSetupState(base) {
   return body.state;
 }
 
-// Completes set-up with test data: the request path hashes the password with scrypt through
-// node:crypto, which needs nodejs_compat under workerd.
 /** The list of common passwords is in the server bundle and in no file built for the browser (story 12.2). */
 function checkListStaysOnServer() {
   const server = readFileSync(bundle, "utf8");
@@ -585,6 +583,8 @@ async function refuseCommonPassword(base) {
   }
 }
 
+// Completes set-up with test data: the request path hashes the password with scrypt through
+// node:crypto, which needs nodejs_compat under workerd.
 async function completeSetup(base) {
   if ((await readSetupState(base)) !== "open") fail("Set-up is not open on a new installation.");
   const response = await fetch(base + "/api/v1/setup", {

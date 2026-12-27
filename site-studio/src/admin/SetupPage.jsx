@@ -115,7 +115,7 @@ function SetupForm({ onDone, onClosed }) {
     }
     if (result.focus) {
       setErrors({ [result.focus]: result.message });
-      focusField(result.focus);
+      setFieldFocus({ field: result.focus });
     } else {
       setGeneral({ message: result.message, signIn: result.signIn });
     }
@@ -147,9 +147,9 @@ function SetupForm({ onDone, onClosed }) {
           <div className="setup-grid">
             <Field {...field('name')} type="text" label="Your name" autoComplete="name"/>
             <Field {...field('email')} label="Email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none"/>
-            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"
+            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password" readOnly={sending}
               announceError={errors.password === FIELD_MESSAGES.passwordTooCommon}/>
-            <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
+            <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password" readOnly={sending}/>
           </div>
           <p className="ui-field-hint setup-hint">An administrator manages users, projects, backups and updates. You can add more administrators later.</p>
         </fieldset>

@@ -4,7 +4,8 @@ import { hasHiddenCharacter, isShowableName } from "./showableName.ts";
 
 // The set-up input rules (story 1.2), written once for the browser and the server (standing
 // rule 6). CA-03: a password has 12 to 128 characters and does not equal the account's email,
-// with no other composition rule. CA-04: an installation's name has 1 to 80 characters. D-4: a
+// with no other composition rule in these shared rules; the server also refuses a new password that is
+// too easy to guess (story 12.2; server/auth/commonPassword.ts, which the browser never loads). CA-04: an installation's name has 1 to 80 characters. D-4: a
 // person's name has 1 to 80 characters; the email passes a light format check, has at most 254
 // characters and is stored lower-cased; "not equal to the email" ignores letter case, and spaces
 // around the password (SCRUM-312, 2026-12-04).
@@ -98,7 +99,10 @@ export function isLightlyValidEmail(normalised: string): boolean {
 /** An email address: trimmed, lower-cased, at most 254 characters, light format check (D-4). */
 export const emailField = z.string().transform(normaliseEmail).refine(isLightlyValidEmail);
 
-/** A password's own rule: 12 to 128 characters after NFKC, nothing else (CA-03, D-9). */
+/**
+ * A password's own rule: 12 to 128 characters after NFKC, nothing else (CA-03, D-9). Whether a new password is
+ * too easy to guess is the server's alone to say (server/auth/commonPassword.ts).
+ */
 export const passwordField = z
   .string()
   .transform(normalisePassword)

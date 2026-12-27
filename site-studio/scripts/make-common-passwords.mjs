@@ -3,7 +3,9 @@
 // (story 12.2), from one public file that is downloaded by hand and never committed. Neither the build
 // nor CI runs this or downloads anything.
 //
-//   node scripts/make-common-passwords.mjs <file> [<fallback file>]
+//   node --experimental-strip-types scripts/make-common-passwords.mjs <file> [<fallback file>]
+//
+// It loads two TypeScript files, which the Node versions of 22 that package.json allows do only with that flag.
 //
 // Source: SecLists (MIT), release 2026.2, commit 145f1f45ba7bc5fd6b3966d3a79bf95654deb20e, folder
 // Passwords/Common-Credentials: xato-net-10-million-passwords-1000000.txt, and, only if that gave
@@ -129,7 +131,7 @@ export function makeList(files, { pins = PINNED_BLOBS, target = TARGET, minimum 
 
 /** Reads the files named, makes the list and writes it to `output`. Nothing is written when it throws. */
 export function run(paths, { output = OUTPUT, ...options } = {}) {
-  if (paths.length < 1 || paths.length > 2) throw new Error("Usage: node scripts/make-common-passwords.mjs <file> [<fallback file>]");
+  if (paths.length < 1 || paths.length > 2) throw new Error("Usage: node --experimental-strip-types scripts/make-common-passwords.mjs <file> [<fallback file>]");
   const sources = paths.map((file) => readFileSync(file));
   const made = makeList(sources, options);
   writeFileSync(output, `${made.entries.join("\n")}\n`);

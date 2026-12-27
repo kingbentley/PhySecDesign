@@ -5,7 +5,7 @@ import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
-import { TOO_EASY, expectTooEasyShown, watchLiveLine } from "./common-password-helpers.mjs";
+import { TOO_EASY, expectTooEasyShown, watchDescriptionOnFocus, watchLiveLine } from "./common-password-helpers.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
 // installation, so these tests run in order: refusals first, then the set-up that closes it.
@@ -364,10 +364,24 @@ test("a common password is refused at the password field, every field kept, and 
     ["Password", "PasswordPassword"], ["Password again", "PasswordPassword"],
   ];
   const taken = await watchLiveLine(page, password);
+  // The first reply is held: the password sent is the one shown, as neither field takes typing until it arrives.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route("**/api/v1/setup", async (route) => { await held; await route.continue(); });
   // Sent with Enter from the password field, so the focus does not move, and nothing but the live region tells of it.
   for (const times of [1, 2]) {
     const reply = page.waitForResponse("**/api/v1/setup");
     await password.press("Enter");
+    if (times === 1) {
+      for (const field of [password, page.getByLabel("Password again")]) {
+        await expect(field).toHaveAttribute("readonly", "");
+        await field.press("End");
+        await page.keyboard.type("x");
+        expect(await field.evaluate((element) => element.value === "PasswordPassword"), "the field is as it was sent").toBe(true);
+      }
+      await password.focus();
+      release();
+    }
     expect((await reply).status()).toBe(400);
     await expect.poll(taken).toEqual(Array(times).fill(TOO_EASY));
     await expectTooEasyShown(page, password, typed);
@@ -383,8 +397,10 @@ test("a common password is refused at the password field, every field kept, and 
   // A simple run, sent with the button: the focus comes back to the field.
   await password.fill("123456789012");
   await page.getByLabel("Password again").fill("123456789012");
+  const described = await watchDescriptionOnFocus(password);
   await send(page);
   await expectTooEasyShown(page, password, [["Password", "123456789012"], ["Password again", "123456789012"]]);
+  expect(await described(), "the line is drawn when the focus arrives").toContain(TOO_EASY);
 });
 
 test("completes set-up and confirms the installation's name and the administrator's email", async ({ page }, testInfo) => {

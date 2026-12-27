@@ -45,6 +45,14 @@ describe("scripts/make-common-passwords.mjs", () => {
     assert.ok(readFileSync(list).equals(before), "the committed list is as it was");
   });
 
+  it("stops for a fallback file with another hash, although the first file is the pinned one, and writes nothing", () => {
+    const first = made("pinned-first.txt", many(0, 3));
+    const second = made("other-second.txt", many(3, 3));
+    const output = path.join(folder, "out-second-hash.txt");
+    assert.throws(() => run([first.file, second.file], { output, pins: [blobId(first.bytes), blobId(first.bytes)], minimum: 5 }), /File 2 is not the pinned file/);
+    assert.equal(existsSync(output), false);
+  });
+
   it("stops for fewer entries that qualify than it needs, says why and writes nothing", () => {
     const { file, bytes } = made("few.txt", `${many(0, 9)}short\n`);
     const output = path.join(folder, "out-few.txt");

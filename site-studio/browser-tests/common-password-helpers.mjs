@@ -12,6 +12,9 @@ export async function watchLiveLine(page, field) {
   await field.evaluate((input) => {
     const region = input.parentElement.querySelector(':scope > [aria-live="polite"].ui-live-line');
     if (!region || region.textContent) throw new Error("No empty live region beside the field before the reply.");
+    // A region that is not rendered tells a screen reader nothing, however its content changes.
+    const style = getComputedStyle(region);
+    if (style.display === "none" || style.visibility === "hidden") throw new Error("The live region is hidden while empty.");
     window.__takenLines = [];
     new MutationObserver((records) => {
       for (const record of records) for (const node of record.addedNodes) window.__takenLines.push(node.textContent);
@@ -32,4 +35,21 @@ export async function expectTooEasyShown(page, field, typed) {
     const kept = await page.getByLabel(label, { exact: true }).evaluate((element, expected) => element.value === expected, value);
     expect(kept, `${label} is as typed`).toBe(true);
   }
+}
+
+/**
+ * What `field` is described by at the moment it next takes focus: its error line must already be drawn then, so
+ * that a screen reader reads it with the field (as reset-page.spec.mjs checks). The function answered gives that
+ * text, or null when the field has not taken focus since.
+ */
+export async function watchDescriptionOnFocus(field) {
+  await field.evaluate((input) => {
+    input.blur();
+    window.__describedOnFocus = null;
+    input.addEventListener("focus", () => {
+      const ids = (input.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+      window.__describedOnFocus = ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    }, { once: true });
+  });
+  return () => field.evaluate(() => window.__describedOnFocus);
 }

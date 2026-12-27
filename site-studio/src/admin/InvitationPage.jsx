@@ -6,7 +6,7 @@ import { readTwoStepState } from '../account/twoStepClient.js';
 import TwoStepOffer from '../account/TwoStepOffer.jsx';
 import { postSessionChange } from '../sessionChannel.js';
 import { CardPage } from '../ui/CardPage.jsx';
-import { Field as SharedField } from '../ui/Field.jsx';
+import { AnnouncedLine, Field as SharedField } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
 import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
@@ -221,14 +221,13 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
         <div className="ui-field invitation-field">
           <label htmlFor="invitation-password">Password</label>
           <input
-            id="invitation-password" className="ui-field-control" type="password" autoComplete="new-password"
+            id="invitation-password" className="ui-field-control" type="password" autoComplete="new-password" readOnly={sending}
             ref={(element) => { refs.current.password = element; }}
             value={values.password} onChange={change('password')}
             aria-invalid={errors.password ? true : undefined}
             aria-describedby={[errors.password ? 'invitation-password-error' : null, 'invitation-rules'].filter(Boolean).join(' ')}
           />
-          <div className="ui-live-line" aria-live="polite">{announced && passwordError}</div>
-          {!announced && passwordError}
+          <AnnouncedLine announce={announced}>{passwordError}</AnnouncedLine>
           <div aria-live="polite">
             <ul id="invitation-rules" className="invitation-rules" aria-label="Password rules">
               {rules.map((rule) => (
@@ -241,7 +240,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
             </ul>
           </div>
         </div>
-        <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
+        <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password" readOnly={sending}/>
         <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" aria-disabled={sending ? true : undefined}>
           {sending ? 'Setting password…' : 'Set password and sign in'}
         </button>
