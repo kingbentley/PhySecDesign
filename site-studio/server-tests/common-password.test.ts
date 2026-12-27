@@ -80,6 +80,8 @@ describe("the committed list (E02-REQ-06)", () => {
     const wrong = lines.filter((entry) => comparedPassword(entry) !== entry || characterCount(entry) < PASSWORD_MIN || characterCount(entry) > PASSWORD_MAX || entry.includes("@"));
     // Their number only: entries are not printed.
     expect(wrong.length).toBe(0);
+    // The shape of a person's name or user name: two runs of letters joined by one "." or "_".
+    expect(lines.filter((entry) => /^\p{L}+[._]\p{L}+$/u.test(entry)).length).toBe(0);
     expect(commonPasswords().has("passwordpassword")).toBe(true);
   });
 });

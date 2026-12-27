@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { MINIMUM, PINNED_BLOBS, TARGET, blobId, makeList, run } from "../scripts/make-common-passwords.mjs";
+import { LAST_LINE, MINIMUM, PINNED_BLOBS, blobId, makeList, run } from "../scripts/make-common-passwords.mjs";
 
 const folder = mkdtempSync(path.join(tmpdir(), "common-passwords-"));
 after(() => rmSync(folder, { recursive: true, force: true }));
@@ -23,9 +23,9 @@ const entry = (index) => `made up entry ${index}`;
 const many = (from, count) => Array.from({ length: count }, (_, index) => entry(from + index)).join("\n") + "\n";
 
 describe("scripts/make-common-passwords.mjs", () => {
-  it("is pinned to the two files' blob ids, takes 20,000 and needs 10,000", () => {
+  it("is pinned to the two files' blob ids, stops after line 755,994 and needs 10,000", () => {
     assert.deepEqual(PINNED_BLOBS, ["e5e73232c8f4f53edfe9c0fd699f415da8a336e3", "99665aeb16c221dfb9a258e39dd58fa37116cfdd"]);
-    assert.deepEqual([TARGET, MINIMUM], [20_000, 10_000]);
+    assert.deepEqual([LAST_LINE, MINIMUM], [755_994, 10_000]);
     // Git's id of an empty file.
     assert.equal(blobId(Buffer.alloc(0)), "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
   });
@@ -66,7 +66,7 @@ describe("scripts/make-common-passwords.mjs", () => {
     assert.equal(existsSync(output), false);
   });
 
-  it("takes the qualifying entries in the file's order, up to the target, leaving out each other kind", () => {
+  it("takes the qualifying entries in the file's order, up to the last line it may read, leaving out each other kind", () => {
     const lines = [
       "Made Up Entry ONE",
       "eleven char",
@@ -84,18 +84,29 @@ describe("scripts/make-common-passwords.mjs", () => {
       "made.metric entry",
       "made up entry two",
       "made up entry three",
+      // The shape of a person's name or user name, and what only comes near it.
+      "madeup.person",
+      "Madeup_Person",
+      "élodie.ébauche",
+      "madeup.person.again",
+      "madeup.person1",
+      "madeup-person entry",
+      "madeup..persona",
+      ".madeupperson",
     ];
     const bytes = Buffer.concat([Buffer.from(lines.join("\r\n") + "\r\n"), Buffer.from([0xff, 0xfe, 0x0a]), Buffer.from("never reached entry\n")]);
-    const { entries, files, addedByHand } = makeList([bytes], { pins: [blobId(bytes)], target: 100, minimum: 1 });
+    const { entries, files, addedByHand } = makeList([bytes], { pins: [blobId(bytes)], lastLine: 100, minimum: 1 });
     assert.deepEqual(entries, [
       "made up entry one", "4111111111111112", "full width entry", "made up with a space ", "made.metric entry",
-      "made up entry two", "made up entry three", "never reached entry", "passwordpassword",
+      "made up entry two", "made up entry three", "madeup.person.again", "madeup.person1", "madeup-person entry",
+      "madeup..persona", ".madeupperson", "never reached entry", "passwordpassword",
     ]);
     assert.equal(addedByHand, true);
-    assert.deepEqual(files, [{ read: 18, notUtf8: 1, tooShort: 1, tooLong: 1, alreadyTaken: 1, hasAt: 1, webAddress: 4, cardNumber: 1, taken: 8, lastLineTaken: 18 }]);
-    const two = makeList([bytes], { pins: [blobId(bytes)], target: 2, minimum: 1 });
-    assert.deepEqual(two.entries, ["made up entry one", "4111111111111112", "passwordpassword"]);
-    assert.equal(two.files[0].lastLineTaken, 11);
+    assert.deepEqual(files, [{ read: 26, notUtf8: 1, tooShort: 1, tooLong: 1, alreadyTaken: 1, hasAt: 1, webAddress: 4, cardNumber: 1, nameShape: 3, taken: 13, lastLineTaken: 26 }]);
+    // The last line it may read is read; nothing after it is, although it would qualify.
+    const stopped = makeList([bytes], { pins: [blobId(bytes)], lastLine: 11, minimum: 1 });
+    assert.deepEqual(stopped.entries, ["made up entry one", "4111111111111112", "passwordpassword"]);
+    assert.deepEqual([stopped.files[0].read, stopped.files[0].lastLineTaken], [11, 11]);
   });
 
   it("reads the fallback only when the first file gives fewer than the minimum, and writes one entry a line", () => {
@@ -103,10 +114,10 @@ describe("scripts/make-common-passwords.mjs", () => {
     const second = made("second.txt", many(2, 5));
     const pins = [blobId(first.bytes), blobId(second.bytes)];
     const output = path.join(folder, "out.txt");
-    const result = run([first.file, second.file], { output, pins, minimum: 6, target: 7 });
+    const result = run([first.file, second.file], { output, pins, minimum: 7 });
     assert.deepEqual(result.files.map((counts) => [counts.taken, counts.alreadyTaken]), [[4, 0], [3, 1]]);
     assert.equal(result.addedByHand, false);
     assert.equal(readFileSync(output, "utf8"), `${[entry(0), entry(1), entry(2), "passwordpassword", entry(3), entry(4), entry(5)].join("\n")}\n`);
-    assert.equal(makeList([first.bytes, second.bytes], { pins, minimum: 4, target: 7 }).files.length, 1);
+    assert.equal(makeList([first.bytes, second.bytes], { pins, minimum: 4 }).files.length, 1);
   });
 });

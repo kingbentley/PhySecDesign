@@ -12,10 +12,17 @@
 // fewer than MINIMUM entries, Pwdb_top-1000000.txt of the same folder. A file whose Git blob hash is not
 // the pinned one is refused. The file is data: nothing of it is run or printed, only counted.
 //
-// The first TARGET entries that qualify are taken, in the order of the file's lines. An entry qualifies
-// when it is valid UTF-8, has 12 to 128 characters as it is compared (NFKC and small letters), was not
-// taken already, and does not look like a person's data: no "@", no web address, and not a payment card
-// number. Fewer than MINIMUM in all is a failure, and nothing is written.
+// The entries of the first file that qualify are taken, in the order of the file's lines, up to line
+// LAST_LINE. The next line begins the source's last, least frequent group, cut off in the middle: nothing
+// of it is read (Claude, accepted on the product owner's instruction: a password that rare adds little
+// against guessing where attempts are limited, and many there look like private people's names). The
+// line number is true of the pinned file only.
+//
+// An entry qualifies when it is valid UTF-8, has 12 to 128 characters as it is compared (NFKC and small
+// letters), was not taken already, and is left out by none of these: "@", a web address, a payment card
+// number, or two runs of letters joined by one "." or "_", which is the shape of a person's name or user
+// name. These rules find shapes only, so an entry can still be personal. Fewer than MINIMUM in all is a
+// failure, and nothing is written.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -27,7 +34,8 @@ export const PINNED_BLOBS = [
   "e5e73232c8f4f53edfe9c0fd699f415da8a336e3", // xato-net-10-million-passwords-1000000.txt
   "99665aeb16c221dfb9a258e39dd58fa37116cfdd", // Pwdb_top-1000000.txt, the fallback
 ];
-export const TARGET = 20_000;
+/** The last line of the first file that is read; see above. */
+export const LAST_LINE = 755_994;
 export const MINIMUM = 10_000;
 /** Refused since the app review of 2026-12-23: added should the source lack it. */
 export const ALWAYS = "passwordpassword";
@@ -58,6 +66,8 @@ function isCardNumber(text) {
   return sum % 10 === 0;
 }
 
+const NAME_SHAPE = /^\p{L}+[._]\p{L}+$/u;
+
 /** Why an entry, as it is compared, is left out, or null when it qualifies. In the order counted. */
 export function leftOutFor(entry, taken) {
   const length = characterCount(entry);
@@ -67,6 +77,7 @@ export function leftOutFor(entry, taken) {
   if (entry.includes("@")) return "hasAt";
   if (entry.includes("http") || entry.includes("www.") || WEB_ENDING.test(entry)) return "webAddress";
   if (isCardNumber(entry)) return "cardNumber";
+  if (NAME_SHAPE.test(entry)) return "nameShape";
   return null;
 }
 
@@ -82,12 +93,15 @@ function lines(bytes) {
   return found;
 }
 
-/** Adds to `taken` the entries of one file that qualify, up to `target` in all; answers its counts. */
-function takeFrom(bytes, taken, target) {
+/**
+ * Adds to `taken` the entries of one file that qualify, reading no line after `lastLine` and stopping
+ * once `taken` holds `enough`; answers its counts.
+ */
+function takeFrom(bytes, taken, { lastLine = Infinity, enough = Infinity }) {
   const utf8 = new TextDecoder("utf-8", { fatal: true });
-  const counts = { read: 0, notUtf8: 0, tooShort: 0, tooLong: 0, alreadyTaken: 0, hasAt: 0, webAddress: 0, cardNumber: 0, taken: 0, lastLineTaken: 0 };
+  const counts = { read: 0, notUtf8: 0, tooShort: 0, tooLong: 0, alreadyTaken: 0, hasAt: 0, webAddress: 0, cardNumber: 0, nameShape: 0, taken: 0, lastLineTaken: 0 };
   for (const line of lines(bytes)) {
-    if (taken.size >= target) break;
+    if (counts.read >= lastLine || taken.size >= enough) break;
     counts.read += 1;
     let entry;
     try {
@@ -110,17 +124,18 @@ function takeFrom(bytes, taken, target) {
 
 /**
  * The list from the files' bytes, the source first and the fallback second: `{ entries, files,
- * addedByHand }`. The fallback is read only when the source alone gives fewer than `minimum`. Throws,
+ * addedByHand }`. The fallback is read only when the source alone gives fewer than `minimum`, and only
+ * until there are that many. Throws,
  * saying why, for a file that is not the pinned one and for a list of fewer than `minimum` entries.
  */
-export function makeList(files, { pins = PINNED_BLOBS, target = TARGET, minimum = MINIMUM } = {}) {
+export function makeList(files, { pins = PINNED_BLOBS, lastLine = LAST_LINE, minimum = MINIMUM } = {}) {
   files.forEach((bytes, index) => {
     const id = blobId(bytes);
     if (id !== pins[index]) throw new Error(`File ${index + 1} is not the pinned file: its blob id is ${id}, not ${pins[index]}.`);
   });
   const taken = new Set();
-  const counted = [takeFrom(files[0], taken, target)];
-  if (taken.size < minimum && files.length > 1) counted.push(takeFrom(files[1], taken, target));
+  const counted = [takeFrom(files[0], taken, { lastLine })];
+  if (taken.size < minimum && files.length > 1) counted.push(takeFrom(files[1], taken, { enough: minimum }));
   if (taken.size < minimum) {
     throw new Error(`Only ${taken.size} entries qualify, fewer than the ${minimum} needed.${files.length > 1 ? "" : " Give the fallback file as well."}`);
   }
