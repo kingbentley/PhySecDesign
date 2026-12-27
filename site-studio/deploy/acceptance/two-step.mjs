@@ -1383,7 +1383,7 @@ export async function runAcceptance(effects, { signal } = {}) {
     for (let tries = 0; tries < 3 && [...password].length < 12; tries += 1) {
       // Ctrl-C at a prompt signals the interrupt: stop asking.
       checkAbort();
-      password = String((await fx.askHidden("Make up a throwaway password of at least 12 characters (not shown): ")) ?? "");
+      password = String((await fx.askHidden("Make up a throwaway password of at least 12 characters, not a common one, which is refused (not shown): ")) ?? "");
     }
     checkAbort();
     if ([...password].length < 12) return { phoneCheck: "declined (no usable password)" };

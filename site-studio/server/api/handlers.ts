@@ -187,8 +187,11 @@ interface AdminRecoveryMatched {
  * 2. the entered code normalised and of the command's shape (else `invalid_input`, field `code`,
  *    uncounted; the shape is public, D-5);
  * 3. the code compared here, in constant time, with the secret's hash, giving `matched`;
- * 4. for the use and a matched code only, the password's rules with the secret's email, giving
- *    `passwordRefused`; nothing is answered from it here;
+ * 4. for the use and a matched code only, the password's rules with the secret's email and, for a
+ *    password that passes them, whether it is too easy to guess (story 12.2), giving
+ *    `passwordRefused`; nothing is answered from it here. When the object then refuses the password, one
+ *    too easy to guess is answered `password_too_common` instead of the object's `invalid_input`, so the
+ *    object and what it takes are the same for both;
  * 5. the object's attempt with the secret's hash, email and expiry, `matched` and `passwordRefused`
  *    (never retried after a bare reset; its refusals pass through). It refuses a code that is not
  *    live (used, expired, replaced, clock) first, uncounted, whatever the password; then, for a live
@@ -221,7 +224,9 @@ async function adminRecoveryMatched(code: string, password: string | null, env: 
 
   const matched = await adminRecoveryCodeMatches(normalised, secret.codeHash);
   // Answered by the object, and only for a live code: a spent code is refused first (D-8, round 2).
-  const passwordRefused = matched && typeof password === "string" && !passwordRules(password, secret.email).every((rule) => rule.met);
+  const breaksRules = matched && typeof password === "string" && !passwordRules(password, secret.email).every((rule) => rule.met);
+  const tooCommon = matched && typeof password === "string" && !breaksRules && isTooEasyToGuess(password);
+  const passwordRefused = breaksRules || tooCommon;
   const { namespace, id } = installation(env);
   const presented = { fingerprint: secret.codeHash, email: secret.email, expiresAt: secret.expiresAt };
   const attempt = await callObject<AdminRecoveryAttemptCounted>(namespace, id, "adminRecoveryAttempt", {
@@ -232,10 +237,15 @@ async function adminRecoveryMatched(code: string, password: string | null, env: 
     // still running the previous code accepts during a rollout (R11, AD-20).
     ...(passwordRefused ? { passwordRefused } : {}),
   });
-  if (!attempt.ok) return attempt;
+  const refusedPassword = () => (tooCommon ? passwordTooCommon("password") : invalidField("password"));
+  if (!attempt.ok) {
+    // The object's refusal of the password, given only for a live code; its refusals of the code pass through.
+    const { code: refusal, field } = attempt.body.error;
+    return passwordRefused && refusal === "invalid_input" && field === "password" ? refusedPassword() : attempt;
+  }
   // Backstop: an object that answered a ticket for a refused password (older code, a bug) never
   // lets that password reach the hash; the liveness refusal has already answered first.
-  if (passwordRefused) return invalidField("password");
+  if (passwordRefused) return refusedPassword();
   if (!matched) return refused("admin_recovery_code_wrong");
 
   const info = await callObject<AdminRecoveryInfo>(namespace, id, "adminRecoveryInfo", presented);
@@ -890,8 +900,9 @@ export const HANDLERS: RouteHandlers = {
   // full hash queue is refused as busy before anything else (deferred row R7); a malformed secret is
   // unusable without asking the object; the link is read (counted and retried as `resetLinkRead`'s; its
   // refusals pass through); the password must meet story 1.2's rules for the account's email
-  // (`invalid_input`, field `password`); the password is hashed through the one queue; the object
-  // uses the link in one step, never retried after a bare reset. It signs nobody in and sets no cookie.
+  // (`invalid_input`, field `password`) and not be too easy to guess (`password_too_common`, story 12.2);
+  // the password is hashed through the one queue; the object uses the link in one step, never retried
+  // after a bare reset. It signs nobody in and sets no cookie.
   async resetLinkUse(input, env, context) {
     if (!hashQueue.hasRoom()) return refused("signin_busy");
     if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
@@ -903,6 +914,7 @@ export const HANDLERS: RouteHandlers = {
     if (!passwordRules(input.password, info.value.email).every((rule) => rule.met)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
     }
+    if (isTooEasyToGuess(input.password)) return passwordTooCommon("password");
 
     let passwordHash: CurrentPasswordHash;
     try {
@@ -1034,7 +1046,8 @@ export const HANDLERS: RouteHandlers = {
   // another account is `account_changed` before any field is checked (pull request 14, review round
   // 1: a password equal to another account's email never answers a field error; story 1.8, D-9: the
   // gate decides it, and again in each later step); a new password equal to the email is
-  // `invalid_input` naming `newPassword`, before anything is counted; the counted check
+  // `invalid_input` naming `newPassword`, and one too easy to guess is `password_too_common` (story 12.2),
+  // both before anything is counted; the counted check
   // (`accountCheck`, purpose `change_password`, decided for this route); the current password
   // through the queue; a wrong one completes the ticket as
   // a failure with no second hash; a right one is followed by the new hash through the queue, then
@@ -1049,6 +1062,7 @@ export const HANDLERS: RouteHandlers = {
     if (passwordEqualsEmail(input.newPassword, email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "newPassword" }) };
     }
+    if (isTooEasyToGuess(input.newPassword)) return passwordTooCommon("newPassword");
 
     const checked = await checkAccountPassword(env, context, input.currentPassword, "change_password");
     if (!checked.ok) return checked;

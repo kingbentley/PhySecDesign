@@ -14,7 +14,8 @@ import {
   watchFocusOnAppear,
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
-import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // My account's Profile, Password and "Where you're signed in" beside two-step verification (story
 // 1.6, spec 6; criteria 1, 2 and 5, supporting 3, 4 and 7; D-4, D-5, D-7, D-8, D-9, D-17, D-18; C1
@@ -371,6 +372,77 @@ test("Password, wrong current, supporting criterion 3: a wrong current password 
   await expectAccessible(page, '[data-testid="account-password"]');
   // The password is still the old one.
   expect((await signInWithPassword(playwright, server.origin, account, { address: addressFor(testInfo) })).status).toBe(200);
+});
+
+const NO_ANSWER_LINE = "The change may have been made. If your current password no longer works, sign in with the new one.";
+
+test("Password, too easy to guess (story 12.2): refused at New password with everything kept, announced also with the focus there; another password then changes it (axe)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  const account = await newAccount(playwright, server, testInfo, "easy", "Ezra Easy");
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const panel = dialog(page);
+  const field = panel.getByLabel("New password", { exact: true });
+  await fillPasswordForm(panel, { next: "PASSWORDPASSWORD" });
+  const typed = [["Current password", PASSWORD], ["New password", "PASSWORDPASSWORD"], ["New password again", "PASSWORDPASSWORD"]];
+  await expectRefusedByEnter(page, { field, path: "/api/v1/account/password", typed });
+  await expect(panel.getByTestId("account-password").getByRole("alert")).toHaveCount(0);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page, '[data-testid="account-password"]');
+  // The line goes as soon as the person types there.
+  await field.press("End");
+  await field.press("Backspace");
+  await expect(panel.getByText(TOO_EASY)).toHaveCount(0);
+  await fillPasswordForm(panel, { next: "123456789012" });
+  const described = await watchDescriptionOnFocus(field);
+  await panel.getByRole("button", { name: "Change password" }).click();
+  await expectTooEasyShown(page, field, [["Current password", PASSWORD], ["New password", "123456789012"], ["New password again", "123456789012"]]);
+  expect(await described(), "the line is drawn when the focus arrives").toContain(TOO_EASY);
+  // The same session still changes it.
+  await fillPasswordForm(panel);
+  await panel.getByRole("button", { name: "Change password" }).click();
+  await expect(panel.getByRole("status").filter({ hasText: "Password changed." })).toBeVisible();
+  await expect(panel.getByText(TOO_EASY)).toHaveCount(0);
+  expect((await signInWithPassword(playwright, server.origin, { email: account.email, password: NEW_PASSWORD })).status).toBe(200);
+});
+
+test("Password, no answer and then a refused password (story 12.2): the line that the change may have been made stays until one succeeds", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  const account = await newAccount(playwright, server, testInfo, "easyafter", "Ada Easy");
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const panel = dialog(page);
+  const alert = panel.getByTestId("account-password").getByRole("alert");
+  const field = panel.getByLabel("New password", { exact: true });
+  const submit = panel.getByRole("button", { name: "Change password" });
+  // The first gets no answer; then the server's own refusals; then a wait, mocked; then the server again.
+  await answerInTurn(page, "/api/v1/account/password", [NO_ANSWER, null, null, refusalFor("signin_wait", { retryAfterSeconds: 45 })]);
+  await fillPasswordForm(panel);
+  await submit.click();
+  await expect(alert).toHaveText(NO_ANSWER_LINE);
+  await fillPasswordForm(panel, { next: "PASSWORDPASSWORD" });
+  await submit.click();
+  await expect(field).toBeFocused();
+  await expect(panel.getByText(TOO_EASY)).toBeVisible();
+  await expect(alert).toHaveText(NO_ANSWER_LINE);
+  await fillPasswordForm(panel, { current: WRONG_PASSWORD });
+  await submit.click();
+  await expect(panel.getByLabel("Current password")).toHaveAccessibleDescription(/That password is not correct\./);
+  await expect(panel.getByLabel("Current password")).toBeFocused();
+  await expect(alert).toHaveText(NO_ANSWER_LINE);
+  // Another line takes its place; a later refusal of the password brings it back.
+  await fillPasswordForm(panel, { next: "PASSWORDPASSWORD" });
+  await submit.click();
+  await expect(alert).toContainText("Too many attempts");
+  await submit.click();
+  await expect(field).toBeFocused();
+  await expect(alert).toHaveText(NO_ANSWER_LINE);
+  await fillPasswordForm(panel);
+  await submit.click();
+  await expect(panel.getByRole("status").filter({ hasText: "Password changed." })).toBeVisible();
+  await expect(alert).toHaveCount(0);
 });
 
 test("Sessions, criterion 5: two signed-in browsers are both listed with device, last use and address, this one first and marked This device (axe)", async ({ page, browser, playwright }, testInfo) => {

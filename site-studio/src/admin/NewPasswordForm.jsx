@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { normalisePassword } from '../../shared/setup.ts';
 import { ACCEPT_FIELD_MESSAGES, ruleItems } from './invitationRules.js';
-import { Field } from '../ui/Field.jsx';
+import { AnnouncedLine, Field } from '../ui/Field.jsx';
 
 // Story 1.11's new-password form (S-27; D-7), taken out of `ResetPasswordPage.jsx` unchanged so the
 // recovery page (story 1.13, spec 4; D-9) uses the same fields, rules, messages and button: New
@@ -36,8 +36,8 @@ function checkFields(values, email) {
 /**
  * The form. `onAttempt()` is called as each Set password begins (the page clears its own line);
  * `onSubmit(password)` sends the password as typed, once, while the button is held, and resolves to
- * an outcome: `{ kind: 'field', field: 'password' }` (the server refused the password) is shown on
- * the field here; any other is passed to `onOutcome(outcome)` once sending has ended. `onSubmit` must
+ * an outcome: `{ kind: 'field', field: 'password' }` (the server refused the password; `tooCommon`
+ * for one too easy to guess, story 12.2) is shown on the field here; any other is passed to `onOutcome(outcome)` once sending has ended. `onSubmit` must
  * resolve, never reject: both pages' clients map every failure, no answer included, to an outcome.
  */
 export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcome }) {
@@ -89,7 +89,7 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
       setSending(false);
     }
     if (result?.kind === 'field') {
-      setErrors({ password: ACCEPT_FIELD_MESSAGES.passwordServer });
+      setErrors({ password: result.tooCommon ? ACCEPT_FIELD_MESSAGES.passwordTooCommon : ACCEPT_FIELD_MESSAGES.passwordServer });
       setFieldFocus({ field: 'password' });
       return;
     }
@@ -100,6 +100,12 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
     event.preventDefault();
     send();
   }
+
+  const passwordError = errors.password
+    && <p id={ids.passwordError} className="ui-field-error invitation-field-error">{errors.password}</p>;
+  // Story 12.2: the refusal of a password too easy to guess is drawn inside a live region that is on the page
+  // before the reply, so a screen reader is told of it also with the focus already in the field.
+  const announced = errors.password === ACCEPT_FIELD_MESSAGES.passwordTooCommon;
 
   return (
     // Both password fields are marked required for assistive technology; `noValidate` keeps the
@@ -118,7 +124,7 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
           aria-invalid={errors.password ? true : undefined}
           aria-describedby={[errors.password ? ids.passwordError : null, ids.rules].filter(Boolean).join(' ')}
         />
-        {errors.password && <p id={ids.passwordError} className="ui-field-error invitation-field-error">{errors.password}</p>}
+        <AnnouncedLine announce={announced}>{passwordError}</AnnouncedLine>
         <div aria-live="polite">
           <ul id={ids.rules} className="invitation-rules" aria-label="Password rules">
             {rules.map((rule) => (

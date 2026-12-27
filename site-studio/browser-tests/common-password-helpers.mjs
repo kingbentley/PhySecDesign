@@ -1,4 +1,4 @@
-// What the set-up and invitation pages' tests share for the refusal of a password too easy to guess
+// What the tests of the pages that set a password share for the refusal of one too easy to guess
 // (story 12.2). Kept out of any *.spec.mjs file, which Playwright would register as tests.
 import { expect } from "@playwright/test";
 
@@ -52,4 +52,41 @@ export async function watchDescriptionOnFocus(field) {
     }, { once: true });
   });
   return () => field.evaluate(() => window.__describedOnFocus);
+}
+
+/**
+ * Sends the form twice with Enter from `field`, so that the focus does not move and only the live region tells of the
+ * refusal. The server answers both, at `path`; the first reply is held while each field of `typed` (label and value) is
+ * seen to take no typing, so that the refusal never stands beside a password that was not sent.
+ */
+export async function expectRefusedByEnter(page, { field, path, typed }) {
+  const taken = await watchLiveLine(page, field);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let first = true;
+  const matches = (url) => url.pathname === path;
+  await page.route(matches, async (route) => {
+    if (first) { first = false; await held; }
+    await route.continue();
+  });
+  for (const times of [1, 2]) {
+    const reply = page.waitForResponse((response) => new URL(response.url()).pathname === path);
+    await field.press("Enter");
+    if (times === 1) {
+      for (const [label] of typed) {
+        const each = page.getByLabel(label, { exact: true });
+        await expect(each, `${label} is read-only while sending`).toHaveAttribute("readonly", "");
+        const sent = await each.inputValue();
+        await each.press("End");
+        await page.keyboard.type("x");
+        expect(await each.evaluate((element, value) => element.value === value, sent), `${label} is as it was sent`).toBe(true);
+      }
+      await field.focus();
+      release();
+    }
+    expect((await reply).status()).toBe(400);
+    await expect.poll(taken).toEqual(Array(times).fill(TOO_EASY));
+    await expectTooEasyShown(page, field, typed);
+  }
+  await page.unroute(matches);
 }

@@ -125,7 +125,8 @@ export function adminRecoveryReadOutcome(status, body, { retryAfter = null } = {
  * still holding an older code answers "replaced" whether or not it did; review E4, orchestrator
  * ruling of 2026-12-08, widened by the whole-story review's #6 on 2026-12-09, both Claude's,
  * accepted on Kevin's instruction),
- * `{ kind: 'field', field: 'password' }` (the server refused the password), `{ kind: 'general', message }`
+ * `{ kind: 'field', field: 'password' }` (the server refused the password; with `tooCommon: true` for one too
+ * easy to guess, story 12.2), `{ kind: 'general', message }`
  * (busy or updating: nothing was changed) or `{ kind: 'noAnswer', message }` (no answer, or any other
  * reply: the password may or may not have been changed).
  */
@@ -138,6 +139,8 @@ export function adminRecoveryUseOutcome(status, body, { retryAfter = null, after
     return { kind: 'mayHaveChanged', message: ADMIN_RECOVERY_MESSAGES.mayHaveChanged };
   }
   if (error.code === 'invalid_input' && error.field === 'password') return { kind: 'field', field: 'password' };
+  // Story 12.2: the password is one of those too easy to guess; the code was not used.
+  if (error.code === 'password_too_common') return { kind: 'field', field: 'password', tooCommon: true };
   return sharedRefusal(error, retryAfter) ?? { kind: 'noAnswer', message: ADMIN_RECOVERY_MESSAGES.noAnswerUse };
 }
 
