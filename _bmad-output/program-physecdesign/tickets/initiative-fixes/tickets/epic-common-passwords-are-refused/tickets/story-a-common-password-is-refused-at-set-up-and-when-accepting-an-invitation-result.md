@@ -1,7 +1,7 @@
 ---
 title: "A common password is refused at set-up and when accepting an invitation"
 ticket: 1
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -85,8 +85,8 @@ All reviewers were started on `opus` at high effort; each reported Opus 5.6 and 
 2. A separate `bmad-code-review` (seven subagents): 4 medium and 6 low. All fixed.
 3. Of the fixes: 4 low and 2 notes. Fixed.
 4. Of those fixes: 4 low. Fixed, but for the dropped connection at set-up, fixed after the next review.
-5. A further review of `ae250b3..72d9b24` by a fresh Opus 5.6 agent: 3 low and 1 test gap. All fixed, `AnnouncedLine` added to the shared parts in `site-studio/AGENTS.md` among them. Reviewed by the sixth.
-6. A second review of part 1 (`8063aae`), by a fresh Opus 5.6 agent: 4 low, all settled. (a) The browser test looked for the absence of the "An earlier request of yours" line before the heading was drawn, so it could not fail: moved after it, with the link's text checked. (b) A 5xx whose code the page does not know was told as "could not be completed": it now counts as "may have been set", as a 5xx with no readable code does. (c) The deferred entry of the earlier review named two faults and one was fixed. Fixed: set-up remembers a request that got no answer, a dropped connection included, and a later "already complete" says so. Accepted: the message for a dropped connection itself stays without a sign-in link, because it asks the person to try again and the next try says it (`accepted-limits.md`, story 12.2 row 1; the orchestrator's ruling). (d) The manual's row for "Set-up is already complete" now says that the reader's own earlier request may have completed it. The fixes of this item (`693b924`) were in the range of the second part's build review, which found no fault in them.
+5. A further review of `ae250b3..5ff93e6` by a fresh Opus 5.6 agent: 3 low and 1 test gap. All fixed, `AnnouncedLine` added to the shared parts in `site-studio/AGENTS.md` among them. Reviewed by the sixth.
+6. A second review of part 1 (`06485a7`), by a fresh Opus 5.6 agent: 4 low, all settled. (a) The browser test looked for the absence of the "An earlier request of yours" line before the heading was drawn, so it could not fail: moved after it, with the link's text checked. (b) A 5xx whose code the page does not know was told as "could not be completed": it now counts as "may have been set", as a 5xx with no readable code does. (c) The deferred entry of the earlier review named two faults and one was fixed. Fixed: set-up remembers a request that got no answer, a dropped connection included, and a later "already complete" says so. Accepted: the message for a dropped connection itself stays without a sign-in link, because it asks the person to try again and the next try says it (`accepted-limits.md`, story 12.2 row 1; the orchestrator's ruling). (d) The manual's row for "Set-up is already complete" now says that the reader's own earlier request may have completed it. The fixes of this item (`777017d`) were in the range of the second part's build review, which found no fault in them.
 
 ## Not verified
 

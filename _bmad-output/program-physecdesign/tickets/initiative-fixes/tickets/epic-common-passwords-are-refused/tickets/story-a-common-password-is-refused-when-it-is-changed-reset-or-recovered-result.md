@@ -1,11 +1,11 @@
 ---
 title: "A common password is refused when it is changed, reset or recovered"
 ticket: 2
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
-baseline_revision: "8063aae0221d72e38cdc39fee8b358df1adb5cb2"
+baseline_revision: "06485a786b67abe548bc722e0095f71634be0ec1"
 ---
 
 # A common password is refused when it is changed, reset or recovered: result
@@ -59,7 +59,7 @@ Claude, accepted on the product owner's instruction.
 
 ## Review
 
-One reviewer (`opus`, asked for high effort; it reported Opus 5.6 and could not see its effort setting), both passes, over `8063aae..75940cf`: no high or medium; one low (story 1's result file contradicted itself) and one older fault of the manual (the reset success line). Both fixed. The same reviewer checked the fixes (`8a01304`): fixed, no new fault. The separate review is the orchestrator's.
+One reviewer (`opus`, asked for high effort; it reported Opus 5.6 and could not see its effort setting), both passes, over `06485a7..2b618b0`: no high or medium; one low (story 1's result file contradicted itself) and one older fault of the manual (the reset success line). Both fixed. The same reviewer checked the fixes (`5398ff1`): fixed, no new fault. The separate review is the orchestrator's.
 
 ## The findings of the later reviews
 
