@@ -1,0 +1,69 @@
+---
+title: "A common password is refused when it is changed, reset or recovered"
+ticket: 2
+status: built
+interactive: false
+review: "medium"
+review_model: "opus"
+baseline_revision: "8063aae0221d72e38cdc39fee8b358df1adb5cb2"
+---
+
+# A common password is refused when it is changed, reset or recovered: result
+
+Paths are under `site-studio/` unless they start with `docs/`. Jira: SCRUM-432.
+
+## What was built
+
+- `server/api/handlers.ts`: `accountPassword` asks `isTooEasyToGuess` after the comparison with the email, before the counted check. `resetLinkUse` asks after the password's rules, before the hash. `adminRecoveryMatched` sends the installation object the same `passwordRefused` as before, and turns its refusal into `password_too_common` when the password was too easy to guess. The object is unchanged.
+- My account: the line at New password, announced; all three fields read-only while sending; focus moved after the line is drawn. After a change with no answer, the line "The change may have been made. If your current password no longer works, sign in with the new one." stays, or comes back, beside a later refusal of a field, until a change succeeds.
+- Reset and recovery pages (`NewPasswordForm.jsx`): the line at New password, announced. Their memory of a use with no answer already holds across a refused password.
+- `accountClient.js`: a 5xx with no code the page knows, and a success that does not say what it did, count as "may have been made".
+- `deploy/acceptance/two-step.mjs`: the prompt says that a common password is refused.
+- `docs/user-manual/`: chapters 1, 2, 3 and 6, the section "Passwords that are easy to guess", a new picture of set-up, edition 27 December 2026, the PDF built again, `COVERAGE.md`. Chapter 6 now quotes the reset page's success line as the page words it.
+
+The line at all five places: "This password is too easy to guess. Choose another."
+
+## Verification & AC Proof
+
+| ID | Implementation | Executed test | Observed |
+| --- | --- | --- | --- |
+| E02-REQ-01 | `server/api/handlers.ts` (`accountPassword`, `resetLinkUse`, `adminRecoveryMatched`) | `server-tests/common-password-change.test.ts`: the three routes, an issued and an emailed link | Pass |
+| E02-REQ-10 | `accountPassword` | the same file, "changing a password in My account": 12 refusals, 7 with a wrong current password, then a change | Pass |
+| E02-REQ-11 | `resetLinkUse` | the same file, "using a reset link"; `browser-tests/reset-page.spec.mjs` "Too easy to guess" | Pass |
+| E02-REQ-12 | `adminRecoveryMatched` | the same file, "using an administrator recovery code" (11 and 129 characters, the email, a wrong code); `browser-tests/recover.spec.mjs` "one real recovery" | Pass |
+| E02-REQ-10 to 12, no hash | the three handlers | the same file: the hash is counted | Pass |
+| E02-REQ-13 | handler order | the same file: ended session, another account, used, expired, cancelled and unknown link, used and expired code, a live code whose account is no administrator | Pass |
+| E02-REQ-14, 15 | `MyAccount.jsx`, `NewPasswordForm.jsx`, the three clients | `account.spec.mjs` "Password, too easy to guess", `reset-page.spec.mjs`, `recover.spec.mjs`; `account-page-text.test.ts`, `tests/reset-link-client.test.mjs`, `tests/admin-recovery-client.test.mjs` | Pass |
+| E02-REQ-16 | `AnnouncedLine` | `expectRefusedByEnter` in `browser-tests/common-password-helpers.mjs`, on each page: two sends with Enter, the region takes the line each time | Pass |
+| E02-REQ-14, after no answer | `ResetPasswordPage.jsx`, `RecoverPage.jsx` | "After a use with no answer, a refused password settles nothing" (reset), "No answer, then a password too easy to guess" (recovery); My account: "Password, no answer and then a refused password" | Pass |
+| E02-REQ-18 | no check of a present password | `common-password-change.test.ts` "a password already in use" | Pass |
+| E02-REQ-20 | `docs/user-manual/` | Read; the PDF's text searched (pages 3, 4, 12 to 16, 35 to 42) | Present |
+| INV-1 | `passwordTooCommon` | `common-password-change.test.ts` "a refused password" (replies, log lines, every table) | Pass |
+| INV-2 | `isTooEasyToGuess` | the same test: `fetch` not called | Pass |
+
+Faults put in and seen to fail: the handlers' checks off (before they were written); the live regions off; the My account memory off; a refused password clearing the memory on the reset and recovery pages; My account's fields not read-only; focus moved before the line was drawn.
+
+Fixed passwords in the tests were compared with the check: none that a change, reset or recovery is to accept is refused. The build reviewer made its own comparison of the literals.
+
+Runs: type check; `npm test` 1,901 pass; the named server tests; Chromium: `account`, `reset-page`, `recover` and `setup`, `invitation`, `session-in-place`, `session-use`, `may-have-been-saved`, `email`; WebKit: the same without `email`, 265 pass; `npm run smoke:selfhost`; the whole server suite, 3,054 pass and 6 skipped.
+
+## Decisions
+
+Claude, accepted on the product owner's instruction.
+
+- Ruling: the handler rewords the object's refusal - the object and what it takes stay as they are while two releases run - none of note.
+- Ruling: My account remembers a change with no answer across a refusal of the current password too, not only of the new one - a refused current password is when the line matters most - a line that stays until a change succeeds or the window is closed.
+- Ruling: on My account a 5xx with no known code, or an unreadable success, is "may have been made"; `internal_error` stays a refusal - the server answers an unsettled change as `may_have_been_saved` - a person may try a new password that was not set.
+- Ruling: the reset and recovery pages do not show the no-answer line again beside the refusal - they refuse the password only while the link or code still works, and they keep the memory for the refusal that follows - none of note.
+- Ruling: one section of the manual explains the refusal and each place links to it.
+
+## Review
+
+One reviewer (`opus`, asked for high effort; it reported Opus 5.6 and could not see its effort setting), both passes, over `8063aae..75940cf`: no high or medium; one low (story 1's result file contradicted itself) and one older fault of the manual (the reset success line). Both fixed. The same reviewer checked the fixes (`8a01304`): fixed, no new fault. The separate review is the orchestrator's.
+
+## Not verified
+
+- No screen reader and no real phone. A line may be heard twice when focus also moves to the field.
+- Nothing was deployed, and `deploy/acceptance/two-step.mjs` was not run.
+- The other browser spec files run in CI.
+- The manual was not followed again on a fresh installation; only the set-up picture was taken again.
