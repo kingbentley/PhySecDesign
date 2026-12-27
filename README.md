@@ -74,7 +74,7 @@ This section describes the product the requirements define. Each part says what 
 
 - Save named revisions, compare two of them at the same scale, and restore an earlier design.
 - Assign reviewers per project. A reviewer either signs in or uses a revocable link to one fixed revision, and can comment on the plan and approve or request changes.
-- Issue a design to create the fixed reference that installers work from. Later edits never alter it, and issuing a newer design marks the earlier one superseded while keeping it.
+- Issue a design to create the fixed reference that installers work from. Later edits never alter it, and every issued design is kept. Someone chooses which one is current; issuing or saving another does not change that by itself.
 
 ### Install and test
 

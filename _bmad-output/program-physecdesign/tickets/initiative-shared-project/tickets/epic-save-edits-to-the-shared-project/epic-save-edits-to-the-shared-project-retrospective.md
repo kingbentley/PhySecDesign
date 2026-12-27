@@ -1,7 +1,7 @@
 ---
 epic: epic-save-edits-to-the-shared-project
 date: 2026-12-26
-verdict: accepted-with-open-items
+verdict: accepted
 criteria: declared
 headless: true
 ---
@@ -91,11 +91,11 @@ Made against the result files, the tests they name and the code, not by a separa
 | A lost reply: Unsaved, sent again, Saved, one entry in the log | T4, `save-settles.spec.mjs` "The reply to a save is lost" (one change in the store); the one log entry in `project-changes.test.ts` |
 | A refused edit keeps its value and reason, and the header does not say Saved | T3, `unsaved-list.spec.mjs` "Refused" |
 | Every source criterion | Through the requirements, by the epic's table "Where each criterion is met" |
-| The program's definition of done (C18) | **Not yet met**: see below |
+| The program's definition of done (C18) | Met on 2026-12-26: CI passed whole at `1741de6`, the commit that was merged. See below for the run before |
 
 **Not met, or not wholly:**
 
-1. **C18, the browser tests.** The last CI run, at `4bc7ec6`, failed in three of the ten browser jobs. The causes are fixed in `1eee0f3` and those tests pass on this computer in both browsers, and CI passed whole at `1741de6`, the commit that was merged (pull request 53, 2026-12-26). All other CI jobs passed at `4bc7ec6`, the server suite and the self-hosted checks included.
+1. **C18, the browser tests.** Met since this check was written. The run at `4bc7ec6` failed in three of the ten browser jobs; the causes are fixed in `1eee0f3`. CI then passed whole at `1741de6`, the commit that was merged (pull request 53, 2026-12-26). The server suite and the self-hosted checks passed in both runs.
 2. **The walkthrough.** Ticket 9's story file asks for one, of each kind as an Editor and a Viewer at 1280 and 375 pixels, before the pull request. It was done on 2026-12-26 and is recorded in ticket 9's result file, "Walkthrough"; no capacity value was changed in it.
 3. **INV-2, one accepted exception.** An addition without an answer, or refused for a full floor or project, and then deleted on the page, may still arrive: the page says Saved while the store holds the item. Accepted until story 2.4 (epic, Notes, 2026-12-25; `deferred-work.md`).
 4. **Standing rule 17 (C17), put off.** The workspace's new fields and notices do not use the shared classes, so that one screen keeps one look. Owner: the Epic 3 stories (`deferred-work.md`).
