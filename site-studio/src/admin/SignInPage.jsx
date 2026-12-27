@@ -5,7 +5,7 @@ import { SIGNIN_PASSWORD_MAX_UNITS, signInEmailField, signInPasswordField } from
 import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
 import { FORGOT_MESSAGES, SIGN_IN_FIELDS, createSecondStepRun, newSignInRun, requestLeaveSignIn, requestPasswordReset, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
-import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
+import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning, useSignOutStatus } from '../AccountMenu.jsx';
 import { postSessionChange } from '../sessionChannel.js';
 import { Field as SharedField } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
@@ -174,6 +174,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   // The dialog's sign-out warning while it is shown (spec 8), and where focus goes once it has gone.
   const [signOutWarning, setSignOutWarning] = useState(false);
   const signOutButton = useRef(null);
+  const [sayAllSaved, signOutStatus] = useSignOutStatus(pendingSignOut);
   const focusSignOut = useRef(false);
   useLayoutEffect(() => {
     if (!focusSignOut.current || signOutWarning) return;
@@ -443,6 +444,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
    */
   function askSignOut() {
     if (inFlight.current || signOutRunning.current) return;
+    sayAllSaved(false);
     if (pendingSignOut?.has()) {
       setGeneral({ message: '' });
       setSignOutWarning(true);
@@ -464,6 +466,13 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   function cancelSignOut() {
     focusSignOut.current = true;
     setSignOutWarning(false);
+  }
+
+  // Focus that was in the warning goes to the dialog's heading; a field being typed in keeps it.
+  function takeBackWarning({ hadFocus, allSaved }) {
+    setSignOutWarning(false);
+    sayAllSaved(allSaved);
+    if (hadFocus) document.getElementById('session-ended-heading')?.focus();
   }
 
   async function signOutFromDialog() {
@@ -570,7 +579,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
 
   let dialogSignOut = null;
   if (inDialog && signOutWarning) {
-    dialogSignOut = <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
+    dialogSignOut = <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut} onNothingLeft={takeBackWarning}/>;
   } else if (inDialog) {
     dialogSignOut = <button ref={signOutButton} type="button" className="ui-button ui-button-link signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
   }
@@ -719,6 +728,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
         <div className="signin-second-actions">
           <button type="button" className="ui-button ui-button-link signin-link-button" onClick={backFromForgot}>{FORGOT_MESSAGES.back}</button>
           {dialogSignOut}
+        {inDialog && signOutStatus}
         </div>
       </Shell>
     );
@@ -752,6 +762,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
           </button>
           <button type="button" className="ui-button ui-button-link signin-link-button" onClick={backToSignIn}>Back to sign in</button>
           {dialogSignOut}
+        {inDialog && signOutStatus}
         </div>
       </Shell>
     );
@@ -771,6 +782,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       <div className="signin-second-actions">
         {forgotControl}
         {dialogSignOut}
+        {inDialog && signOutStatus}
       </div>
       {forgotLineElement}
       <p className="signin-note">Accounts are created by invitation. If you do not have one, ask an administrator at your organisation.</p>

@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { refusalFor } from "./answer-in-turn.mjs";
-import { png } from "./drawing-helpers.mjs";
+import { pdf, png } from "./drawing-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
-import { useOwnAddress } from "./test-addresses.mjs";
-import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
+import { addressFor, useOwnAddress } from "./test-addresses.mjs";
+import { completeSetupThroughApi, emailFor, nextCode, turnOnThroughApi } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, status, store, withWalls as withWallsFor,
+  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, status, store, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
-import { clickMap, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { clickMap, field, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Leaving never loses an edit unasked (version 6 story 2.3, story 1; E03-REQ-01 to 05): the browser's leave-page warning,
 // the warning before signing out, and the page kept under the session-ended dialog after a sign-out in another tab.
@@ -445,8 +445,8 @@ test("Sign out in the session-ended dialog with an edit unsaved: the same warnin
   await expect(signInHeading(page)).toBeVisible();
 });
 
-test("Sign out in the dialog that asks for two-step set-up, with an edit unsaved: the same warning (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
-  const { origin, member } = await withWalls(page, playwright, testInfo, "setupout", [{ name: "North" }]);
+/** An administrator requires two-step verification of `member`. */
+async function requireSetUp(playwright, origin, member) {
   const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   try {
     await signInThroughApi({ request: admin }, origin, SECOND);
@@ -458,6 +458,11 @@ test("Sign out in the dialog that asks for two-step set-up, with an edit unsaved
   } finally {
     await admin.dispose();
   }
+}
+
+test("Sign out in the dialog that asks for two-step set-up, with an edit unsaved: the same warning (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
+  const { origin, member } = await withWalls(page, playwright, testInfo, "setupout", [{ name: "North" }]);
+  await requireSetUp(playwright, origin, member);
   await chooseWall(page, "North");
   await setHeight(page, "4");
   const dialog = setupDialog(page);
@@ -611,4 +616,223 @@ test("Signed out in another tab with nothing unsaved: the full sign-in page, as 
   await signOutElsewhere(context, origin);
   await expect(signInHeading(page)).toBeVisible();
   await expect(endedDialog(page)).toHaveCount(0);
+});
+
+// The separate review of the story.
+
+const pickerAlert = (page) => page.locator(".pdf-modal").getByRole("alert");
+/** Both walls' heights refused: two edits that stay unsaved. */
+async function twoRefused(page, changes) {
+  for (const [name, value] of [["North", "4"], ["South", "5"]]) {
+    await chooseWall(page, name);
+    const refuse = await heldBack(changes, () => setHeight(page, value));
+    await refuse(refusalFor("invalid_input", { field: "changes.0.values.height" }));
+  }
+  await expect(status(page)).toHaveText("Unsaved 2");
+}
+
+test("The PDF window's code that cannot be loaded leaves the workspace and its edits, says so, and Try again loads it (E03-REQ-04, INV-2)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "nopicker", [{ name: "North" }, { name: "South" }]);
+  await twoRefused(page, changes);
+  const picker = (url) => url.pathname.includes("PdfPagePicker");
+  await page.route(picker, (route) => route.abort("connectionreset"));
+  await page.locator('input[type="file"][accept*="pdf"]').setInputFiles(pdf("plan.pdf", 2));
+  await expect(pickerAlert(page)).toContainText("The PDF importer could not be loaded. Check the connection and try again.");
+  await expect(status(page)).toHaveText("Unsaved 2");
+  await expect(page.locator("main.workspace")).toBeAttached();
+  await page.unroute(picker);
+  await page.locator(".pdf-modal").getByRole("button", { name: "Try again" }).click();
+  await expect(pickerAlert(page)).toHaveCount(0);
+  await expect(page.locator(".pdf-modal").getByRole("img", { name: "Preview of PDF page 1" })).toBeAttached();
+  await expect(status(page)).toHaveText("Unsaved 2");
+  expect(await warns(page)).toBe(true);
+});
+
+/** The server makes the next save, and the page has its answer only when the returned function is called. */
+async function answerLater(page) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let made;
+  const isMade = new Promise((resolve) => { made = resolve; });
+  await page.route((url) => new URL(url).pathname === CHANGE_PATH, async (route) => {
+    const response = await route.fetch();
+    made();
+    await held;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await chooseWall(page, "North");
+  await setHeight(page, "4");
+  await isMade;
+  return release;
+}
+const said = (page) => page.locator(".signout-status");
+
+test("A warning that takes itself back in the account menu: focus goes from it to the menu's button, never to Sign out, and it says that everything is saved (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "backmenu", [{ name: "North" }]);
+  const release = await answerLater(page);
+  await pressSignOut(page);
+  await expect(warning(page).getByRole("heading")).toBeFocused();
+  release();
+  await expect(warning(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Account:/ })).toBeFocused();
+  await expect(said(page)).toHaveText("Everything is saved.");
+  await expect(page.getByTestId("account-name")).toBeVisible();
+});
+
+for (const where of ["in the password field", "on Cancel"]) {
+  test(`A warning that takes itself back in the session-ended dialog, focus ${where}: ${where === "on Cancel" ? "focus goes to the dialog's heading" : "the field keeps it"} (E03-REQ-04)`, async ({ page, playwright }, testInfo) => {
+    await withWalls(page, playwright, testInfo, `backended${where.length}`, [{ name: "North" }]);
+    const release = await answerLater(page);
+    await page.context().clearCookies();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    const dialog = endedDialog(page);
+    await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(warning(page)).toBeVisible();
+    const password = dialog.getByLabel("Password");
+    await (where === "on Cancel" ? warning(page).getByRole("button", { name: "Cancel" }) : password).focus();
+    release();
+    await expect(warning(page)).toHaveCount(0);
+    await expect(where === "on Cancel" ? dialog.getByRole("heading", { name: "Your session has ended" }) : password).toBeFocused();
+    await expect(said(page)).toHaveText("Everything is saved.");
+  });
+}
+
+test("In the dialog that asks for two-step set-up, Cancel gives focus back to Sign out, and a warning that takes itself back gives it to the dialog's heading (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
+  const { origin, member } = await withWalls(page, playwright, testInfo, "backsetup", [{ name: "North" }]);
+  const release = await answerLater(page);
+  await requireSetUp(playwright, origin, member);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const dialog = setupDialog(page);
+  const signOut = dialog.getByRole("button", { name: "Sign out", exact: true }).last();
+  await signOut.click();
+  await warning(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(signOut).toBeFocused();
+  await signOut.click();
+  await expect(warning(page).getByRole("heading")).toBeFocused();
+  release();
+  await expect(warning(page)).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: "Set up two-step verification" })).toBeFocused();
+  await expect(said(page)).toHaveText("Everything is saved.");
+});
+
+/** Another tab of this browser removes the unsaved name, as the account's sign-out or Discard there does. */
+async function removeNameElsewhere(context, origin) {
+  const second = await context.newPage();
+  await second.goto(`${origin}/api/v1/setup/state`);
+  await second.evaluate(() => { for (const key of Object.keys(localStorage)) localStorage.removeItem(key); });
+  await second.close();
+}
+
+for (const begun of [false, true]) {
+  test(`The unsaved name goes while the warning is open${begun ? ", with work begun: its line goes" : ": the warning is taken back, and nothing is said of saving"} (E03-REQ-04, INV-5)`, async ({ page, playwright, context }, testInfo) => {
+    const { origin } = await withWalls(page, playwright, testInfo, `namegone${begun}`, [{ name: "North" }]);
+    if (begun) { await pressTool(page, "Wall"); await clickMap(page, [0.3, 0.3]); }
+    await openMenu(page);
+    await page.getByRole("button", { name: "My account" }).click();
+    const account = page.getByRole("dialog", { name: "My account" });
+    await account.getByLabel("Name", { exact: true }).fill("Another Name");
+    await account.getByRole("button", { name: "Close" }).click();
+    await pressSignOut(page);
+    await expect(lines(page)).toHaveText(begun ? [BEGUN_TOO, NAME_TEXT] : [NAME_TEXT]);
+    await removeNameElsewhere(context, origin);
+    if (begun) {
+      await expect(lines(page)).toHaveText([BEGUN]);
+    } else {
+      await expect(warning(page)).toHaveCount(0);
+      await expect(said(page)).toHaveText("");
+    }
+  });
+}
+
+test("An Editor made a Viewer with a wall half drawn, then with a changed note and a floor's name typed: nothing is left to ask about (E03-REQ-03)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, "viewer", [{ name: "North" }]);
+  const becomeViewer = async () => {
+    await setRole(playwright, origin, project, member, "viewer");
+    await readAgain(page, member);
+    await expect(page.locator(".view-only-mark")).toBeVisible();
+    await expect.poll(() => warns(page)).toBe(false);
+  };
+  await pressTool(page, "Wall");
+  await clickMap(page, [0.3, 0.3]);
+  await expect.poll(() => warns(page)).toBe(true);
+  await becomeViewer();
+
+  await setRole(playwright, origin, project, member, "editor");
+  await leavesFreely(page);
+  await beginNote(page, "Entrance");
+  await answered(page, () => pressIn(inspector(page), "Save survey note"));
+  await typed(page, field(inspector(page), "Installation notes"), "Changed");
+  await typed(page, await floorForm(page), "Basement");
+  await expect.poll(() => warns(page)).toBe(true);
+  await becomeViewer();
+  await pressSignOut(page);
+  await expect(signInHeading(page)).toBeVisible();
+});
+
+test("While a sign-out is on its way the workspace takes nothing, and takes it again when the sign-out is not confirmed (E03-REQ-04, INV-2)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "inert", [{ name: "North" }]);
+  const routes = [];
+  await page.route((url) => new URL(url).pathname === SIGN_OUT_PATH, (route) => { routes.push(route); });
+  const tool = page.getByRole("toolbar", { name: "Map drawing tools" }).getByRole("button", { name: "Wall tool" });
+  const box = await tool.boundingBox();
+  const pressWall = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await pressSignOut(page);
+  await expect.poll(() => routes.length).toBe(1);
+  await expect.poll(() => page.locator("main.workspace").evaluate((element) => Boolean(element.closest("[inert]")))).toBe(true);
+  await pressWall();
+  expect(await warns(page), "nothing was begun").toBe(false);
+  await routes[0].abort("connectionreset");
+  await expect(page.getByRole("alert").filter({ hasText: NOT_CONFIRMED })).toBeVisible();
+  await expect.poll(() => page.locator("main.workspace").evaluate((element) => Boolean(element.closest("[inert]")))).toBe(false);
+  await page.keyboard.press("Escape");
+  await pressWall();
+  await clickMap(page, [0.3, 0.3]);
+  await expect.poll(() => warns(page)).toBe(true);
+});
+
+test("A left sign-in's session ended while the page holds an edit: the session-ended dialog over the page, not a reload (E03-REQ-05, INV-2)", async ({ page, playwright, context }, testInfo) => {
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, "leftrun", [{ name: "North" }]);
+  const leaver = await person(playwright, origin, { email: emailFor("leftrunleaver", testInfo, "leaving"), name: "Leaving Leaver", projects: [{ projectId: project.id, role: "editor" }] });
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  await signInThroughApi({ request: api }, origin, leaver);
+  const { secret, step } = await turnOnThroughApi(api, origin, leaver.password, { confirmPreviousStep: true });
+  await api.dispose();
+  await context.clearCookies();
+  await page.goto(`${origin}/projects/${project.id}`);
+  // The server takes the code, and the page never hears of it: the sign-in is left unanswered.
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/second-step", async (route) => {
+    const other = await playwright.request.newContext({ storageState: { cookies: (await context.storageState()).cookies, origins: [] } });
+    try {
+      const url = route.request().url();
+      const headers = { origin, "content-type": "application/json", ...APP, "CF-Connecting-IP": addressFor(testInfo) };
+      expect((await other.post(url, { headers, data: route.request().postData() })).status()).toBe(200);
+    } finally {
+      await other.dispose();
+    }
+    await route.abort("connectionreset");
+  });
+  await page.getByLabel("Email").fill(leaver.email);
+  await page.getByLabel("Password").fill(leaver.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Code", { exact: true }).fill((await nextCode(secret, step)).code);
+  let leave = null;
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", (route) => { leave = route; });
+  await page.getByRole("button", { name: "Verify and sign in" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  // Someone signs in in another tab: the app opens here, and the sign-in page leaves its run as it goes.
+  await signInThroughApi(context, origin, member);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.locator("main.workspace")).toBeVisible();
+  await expect.poll(() => leave !== null).toBe(true);
+  const changes = await changesOf(page);
+  await chooseWall(page, "North");
+  await heldBack(changes, () => setHeight(page, "4"));
+  await page.evaluate(() => { window.stayed = true; });
+  const asks = [];
+  page.on("dialog", (dialog) => { asks.push(dialog.type()); dialog.dismiss(); });
+  await leave.continue();
+  await expect(endedDialog(page)).toBeVisible();
+  await expect(heightShown(page)).toHaveValue("4");
+  expect(await page.evaluate(() => window.stayed)).toBe(true);
+  expect(asks).toEqual([]);
 });

@@ -42,6 +42,9 @@ a.account-item[aria-current=page]{border-color:var(--color-accent);background:va
 .signout-warning-text{margin:0;font-size:var(--text-sm);line-height:1.45;color:var(--color-text-secondary)}
 .signout-warning-actions{display:flex;flex-wrap:wrap;gap:8px}
 .signout-warning-confirm,.signout-warning-cancel{justify-content:center;min-height:var(--target-desktop);padding:0 12px;font-size:var(--text-sm);font-weight:700}
+/* What is said where a warning was taken back; empty, it takes no room and is still there to be told. */
+.signout-status{margin:0;font-size:var(--text-sm);line-height:1.45;color:var(--color-text-secondary)}
+.signout-status:empty{position:absolute}
 /* Removing the input is the destructive choice: red, unlike the app's teal actions. */
 .signin-dialog .signout-warning{margin-top:8px;text-align:left}
 .signin-dialog .signout-warning-heading{font-size:17px}

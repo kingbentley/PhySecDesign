@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { ModalDialog } from '../ui/ModalDialog.jsx';
-import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
+import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning, useSignOutStatus } from '../AccountMenu.jsx';
 import { requestSignOut } from '../admin/signInClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT, noteTwoStepSettled } from '../twoStepRequired.js';
 import TwoStepSetup, { Alert } from './TwoStepSetup.jsx';
@@ -212,9 +212,32 @@ export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onChe
     if (Object.values(UNAVAILABLE).includes(result?.message)) setUnavailable({ message: result.message, at: performance.now() });
   }
 
+  // Where focus goes once the warning has gone: the button it came from.
+  const signOutButton = useRef(null);
+  const focusSignOut = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusSignOut.current || warning) return;
+    focusSignOut.current = false;
+    signOutButton.current?.focus();
+  }, [warning]);
+  const [sayAllSaved, signOutStatus] = useSignOutStatus(pendingSignOut);
+
+  function cancelSignOut() {
+    focusSignOut.current = true;
+    setWarning(false);
+  }
+
+  // Focus that was in the warning goes to the dialog's heading; a field being typed in keeps it.
+  function takeBackWarning({ hadFocus, allSaved }) {
+    setWarning(false);
+    sayAllSaved(allSaved);
+    if (hadFocus) heading.current?.focus();
+  }
+
   function signOut() {
     if (signOutRunning.current) return;
     setSignOutError('');
+    sayAllSaved(false);
     if (pendingSignOut?.has()) {
       setWarning(true);
       return;
@@ -224,6 +247,7 @@ export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onChe
 
   function confirmSignOut() {
     pendingSignOut?.remove();
+    focusSignOut.current = true;
     setWarning(false);
     sendSignOut();
   }
@@ -270,12 +294,13 @@ export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onChe
       <div className="two-step-modal-signout">
         {signOutError && <p role="alert" className="two-step-modal-error">{signOutError}</p>}
         {warning ? (
-          <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={() => setWarning(false)}/>
+          <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut} onNothingLeft={takeBackWarning}/>
         ) : (
-          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOut} aria-disabled={signingOut ? true : undefined}>
+          <button ref={signOutButton} type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOut} aria-disabled={signingOut ? true : undefined}>
             {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         )}
+        {signOutStatus}
       </div>
     </AccountModal>
   );

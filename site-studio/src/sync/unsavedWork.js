@@ -23,12 +23,11 @@ export const holdsWork = ({ edits, unfinished }) => edits > 0 || unfinished;
 
 /** Whether a survey note's form, `draft`, holds other values than `note`, which it began with (empty for a new one). */
 export function noteDiffers(draft, note) {
-  const values = ({ title, notes, measurements, photos }) => JSON.stringify([
-    title, notes,
-    measurements.map(({ label, value, unit }) => [label, String(value), unit]),
-    photos.map(({ name, dataUrl }) => [name, dataUrl]),
-  ]);
-  return values(draft) !== values(note);
+  // Compared as they are: a photo is long, and this is asked at each render of the form.
+  const differ = (ours, theirs, same) => ours.length !== theirs.length || ours.some((row, index) => !same(row, theirs[index]));
+  return draft.title !== note.title || draft.notes !== note.notes
+    || differ(draft.measurements, note.measurements, (a, b) => a.label === b.label && String(a.value) === String(b.value) && a.unit === b.unit)
+    || differ(draft.photos, note.photos, (a, b) => a.name === b.name && a.dataUrl === b.dataUrl);
 }
 
 /** The latest answer of the page's workspace, on `page` (the window). */

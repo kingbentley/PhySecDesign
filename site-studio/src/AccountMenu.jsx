@@ -29,6 +29,7 @@ const editsText = (edits) => (edits === 1
   ? '1 edit of this project may not be saved. If you sign out, this page forgets it.'
   : `${edits} edits of this project may not be saved. If you sign out, this page forgets them.`);
 const UNFINISHED_TEXT = 'What you have begun and not finished is lost';
+const ALL_SAVED = 'Everything is saved.';
 // The notice offering pending input again (CA-20).
 const NOTICE_TEXT = 'A change to your name was not saved.';
 // A dialog of the app over the page, one of the workspace's native ones included.
@@ -37,22 +38,27 @@ const DIALOG = '[aria-modal="true"], dialog[open]';
 /**
  * The warning before a deliberate sign-out while something would be lost: the account's pending input (story 1.6, spec 8;
  * E7, E8), or what the workspace holds (version 6 story 2.3). In the account menu and in the dialogs that sign out alike:
- * its heading takes focus as it appears. `pendingSignOut` is the page's: what is held is read from it as it changes, and
- * the warning is taken back once nothing is left to lose. `onConfirm` removes the input and signs out; `onCancel` keeps
- * everything.
+ * its heading takes focus as it appears. `pendingSignOut` is the page's: what is held is read from it as it changes.
+ * `onConfirm` removes the input and signs out; `onCancel` keeps everything. `onNothingLeft({ hadFocus, allSaved })` takes
+ * the warning back once nothing is left to lose: `hadFocus`, focus was inside it; `allSaved`, it named nothing but edits,
+ * so that they are saved.
  */
-export function SignOutWarning({ pendingSignOut, onConfirm, onCancel, headingLevel = 3 }) {
+export function SignOutWarning({ pendingSignOut, onConfirm, onCancel, onNothingLeft, headingLevel = 3 }) {
   const headingId = useId();
   const heading = useFocusOnMount();
+  const group = useRef(null);
   const Heading = `h${headingLevel}`;
   const { edits, unfinished } = useSyncExternalStore(pendingSignOut.subscribe, pendingSignOut.work);
-  const [hasName] = useState(pendingSignOut.hasName);
+  const hasName = useSyncExternalStore(pendingSignOut.subscribe, pendingSignOut.hasName);
   const hasWork = edits > 0 || unfinished;
-  useEffect(() => {
-    if (!hasWork && !hasName) onCancel();
+  const namedMore = useRef(false);
+  if (unfinished || hasName) namedMore.current = true;
+  // Before the page is painted with a warning of nothing.
+  useLayoutEffect(() => {
+    if (!hasWork && !hasName) onNothingLeft({ hadFocus: group.current.contains(document.activeElement), allSaved: !namedMore.current });
   }, [hasWork, hasName]);
   return (
-    <div className="signout-warning" role="group" aria-labelledby={headingId}>
+    <div ref={group} className="signout-warning" role="group" aria-labelledby={headingId}>
       <Heading id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target signout-warning-heading">{hasWork ? WORK_HEADING : WARNING_HEADING}</Heading>
       {edits > 0 && <p className="signout-warning-text">{editsText(edits)}</p>}
       {unfinished && <p className="signout-warning-text">{`${UNFINISHED_TEXT}${edits > 0 || hasName ? ' too' : ''}.`}</p>}
@@ -63,6 +69,17 @@ export function SignOutWarning({ pendingSignOut, onConfirm, onCancel, headingLev
       </div>
     </div>
   );
+}
+
+/**
+ * The line said where a warning was taken back: `[said, say, line]`, `line` being the status region, which is there
+ * before it has anything to say. `say(true)` says that everything is saved, `say(false)` clears; so does anything that
+ * is to lose again.
+ */
+export function useSignOutStatus(pendingSignOut) {
+  const [said, setSaid] = useState(false);
+  useEffect(() => (said ? pendingSignOut.subscribe(() => { if (pendingSignOut.has()) setSaid(false); }) : undefined), [said, pendingSignOut]);
+  return [setSaid, <p role="status" className="signout-status">{said ? ALL_SAVED : ''}</p>];
 }
 
 /**
@@ -120,12 +137,18 @@ function useRoleItemRef(lostFocus) {
  * review round 1). `projectsCurrent` is true on the projects list, whose link is then the current page;
  * `administrationCurrent` inside Administration, whose link is then the current page (story 1.10, D-1).
  */
-export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, administrationCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, myAccountRequest = 0, pendingSignOut }) {
+export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, administrationCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, myAccountRequest = 0, pendingSignOut, onSigningOut }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // The sign-out warning while it is shown (spec 8), and where focus goes once it has gone.
   const [warning, setWarning] = useState(false);
+  const [sayAllSaved, status] = useSignOutStatus(pendingSignOut);
+  // The workspace takes nothing while a sign-out is on its way (version 6 story 2.3).
+  useLayoutEffect(() => {
+    onSigningOut?.(busy);
+  }, [busy]);
+  useLayoutEffect(() => () => onSigningOut?.(false), []);
   const signOutButton = useRef(null);
   const focusSignOut = useRef(false);
   useLayoutEffect(() => {
@@ -238,6 +261,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   function setMenu(next, { keepRequest = false } = {}) {
     if (!untold.current) setError('');
     setWarning(false);
+    sayAllSaved(false);
     // Closing the menu (Escape, a press outside, the trigger) cancels a dialog still loading; focus
     // moving on does not (`keepRequest`).
     if (!next && !keepRequest) request.current += 1;
@@ -284,6 +308,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   function signOut() {
     if (busy) return;
     setError('');
+    sayAllSaved(false);
     if (pendingSignOut?.has()) {
       setWarning(true);
       return;
@@ -303,6 +328,13 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   function cancelSignOut() {
     focusSignOut.current = true;
     setWarning(false);
+  }
+
+  // Focus that was in the warning goes to the menu's button, which signs nobody out; elsewhere it stays.
+  function takeBackWarning({ hadFocus, allSaved }) {
+    setWarning(false);
+    sayAllSaved(allSaved);
+    if (hadFocus) trigger.current?.focus();
   }
 
   async function sendSignOut() {
@@ -372,12 +404,13 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
             <UserGear size={18} aria-hidden="true"/>My account
           </button>
           {warning ? (
-            <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut}/>
+            <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut} onNothingLeft={takeBackWarning}/>
           ) : (
             <button ref={signOutButton} type="button" className="ui-button account-signout" onClick={signOut} aria-disabled={busy ? true : undefined}>
               <SignOut size={18} aria-hidden="true"/>{busy ? 'Signing out…' : 'Sign out'}
             </button>
           )}
+          {status}
         </div>
       )}
       {MyAccount && (

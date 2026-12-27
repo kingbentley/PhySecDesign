@@ -98,3 +98,10 @@ test("those who show what would be lost hear of each change, and of no repeat", 
   held.report(NOTHING_LOST);
   assert.equal(heard, 2);
 });
+
+test("a note's photos are compared as they are, never written out", () => {
+  const dataUrl = { toJSON() { throw new Error("a photo was written out"); } };
+  const photo = { name: "a.png", dataUrl };
+  assert.equal(noteDiffers(draft({ photos: [{ ...photo, rowId: "p" }] }), { ...note, photos: [photo] }), false);
+  assert.equal(noteDiffers(draft({ photos: [{ name: "b.png", dataUrl }] }), { ...note, photos: [photo] }), true);
+});

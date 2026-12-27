@@ -98,7 +98,7 @@ export default function SurveyInspector({ note, isNew, device, floorName, shared
     onEdited?.(dirty ? note.id : null);
     return () => onEdited?.(null);
   }, [dirty, note.id]);
-  const changed = dirty && noteDiffers(draft, from);
+  const changed = shared && dirty && noteDiffers(draft, from);
   useLayoutEffect(() => {
     onChanged?.(changed);
     return () => onChanged?.(false);
