@@ -10,6 +10,8 @@ headless: true
 
 ## Epic summary
 
+This epic is version 6 story 12.2. The table's 2.1 and 2.2 are the ticket tree's numbers for its two parts, not the version 6 stories 2.1 and 2.2.
+
 | Ticket | Status | Requirements | Commits, with its result file |
 | --- | --- | --- | --- |
 | 2.1 A common password is refused at set-up and when accepting an invitation (SCRUM-431) | done | E02-REQ-01 to 09, 13 to 17, 19 | `a72de18` to `777017d`; the list made again in `4475f6a` |

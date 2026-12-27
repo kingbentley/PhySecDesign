@@ -34,7 +34,7 @@ describe("the check (E02-REQ-01 to 05)", () => {
   });
 
   it("refuses one repeated character, with the list empty", () => {
-    for (const password of ["a".repeat(12), "AAAAaaaaAAAA", " ".repeat(12), "é".repeat(128), "é".normalize("NFD").repeat(12), "Σ".repeat(12), "Σσ".repeat(6), "😀".repeat(12), "İ".repeat(12)]) {
+    for (const password of ["a".repeat(12), "AAAAaaaaAAAA", " ".repeat(12), "é".repeat(128), "é".normalize("NFD").repeat(12), "Σ".repeat(12), "Σσ".repeat(6), "Σς".repeat(6), "😀".repeat(12), "İ".repeat(12)]) {
       expect(isTooEasyToGuess(password, NOTHING), JSON.stringify(password)).toBe(true);
     }
   });

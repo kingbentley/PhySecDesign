@@ -77,6 +77,10 @@ Ruling (Claude, accepted on the product owner's instruction): the manual's gener
 
 Runs after the fixes: type check; `npm test` 1,901 pass; the whole server suite, 3,054 pass and 6 skipped; `npm run smoke:selfhost`; `setup` and `invitation` in Chromium and in WebKit, 61 pass each. The builds were made with the temporary folder set in the shell (first part's result file, "The build on Windows").
 
+## Pull request review, round 1
+
+CodeRabbit, five points, by the orchestrator on 2026-12-27. Fixed: the form of sigma at the end of a word counts as sigma; the manual no longer says that the set-up code "still works", as the refusal comes before the code is judged; the retrospective tells ticket numbers from story numbers; the acceptance script asks again, twice at most, after a password too easy to guess. Declined: `internal_error` at set-up as "may have been set", because the server answers a save with an unknown outcome as `may_have_been_saved`, and a test holds this on purpose.
+
 ## Walkthrough of the running app
 
 By the orchestrator on 2026-12-27, on the built server in Chromium, at 1280 and 375 wide; the UX document's S-25, S-27 and My account.

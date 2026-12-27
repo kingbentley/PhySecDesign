@@ -389,6 +389,10 @@ function makeWorld({ accounts = [{ name: ACCOUNT_NAME, id: ACCOUNT_ID }], existi
     if (route === "/api/v1/invitations/accept") {
       const invitation = inst.invitations.get(body.secret);
       if (!invitation) return refusal(410, "invitation_unusable");
+      if ((world.commonRefusals = (world.commonRefusals ?? 0) + 1) <= (quirks.commonPasswords ?? 0)) {
+        track(body.password);
+        return refusal(400, "password_too_common");
+      }
       inst.invitations.delete(body.secret);
       track(body.password);
       inst.accounts.set(invitation.email, { email: invitation.email, name: body.name, password: body.password, role: "standard", secret: null, lastStep: -1, recovery: new Set(), setup: null });
@@ -975,6 +979,16 @@ describe("dry run against fakes: one test per I/O matrix row", () => {
     assert.deepEqual(taken.record.checks[8].record, { phoneCheck: "taken", account: "phone-check@example.test", numericKeypadShown: "yes", codeAutofillSuggestionShown: "no" });
     assert.ok(taken.world.workers.size === 0);
     assertNoLeak(taken);
+  });
+
+  it("Phone check: a password too easy to guess is asked for again, twice at most, with the same invitation (story 12.2)", async () => {
+    const again = await dryRun({ isTTY: true, answers: ["y", "y", "n"], quirks: { commonPasswords: 2 } });
+    assert.equal(again.record.checks[8].record.phoneCheck, "taken");
+    assert.equal(again.prints.filter((line) => line.startsWith("That password is too easy to guess")).length, 2);
+    assertNoLeak(again);
+    const never = await dryRun({ isTTY: true, answers: ["y"], quirks: { commonPasswords: 3 } });
+    assert.deepEqual(never.record.checks[8].record, { phoneCheck: "not completed", acceptStatus: 400, acceptRefusal: "password_too_common" });
+    assertNoLeak(never);
   });
 
   it("Cleanup: any outcome, all three names deleted and confirmed not found; a delete that removes nothing fails the final check (deliberate breakage 2)", async () => {
