@@ -4,7 +4,8 @@ import { setupCodeVariable } from "./playwright.config.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
-import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
 // installation, so these tests run in order: refusals first, then the set-up that closes it.
@@ -21,6 +22,7 @@ const ADMIN = {
   password: "correct horse battery staple",
 };
 const WRONG_CODE = "WRONGCODE7777777777777777";
+const EARLIER = "An earlier request of yours may have completed set-up. If it did, sign in with the email and password you sent then.";
 
 function setupCode(testInfo) {
   const code = process.env[setupCodeVariable(testInfo.project.name)];
@@ -102,9 +104,12 @@ test("a field that breaks a rule is not sent, is explained and is focused", asyn
   await send(page);
   await expect(page.getByLabel("Password", { exact: true })).toHaveAccessibleDescription(/must not be the same as your email/);
   await fill(page, { password: "short-pass" });
-  await send(page);
   const password = page.getByLabel("Password", { exact: true });
+  const described = await watchDescriptionOnFocus(password);
+  await send(page);
   await expect(password).toBeFocused();
+  // The page's own check, too, draws its line before the focus arrives (story 12.2).
+  expect(await described(), "the line is drawn when the focus arrives").toContain("Use 12 to 128 characters.");
   await expect(password).toHaveAttribute("aria-invalid", "true");
   await expect(password).toHaveAccessibleDescription(/Use 12 to 128 characters\./);
   await expect(page.locator("#setup-password-error")).not.toContainText("short-pass");
@@ -189,10 +194,12 @@ test("a wrong code is refused with its message and the code field is focused", a
   await openSetup(page);
   await fill(page, { code: WRONG_CODE });
   const reply = page.waitForResponse("**/api/v1/setup");
+  const code = page.getByLabel("Set-up code");
+  const described = await watchDescriptionOnFocus(code);
   await send(page);
   expect((await reply).status()).toBe(403);
-  const code = page.getByLabel("Set-up code");
   await expect(code).toBeFocused();
+  expect(await described(), "the line is drawn when the focus arrives").toContain("That set-up code is not correct.");
   await expect(code).toHaveAccessibleDescription(/That set-up code is not correct\./);
   await expect(page.locator("main")).not.toContainText(WRONG_CODE);
   await expectAccessible(page);
@@ -274,7 +281,26 @@ test("a set-up that may have been completed says that the password may have been
   await expectNoSidewaysScroll(page);
   await send(page);
   await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeVisible();
+  await expect(page.getByText(EARLIER)).toBeVisible();
   expect(sent.count()).toBe(2);
+});
+
+test("after a request with no answer, then a refused common password, a completed set-up says that the password sent earlier may be the one set, with sign-in (story 12.2)", async ({ page }) => {
+  const sent = await answerInTurn(page, "/api/v1/setup", [NO_ANSWER, refusalFor("password_too_common", { field: "password" }), refusalFor("setup_closed")]);
+  await openSetup(page);
+  await fill(page, {});
+  await send(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText("The server could not be reached. Check the connection and try again.");
+  await send(page);
+  await expect(page.getByText(TOO_EASY)).toBeVisible();
+  await send(page);
+  await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeFocused();
+  await expect(page.getByText(EARLIER)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/");
+  expect(sent.count()).toBe(3);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
 });
 
 test("a request that reached a copy with the earlier code says a new code was issued, on the code field (D-7)", async ({ page }) => {
@@ -352,6 +378,35 @@ test("when the state cannot be checked, every address says so and offers to try 
   await expect(page).toHaveURL(/\/setup$/);
 });
 
+test("a common password is refused at the password field, every field kept, and announced again when sent again; nothing of the code is spent (story 12.2)", async ({ page }, testInfo) => {
+  await openSetup(page);
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toHaveAccessibleDescription("12 to 128 characters, and not your email. A password that is easy to guess is refused.");
+  const code = setupCode(testInfo);
+  await fill(page, { code, password: "PasswordPassword" });
+  const typed = [
+    ["Set-up code", code], ["Name of this installation", ADMIN.installationName], ["Your name", ADMIN.name], ["Email", ADMIN.email],
+    ["Password", "PasswordPassword"], ["Password again", "PasswordPassword"],
+  ];
+  // Sent with Enter from the password field, so the focus does not move, and nothing but the live region tells of it.
+  await expectRefusedByEnter(page, { field: password, path: "/api/v1/setup", typed });
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  // The line stays until the person types there.
+  await password.press("End");
+  await password.press("Backspace");
+  await expect(page.getByText(TOO_EASY)).toHaveCount(0);
+  await expect(password).not.toHaveAttribute("aria-invalid", /.*/);
+  // A simple run, sent with the button: the focus comes back to the field.
+  await password.fill("123456789012");
+  await page.getByLabel("Password again").fill("123456789012");
+  const described = await watchDescriptionOnFocus(password);
+  await send(page);
+  await expectTooEasyShown(page, password, [["Password", "123456789012"], ["Password again", "123456789012"]]);
+  expect(await described(), "the line is drawn when the focus arrives").toContain(TOO_EASY);
+});
+
 test("completes set-up and confirms the installation's name and the administrator's email", async ({ page }, testInfo) => {
   await openSetup(page);
   // Typed in lower case with surrounding spaces: the code still matches.
@@ -394,6 +449,9 @@ test("a set-up sent after another has finished is refused and the page says set-
   await send(page);
   expect((await reply).status()).toBe(409);
   await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeFocused();
+  // Nothing was sent before that may have completed it (story 12.2): looked at once the view is drawn.
+  await expect(page.getByText(EARLIER)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open Site Survey Design" })).toHaveAttribute("href", "/");
   expect(await focusedOnAppear(page, "Set-up is already complete"), "the heading has focus as it appears").toBe(true);
   await expectAccessible(page);
 });

@@ -58,10 +58,11 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.18 | 31 |
 | Story 1.19 | 29 |
 | Story 2.1 | 3 |
+| Story 12.2 | 1 |
 | CI, Codacy and housekeeping | 9 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all; one fewer with story 12.1's closure of 2026-12-24, about 378 in all; five fewer with the closures of 2026-12-25 (SCRUM-279, SCRUM-285 and SCRUM-309), about 373 in all; counted again from the rows on 2026-12-25, after the thirteen closures of SCRUM-286, SCRUM-309 and the check of the rows of stories 1.1 to 1.14 and CI: 355 in all, the three grouped rows included; five fewer with the later closures of 2026-12-25, one row each of stories 1.1, 1.3, 1.6, 1.7 and 1.10, 350 in all; nine fewer with the closures of 2026-12-25 and 2026-12-26 by SCRUM-289, SCRUM-291, SCRUM-298, SCRUM-306, SCRUM-307 and SCRUM-308, 341 in all; ten fewer with the closures of 2026-12-26 by SCRUM-290, SCRUM-293, SCRUM-294 and SCRUM-297, and six more with the limits those left, 337 in all; one more on 2026-12-26 with a further SCRUM-290 limit, 338 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all; two fewer with story 2.1's closures of 2026-12-23 and three more with its limits, about 379 in all; one fewer with story 12.1's closure of 2026-12-24, about 378 in all; five fewer with the closures of 2026-12-25 (SCRUM-279, SCRUM-285 and SCRUM-309), about 373 in all; counted again from the rows on 2026-12-25, after the thirteen closures of SCRUM-286, SCRUM-309 and the check of the rows of stories 1.1 to 1.14 and CI: 355 in all, the three grouped rows included; five fewer with the later closures of 2026-12-25, one row each of stories 1.1, 1.3, 1.6, 1.7 and 1.10, 350 in all; nine fewer with the closures of 2026-12-25 and 2026-12-26 by SCRUM-289, SCRUM-291, SCRUM-298, SCRUM-306, SCRUM-307 and SCRUM-308, 341 in all; ten fewer with the closures of 2026-12-26 by SCRUM-290, SCRUM-293, SCRUM-294 and SCRUM-297, and six more with the limits those left, 337 in all; one more on 2026-12-26 with a further SCRUM-290 limit, 338 in all; one more on 2026-12-27 with a story 12.2 limit, 339 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -619,6 +620,14 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 | 1 | A project holds at most 100 buildings and 250 floors | The workspace opens no more, so the server refuses the next one rather than save a project that no page can open. | Rulings | `story-editors-save-buildings-and-floors-for-everyone-result.md` | Claude/K | None | Not tracked | high |
 | 2 | After a reply was lost, closing the form with Cancel leaves the page without a building or floor that may have been saved. A request still on its way when that form is next used can be saved after all | Cancel never writes: the cancelled request is not sent again. The next save from the same form first reads the project, shows the item if it is there, and otherwise forgets it. A request that lands after that read is saved, and a reload shows it. | Rulings | The same | Claude/K | Version 6 story 2.4 shows others' changes without a reload | Not tracked | high |
 | 3 | Two names that differ only in how an emoji is joined count as one name | Characters that show nothing are left out of the comparison, and the joiner is one of them. | Rulings | The same | Claude/K | None | Not tracked | high |
+
+## Story 12.2: Common passwords are refused
+
+The limit is from the second review of the first part (SCRUM-431), entered here on 2026-12-27. Its ruling is the orchestrator's (Claude, accepted on the product owner's instruction).
+
+| # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
+|---|---|---|---|---|---|---|---|---|
+| 1 | At set-up, the message for a dropped connection says that the server could not be reached and offers no sign-in link, though set-up may have been completed | The message asks the person to try again, and the next try then says that an earlier request of theirs may have completed set-up, with "Sign in". | E02-REQ-13 | `tickets/initiative-fixes/tickets/epic-common-passwords-are-refused/tickets/story-a-common-password-is-refused-at-set-up-and-when-accepting-an-invitation-result.md` | Claude/K | None | not tracked | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)
 

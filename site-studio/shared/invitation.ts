@@ -25,7 +25,8 @@ import {
 //
 // The invited email is compared as `normaliseEmail` gives it (trimmed, lower case, no Unicode
 // normalisation; story 1.3's D-15), and the name passes `personNameField`. The password follows
-// story 1.2's two rules, which `passwordRules` lists for the invitation page.
+// story 1.2's two rules, which `passwordRules` lists for the invitation page; the server also refuses
+// one too easy to guess (story 12.2), which the page cannot know beforehand.
 //
 // Story 1.10 (D-6): the invite request names the page's account (`accountId`, the page binding of
 // story 1.8's D-9) and may name projects, each once with Editor or Viewer, at most
@@ -108,7 +109,8 @@ export type InvitationEmailReply = z.infer<typeof invitationEmailReply>;
 
 /**
  * The accept request's input. The password's equality with the invitation's email is checked once
- * the invitation is read, since the email is not part of the request.
+ * the invitation is read, since the email is not part of the request. The server also refuses a
+ * password too easy to guess (story 12.2).
  */
 export const acceptInput = z
   .object({

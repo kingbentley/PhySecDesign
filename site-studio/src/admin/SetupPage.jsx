@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { FIELD_HINTS, SETUP_FIELDS, checkSetupFields, submitSetup } from './setupClient.js';
+import { FIELD_HINTS, FIELD_MESSAGES, SETUP_FIELDS, checkSetupFields, submitSetup } from './setupClient.js';
 import { readSetupState } from './setupState.js';
 import { CardPage } from '../ui/CardPage.jsx';
 import { Field as SharedField } from '../ui/Field.jsx';
@@ -37,13 +37,17 @@ function Finished({ installationName, email }) {
   );
 }
 
-function AlreadyComplete() {
+// `mayBeTheirs`: an earlier request from this form may be what completed set-up (story 12.2).
+function AlreadyComplete({ mayBeTheirs = false }) {
   const heading = useFocusOnMount();
   return (
     <Frame>
       <h1 ref={heading} tabIndex={-1} className="ui-focus-target">Set-up is already complete</h1>
       <p className="setup-lead">This installation already has an administrator, so the set-up page is no longer available.</p>
-      <a className="ui-button ui-button-primary ui-button-busy-fill setup-button" href="/">Open Site Survey Design</a>
+      {mayBeTheirs && (
+        <p className="setup-lead">An earlier request of yours may have completed set-up. If it did, sign in with the email and password you sent then.</p>
+      )}
+      <a className="ui-button ui-button-primary ui-button-busy-fill setup-button" href="/">{mayBeTheirs ? 'Sign in' : 'Open Site Survey Design'}</a>
     </Frame>
   );
 }
@@ -69,10 +73,17 @@ function SetupForm({ onDone, onClosed }) {
   // Set before the request is sent, so a second submit in the same moment (before the re-render
   // that `sending` causes) sends nothing.
   const inFlight = useRef(false);
+  // A request may have completed set-up without this page being told (story 12.2, the epic's Notes on repeating a
+  // request): a later "already complete" then says so. No later refusal settles it.
+  const mayHaveCompleted = useRef(false);
   const refs = useRef({});
   const generalRef = useRef(null);
   const focusField = (field) => refs.current[field]?.focus();
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
+  // A field to focus for its error line, `{ field }` (a new object each time): focused once the line is drawn, so
+  // the line its aria-describedby names exists as focus arrives (story 12.2).
+  const [fieldFocus, setFieldFocus] = useState(null);
+  useLayoutEffect(() => { if (fieldFocus) focusField(fieldFocus.field); }, [fieldFocus]);
 
   const change = (field) => (event) => {
     const value = event.target.value;
@@ -92,7 +103,7 @@ function SetupForm({ onDone, onClosed }) {
     const { errors: found, input } = checkSetupFields(values);
     const first = SETUP_FIELDS.find((field) => found[field]);
     setErrors(found);
-    if (first) { focusField(first); return; }
+    if (first) { setFieldFocus({ field: first }); return; }
     inFlight.current = true;
     setSending(true);
     let result;
@@ -103,15 +114,16 @@ function SetupForm({ onDone, onClosed }) {
       setSending(false);
     }
     if (result.kind === 'done') return onDone(result);
-    if (result.kind === 'closed') return onClosed();
+    if (result.kind === 'closed') return onClosed(mayHaveCompleted.current);
+    if (result.signIn || result.noAnswer) mayHaveCompleted.current = true;
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.message });
-      focusField(result.field);
+      setFieldFocus({ field: result.field });
       return;
     }
     if (result.focus) {
       setErrors({ [result.focus]: result.message });
-      focusField(result.focus);
+      setFieldFocus({ field: result.focus });
     } else {
       setGeneral({ message: result.message, signIn: result.signIn });
     }
@@ -120,6 +132,7 @@ function SetupForm({ onDone, onClosed }) {
   const field = (name) => ({
     id: `setup-${name}`,
     value: values[name],
+    readOnly: sending,
     onChange: change(name),
     error: errors[name],
     inputRef: (element) => { refs.current[name] = element; },
@@ -143,7 +156,8 @@ function SetupForm({ onDone, onClosed }) {
           <div className="setup-grid">
             <Field {...field('name')} type="text" label="Your name" autoComplete="name"/>
             <Field {...field('email')} label="Email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none"/>
-            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"/>
+            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"
+              announceError={errors.password === FIELD_MESSAGES.passwordTooCommon}/>
             <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
           </div>
           <p className="ui-field-hint setup-hint">An administrator manages users, projects, backups and updates. You can add more administrators later.</p>
@@ -175,9 +189,9 @@ export default function SetupPage({ initialState, onStateRead }) {
   }
 
   if (view.kind === 'form') {
-    return <SetupForm onDone={(result) => setView({ kind: 'done', ...result })} onClosed={() => setView({ kind: 'closed' })}/>;
+    return <SetupForm onDone={(result) => setView({ kind: 'done', ...result })} onClosed={(mayBeTheirs) => setView({ kind: 'closed', mayBeTheirs })}/>;
   }
   if (view.kind === 'done') return <Finished installationName={view.installationName} email={view.email}/>;
-  if (view.kind === 'closed') return <AlreadyComplete/>;
+  if (view.kind === 'closed') return <AlreadyComplete mayBeTheirs={view.mayBeTheirs}/>;
   return <StateUnknown key={view.attempt ?? 0} onRetry={retry}/>;
 }

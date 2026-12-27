@@ -81,7 +81,8 @@ export function resetReadOutcome(status, body) {
  * Maps a reset link use's reply to what the page shows. Returns one of `{ kind: 'done' }`,
  * `{ kind: 'refused', message }` (D-8), `{ kind: 'busy' }` (`signin_busy`: the form stays),
  * `{ kind: 'wait', message }` (too many attempts: nothing was changed, the form stays),
- * `{ kind: 'field', field: 'password' }` (the server refused the password), `{ kind: 'updating' }`
+ * `{ kind: 'field', field: 'password' }` (the server refused the password; with `tooCommon: true` for one too
+ * easy to guess, story 12.2), `{ kind: 'updating' }`
  * (nothing was changed: the form stays) or `{ kind: 'noAnswer' }` (no answer, or any other reply:
  * the password may have been changed, D-4). With `afterNoAnswer` (an earlier use of this link ended
  * so), a link that no longer works is `{ kind: 'mayHaveChanged' }`: that use may be what used it up
@@ -98,6 +99,8 @@ export function resetUseOutcome(status, body, { afterNoAnswer = false } = {}) {
   if (error.code === 'signin_busy') return { kind: 'busy' };
   if (error.code === 'signin_wait') return { kind: 'wait', message: RESET_MESSAGES.wait(error.retryAfterSeconds) };
   if (error.code === 'invalid_input' && error.field === 'password') return { kind: 'field', field: 'password' };
+  // Story 12.2: the password is one of those too easy to guess; nothing was changed.
+  if (error.code === 'password_too_common') return { kind: 'field', field: 'password', tooCommon: true };
   if (error.code === 'updating') return { kind: 'updating' };
   return { kind: 'noAnswer' };
 }

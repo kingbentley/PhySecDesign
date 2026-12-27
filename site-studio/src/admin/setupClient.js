@@ -19,9 +19,12 @@ import {
 } from '../../shared/setup.ts';
 import { nameMessage } from '../../shared/showableName.ts';
 import { APP_HEADER, APP_HEADER_VALUE } from '../../shared/routes.ts';
+import { REFUSALS } from '../../shared/refusal.ts';
 import { waitWording } from './waitWording.js';
 
 const SETUP_URL = '/api/v1/setup';
+/** How long set-up may take before it counts as no answer. It includes a slow hash. */
+export const SETUP_TIMEOUT_MS = 30000;
 
 /** The fields in page order: the order a refusal's focus follows. */
 export const SETUP_FIELDS = ['code', 'installationName', 'name', 'email', 'password', 'passwordAgain'];
@@ -34,13 +37,15 @@ export const FIELD_MESSAGES = {
   password: `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`,
   passwordIsEmail: 'The password must not be the same as your email.',
   passwordServer: `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters, not the same as your email.`,
+  // Story 12.2: only the server holds the list of common passwords.
+  passwordTooCommon: REFUSALS.password_too_common.message,
   passwordAgain: 'The two passwords do not match.',
 };
 
 export const FIELD_HINTS = {
   code: 'Shown once at the end of the Cloudflare deployment. It proves you are the person who installed Site Survey Design.',
   installationName: `Usually your organisation's name. 1 to ${INSTALLATION_NAME_MAX} characters.`,
-  password: `${PASSWORD_MIN} to ${PASSWORD_MAX} characters, and not your email. There are no other rules.`,
+  password: `${PASSWORD_MIN} to ${PASSWORD_MAX} characters, and not your email. A password that is easy to guess is refused.`,
 };
 
 /**
@@ -107,9 +112,16 @@ const GENERAL = {
  * Sends the set-up request. Resolves to one of:
  * `{ kind: 'done', installationName, email }`, `{ kind: 'closed' }`,
  * `{ kind: 'field', field, message }` or `{ kind: 'refused', message, focus }`, with `signIn: true`
- * when set-up may have been completed, so the page offers sign-in beside the message.
+ * when set-up may have been completed, so the page offers sign-in beside the message. These are `may_have_been_saved`;
+ * no reply within `timeoutMs` (the server may still be making the account, and the fields, read-only while sending,
+ * must come back); a success whose body does not arrive or cannot be read; and a 5xx with no code the page knows, which may
+ * come from something between the page and the server, or be a `may_have_been_saved` cut off. A 4xx is a refusal
+ * whatever its body, so nothing was saved. A connection that drops also carries `noAnswer: true`: set-up may have been
+ * completed, though the message says only that the server could not be reached.
  */
-export async function submitSetup(input, fetcher = fetch) {
+export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TIMEOUT_MS } = {}) {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const maybeSaved = () => ({ kind: 'refused', message: GENERAL.may_have_been_saved, focus: null, signIn: true });
   let response;
   try {
     response = await fetcher(SETUP_URL, {
@@ -117,9 +129,11 @@ export async function submitSetup(input, fetcher = fetch) {
       headers: { 'content-type': 'application/json', accept: 'application/json', [APP_HEADER]: APP_HEADER_VALUE },
       body: JSON.stringify(input),
       credentials: 'same-origin',
+      signal: deadline,
     });
   } catch {
-    return { kind: 'refused', message: GENERAL.network, focus: null };
+    if (deadline.aborted) return maybeSaved();
+    return { kind: 'refused', message: GENERAL.network, focus: null, noAnswer: true };
   }
   let body = null;
   try {
@@ -131,9 +145,10 @@ export async function submitSetup(input, fetcher = fetch) {
     if (typeof body?.installationName === 'string' && typeof body?.email === 'string') {
       return { kind: 'done', installationName: body.installationName, email: body.email };
     }
-    return { kind: 'refused', message: GENERAL.other, focus: null };
+    return maybeSaved();
   }
   const error = body?.error ?? {};
+  if (response.status >= 500 && !Object.hasOwn(REFUSALS, error.code)) return maybeSaved();
   switch (error.code) {
     case 'setup_closed':
       return { kind: 'closed' };
@@ -150,6 +165,8 @@ export async function submitSetup(input, fetcher = fetch) {
         focus: 'code',
       };
     }
+    case 'password_too_common':
+      return { kind: 'field', field: 'password', message: FIELD_MESSAGES.passwordTooCommon };
     case 'invalid_input': {
       const field = error.field;
       if (field === 'password') return { kind: 'field', field, message: FIELD_MESSAGES.passwordServer };

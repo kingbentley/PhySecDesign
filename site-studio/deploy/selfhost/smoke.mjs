@@ -5,6 +5,10 @@
 // the same value comes back. Also checks the release, the app's page and script, an API refusal
 // and that a directory is never listed. Run `npm run build` first.
 //
+// Story 12.2: no file built for the browser holds `passwordpassword` or any of ten entries of the list of
+// common passwords, while the server bundle holds them; and before set-up completes, set-up with the
+// right code and a common password is refused with the fixed line.
+//
 // Story 1.2: it also completes set-up with test data, so the bundle's scrypt hashing runs under
 // workerd and proves `nodejs_compat` works self-hosted, and after the restart checks that set-up
 // is closed. Self-hosted installations get their set-up code in story 2.21; here a random code for
@@ -88,6 +92,11 @@ const ADMIN_NAME = "Smoke Test Administrator";
 /** The name the first start gives the administrator, read back after the restart (story 1.6). */
 const RENAMED = "Smoke Test Renamed";
 const ADMIN_PASSWORD = randomBytes(12).toString("hex");
+/** Entries of the list of common passwords that the app's own text does not use (story 12.2). */
+const COMMON_PASSWORDS = [
+  "passwordpassword", "123456123456", "qwertyuiop123", "1q2w3e4r5t6y", "iloveyou1234", "michaeljackson",
+  "qwerty123456", "liverpool123", "manchesterunited", "1qaz2wsx3edc", "qazwsxedcrfv",
+];
 const UNKNOWN_EMAIL = "smoke-nobody@example.test";
 const WRONG_PASSWORD = randomBytes(12).toString("hex");
 /** The browser marker's cookie names start with this; the session cookie's do not (story 1.3, D-3). */
@@ -131,6 +140,7 @@ async function main() {
     for (const file of [bundle, path.join(client, "index.html")]) {
       if (!existsSync(file)) fail(`Missing ${path.relative(root, file)}. Run npm run build first.`);
     }
+    checkListStaysOnServer();
     // RFC 6238's SHA-1 test vectors, to six digits: T = 59 s (step 1), from the raw secret and from its
     // base32 form, and T = 20000000000 s (step 666666666): the helpers below are correct.
     const rfcSecret = Buffer.from("12345678901234567890", "ascii");
@@ -153,6 +163,7 @@ async function main() {
       await checkPageProtection(base);
       await checkRefusal(base);
       await checkNoListing(base);
+      await refuseCommonPassword(base);
       await completeSetup(base);
       const cookies = await signIn(base);
       await expectSession(base, cookies, true);
@@ -176,6 +187,7 @@ async function main() {
     expectNoKeyEvents(first.output, "the first start");
     // Its random part alone, which finds the whole token too.
     if (first.output.includes(first.value.token.slice("ssat_".length))) fail("workerd's output of the first start held the access token's random part.");
+    console.log("first start: set-up with a common password refused with the fixed line, then completed with the same code");
     console.log(`first start: release ${first.value.status.release}, createdAt ${first.value.status.installation.createdAt}, set-up completed, signed in`);
     console.log("first start: agent access turned on, the projects listed with a read-only access token and no cookie, the token not in workerd's output");
     console.log("first start: two-step verification turned on, signed in with a code, a recovery code accepted once and refused the second time");
@@ -538,6 +550,37 @@ async function readSetupState(base) {
     fail(`GET /api/v1/setup/state answered ${response.status}: ${JSON.stringify(body)}`);
   }
   return body.state;
+}
+
+/** The list of common passwords is in the server bundle and in no file built for the browser (story 12.2). */
+function checkListStaysOnServer() {
+  const server = readFileSync(bundle, "utf8");
+  for (const entry of COMMON_PASSWORDS) {
+    if (!server.includes(entry)) fail(`The server bundle lacks the common password ${entry}, so the check of the browser's files would prove nothing.`);
+  }
+  const files = readdirSync(client, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  if (files.length < 3) fail(`Only ${files.length} files were built for the browser.`);
+  for (const file of files) {
+    const name = path.join(file.parentPath, file.name);
+    const text = readFileSync(name, "utf8").toLowerCase();
+    const found = COMMON_PASSWORDS.find((entry) => text.includes(entry));
+    if (found) fail(`${path.relative(root, name)}, built for the browser, holds the common password ${found}.`);
+  }
+}
+
+/** Set-up with the right code and a common password is refused with the fixed line, and stays open (story 12.2). */
+async function refuseCommonPassword(base) {
+  const response = await fetch(base + "/api/v1/setup", {
+    method: "POST",
+    headers: fromApp(base),
+    body: JSON.stringify({ code: setupCode, installationName: "Smoke Test Installation", name: ADMIN_NAME, email: ADMIN_EMAIL, password: "PasswordPassword" }),
+    signal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
+  });
+  const body = await response.json().catch(() => null);
+  const line = "This password is too easy to guess. Choose another.";
+  if (response.status !== 400 || body?.error?.code !== "password_too_common" || body?.error?.message !== line) {
+    fail(`POST /api/v1/setup with a common password answered ${response.status}: ${JSON.stringify(body)}`);
+  }
 }
 
 // Completes set-up with test data: the request path hashes the password with scrypt through

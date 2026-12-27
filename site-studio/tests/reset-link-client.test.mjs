@@ -119,6 +119,12 @@ describe("using a reset link", () => {
     assert.deepEqual(resetUseOutcome(503, refusal("updating")), { kind: "updating" });
   });
 
+  test("a password too easy to guess names the field and says why (story 12.2), after no answer too", () => {
+    for (const afterNoAnswer of [false, true]) {
+      assert.deepEqual(resetUseOutcome(400, refusal("password_too_common", { field: "password" }), { afterNoAnswer }), { kind: "field", field: "password", tooCommon: true });
+    }
+  });
+
   test("any other reply may have changed the password: the no-answer line", () => {
     assert.deepEqual(resetUseOutcome(500, refusal("may_have_been_saved")), { kind: "noAnswer" });
     assert.deepEqual(resetUseOutcome(500, refusal("internal_error")), { kind: "noAnswer" });

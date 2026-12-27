@@ -277,11 +277,11 @@ function RuleIcon({ met }) {
 }
 
 /** One of the password form's fields. */
-function SecretField({ id, label, autoComplete, value, onChange, error, inputRef, describedBy }) {
+function SecretField({ id, label, autoComplete, value, onChange, error, inputRef, describedBy, readOnly, announceError }) {
   return (
     <Field
       id={id} label={label} inputRef={inputRef} type="password" autoComplete={autoComplete} value={value}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => onChange(event.target.value)} readOnly={readOnly} announceError={announceError}
       error={error} describedBy={describedBy} className="two-step-field" errorClassName="two-step-field-error"
     />
   );
@@ -307,6 +307,13 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
   const rules = ruleItems(values.newPassword, account.email);
+  // A field to focus for its error line, `{ field }` (a new object each time): focused once the line is drawn, so
+  // the line its aria-describedby names exists as focus arrives (story 12.2).
+  const [fieldFocus, setFieldFocus] = useState(null);
+  useLayoutEffect(() => { if (fieldFocus) refs[fieldFocus.field].current?.focus(); }, [fieldFocus]); // eslint-disable-line react-hooks/exhaustive-deps -- the refs do not change
+  // An earlier change got no answer (story 12.2): its line stays, or comes back, beside a refusal of a later one's
+  // fields, until a change succeeds.
+  const mayHaveChanged = useRef(false);
 
   const change = (field) => (value) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -321,12 +328,12 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
     const found = checkPasswordFields(values, account.email);
     setErrors(found);
     const first = PASSWORD_FIELDS.find((field) => found[field]);
-    if (first) { refs[first].current?.focus(); return; }
+    if (first) { setFieldFocus({ field: first }); return; }
     inFlight.current = true;
     setSending(true);
     // Close and Escape wait for the reply, as for the two-step changes: its line says what happened.
     onBusy(true);
-    setAlert(QUIET);
+    setAlert((current) => (mayHaveChanged.current && current.message === ACCOUNT_MESSAGES.passwordNoAnswer ? current : QUIET));
     setStatus(QUIET);
     let result;
     let lost = null;
@@ -347,6 +354,8 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
       onBusy(false);
     }
     if (result.kind === 'done') {
+      mayHaveChanged.current = false;
+      setAlert(QUIET);
       setValues(EMPTY_PASSWORDS);
       setErrors({});
       setStatus({ message: passwordChangedLine(result.sessionsEnded), at: Date.now() });
@@ -362,12 +371,20 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
         ?? (result.field === 'newPassword' ? ACCOUNT_MESSAGES.newPasswordServer : ACCOUNT_MESSAGES.currentPasswordField);
       const field = result.field === 'newPassword' ? 'newPassword' : 'currentPassword';
       setErrors({ [field]: message });
-      refs[field].current?.focus();
+      // Another line may have taken its place meanwhile (a wait, a busy server): it is said again. The field's
+      // focus, set after the alert's, wins.
+      if (mayHaveChanged.current) {
+        setAlert((current) => (current.message ? current : { message: ACCOUNT_MESSAGES.passwordNoAnswer, at: Date.now() }));
+      }
+      setFieldFocus({ field });
       return;
     }
     // No answer, or one that does not say: the change may have been made and other sessions ended, so
     // the list is read again.
-    if (result.kind === 'noAnswer') onUnsettled();
+    if (result.kind === 'noAnswer') {
+      mayHaveChanged.current = true;
+      onUnsettled();
+    }
     setAlert({ message: result.message, at: Date.now() });
     if (result.kind === 'accountChanged') onWrongAccount();
   }
@@ -381,12 +398,13 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
       <form className="two-step-form" noValidate onSubmit={submit} data-testid="account-password-form">
         <input type="email" name="username" autoComplete="username" value={account.email} readOnly hidden/>
         <SecretField
-          id={`${baseId}-current`} label="Current password" autoComplete="current-password"
+          id={`${baseId}-current`} label="Current password" autoComplete="current-password" readOnly={sending}
           value={values.currentPassword} onChange={change('currentPassword')} error={errors.currentPassword} inputRef={refs.currentPassword}
         />
         <SecretField
-          id={`${baseId}-new`} label="New password" autoComplete="new-password"
+          id={`${baseId}-new`} label="New password" autoComplete="new-password" readOnly={sending}
           value={values.newPassword} onChange={change('newPassword')} error={errors.newPassword} inputRef={refs.newPassword} describedBy={rulesId}
+          announceError={errors.newPassword === ACCOUNT_MESSAGES.newPasswordTooCommon}
         />
         <div aria-live="polite">
           <ul id={rulesId} className="account-rules" aria-label="Password rules">
@@ -400,7 +418,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
           </ul>
         </div>
         <SecretField
-          id={`${baseId}-again`} label="New password again" autoComplete="new-password"
+          id={`${baseId}-again`} label="New password again" autoComplete="new-password" readOnly={sending}
           value={values.newPasswordAgain} onChange={change('newPasswordAgain')} error={errors.newPasswordAgain} inputRef={refs.newPasswordAgain}
         />
         <div className="two-step-row">

@@ -78,7 +78,8 @@ export const resetLinkReadReply = z.object({ issuerName: z.string().nullable(), 
 /**
  * The reset use's input (D-4): the secret and the new password (story 1.2's length rules, NFKC by its
  * schema). Its inequality with the account's email is checked once the link is read, since the email
- * is not part of the request. The page checks the repeated field itself.
+ * is not part of the request. The server also refuses a password too easy to guess (story 12.2). The
+ * page checks the repeated field itself.
  */
 export const resetLinkUseInput = z.object({ secret: resetLinkSecretField, password: passwordField }).strict();
 

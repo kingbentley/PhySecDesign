@@ -1379,13 +1379,17 @@ export async function runAcceptance(effects, { signal } = {}) {
     if (!state.check2) return { phoneCheck: "not offered (needs check 2)" };
     const take = String((await fx.ask("Take the optional phone check now? (y/N) ")) ?? "").trim().toLowerCase();
     if (take !== "y" && take !== "yes") return { phoneCheck: "declined" };
-    let password = "";
-    for (let tries = 0; tries < 3 && [...password].length < 12; tries += 1) {
-      // Ctrl-C at a prompt signals the interrupt: stop asking.
+    const askPassword = async () => {
+      let typed = "";
+      for (let tries = 0; tries < 3 && [...typed].length < 12; tries += 1) {
+        // Ctrl-C at a prompt signals the interrupt: stop asking.
+        checkAbort();
+        typed = String((await fx.askHidden("Make up a throwaway password of at least 12 characters, not a common one, which is refused (not shown): ")) ?? "");
+      }
       checkAbort();
-      password = String((await fx.askHidden("Make up a throwaway password of at least 12 characters (not shown): ")) ?? "");
-    }
-    checkAbort();
+      return typed;
+    };
+    let password = await askPassword();
     if ([...password].length < 12) return { phoneCheck: "declined (no usable password)" };
     let admin = state.adminPage;
     let invite = await invitePhonePerson(admin);
@@ -1403,7 +1407,14 @@ export async function runAcceptance(effects, { signal } = {}) {
     }
     if (!secret) return { phoneCheck: "not completed", inviteStatus: invite.status, inviteRefusal: invite.refusal };
     const person = browser();
-    const accept = await person.post("/api/v1/invitations/accept", { secret, name: PHONE.name, password });
+    let accept = await person.post("/api/v1/invitations/accept", { secret, name: PHONE.name, password });
+    // A password too easy to guess uses nothing up (story 12.2): ask for another, twice at most.
+    for (let tries = 0; tries < 2 && accept.refusal === "password_too_common"; tries += 1) {
+      print("That password is too easy to guess, so it was refused. Make up another.");
+      password = await askPassword();
+      if ([...password].length < 12) return { phoneCheck: "declined (no usable password)" };
+      accept = await person.post("/api/v1/invitations/accept", { secret, name: PHONE.name, password });
+    }
     if (accept.status !== 200) return { phoneCheck: "not completed", acceptStatus: accept.status, acceptRefusal: accept.refusal };
     const on = await turnOn(person, PHONE.email, password);
     if (!on.secret) return { phoneCheck: "not completed", ...on.out };

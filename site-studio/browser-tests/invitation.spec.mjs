@@ -5,6 +5,7 @@ import { USERS_PATH, inviteButton, openInvitePanel } from "./invite-helpers.mjs"
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // The invite panel (S-30), the invitation page (S-27) and the account's identity in the page
 // (story 1.4, CAP-1, CAP-3, CAP-4, CAP-5, CAP-9, CAP-10) against the real built Worker. The tests
@@ -442,9 +443,12 @@ test("typing a password turns each rule met only once it is met, and a password 
   await expect(page.locator(".invitation-rule").nth(1).locator("svg circle")).toHaveCount(1);
   // A password breaking a rule is refused on the page.
   await page.getByLabel("Password again").fill(email);
+  const described = await watchDescriptionOnFocus(password);
   await page.getByRole("button", { name: "Set password and sign in" }).click();
   await expect(password).toHaveAttribute("aria-invalid", "true");
   await expect(password).toBeFocused();
+  // The page's own check, too, draws its line before the focus arrives (story 12.2).
+  expect(await described(), "the line is drawn when the focus arrives").toContain("must not be the same as your email");
   // Differing passwords are refused on the page too.
   await password.fill(PASSWORD);
   await page.getByLabel("Password again").fill(`${PASSWORD} but different`);
@@ -769,6 +773,58 @@ test("after accepts that were settled (updating, busy, a wait, a refused passwor
   }
   await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeFocused();
   await expect(page.getByText(MAY_EXIST)).toHaveCount(0);
+});
+
+test("a common password is refused at the password field, every field kept, and announced again when sent again; another then joins with the same link (story 12.2)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("common", testInfo), name: "Cy Common" });
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("Cy Edited");
+  const password = page.getByLabel("Password", { exact: true });
+  const again = page.getByLabel("Password again");
+  await password.fill("PasswordPassword");
+  await again.fill("PasswordPassword");
+  const typed = [["Name", "Cy Edited"], ["Password", "PasswordPassword"], ["Password again", "PasswordPassword"]];
+  // Sent with Enter from the password field, so the focus does not move, and nothing but the live region tells of it.
+  await expectRefusedByEnter(page, { field: password, path: "/api/v1/invitations/accept", typed });
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  await password.press("End");
+  await password.press("Backspace");
+  await expect(page.getByText(TOO_EASY)).toHaveCount(0);
+  await password.fill("123456789012");
+  await again.fill("123456789012");
+  const described = await watchDescriptionOnFocus(password);
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await expectTooEasyShown(page, password, [["Password", "123456789012"]]);
+  expect(await described(), "the line is drawn when the focus arrives").toContain(TOO_EASY);
+  await password.fill(PASSWORD);
+  await again.fill(PASSWORD);
+  await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await skipTwoStepOffer(page);
+  await expect(page.getByTestId("account-name")).toHaveText("Cy Edited");
+});
+
+test("after an accept with no answer, a refused password settles nothing: a link that then no longer works says that the account may exist (story 12.2)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const link = await createInvitation(playwright, server.origin, { email: emailFor("commonafter", testInfo), name: "Ada Common" });
+  await answerInTurn(page, "/api/v1/invitations/accept", [
+    NO_ANSWER, refusalFor("password_too_common", { field: "password" }), refusalFor("invitation_unusable"),
+  ]);
+  await page.goto(link);
+  await expect(joinHeading(page)).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByLabel("Password again").fill(PASSWORD);
+  const submit = page.getByRole("button", { name: "Set password and sign in" });
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText(ACCEPT_FAILED);
+  await submit.click();
+  await expect(page.getByText(TOO_EASY)).toBeVisible();
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText(MAY_EXIST);
+  await expect(page.getByText(UNUSABLE_TITLE)).toHaveCount(0);
 });
 
 test("when the hash queue is full the page asks to try again in a moment", async ({ page, playwright }, testInfo) => {

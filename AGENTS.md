@@ -24,16 +24,17 @@
 - Every built part of a story gets a separate `bmad-code-review` by a fresh agent, besides the build's own review step, and everything it finds is fixed before the part is done. Never leave it out. Fixes that change how a page or the server keeps state are reviewed again.
 - A story built in several parts also gets one review of the whole by a fresh agent before its pull request is opened, for what lies between the parts.
 - What a result file leaves to a later story goes into `deferred-work.md` with its owner in the same commit. A note in the result file alone is not found again.
+- On the Windows workstation the staging script of `bmad-code-review` fails with "Filename too long". Set `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.longpaths` and `GIT_CONFIG_VALUE_0=true` in the shell for its `stage` and its `cleanup`.
 - `site-studio/TESTING.md` says which tests to run, how to run the browser tests, and how to keep a failure's trace.
 
 ## BMAD planning
 
 - Start new work from `develop`, which every story branch merges into by pull request. `main` was brought up to `develop` on 2026-12-26, for the first time since 2026-11-20; stories do not go to it.
 - Open items, in order:
-  1. Story 12.2 (common passwords) is next, then stories 2.3 to 2.26 in order. Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
+  1. Stories 2.3 to 2.26 are next, in order. Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
   2. Before story 2.13, Kevin decides whether zones use the 2014 image-detail levels, those of 2025, or both.
   3. Kevin has said to ignore SonarCloud on this repository: make no changes for its quality gate and do not report its failures.
-- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 and 2.2, and story 12.1. The ticket tree has the present state.
+- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 and 2.2, and stories 12.1 and 12.2. The ticket tree has the present state.
 - Rulings marked "Claude, accepted on Kevin's instruction" (in repository records, "the product owner's instruction") are Claude's recommendations, not Kevin's item-by-item decisions, and he can overrule any.
 
 ### BMAD

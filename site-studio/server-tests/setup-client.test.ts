@@ -76,6 +76,64 @@ describe("submitSetup", () => {
     expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "field", field: "password", message: FIELD_MESSAGES.passwordServer });
   });
 
+  it("puts the refusal of a password too easy to guess on the password field, with the fixed line (story 12.2)", async () => {
+    const { fetcher } = stubFetcher({ status: 400, body: { error: { code: "password_too_common", message: "x", field: "password" } } });
+    expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "field", field: "password", message: "This password is too easy to guess. Choose another." });
+  });
+
+  it("treats a set-up with no reply in time as one that may have been completed, with sign-in (story 12.2)", async () => {
+    const silent = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    expect(await submitSetup(INPUT, silent, { timeoutMs: 20 })).toEqual({ kind: "refused", message: "Your password may have been set. Try signing in with it.", focus: null, signIn: true });
+  });
+
+  it("treats a success that cannot be read as a set-up that may have been completed, and a refusal that cannot be read as not (story 12.2)", async () => {
+    const reply = (status: number) => (async () => new Response("not json", { status })) as unknown as typeof fetch;
+    expect(await submitSetup(INPUT, reply(200))).toMatchObject({ message: "Your password may have been set. Try signing in with it.", signIn: true });
+    expect(await submitSetup(INPUT, reply(403))).toEqual({ kind: "refused", message: "Set-up could not be completed. Try again.", focus: null });
+  });
+
+  const MAYBE = { kind: "refused", message: "Your password may have been set. Try signing in with it.", focus: null, signIn: true };
+  const OTHER = { kind: "refused", message: "Set-up could not be completed. Try again.", focus: null };
+  const answering = (status: number, body: BodyInit) => (async () => new Response(body, { status })) as unknown as typeof fetch;
+
+  it("treats a 5xx with no code the page knows, a proxy's page, a gateway's own JSON or a cut-off reply, as a set-up that may have been completed (story 12.2)", async () => {
+    for (const [status, body] of [
+      [502, "<html>Bad gateway</html>"],
+      [504, ""],
+      [500, '{"error":{"code":"may_have_been_sav'],
+      [503, "{}"],
+      [500, '{"error":{"code":7}}'],
+      [502, '{"error":{"code":"gateway_error"}}'],
+      [504, '{"error":{"code":"toString"}}'],
+    ] as const) {
+      expect(await submitSetup(INPUT, answering(status, body)), `${status} ${body}`).toEqual(MAYBE);
+    }
+  });
+
+  it("says that set-up could not be completed for a 4xx with no readable code, and for a readable internal_error (story 12.2)", async () => {
+    expect(await submitSetup(INPUT, answering(403, "<html>Forbidden</html>"))).toEqual(OTHER);
+    expect(await submitSetup(INPUT, answering(400, "{}"))).toEqual(OTHER);
+    expect(await submitSetup(INPUT, answering(500, '{"error":{"code":"internal_error","message":"x"}}'))).toEqual(OTHER);
+  });
+
+  it("treats a success whose body breaks off as a set-up that may have been completed (story 12.2)", async () => {
+    const broken = new ReadableStream({ start: (controller) => controller.error(new Error("cut off")) });
+    expect(await submitSetup(INPUT, answering(200, broken))).toEqual(MAYBE);
+  });
+
+  it("says that the server could not be reached when the connection drops, and marks it as unanswered (story 12.2)", async () => {
+    const dropped = (async () => {
+      throw new TypeError("dropped");
+    }) as unknown as typeof fetch;
+    expect(await submitSetup(INPUT, dropped)).toEqual({
+      kind: "refused",
+      message: "The server could not be reached. Check the connection and try again.",
+      focus: null,
+      noAnswer: true,
+    });
+  });
+
   it("explains a replaced code (D-7) on the code field and an HTTP request (D-8) in the alert", async () => {
     const replaced = stubFetcher({ status: 409, body: { error: { code: "setup_code_replaced", message: "x" } } });
     const result = await submitSetup(INPUT, replaced.fetcher);

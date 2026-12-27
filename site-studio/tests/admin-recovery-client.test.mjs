@@ -165,6 +165,12 @@ describe("using an administrator recovery code", () => {
     assert.deepEqual(adminRecoveryUseOutcome(400, refusal("invalid_input", { field: "password" })), { kind: "field", field: "password" });
   });
 
+  test("a password too easy to guess stays on its field and says why (story 12.2), after no answer too", () => {
+    for (const afterNoAnswer of [false, true]) {
+      assert.deepEqual(adminRecoveryUseOutcome(400, refusal("password_too_common", { field: "password" }), { afterNoAnswer }), { kind: "field", field: "password", tooCommon: true });
+    }
+  });
+
   test("busy and updating are general lines; anything else is the use's no answer", () => {
     assert.deepEqual(adminRecoveryUseOutcome(503, refusal("signin_busy")), { kind: "general", message: ADMIN_RECOVERY_MESSAGES.busy });
     assert.deepEqual(adminRecoveryUseOutcome(503, refusal("updating")), { kind: "general", message: ADMIN_RECOVERY_MESSAGES.updating });

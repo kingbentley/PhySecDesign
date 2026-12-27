@@ -30,7 +30,7 @@ Every story marked `done` in `sprint-status.yaml` at that commit. Since 2026-12-
 | 1.20 Theme tokens | Nothing to do: it changes how the program is built | None needed |
 | 1.21 Shared classes and components | Nothing to do: it changes how the program is built | None needed |
 
-Story 1.19 was finished after that commit, on 23 December 2026. No chapter gives its steps yet: they are in `site-studio/README.md`, under "Access tokens". Stories 2.1, 2.2 and 12.1 were also finished later. What stories 2.1 and 2.2 changed for a reader is in chapters 1 and 5 to 10 (see "Corrected after the walk" below). The rest of Epic 2, story 12.2 and Epics 3 to 11 are not built. Some of what they bring is listed in "Coming later" in chapter 10.
+Story 1.19 was finished after that commit, on 23 December 2026. No chapter gives its steps yet: they are in `site-studio/README.md`, under "Access tokens". Stories 2.1, 2.2 and 12.1 were also finished later. What stories 2.1 and 2.2 changed for a reader is in chapters 1 and 5 to 10 (see "Corrected after the walk" below). Story 12.2 (common passwords are refused) was finished on 27 December 2026: chapters 1, 2, 3 and 6 tell of it (see "Corrected after the walk" below). The rest of Epic 2 and Epics 3 to 11 are not built. Some of what they bring is listed in "Coming later" in chapter 10.
 
 ## Screens
 
@@ -63,6 +63,8 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 **Email: no real service or mail server was used.** Resend was walked against a local stand-in that accepts every message. Postmark uses the same form and was not sent through. For a mail server, the form, its checks, and the messages for a server that is not reached, is not a mail server or has no secure connection were seen. No mail server accepted a message. The other messages come from `src/admin/settingsClient.js`.
 
 **Corrected after the walk.** On 26 December 2026 the text of chapters 1 and 5 to 10 was changed, from the source, for projects that are saved on the installation. It was not followed again on a fresh installation. The pictures are still those of 21 December: some show **Undo** and **Redo**, "Saved locally" or a sample design, which a project no longer has. The scripts in `tools/` that take the pictures still walk the earlier pages. Saved versions and sharing for review are not available in a project, so the reviewer's page was not reached.
+
+On 27 December 2026 chapters 1, 2, 3 and 6 were changed, from the source and the browser tests, for the refusal of a password that is easy to guess, and the picture of the set-up page (`setup.png`) was taken again on a fresh local installation.
 
 **Also not verified:**
 

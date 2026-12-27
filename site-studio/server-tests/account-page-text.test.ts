@@ -212,6 +212,32 @@ describe("the requests", () => {
     expect(JSON.parse(String(seen.init?.body))).toEqual({ accountId: ACCOUNT_ID });
   });
 
+  it("puts the refusal of a new password too easy to guess on New password, with the fixed line (story 12.2)", async () => {
+    const refusedAs = stubFetcher(400, { error: { code: "password_too_common", message: "x", field: "newPassword" } }) as typeof fetch;
+    expect(await changePassword({ accountId: ACCOUNT_ID, currentPassword: "x", newPassword: NEW_PASSWORD }, refusedAs, { loadHeaders: noHeaders }))
+      .toEqual({ kind: "field", field: "newPassword", message: "This password is too easy to guess. Choose another." });
+  });
+
+  it("answers a 5xx with no code it knows, or a success it cannot read, as 'may have been made' (story 12.2)", async () => {
+    const answering = (status: number, body: string) => (async () => new Response(body, { status })) as unknown as typeof fetch;
+    const changed = (status: number, body: string) =>
+      changePassword({ accountId: ACCOUNT_ID, currentPassword: "x", newPassword: NEW_PASSWORD }, answering(status, body), { loadHeaders: noHeaders });
+    for (const [status, body] of [
+      [502, "<html>Bad gateway</html>"],
+      [503, "{}"],
+      [504, '{"error":{"code":"gateway_timeout"}}'],
+      [500, '{"error":{"code":"toString"}}'],
+      [200, "not json"],
+      [200, "{}"],
+    ] as const) {
+      expect(await changed(status, body), `${status} ${body}`).toEqual({ kind: "noAnswer", message: ACCOUNT_MESSAGES.passwordNoAnswer });
+    }
+    // A readable code the page knows, and any 4xx, are refusals: nothing was saved.
+    for (const [status, body] of [[500, '{"error":{"code":"internal_error"}}'], [403, "<html>no</html>"]] as const) {
+      expect((await changed(status, body)).kind, `${status} ${body}`).toBe("refused");
+    }
+  });
+
   it("answers a password change with no answer as 'may have been made', never the generic refusal (finding 27)", async () => {
     const never = (() => new Promise(() => {})) as unknown as typeof fetch;
     expect(await changePassword({ accountId: ACCOUNT_ID, currentPassword: "x", newPassword: NEW_PASSWORD }, never, { timeoutMs: 20, loadHeaders: noHeaders }))

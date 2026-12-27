@@ -6,6 +6,7 @@ import { SECOND, setUpSecondServer } from "./project-test-helpers.mjs";
 import { expectAccessible, signInWithPassword, turnOnThroughApi } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // The recovery page (story 1.13, spec 4; D-9, D-10, D-13; wording.md) at /recover, on the second
 // sign-in server of each project (set up as the other files that use it set it up, with SECOND as its
@@ -263,6 +264,25 @@ test.describe("one real recovery (D-13)", () => {
       await expectCodeNowhere(page, code);
       expect(await stateHolds(page, [code, grouped(code)]), "step two holds the code").toBe(true);
       await expectAccessible(page);
+
+      // Story 12.2: a password too easy to guess is refused, everything kept, announced, and the code stays usable.
+      await newPassword(page).fill("PASSWORDPASSWORD");
+      await newPasswordAgain(page).fill("PASSWORDPASSWORD");
+      const typed = [["New password", "PASSWORDPASSWORD"], ["New password again", "PASSWORDPASSWORD"]];
+      await expectRefusedByEnter(page, { field: newPassword(page), path: USE_PATH, typed });
+      await expect(general(page)).toHaveText("");
+      if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+      await expectAccessible(page);
+      await newPassword(page).press("End");
+      await newPassword(page).press("Backspace");
+      await expect(page.getByText(TOO_EASY)).toHaveCount(0);
+      await newPassword(page).fill("123456789012");
+      await newPasswordAgain(page).fill("123456789012");
+      const described = await watchDescriptionOnFocus(newPassword(page));
+      await setButton(page).click();
+      await expectTooEasyShown(page, newPassword(page), [["New password", "123456789012"], ["New password again", "123456789012"]]);
+      expect(await described(), "the line is drawn when the focus arrives").toContain(TOO_EASY);
+      expect((await (await person.get(`${origin}/api/v1/session`, { headers: APP })).json()).signedIn, "the old session is still live").toBe(true);
 
       const session = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
       await setPassword(page, password);
@@ -603,6 +623,22 @@ test.describe("mocked replies", () => {
     await expect(general(page).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/");
     await expect(accountLead(page)).toBeVisible();
     await expect(page.locator("#recover-code-error")).toHaveCount(0);
+  });
+
+  test("No answer, then a password too easy to guess, then 'not issued': still the may-have-changed line, not that the code never worked (story 12.2)", async ({ page }, testInfo) => {
+    await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
+    const uses = await mock(page, USE_PATH, ["abort", refusalReply("password_too_common", { status: 400, field: "password" }), refusalReply("admin_recovery_not_issued", { status: 409 })]);
+    await openRecover(page, testInfo);
+    await enterCode(page, grouped(madeUpCode()));
+    await setPassword(page, madePassword());
+    await expect(general(page)).toContainText(NO_ANSWER_USE);
+    await setPassword(page, "PASSWORDPASSWORD");
+    await expectTooEasyShown(page, newPassword(page), [["New password", "PASSWORDPASSWORD"], ["New password again", "PASSWORDPASSWORD"]]);
+    await setPassword(page, madePassword());
+    await expect(general(page)).toContainText(MAY_HAVE_CHANGED);
+    await expect(newPassword(page)).toBeVisible();
+    await expect(codeField(page)).toHaveCount(0);
+    expect(uses).toHaveLength(3);
   });
 
   test("'Not issued' after a no answer was settled by a refusal of the code, or with no no answer at all, keeps its own line and returns to step one", async ({ page }, testInfo) => {

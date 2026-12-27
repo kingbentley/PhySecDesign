@@ -6,7 +6,7 @@ import { readTwoStepState } from '../account/twoStepClient.js';
 import TwoStepOffer from '../account/TwoStepOffer.jsx';
 import { postSessionChange } from '../sessionChannel.js';
 import { CardPage } from '../ui/CardPage.jsx';
-import { Field as SharedField } from '../ui/Field.jsx';
+import { AnnouncedLine, Field as SharedField } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
 import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
@@ -115,6 +115,10 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   const refs = useRef({});
   const generalRef = useRef(null);
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
+  // A field to focus for its error line, `{ field }` (a new object each time): focused once the line is drawn, so
+  // the line its aria-describedby names exists as focus arrives (story 12.2).
+  const [fieldFocus, setFieldFocus] = useState(null);
+  useLayoutEffect(() => { if (fieldFocus) refs.current[fieldFocus.field]?.focus(); }, [fieldFocus]);
 
   const rules = ruleItems(values.password, invitation.email);
 
@@ -135,7 +139,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
     const found = checkAcceptFields(values, invitation.email);
     setErrors(found);
     const first = ACCEPT_FIELDS.find((field) => found[field]);
-    if (first) { refs.current[first]?.focus(); return; }
+    if (first) { setFieldFocus({ field: first }); return; }
     inFlight.current = true;
     setSending(true);
     let result;
@@ -158,8 +162,9 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
     }
     if (result.kind === 'unusable') return onUnusable(result.message);
     if (result.kind === 'field') {
-      setErrors({ [result.field]: result.field === 'password' ? ACCEPT_FIELD_MESSAGES.passwordServer : ACCEPT_FIELD_MESSAGES.name });
-      refs.current[result.field]?.focus();
+      const passwordLine = result.tooCommon ? ACCEPT_FIELD_MESSAGES.passwordTooCommon : ACCEPT_FIELD_MESSAGES.passwordServer;
+      setErrors({ [result.field]: result.field === 'password' ? passwordLine : ACCEPT_FIELD_MESSAGES.name });
+      setFieldFocus({ field: result.field });
       return;
     }
     if (result.kind === 'wait') return setGeneral({ message: result.message, retry: false });
@@ -179,10 +184,17 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   const field = (name) => ({
     id: `invitation-${name}`,
     value: values[name],
+    readOnly: sending,
     onChange: change(name),
     error: errors[name],
     inputRef: (element) => { refs.current[name] = element; },
   });
+
+  const passwordError = errors.password
+    && <p id="invitation-password-error" className="ui-field-error invitation-field-error">{errors.password}</p>;
+  // Story 12.2: the refusal of a password too easy to guess is drawn inside a live region that is on the page
+  // before the reply, so a screen reader is told of it also with the focus already in the field.
+  const announced = errors.password === ACCEPT_FIELD_MESSAGES.passwordTooCommon;
 
   return (
     <Frame>
@@ -210,13 +222,13 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
         <div className="ui-field invitation-field">
           <label htmlFor="invitation-password">Password</label>
           <input
-            id="invitation-password" className="ui-field-control" type="password" autoComplete="new-password"
+            id="invitation-password" className="ui-field-control" type="password" autoComplete="new-password" readOnly={sending}
             ref={(element) => { refs.current.password = element; }}
             value={values.password} onChange={change('password')}
             aria-invalid={errors.password ? true : undefined}
             aria-describedby={[errors.password ? 'invitation-password-error' : null, 'invitation-rules'].filter(Boolean).join(' ')}
           />
-          {errors.password && <p id="invitation-password-error" className="ui-field-error invitation-field-error">{errors.password}</p>}
+          <AnnouncedLine announce={announced}>{passwordError}</AnnouncedLine>
           <div aria-live="polite">
             <ul id="invitation-rules" className="invitation-rules" aria-label="Password rules">
               {rules.map((rule) => (

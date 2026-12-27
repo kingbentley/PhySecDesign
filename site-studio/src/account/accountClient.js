@@ -43,6 +43,8 @@ export const ACCOUNT_MESSAGES = {
   newPasswordField: ACCEPT_FIELD_MESSAGES.password,
   newPasswordIsEmail: ACCEPT_FIELD_MESSAGES.passwordIsEmail,
   newPasswordServer: ACCEPT_FIELD_MESSAGES.passwordServer,
+  // Story 12.2: only the server holds the list of common passwords.
+  newPasswordTooCommon: ACCEPT_FIELD_MESSAGES.passwordTooCommon,
   newPasswordAgain: ACCEPT_FIELD_MESSAGES.passwordAgain,
   passwordNoAnswer: 'The change may have been made. If your current password no longer works, sign in with the new one.',
   onlyThisDevice: 'You are signed in only on this device.',
@@ -183,9 +185,9 @@ function signedOutOutcome(code) {
 /**
  * Maps a refusal of one of the account changes. Returns one of `{ kind: 'signedOut', message }`,
  * `{ kind: 'accountChanged', message }` (D-8: shown by the form), `{ kind: 'field', field, message? }`
- * (`account_password_wrong` by Current password with its message; `invalid_input` naming a field,
- * which the page words), `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: the page
- * reads the account again) or `{ kind: 'refused', message }`.
+ * (`account_password_wrong` by Current password and `password_too_common` by New password, each with its
+ * message; `invalid_input` naming a field, which the page words), `{ kind: 'noAnswer', message }`
+ * (`may_have_been_saved`, story 12.1: the page reads the account again) or `{ kind: 'refused', message }`.
  * @param {number} status
  * @param {unknown} body
  * @param {string | null} [retryAfter]
@@ -201,6 +203,8 @@ export function changeRefusal(status, body, retryAfter = null) {
       return { kind: 'accountChanged', message: REFUSALS.account_changed.message };
     case 'account_password_wrong':
       return { kind: 'field', field: 'currentPassword', message: REFUSALS.account_password_wrong.message };
+    case 'password_too_common':
+      return { kind: 'field', field: 'newPassword', message: ACCOUNT_MESSAGES.newPasswordTooCommon };
     case 'invalid_input':
       if (CHANGE_FIELDS.includes(error.field)) return { kind: 'field', field: error.field };
       return { kind: 'refused', message: SIGN_IN_MESSAGES.invalid_input };
@@ -306,14 +310,17 @@ export async function saveName(input, fetcher = fetch, { timeoutMs = NAME_TIMEOU
  * Changes the password with `{ accountId, currentPassword, newPassword }`; resolves as
  * `sessionsEndedOutcome` does. No answer within the time limit, a reply whose body could not be
  * read, or `may_have_been_saved` (story 12.1, E01-REQ-12) is `{ kind: 'noAnswer', message }`: the
- * change may have been made (finding 27), so the generic refusal is never shown for it.
+ * change may have been made (finding 27), so the generic refusal is never shown for it. So are a
+ * success that does not say what it did, and a 5xx with no code this page knows (story 12.2).
  */
 export async function changePassword(input, fetcher = fetch, { timeoutMs = PASSWORD_CHANGE_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, PASSWORD_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
-  if (reply === NO_ANSWER || reply.bodyUnreadable || reply.body?.error?.code === 'may_have_been_saved') {
-    return { kind: 'noAnswer', message: ACCOUNT_MESSAGES.passwordNoAnswer };
-  }
-  return sessionsEndedOutcome(reply.status, reply.body, reply.retryAfter);
+  const unanswered = { kind: 'noAnswer', message: ACCOUNT_MESSAGES.passwordNoAnswer };
+  if (reply === NO_ANSWER || reply.bodyUnreadable) return unanswered;
+  const code = reply.body?.error?.code;
+  if (code === 'may_have_been_saved' || (reply.status >= 500 && !Object.hasOwn(REFUSALS, code))) return unanswered;
+  const outcome = sessionsEndedOutcome(reply.status, reply.body, reply.retryAfter);
+  return reply.status >= 200 && reply.status < 300 && outcome.kind !== 'done' ? unanswered : outcome;
 }
 
 /** "Sign out everywhere else" with `{ accountId }`; resolves as `sessionsEndedOutcome` does. */

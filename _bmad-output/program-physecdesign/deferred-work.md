@@ -2069,3 +2069,18 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `site-studio/vite.config.mjs` adds the review service to the Vite development and preview servers, and both also run the Worker. `src/App.jsx` shows the revision and review windows only without `shared`. Tried on 2026-12-26: under `npm run dev`, **Revisions** in a project says "Not available yet in a shared project."; `npm run preview` answers `/api/reviews/` but opens the same installation, at its set-up page; with `dist/client` on a static file server, **Start review** fails with "Failed to fetch".
   owner: version 6 stories 4.10 and 4.11 (reviewer links).
   Status: open, accepted until then (2026-12-26; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 12.2, first part (2026-12-27)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-fixes/tickets/epic-common-passwords-are-refused/tickets/story-a-common-password-is-refused-at-set-up-and-when-accepting-an-invitation-result.md`
+  summary: Only set-up and accepting an invitation refuse a password that is too easy to guess. For the other three places: ask `isTooEasyToGuess` and answer with `passwordTooCommon(field)` (`server/api/handlers.ts`); draw the line with `AnnouncedLine` (`src/ui/Field.jsx`) in the new-password forms; keep the fields read-only while sending; and run the fixed passwords of the tests that change, reset or recover a password against the check, as `signin-routes.test.ts` once set one repeated character. The user manual still describes a new password by its length and the email alone (`docs/user-manual/01-quick-start.md`, `03-first-set-up.md`, `06-signing-in-and-your-account.md`), and its picture of set-up shows the earlier hint.
+  owner: version 6 story 12.2, second part (SCRUM-432); the pictures, the next edition of the manual.
+  Status: done (2026-12-27): built by story 12.2, second part. The three routes ask `isTooEasyToGuess`, the three forms announce the line and are read-only while sending, the fixed passwords of the tests were run against the check (none that a change, reset or recovery is to accept is refused), chapters 1, 2, 3 and 6 of the manual tell of the refusal at all five places, its picture of set-up was taken again and its PDF rebuilt.
+
+## Deferred from: story 12.2, the build on Windows (2026-12-27)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-fixes/tickets/epic-common-passwords-are-refused/tickets/story-a-common-password-is-refused-at-set-up-and-when-accepting-an-invitation-result.md`
+  summary: On the Windows workstation `npm run build` fails, at times more often than not, in Vite's `vite:esbuild-transpile` step of the client, because a temporary file of esbuild is held by another process.
+  evidence: See that result file, "The build on Windows". A change for the server bundle alone does not help. A candidate that did not fail in any trial: in `site-studio/vite.config.mjs`, on `win32` and for a build only, make `node_modules/.tmp/` and set `process.env.TEMP` and `TMP` to it before the build. It changes no output. It works around the holder, which is not known.
+  owner: the orchestrator of story 12.2.
+  Status: done (2026-12-27; Claude, accepted on the product owner's instruction): `site-studio/TESTING.md` says to set `TEMP` and `TMP` for the shell. The configuration is unchanged, because the fault is this computer's and CI, on Linux, does not have it.

@@ -12,6 +12,7 @@ import {
 } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER as CONNECTION_LOST, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // The reset page (S-27 at /reset, story 1.11, spec 4; D-4, D-6, D-7, D-8) and the notice shown once
 // at the next sign-in after a reset link's use, against the real built Worker. Real accounts on the
@@ -313,6 +314,58 @@ test("Field checks, Set (supporting 5): a short password, one equal to the email
   expect(old.body?.error?.code).toBe("signin_failed");
   const fresh = await signInWithPassword(playwright, server.origin, { email: account.email, password: NEW_PASSWORD }, { address: addressFor(testInfo) });
   expect(fresh.status, "the new password signs in").toBe(200);
+});
+
+test("Too easy to guess (story 12.2): refused at New password with everything kept, announced also with the focus there; another password then works with the same link (axe)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  const account = await newAccount(playwright, server, testInfo, "easy", "Ezra Easy");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await openForm(page, link.url);
+  await newPassword(page).fill("PASSWORDPASSWORD");
+  await newPasswordAgain(page).fill("PASSWORDPASSWORD");
+  const typed = [["New password", "PASSWORDPASSWORD"], ["New password again", "PASSWORDPASSWORD"]];
+  await expectRefusedByEnter(page, { field: newPassword(page), path: USE_PATH, typed });
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await newPassword(page).press("End");
+  await newPassword(page).press("Backspace");
+  await expect(page.getByText(TOO_EASY)).toHaveCount(0);
+  await newPassword(page).fill("123456789012");
+  await newPasswordAgain(page).fill("123456789012");
+  const described = await watchDescriptionOnFocus(newPassword(page));
+  await setButton(page).click();
+  await expectTooEasyShown(page, newPassword(page), [["New password", "123456789012"], ["New password again", "123456789012"]]);
+  expect(await described(), "the line is drawn when the focus arrives").toContain(TOO_EASY);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  await expect(page.getByTestId("reset-done")).toHaveText(SUCCESS);
+  expect((await signInWithPassword(playwright, server.origin, { email: account.email, password: NEW_PASSWORD })).status).toBe(200);
+});
+
+test("After a use with no answer, a refused password settles nothing: a link that then no longer works says that the password may have been changed (story 12.2)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  const account = await newAccount(playwright, server, testInfo, "easyafter", "Ada Easy");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const sent = await answerInTurn(page, USE_PATH, [CONNECTION_LOST, null, refusalFor("reset_link_unusable")]);
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  await expect(page.getByRole("alert")).toHaveText(NO_ANSWER);
+  await newPassword(page).fill("PASSWORDPASSWORD");
+  await newPasswordAgain(page).fill("PASSWORDPASSWORD");
+  await setButton(page).click();
+  await expectTooEasyShown(page, newPassword(page), [["New password", "PASSWORDPASSWORD"], ["New password again", "PASSWORDPASSWORD"]]);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  await expect(page.getByRole("alert")).toContainText(NO_ANSWER);
+  await expect(page.getByRole("link", { name: "Go to sign in" })).toBeVisible();
+  await expect(page.getByText(UNUSABLE_TITLE)).toHaveCount(0);
+  expect(sent.count()).toBe(3);
 });
 
 test("Notice (criterion 6): the next sign-in after the use shows the issuer's name and date once as a status with focus unchanged; Dismiss removes it; signing out and in again shows none (axe on the notice)", async ({ page, playwright }, testInfo) => {

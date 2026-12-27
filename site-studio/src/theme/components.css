@@ -28,6 +28,8 @@
 .ui-field-control[aria-invalid="true"]{border:2px solid var(--color-danger)}
 .ui-field-hint{color:var(--color-text-muted)}
 .ui-field-error{color:var(--color-danger);font-weight:600}
+/* A live region waiting for a field's error line (story 12.2): on the page while empty, and taking no room. */
+.ui-live-line:empty{position:absolute}
 /* Radio buttons and checkboxes (story 1.21's Settings recount, D-6). */
 .ui-choice{accent-color:var(--color-accent)}
 

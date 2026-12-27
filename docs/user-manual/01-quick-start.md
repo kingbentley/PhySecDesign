@@ -26,7 +26,7 @@ Your organisation runs its own copy, called an **installation**. People sign in 
 ## Everyday user: from invitation to first design
 
 1. Open the invitation link you were sent. The page is headed "Join" and the name of your installation.
-2. Type a password of 12 to 128 characters in **Password**, and again in **Password again**. Select **Set password and sign in**.
+2. Type a password of 12 to 128 characters in **Password**, and again in **Password again**. Select **Set password and sign in**. If the page says "This password is too easy to guess. Choose another.", type another one in both fields and select the button again: see [Passwords that are easy to guess](06-signing-in-and-your-account.md#passwords-that-are-easy-to-guess).
 3. On **Protect your account**, select **Set up two-step verification** (recommended) and follow [these steps](06-signing-in-and-your-account.md#turn-on-two-step-verification), or select **Skip for now**.
 4. If you are a member of one project, it opens at once. Otherwise select a project on the **Projects** page. If the page says "You have not been added to a project yet. Ask an administrator.", do that.
 5. A new project has one building, "Building A", with its "Ground floor" and nothing on it. Select **Camera** in the toolbar at the bottom of the map, then select a place on the map. A new camera appears, with the area it can see. On a phone, the **Properties** panel opens over it: select **Properties** to see the map again.
