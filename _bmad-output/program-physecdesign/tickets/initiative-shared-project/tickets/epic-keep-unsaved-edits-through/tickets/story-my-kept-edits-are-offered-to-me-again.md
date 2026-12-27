@@ -1,5 +1,5 @@
 ---
-tracker_id: ""
+tracker_id: "SCRUM-438"
 id: 6
 type: story
 title: "My kept edits are offered to me again"
@@ -25,7 +25,7 @@ The person whose edits were kept is told when they are back, and can read them, 
 
 **A project they can no longer open** has its edits offered on the projects list.
 
-Putting edits back on the page is story 6.
+Putting edits back on the page is story 7.
 
 ## Requirements
 

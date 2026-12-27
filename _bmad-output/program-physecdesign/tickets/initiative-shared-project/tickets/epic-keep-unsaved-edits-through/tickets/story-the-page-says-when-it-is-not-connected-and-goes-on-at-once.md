@@ -1,5 +1,5 @@
 ---
-tracker_id: ""
+tracker_id: "SCRUM-434"
 id: 2
 type: story
 title: "The page says when it is not connected, and goes on at once"
@@ -38,7 +38,7 @@ The epic says what "unsaved edit", "unfinished work" and "kept edits" mean, and 
 ## Invariants & Boundaries
 
 - Binding invariants: INV-2 (not lost in silence), INV-5 (true words).
-- Must not change: the waits of 2, 5, 15 and 30 seconds while nothing else happens; what is sent, and under which identifier; the lines for an updating server; that an automatic reading does not count as use of the session; what the page does when another account is signed in, until story 4.
+- Must not change: the waits of 2, 5, 15 and 30 seconds while nothing else happens; what is sent, and under which identifier; the lines for an updating server; that an automatic reading does not count as use of the session; what the page does when another account is signed in, until story 5.
 
 ## Verification
 

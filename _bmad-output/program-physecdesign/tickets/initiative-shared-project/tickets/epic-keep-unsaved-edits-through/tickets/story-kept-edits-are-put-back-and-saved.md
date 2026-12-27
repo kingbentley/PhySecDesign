@@ -1,5 +1,5 @@
 ---
-tracker_id: ""
+tracker_id: "SCRUM-439"
 id: 7
 type: story
 title: "Kept edits are put back and saved"
