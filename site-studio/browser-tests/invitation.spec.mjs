@@ -5,7 +5,7 @@ import { USERS_PATH, inviteButton, openInvitePanel } from "./invite-helpers.mjs"
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
-import { TOO_EASY, expectTooEasyShown, watchDescriptionOnFocus, watchLiveLine } from "./common-password-helpers.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // The invite panel (S-30), the invitation page (S-27) and the account's identity in the page
 // (story 1.4, CAP-1, CAP-3, CAP-4, CAP-5, CAP-9, CAP-10) against the real built Worker. The tests
@@ -786,30 +786,8 @@ test("a common password is refused at the password field, every field kept, and 
   await password.fill("PasswordPassword");
   await again.fill("PasswordPassword");
   const typed = [["Name", "Cy Edited"], ["Password", "PasswordPassword"], ["Password again", "PasswordPassword"]];
-  const taken = await watchLiveLine(page, password);
-  // The first reply is held: the password sent is the one shown, as neither field takes typing until it arrives.
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route("**/api/v1/invitations/accept", async (route) => { await held; await route.continue(); });
   // Sent with Enter from the password field, so the focus does not move, and nothing but the live region tells of it.
-  for (const times of [1, 2]) {
-    const reply = page.waitForResponse("**/api/v1/invitations/accept");
-    await password.press("Enter");
-    if (times === 1) {
-      for (const field of [password, again, page.getByLabel("Name", { exact: true })]) {
-        await expect(field).toHaveAttribute("readonly", "");
-        const sent = await field.inputValue();
-        await field.press("End");
-        await page.keyboard.type("x");
-        expect(await field.evaluate((element, value) => element.value === value, sent), "the field is as it was sent").toBe(true);
-      }
-      await password.focus();
-      release();
-    }
-    expect((await reply).status()).toBe(400);
-    await expect.poll(taken).toEqual(Array(times).fill(TOO_EASY));
-    await expectTooEasyShown(page, password, typed);
-  }
+  await expectRefusedByEnter(page, { field: password, path: "/api/v1/invitations/accept", typed });
   if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
   await expectNoSidewaysScroll(page);

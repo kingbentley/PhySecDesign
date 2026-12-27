@@ -5,7 +5,7 @@ import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
-import { TOO_EASY, expectTooEasyShown, watchDescriptionOnFocus, watchLiveLine } from "./common-password-helpers.mjs";
+import { TOO_EASY, expectRefusedByEnter, expectTooEasyShown, watchDescriptionOnFocus } from "./common-password-helpers.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
 // installation, so these tests run in order: refusals first, then the set-up that closes it.
@@ -388,33 +388,8 @@ test("a common password is refused at the password field, every field kept, and 
     ["Set-up code", code], ["Name of this installation", ADMIN.installationName], ["Your name", ADMIN.name], ["Email", ADMIN.email],
     ["Password", "PasswordPassword"], ["Password again", "PasswordPassword"],
   ];
-  const taken = await watchLiveLine(page, password);
-  // The first reply is held: the password sent is the one shown, as neither field takes typing until it arrives.
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route("**/api/v1/setup", async (route) => { await held; await route.continue(); });
   // Sent with Enter from the password field, so the focus does not move, and nothing but the live region tells of it.
-  for (const times of [1, 2]) {
-    const reply = page.waitForResponse("**/api/v1/setup");
-    await password.press("Enter");
-    if (times === 1) {
-      for (const field of [
-        password, page.getByLabel("Password again"), page.getByLabel("Set-up code"), page.getByLabel("Name of this installation"),
-        page.getByLabel("Your name"), page.getByLabel("Email"),
-      ]) {
-        await expect(field).toHaveAttribute("readonly", "");
-        const sent = await field.inputValue();
-        await field.press("End");
-        await page.keyboard.type("x");
-        expect(await field.evaluate((element, value) => element.value === value, sent), "the field is as it was sent").toBe(true);
-      }
-      await password.focus();
-      release();
-    }
-    expect((await reply).status()).toBe(400);
-    await expect.poll(taken).toEqual(Array(times).fill(TOO_EASY));
-    await expectTooEasyShown(page, password, typed);
-  }
+  await expectRefusedByEnter(page, { field: password, path: "/api/v1/setup", typed });
   if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
   await expectNoSidewaysScroll(page);
