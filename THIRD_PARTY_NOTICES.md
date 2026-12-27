@@ -46,7 +46,7 @@ BMAD framework code and generated skills are not included in this repository. Se
 
 ## List of common passwords
 
-`site-studio/server/auth/common-passwords.txt` is in the server build, never in a file sent to the browser. The server refuses its entries as new passwords. `site-studio/scripts/make-common-passwords.mjs` made it from `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt` of [SecLists](https://github.com/danielmiessler/SecLists), release 2026.2, commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e`: the first 20,000 entries of 12 to 128 characters that look like no person's data, in small letters. The passwords of that file were collected by Mark Burnett. Some are offensive.
+`site-studio/server/auth/common-passwords.txt` is in the server build, never in a file sent to the browser. The server refuses its entries as new passwords. `site-studio/scripts/make-common-passwords.mjs` made it from `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt` of [SecLists](https://github.com/danielmiessler/SecLists), release 2026.2, commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e`: its entries of 12 to 128 characters, in small letters, without repeats, up to line 755,994. What follows that line, the source's last, least frequent group, cut off in the middle, is not used. Left out are entries with "@", web addresses, payment card numbers, and two runs of letters joined by one "." or "_" (the shape of a person's name or user name). These rules find shapes only, so an entry can still be personal. The passwords of that file were collected by Mark Burnett. Some are offensive.
 
 SecLists is under the MIT License:
 

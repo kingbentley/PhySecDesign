@@ -9,7 +9,7 @@ Read from Cloudflare's documentation on 2026-11-18; the pages showed last-update
 | Workers | Request body limit 100 MB on Free and Pro domains, 200 MB on Business | A 100 MiB plan PDF is slightly larger, so uploads go in parts (AD-4). |
 | Workers | Processor time per request: 10 ms on Free; 30 s by default and up to 5 min on Paid | The Paid plan is required. |
 | Workers | 128 MB memory per instance | Files are streamed, never held whole; analysis and rendering stay in the browser. |
-| Workers | Size of a Worker: 64 MiB uncompressed; 1 second to start. Read on 2026-12-27, after the rest of this table. | The server build holds the list of common passwords: about 1.2 MB in all (0.36 MB gzipped), and the list is made ready at its first use, not while the Worker starts (story 12.2). |
+| Workers | Size of a Worker: 64 MiB uncompressed; 1 second to start. Read on 2026-12-27, after the rest of this table. | The server build holds the list of common passwords: about 1.14 MB in all (0.33 MB gzipped), and the list is made ready at its first use, not while the Worker starts (story 12.2). |
 | Workers | Static asset files up to 25 MiB each | The built application and pdf.js resources fit. |
 | Workers | Scheduled jobs: up to 15 min duration | The daily trigger only starts jobs; the work runs in Workflows. |
 | Workers Paid | 5 US dollars a month minimum; includes 10 million requests and 30 million processor-milliseconds | Polling by two users stays well inside this. |

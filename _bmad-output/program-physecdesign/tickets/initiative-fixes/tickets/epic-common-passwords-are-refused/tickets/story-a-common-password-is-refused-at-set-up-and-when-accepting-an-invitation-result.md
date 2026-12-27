@@ -28,22 +28,25 @@ Paths are under `site-studio/`. Jira: SCRUM-431.
 - Source: SecLists, release 2026.2, commit `145f1f45ba7bc5fd6b3966d3a79bf95654deb20e`, `Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt`, MIT. Git blob `e5e73232c8f4f53edfe9c0fd699f415da8a336e3`, SHA-256 `424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51`.
 - The fallback was not needed and is not in the list.
 
+The list was made again on 2026-12-27, after the reviews of the whole story (see "The findings of the later reviews" in the second part's result file). It now stops at line 755,994 of the source: what follows is the source's last, least frequent group, cut off in the middle. It also leaves out the shape of a person's name or user name. The first list had the first 20,000 entries that qualified (last entry on line 797,085).
+
 | Lines | Number |
 | --- | --- |
-| Read | 797,085 |
+| Read | 755,994 |
 | Not valid UTF-8 | 0 |
-| Under 12 characters | 776,859 |
+| Under 12 characters | 740,317 |
 | Over 128 characters | 0 |
-| Already taken | 148 |
-| With "@" | 40 |
-| A web address | 7 |
+| Already taken | 142 |
+| With "@" | 25 |
+| A web address | 6 |
 | A payment card number | 31 |
-| Taken | 20,000 |
+| Two runs of letters joined by "." or "_" | 71 |
+| Taken | 15,402 |
 
-- The last entry taken is on line 797,085.
+- The last entry taken is on line 755,989.
 - `passwordpassword` came from the source. `correct horse battery staple` is not in the list.
-- Server build (`dist/worker/index.js`): 901,863 bytes before, 1,208,464 after (+306,601). Gzipped (`gzip -9`): 205,839 before, 362,731 after (+156,892). The list file is 284,161 bytes.
-- The first check, which makes the list ready: about 4 to 6 ms under Node on the workstation. Not measured on Cloudflare.
+- Server build (`dist/worker/index.js`): 901,863 bytes before story 12.2, 1,136,750 with the present list and both parts (+234,887). Gzipped (`gzip -9`): 205,839 before, 328,921 now (+123,082). The list file is 216,226 bytes. With the first list the build was 1,208,464 bytes.
+- The first check, which makes the list ready: about 2 to 4 ms under Node on the workstation for the present list. Not measured on Cloudflare.
 - Fixed test passwords run against the check: two in `server-tests/signin-routes.test.ts`, sent to set-up, were one character repeated and were changed. `correct horse battery staple` and the other passphrases are not refused.
 
 ## Verification
@@ -64,8 +67,10 @@ Faults put in and seen to fail: the handlers' checks off; the live region off, h
 Claude, accepted on the product owner's instruction.
 
 - Ruling: ".com" anywhere in an entry reads as a web address, other endings only where no letter follows - an address is often joined to more - a few harmless entries are replaced by later ones.
+- Ruling: the source is read up to line 755,994, not until a count is reached - its last, least frequent group, cut off in the middle, adds little where attempts are limited, and many entries there look like private people's names - fewer passwords are refused (15,402 instead of 20,000).
+- Ruling: two runs of letters joined by one "." or "_" are left out - the shape of a person's name or user name - a few harmless entries go with them.
 - Ruling: a card number may be grouped with spaces or dashes - grouping does not make it less of one - none of note.
-- Ruling: the script would fill from the fallback up to 20,000, and adds `passwordpassword` on top if the source lacks it - both unused with this source.
+- Ruling: the script would fill from the fallback only up to 10,000, and adds `passwordpassword` on top if the source lacks it - both unused with this source.
 - Ruling: the list is imported as text (`?raw`) and made a set at its first use - a build needs no generated code.
 - Ruling: the built files are checked by the self-hosted smoke test - CI builds after the unit tests, so a unit test there would see no build.
 - Ruling: only this refusal is announced; the other password lines are as before.
@@ -87,6 +92,16 @@ All reviewers were started on `opus` at high effort; each reported Opus 5.6 and 
 
 - No screen reader and no real phone. A line may be heard twice when focus also moves to the field.
 - Nothing was deployed: Cloudflare's size and start-up limits are as the epic records them.
+
+## The build on Windows
+
+`npm run build` fails at times with "remove ...\esbuild-...: The process cannot access the file because it is being used by another process". Not fixed.
+
+- Cause: esbuild (`node_modules/esbuild/lib/main.js`) passes an input over 1 MiB to its service through a file in the temporary folder, and removing that file fails when something else on the computer holds it. What holds it was not found. Vite's `vite:esbuild-transpile` step takes that path for every chunk over 1 MiB.
+- It is mostly the client's step, not the server bundle's. The client's chunk is 2,730,770 bytes before that step, and every file left behind that was looked at (14, before the later trials) had that size. Every failure seen on 2026-12-27 came after the server bundle had been built. The client's chunk does not hold the list, so this part is older than story 12.2.
+- The server bundle went over 1 MiB with the list and takes the same path; no failure of it was seen.
+- Tried: a build target of "esnext" for the server bundle alone. It takes away only the server's step, lowers nothing differently (esbuild gave the same code for "es2024" and "esnext"), and leaves the failure that was seen. It was not kept.
+- Tried without committing anything. How often it fails varies: many builds in a row passed, then 7 of 8 and, in another run, 4 of 5 failed. In that time, retrying the step was not enough (1 build in 6 failed after 19 retries), and with the temporary folder of the build set to `node_modules/.tmp` no build failed (14 of 14, set from the shell or from a trial configuration). See `deferred-work.md`, "story 12.2, the build on Windows".
 
 ## For the second story
 

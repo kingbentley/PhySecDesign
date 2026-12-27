@@ -61,6 +61,22 @@ Claude, accepted on the product owner's instruction.
 
 One reviewer (`opus`, asked for high effort; it reported Opus 5.6 and could not see its effort setting), both passes, over `8063aae..75940cf`: no high or medium; one low (story 1's result file contradicted itself) and one older fault of the manual (the reset success line). Both fixed. The same reviewer checked the fixes (`8a01304`): fixed, no new fault. The separate review is the orchestrator's.
 
+## The findings of the later reviews
+
+Two further reviews by fresh Opus 5.6 agents: one of this part (1 low) and one of the whole story (1 medium, 3 low). The session that fixed them was given the findings as one list, without which review raised which. All on 2026-12-27.
+
+| Finding | What became of it |
+| --- | --- |
+| The end of the list is the start of the source's last, least frequent group, cut off in the middle, where many entries look like private people's names | Fixed: the list stops before that group and leaves out the name-like shape (first part's result file, "The list"; the epic's Notes) |
+| `npm run build` fails at times on Windows | Not fixed. The cause named with the finding, the server bundle's step, is not the one that fails: see the first part's result file, "The build on Windows", and `deferred-work.md` |
+| The set-up and invitation browser tests repeated `expectRefusedByEnter` | Fixed: both call the helper |
+| Comments that list the rules of a new password left this one out | Fixed: `shared/adminRecovery.ts`, `shared/resetLink.ts`, `shared/invitation.ts`, `adminRecoveryUse` |
+| The manual said "your password has not changed", which may be untrue after an earlier change with no answer | Fixed: it says what this attempt did, and names the line "The change may have been made"; the PDF built again |
+
+Ruling (Claude, accepted on the product owner's instruction): the manual's general section now says "This attempt changes nothing" for the same reason.
+
+Runs after the fixes: type check; `npm test` 1,901 pass; the whole server suite, 3,054 pass and 6 skipped; `npm run smoke:selfhost`; `setup` and `invitation` in Chromium and in WebKit, 61 pass each. The builds were made with the temporary folder set in the shell (first part's result file, "The build on Windows").
+
 ## Not verified
 
 - No screen reader and no real phone. A line may be heard twice when focus also moves to the field.
