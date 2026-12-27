@@ -16,13 +16,13 @@ Open http://127.0.0.1:4174/
     npm run build
     npm run test:sites
 
-`npm run dev` serves the app through the Worker locally with Cloudflare's Vite plugin, so `/api/v1/status` answers in development. The local review service still runs in the Vite server and answers `/api/reviews/` first.
+`npm run dev` serves the app through the Worker locally with Cloudflare's Vite plugin, so `/api/v1/status` answers in development. The local review service still runs in the Vite server and answers `/api/reviews/` first, but no page there can start a review (see **Sharing and approvals**).
 
 While the local installation has no administrator, every address opens the set-up page at `/setup` (story 1.2). To complete it locally, put a set-up code of your own in `deploy/cloudflare/.dev.vars` (git ignores it; never commit a code):
 
     SETUP_CODE=<at least 20 letters and digits>
 
-Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail. The same goes for one made before story 1.17: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. And for one made before story 2.1 saved buildings and floors: its `sessions` table has no `ref` column, so every signed-in page fails.
+Once set-up is done, `/setup` says set-up is already complete, and every other address asks you to sign in. After that the app shows your projects, and each opens as a shared project kept by the local server. The prototype that keeps its project in the browser opens only where there is no server (see **Try the workflow**). The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail. The same goes for one made before story 1.17: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. And for one made before story 2.1 saved buildings and floors: its `sessions` table has no `ref` column, so every signed-in page fails.
 
 A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloudflare/wrangler.jsonc`) has no deployment key, so two-step verification (story 1.5) answers that it is not available, and a Google Maps key or an email service (story 1.17) cannot be saved. To try them locally, add a `DEPLOYMENT_KEY` line to the same `deploy/cloudflare/.dev.vars`: 32 random bytes written as 43 base64url characters. This prints a new one:
 
@@ -45,7 +45,7 @@ One TypeScript Worker build serves the app and the API on both hosts: Cloudflare
 | `server-tests/` | Server tests run inside the Workers runtime with Vitest and `@cloudflare/vitest-plugin`. |
 | `worker/`, `scripts/prepare-sites-build.mjs`, `.openai/` | The separate static Sites package, unchanged. |
 
-Every server address apart from the app's pages and files is under `/api/v1/` (plus `/mcp` and `/.well-known/`, none declared yet) and is declared in `shared/routes.ts`. Every refusal is `{ "error": { "code", "message", "field"? } }`, with a few more fields where a reason needs them, and never repeats an entered value. The deployed Worker refuses `/api/reviews/` with `not_available`; review links work only in the Vite development server for now.
+Every server address apart from the app's pages and files is under `/api/v1/` (plus `/mcp` and `/.well-known/`, none declared yet) and is declared in `shared/routes.ts`. Every refusal is `{ "error": { "code", "message", "field"? } }`, with a few more fields where a reason needs them, and never repeats an entered value. The deployed Worker refuses `/api/reviews/` with `not_available`; no form of the app can start a review at present (see **Sharing and approvals**).
 
 Commands:
 
@@ -382,12 +382,14 @@ Up to 20 named revisions autosave with the project in IndexedDB and travel in th
 
 ## Sharing and approvals
 
+**Reviews cannot be started at present.** They need the browser's own project and the local review service together, and no way of running the app has both. The Vite development and preview servers run the review service, but since story 2.1 they open shared projects, which have no revisions or reviews. The build with no server has revisions, but no review service, so **Start review** fails. Reviewer links come back with stories 4.10 and 4.11. The steps below describe the prototype's reviews as they were built.
+
 1. Open **Revisions**, choose **Share & review** beside the named revision, then select **Start review**. It shares a fixed copy of that version’s floor drawings, equipment layout, routes, barriers and zones.
 2. Enter each reviewer’s name and email to create an individual link. Copy each link and send it to its assigned reviewer. When sharing across devices, open Site Survey Design at the address those reviewers can reach before making links. A loopback address works only on the same machine.
 3. Reviewers choose a floor and use **Pin comment**. They can submit **Approve revision** or **Request changes**. The designer can see pinned comments and the current and past decisions with names and times in the same revision’s review.
 4. Use **Revoke access** to disable an invite or **New link** to replace it. Revoking or replacing a link retains its comments and decision history. Start a separate review for a new revision.
 
-The review service runs in the local Vite dev and preview servers and stores data in the private `.review-data/` directory. The designer’s management key stays in their browser. Invitations are bearer links, so whoever has a link can respond as the named reviewer. Keep this proof of concept on a trusted network. The static Sites package, portable project files and new browser profiles do not carry the review service or owner keys. The review snapshot limit is 64 MB.
+The review service is part of the local Vite dev and preview servers and stores data in the private `.review-data/` directory. The designer’s management key stays in their browser. Invitations are bearer links, so whoever has a link can respond as the named reviewer. Keep this proof of concept on a trusted network. The static Sites package, portable project files and new browser profiles do not carry the review service or owner keys. The review snapshot limit is 64 MB.
 
 ## Equipment, cable, and materials
 
@@ -500,7 +502,7 @@ Search checks: node --test tests/geocoding.test.mjs
 
 The sample site plan is fictional and shown over real map tiles. Single-camera and combined floor coverage estimates include manually modeled walls and solid obstructions, camera optics, height, tilt, and a target plane. Combined results depend on the chosen analysis boundary and common target height. They remain sampled geometric estimates and do not model lighting, fisheye projection, lens distortion, or certified performance. Camera coverage, equipment specifications, cable quantities, and prices need field and professional verification. PDF page import is supported; native CAD sheets must first be exported as PDF or images.
 
-The build with no server combines browser-local autosave and portable export with a local review service for pinned comments and approvals. Hosted identity, cloud sync, live vendor pricing and engineering certification remain outside that build. It makes no PSP compliance claim. Google rendering still requires live credential verification. Plan separately for production map/geocoding services, account and access controls, reliable backup/sync, validated engineering calculations, and requirements traceability using licensed PSP reference materials.
+The build with no server combines browser-local autosave and portable export. The prototype's local review service, for pinned comments and approvals, cannot be reached from it at present (see **Sharing and approvals**). Hosted identity, cloud sync, live vendor pricing and engineering certification remain outside that build. It makes no PSP compliance claim. Google rendering still requires live credential verification. Plan separately for production map/geocoding services, account and access controls, reliable backup/sync, validated engineering calculations, and requirements traceability using licensed PSP reference materials.
 
 Validation commands for the implemented modules:
 
