@@ -152,7 +152,7 @@ Every decision below dated 2026-12-27 is Claude's, on the product owner's instru
 - Decision: 2026-12-27, offensive entries stay. Attackers try them, and removing them would let them be used. The list is shown nowhere, and a comment or a file beside it says what it is.
 - Decision: 2026-12-27, `passwordpassword` must be refused, because the review found it accepted. If the source lacks it, it is added by hand and recorded as added.
 - Decision: 2026-12-27, the finished list is committed, one entry a line, made by a committed script that takes the downloaded file's path and refuses a file whose hash is not the pinned one. The downloaded file is not committed, and neither the build nor CI downloads anything. Hashes in place of readable entries were weighed: they would hide offensive words, but nobody could then check the length or the source of an entry, and the source is public anyway.
-- Size: 20,000 entries of about 14 characters are about 300 kB (an estimate). The server build is 901,863 bytes today. Cloudflare's limits page, read on 2026-12-27, allows a Worker of 64 MiB uncompressed, 1 second to start and 128 MB of memory. The list is made ready at its first use, not while the server starts.
+- Size: 15,402 entries, 216,226 bytes (the first list, of 20,000, was 284,161). The server build is 901,863 bytes today. Cloudflare's limits page, read on 2026-12-27, allows a Worker of 64 MiB uncompressed, 1 second to start and 128 MB of memory. The list is made ready at its first use, not while the server starts.
 - The builder has to download the one file named above (8.6 MB), and the fallback (8.8 MB) only if it falls short. That needs the product owner's yes; story 1 holds the question.
 
 **The rules**

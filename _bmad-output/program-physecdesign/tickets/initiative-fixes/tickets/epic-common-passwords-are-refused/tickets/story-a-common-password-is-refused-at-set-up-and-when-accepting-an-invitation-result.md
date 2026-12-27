@@ -66,7 +66,7 @@ Faults put in and seen to fail: the handlers' checks off; the live region off, h
 
 Claude, accepted on the product owner's instruction.
 
-- Ruling: ".com" anywhere in an entry reads as a web address, other endings only where no letter follows - an address is often joined to more - a few harmless entries are replaced by later ones.
+- Ruling: ".com" anywhere in an entry reads as a web address, other endings only where no letter follows - an address is often joined to more - a few harmless entries are left out with them.
 - Ruling: the source is read up to line 755,994, not until a count is reached - its last, least frequent group, cut off in the middle, adds little where attempts are limited, and many entries there look like private people's names - fewer passwords are refused (15,402 instead of 20,000).
 - Ruling: two runs of letters joined by one "." or "_" are left out - the shape of a person's name or user name - a few harmless entries go with them.
 - Ruling: a card number may be grouped with spaces or dashes - grouping does not make it less of one - none of note.
