@@ -191,3 +191,16 @@ From the pull request's review: a refusal's field counts the request's own chang
 CI at `4bc7ec6`: two browser tests of `project-data` (Chromium and `webkit-iphone`) failed because the helper signed out in a second tab before the first had sent the typed device name, two seconds after it was typed. The save was then refused, the page read that the other account was signed in and loaded again, as story 1.6 has it, and so showed the full sign-in page instead of the dialog. The helper now waits until the name is saved. `user-detail` "Last administrator" read the reason before the Users read was back; it now waits for it.
 
 Local checks of the round: type check, build, `npm test` (1890) and `test:sites` pass; server files named `project-*`, 362 pass. Browser, both projects, `project-data`, `user-detail`, `project-drawing`, `session-in-place`, `project-devices`, `save-settles`, `every-control` and `view-only`: 374 pass, 6 skip and 2 fail, both in `webkit-iphone`. `every-control` failed once on a press of "Project & layers" that did not come through, once, run alone, on the test's own reading of the server's file while the server wrote it ("database is locked"; the reading now waits for the lock), and then passed. `session-in-place` "Read after a change refused: a sign-out-others with no answer" passed alone: in the failed run a read of the access tokens, still under way when the test ended the session, opened the dialog before the press. That test is older than this story and is unchanged. The two tests that failed in CI passed 5 times each in both projects.
+
+## Walkthrough
+
+Done on 2026-12-26 by the orchestrator, on the merged story (`4bc7ec6`), in Chromium at 1280 x 800 and 375 x 740, as an Editor who then became a Viewer. A script used the controls, and every step was looked at in pictures, 45 in all, which are not kept. No page error, and no page wider than the window.
+
+- **Editor:** a drawing, a camera, a reader, a switch, a cable route, a wall, an obstruction, a zone, an analysis area, two notes and a second floor were made, said Saved, and were there after a reload. The page said that the drawing has to be imported again, and it came back at its saved place. The Capacity and Materials windows were opened; no capacity value was changed.
+- **Server out of reach:** the changed name was marked Unsaved and listed with its reason, and was saved by itself once the server was back.
+- **Session ended during an edit:** after signing in again in the dialog, the edit was there and saved.
+- **Editor made a Viewer with an unsaved edit:** the page became view-only and still listed the edit, as one that may have been saved.
+- **Viewer:** the design was shown, with no control that edits.
+- **Seen, and older than this story:** on a phone the map's scale bar lies over the tools and the open project panel (`deferred-work.md`).
+
+Not looked at in this walkthrough: real map images, a real phone, WebKit.
