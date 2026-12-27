@@ -9,6 +9,7 @@
 // itself imports the name rule from there.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
+import { readSession } from '../admin/setupState.js';
 import { waitWording } from '../admin/waitWording.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 import { dateTimeText } from '../dateTimeText.js';
@@ -24,7 +25,7 @@ export const PROJECTS_MESSAGES = {
   title: 'Projects · Site Survey Design',
   heading: 'Projects',
   noticeLabel: 'Testing only',
-  notice: 'This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.',
+  notice: 'This build does not save drawings: import them again after you reload the page. An edit made just before you close the page may be lost. Do not use it for real project data.',
   create: 'Create project',
   standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
   administratorEmpty: 'There are no projects yet.',
@@ -252,7 +253,8 @@ export const PROJECT_MESSAGES = {
  * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
- * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else.
+ * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else, with
+ * `setupRequired: true` when the refusal was `two_step_setup_required`.
  *
  * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
  * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
@@ -265,7 +267,7 @@ export function recordOutcome(status, body, schema, id) {
   }
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
-  return signedOutOutcome(error) ?? { kind: 'failed' };
+  return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
 }
 
 /**
@@ -301,4 +303,18 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
     // review round 2).
     controller.abort();
   }
+}
+
+/**
+ * Reads project `id` as `readProject` does, for the account `accountId` that the page shows. The reply names no account: it
+ * is for whoever is signed in in the browser by then. So the session is read after it, and unless that is the same account's
+ * the reading counts as none (E01-REQ-61): `failed`, with `otherAccount: true` when it is someone else's, or `signedOut`.
+ */
+export async function readProjectFor(id, accountId, { read = readProject, session = readSession } = {}) {
+  const outcome = await read(id);
+  if (outcome.kind !== 'found' && outcome.kind !== 'notFound') return outcome;
+  const now = await session();
+  if (now.kind === 'signedOut') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+  if (now.kind !== 'signedIn') return { kind: 'failed' };
+  return now.accountId === accountId ? outcome : { kind: 'failed', otherAccount: true };
 }

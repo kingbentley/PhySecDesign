@@ -27,6 +27,9 @@ describe("recordOutcome", () => {
     assert.deepEqual(recordOutcome(404, refusal("project_not_found"), RECORD, ID), { kind: "notFound", message: REFUSALS.project_not_found.message });
     assert.deepEqual(recordOutcome(404, { error: { code: "project_not_found" } }, RECORD, ID), { kind: "notFound", message: REFUSALS.project_not_found.message });
   });
+  test("two_step_setup_required is a failure that says so", () => {
+    assert.deepEqual(recordOutcome(403, refusal("two_step_setup_required"), RECORD, ID), { kind: "failed", setupRequired: true });
+  });
   test("not_signed_in is signed out; anything else a failure", () => {
     assert.deepEqual(recordOutcome(401, refusal("not_signed_in"), RECORD, ID), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
     // Story 1.9's D-10: a read answers a live account project_not_found, so access_changed here is a deactivation.

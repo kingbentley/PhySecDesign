@@ -22,16 +22,18 @@
 
 - `REVIEW.md` has the questions to ask of every change under review.
 - Every built part of a story gets a separate `bmad-code-review` by a fresh agent, besides the build's own review step, and everything it finds is fixed before the part is done. Never leave it out. Fixes that change how a page or the server keeps state are reviewed again.
+- A story built in several parts also gets one review of the whole by a fresh agent before its pull request is opened, for what lies between the parts.
+- What a result file leaves to a later story goes into `deferred-work.md` with its owner in the same commit. A note in the result file alone is not found again.
 - `site-studio/TESTING.md` says which tests to run, how to run the browser tests, and how to keep a failure's trace.
 
 ## BMAD planning
 
 - Start new work from `develop`, which every story branch merges into by pull request. `main` has not been updated since 2026-11-20.
 - Open items, in order:
-  1. Epic 2 continues with story 2.2, which Sofia (`bmad-agent-po`) refines before Amelia (`bmad-agent-dev`) builds it. Then story 12.2 (common passwords), then stories 2.3 to 2.26 in order.
+  1. Story 12.2 (common passwords) is next, then stories 2.3 to 2.26 in order. Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
   2. Before story 2.13, Kevin decides whether zones use the 2014 image-detail levels, those of 2025, or both.
   3. Kevin has said to ignore SonarCloud on this repository: make no changes for its quality gate and do not report its failures.
-- Built so far: Epic 1 (stories 1.1 to 1.21), story 2.1 and story 12.1. The ticket tree has the present state.
+- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 and 2.2, and story 12.1. The ticket tree has the present state.
 - Rulings marked "Claude, accepted on Kevin's instruction" (in repository records, "the product owner's instruction") are Claude's recommendations, not Kevin's item-by-item decisions, and he can overrule any.
 
 ### BMAD

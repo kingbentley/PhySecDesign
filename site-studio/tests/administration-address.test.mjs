@@ -124,12 +124,11 @@ describe("the Projects addresses (story 1.12, D-1)", () => {
     }
   });
 
-  test("the identifier pattern is shared/projects.ts's PROJECT_ID_PATTERN, copied (this module has no imports)", () => {
-    // shared/projects.ts cannot be loaded under `node --test` (its imports have no extensions), so its
-    // declaration is read as text.
-    const source = readFileSync(new URL("../shared/projects.ts", import.meta.url), "utf8");
+  test("the identifier pattern is shared/fields.ts's PROJECT_ID_PATTERN, copied (this module has no imports)", () => {
+    // The declaration is read as text, so that this test needs no build.
+    const source = readFileSync(new URL("../shared/fields.ts", import.meta.url), "utf8");
     const declared = /^export const PROJECT_ID_PATTERN = \/(.+)\/([a-z]*);$/m.exec(source);
-    assert.ok(declared, "shared/projects.ts declares PROJECT_ID_PATTERN as a regular expression literal");
+    assert.ok(declared, "shared/fields.ts declares PROJECT_ID_PATTERN as a regular expression literal");
     assert.equal(PROJECT_ID_PATTERN.source, declared[1]);
     assert.equal(PROJECT_ID_PATTERN.flags, declared[2]);
   });

@@ -1930,7 +1930,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
   summary: `useProjectStore`'s `accountId` option and its write after a claim (`src/projectStorage.js`) have no signed-in user since a shared project keeps nothing in the browser. They remain with their unit tests; the clearing of another account's draft is separate and still used.
   owner: version 6 story 2.2, which changes how a project is saved.
-  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+  Status: closed.
+  update (2026-12-26, version 6 story 2.2, ticket 9, built): the option, the write after a claim and the store's notice of a claim are removed with their unit tests. The clearing of another account's draft and of its review owner keys stays.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-members-open-one-shared-copy-result.md` (the orchestrator's verdicts)
   summary: In full local runs of the server suite, email tests waiting on the email stand-in failed in two of three runs, different ones each time, and passed by themselves. The cause is not known. Story 2.1 changes no email code.
@@ -1962,9 +1963,87 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: the next story that changes the email job.
   Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
 
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-finished-wall-is-saved-for-everyone-result.md` (the second separate review)
+  summary: A project filled to its limits (250 floors, each with 100 outlines of 100 points) is about 110 MB by estimate, not measured, and may be too large to open whole, as the project's read answers every item at once.
+  owner: version 6 story 2.6 (loading one floor at a time).
+  Status: open, deferred (2026-12-24; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
+  summary: The user manual (`docs/user-manual/`, edition of 2026-12-21) describes a design kept in the browser. Story 6 added one note on devices to chapter 7; the chapter's other statements about where a design is kept, and the PDF, are not brought up to date for a shared project.
+  owner: ticket 9 of version 6 story 2.2, or the next edition of the manual.
+  Status: closed.
+  update (2026-12-26, version 6 story 2.2, ticket 9, built): the statements on where a design is kept, what is saved and costs are corrected and the PDF is rebuilt (edition of 2026-12-26). The pictures are still those of 2026-12-21, as `docs/user-manual/COVERAGE.md` says.
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md` (the second review)
+  summary: A field that still holds a number it sent keeps that number to compare with. When someone else's change is smaller than what the field shows (45.72 sent, theirs 45.721, shown 45.7 or 45.72), the field does not drop it, so typing 45.72 again sends nothing while the server holds the other person's value (`sent` in `site-studio/src/sync/typedValues.js`).
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
 ## Deferred from: SCRUM-301, a limit on creating projects (2026-12-25)
 
 - source_spec: `_bmad-output/program-physecdesign/accepted-limits.md` (story 1.7 row 7)
   summary: The limit of 200 projects created by one account in an hour counts the stored project rows (`checkCreateLimit` in `site-studio/server/installation/projectStore.ts`). Nothing deletes such a row today. Once projects can be deleted for good, a deleted project would leave the count, and creating and deleting in turn would pass the limit.
   owner: the story that deletes projects for good.
   Status: open, deferred (2026-12-25; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.2, pull request review and whole-story review (2026-12-26)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/epic-save-edits-to-the-shared-project.md`
+  summary: Two exceptions to what the save status says (whole-story review of 2026-12-26, F3). An addition without an answer, or refused as more than the floor or the project holds, whose item is then deleted on the page, may still arrive: the store holds it while the page says Saved, an exception to INV-2. And an addition refused as "full" may arrive later, once there is room, while the page says "not saved".
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-save-without-an-answer-settles-by-itself-result.md`
+  summary: Three leftovers of story 2.2. When "another account is signed in in this browser" stopped the look for a building or a floor whose form was closed, nothing looks again by itself once the first account is back in another tab (since the pull request's first fix round the queue of the other items does). Unsaved edits are still lost when the page reads that another account is signed in and loads again. The page does not hear at once that the network is back; the next try comes within 30 seconds.
+  owner: version 6 story 2.3.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
+  summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
+  summary: A project with very many devices reads every label to number a new one; not measured.
+  owner: version 6 story 2.11.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-the-page-says-whether-an-edit-is-saved-result.md`
+  summary: Older than story 2.2, seen by it (also in the results of tickets 3 and 6). In a window under about 350 px the account button passes the edge of the screen. A Viewer's header without a status is tight between 620 and about 700 px. The short message at the top lies over part of the save status for 4.5 seconds. Choosing an item in the list of unsaved items while a wall, a zone or a route is being drawn ends that drawing. Two switches of floor within a quarter of a second can leave the map at the first floor's zoom.
+  owner: version 6 story 3.1, the project frame.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/epic-save-edits-to-the-shared-project.md`
+  summary: The workspace's fields, notices and their tests use no shared `ui-` classes yet. The fields that story 2.2 added follow the prototype's look on purpose, so that one screen has one look.
+  owner: the Epic 3 stories that rebuild the workspace (3.1 onward).
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-device-s-label-is-no-longer-its-identity-result.md`
+  summary: The design report's references for routes ("R-01") look like the labels of readers. Older than story 2.2. Story 4.15 asks for different label prefixes, so that no two things on a sheet share a label.
+  owner: version 6 story 4.15 (design package: contents drawn from a saved revision).
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.2, closure check (2026-12-26)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
+  summary: Two browser tests failed once each in `webkit-iphone` on this computer and passed when run again; no fault was found. `session-in-place.spec.mjs` "Read after a change refused: a sign-out-others with no answer": a read of the access tokens, still under way when the test ended the session, opened the dialog before the press. The test should wait for that read. `every-control.spec.mjs`: a press of "Project & layers" did not come through; the cause is not known.
+  owner: the next story that changes My account, for the first; the next story that adds a control to the workspace, for the second.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  update (2026-12-26): the first is fixed: the test waits for the read of the access tokens. The second stays open.
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
+  summary: What story 2.2 built was not tried on a real phone or by touch, with a screen reader, or with real Google Maps. On a phone, two-point alignment needs it most: the scrolling of its guide, the size of the drawing, and a phone held sideways, where the map is lower than 359 px.
+  owner: version 6 story 10.6 for real devices; the first story that has a Google key to test with, for Google Maps.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
+  summary: The user manual's pictures are those of 2026-12-21, and some show Undo, Redo or "Saved locally", which a project no longer has. The scripts in `docs/user-manual/tools/` that take them still walk the earlier pages (`docs/user-manual/COVERAGE.md`).
+  owner: the next edition of the manual.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.2, third review of the pull request round (2026-12-26)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
+  summary: The save queue learns things of the session that the page is not told. When the page's own read after `two_step_setup_required` fails, no set-up dialog opens, though the queue reads every 30 seconds that set-up is owed. When the other account signs out, the line "another account is signed in in this browser" stays, though it is no longer true. Not a regression; the next edit, or showing the tab, settles the first. Suggested: an answer "owed" or "nobody signed in" has the page read the session itself.
+  owner: version 6 story 2.3.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).

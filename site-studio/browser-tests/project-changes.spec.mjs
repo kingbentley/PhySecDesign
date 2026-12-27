@@ -342,48 +342,6 @@ test("Cancel after a lost change: a floor that never reached the server is not m
   await expect(floorNames(page)).toHaveText(["Ground floor", "Level 3"]);
 });
 
-test("Undo: a camera moves back and forth while the floor renamed and the floor added after the move stay as saved (E01-REQ-31)", async ({ page, playwright }, testInfo) => {
-  const origin = originOf(testInfo);
-  const [project] = await secondServerProjects(playwright, origin, [`Undo ${testInfo.project.name}`]);
-  await signInThroughApi(page.context(), origin, SECOND);
-  await page.goto(`${origin}/projects/${project.id}`);
-  await placeNamedDevice(page, "Entrance camera", clearPlace(page));
-  await clearMap(page);
-  const camera = page.locator('.leaflet-marker-icon[title$="Entrance camera"]');
-  const at = () => deviceAt(camera);
-  const start = await at();
-  await page.mouse.move(...start);
-  await page.mouse.down();
-  await page.mouse.move(start[0] + 30, start[1] + 20, { steps: 4 });
-  await page.mouse.move(start[0] + 60, start[1] + 40, { steps: 4 });
-  await page.mouse.up();
-  await expect.poll(async () => (await at())[0], "the camera was moved").toBeGreaterThan(start[0] + 30);
-  const moved = await at();
-
-  await submit(page, "Rename floor Ground floor", "Lobby");
-  await expect(floorNames(page)).toHaveText(["Lobby"]);
-  await submit(page, "Add floor", "Level 2");
-  await expect(floorNames(page)).toHaveText(["Lobby", "Level 2"]);
-
-  const near = (place) => async () => { const [x, y] = await at(); return Math.abs(x - place[0]) < 3 && Math.abs(y - place[1]) < 3; };
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await clearMap(page);
-  await expect.poll(near(start), "undo moves the camera back").toBe(true);
-  await showBuildings(page);
-  await expect(floorNames(page)).toHaveText(["Lobby", "Level 2"]);
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await clearMap(page);
-  await expect.poll(near(moved), "redo moves it again").toBe(true);
-  await showBuildings(page);
-  await expect(floorNames(page)).toHaveText(["Lobby", "Level 2"]);
-  // All the way back: the camera was never placed, and the floors are still what the server holds.
-  const undo = page.getByRole("button", { name: "Undo", exact: true });
-  for (let left = 10; left > 0 && await undo.isEnabled(); left -= 1) await undo.click();
-  await expect(camera).toHaveCount(0);
-  await showBuildings(page);
-  await expect(floorNames(page)).toHaveText(["Lobby", "Level 2"]);
-});
-
 for (const [what, offset] of [["an hour fast", 60 * 60 * 1000], ["two days slow", -2 * DAY]]) {
   test(`Wrong clock: with the computer's clock ${what}, a floor is saved (E01-REQ-35)`, async ({ page, playwright }, testInfo) => {
     const origin = originOf(testInfo);

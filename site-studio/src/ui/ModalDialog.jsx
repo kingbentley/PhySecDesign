@@ -12,6 +12,7 @@ import { FOCUSABLE } from './focusable.js';
 export function ModalDialog({ className, cardClassName, testId, labelledBy, label, headingRef, resumeOnClose, onClosed, children }) {
   const element = useRef(null);
   const layer = useRef(null);
+  const status = useRef(null);
   const live = useRef(true);
   // The latest values, so the shell never calls a stale function when it closes.
   const resumeOnCloseNow = useRef(resumeOnClose);
@@ -23,7 +24,7 @@ export function ModalDialog({ className, cardClassName, testId, labelledBy, labe
     live.current = true;
     const previous = document.activeElement;
     const dialog = element.current;
-    layer.current = openLayer({ element: dialog, isolate: true });
+    layer.current = openLayer({ element: dialog, isolate: true, status: status.current });
     // Opened as a modal; should that fail, it is shown as an ordinary fixed overlay over the inert
     // page (its style's z-index), so its content is never hidden.
     const open = () => {
@@ -94,6 +95,8 @@ export function ModalDialog({ className, cardClassName, testId, labelledBy, labe
       closedby="none" onCancel={(event) => event.preventDefault()}
     >
       <div className={`ui-dialog ${cardClassName}`}>{children}</div>
+      {/* For the page's short messages (`statusPlace` in modalLayer.js), which are not heard from behind the dialog. */}
+      <div ref={status} className="sr-only" aria-live="polite"/>
     </dialog>,
     document.body,
   );

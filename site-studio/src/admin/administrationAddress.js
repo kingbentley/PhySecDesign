@@ -29,7 +29,7 @@ export const ACTIVITY_PATH = `${ADMINISTRATION_PATH}/activity`;
 export const SETTINGS_PATH = `${ADMINISTRATION_PATH}/settings`;
 
 /**
- * A project's identifier: a lower-case UUID. A copy of shared/projects.ts's `PROJECT_ID_PATTERN`
+ * A project's identifier: a lower-case UUID. A copy of shared/fields.ts's `PROJECT_ID_PATTERN`
  * (this module has no imports), pinned equal to it by `tests/administration-address.test.mjs`.
  */
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

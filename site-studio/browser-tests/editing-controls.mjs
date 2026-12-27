@@ -5,10 +5,25 @@
 //
 // A control is written "place / kind / name", as `controlsOn` answers it. The place is the window or the part of the
 // page it is in; the kind is button, field, file, link or drag (something on the map that can be dragged).
+// every-control.spec.mjs uses each of an Editor's and shows what it saves.
+import { expect } from "@playwright/test";
+
+/**
+ * Shown only where there is no server: a shared project offers no undo and redo (story 2.2, E01-REQ-47), takes no photo
+ * in a survey note (E01-REQ-45), removes no note that its store has (E01-REQ-36), and has no cost, accessory or labour
+ * to enter in the materials window (E01-REQ-43).
+ */
+export const NO_SERVER_ONLY = [
+  /^nav \/ button \/ (Undo|Redo)$/, /^inspector \/ button \/ (Add photos|Remove photo \d+|Delete note|Remove note)$/, /^inspector \/ file \/ /,
+  /^window Bill of materials \/ field \/ (Include installation labor|Unit cost for .+|Description|Quantity|Unit|Unit cost \(USD\))$/,
+  /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
+];
 
 export const EDITING = [
-  // Header, toolbar and the narrow page's bar
-  /^nav \/ button \/ (Undo|Redo)$/,
+  ...NO_SERVER_ONLY,
+  // The save status, which opens the list of what is not saved: a Viewer has nothing to save
+  /^header \/ button \/ (Saved|Close the list)$/,
+  // Toolbar and the narrow page's bar
   /^panels \/ button \/ Import plan$/,
   // Buildings and floors
   /^buildings \/ button \/ (Manage|Done|Rename .+|Add floor|Add building|Cancel|Add|Save)$/,
@@ -40,17 +55,14 @@ export const EDITING = [
   /^inspector \/ field \/ Combined coverage target height$/,
   /^inspector \/ button \/ (Draw area|Redraw area|Edit boundary|Use default area|Finish area)$/,
   /^inspector \/ field \/ (Survey title|Measurement \d+|Value|Unit)$/,
-  /^inspector \/ button \/ (Add measurement|Remove measurement \d+|Add photos|Remove photo \d+|Save survey note|Delete note|Remove note)$/,
+  /^inspector \/ button \/ (Add measurement|Remove measurement \d+|Save survey note)$/,
   /^inspector \/ button \/ (Cancel|Close)$/,
   // Windows
   /^page \/ file \/ /,
-  /^inspector \/ file \/ /,
   /^window (Bring your site into focus|Choose a PDF page) \/ (?!button \/ (Close dialog|Dismiss notification)$)/,
   /^window .+ \/ button \/ Open project$/,
   /^window .+ \/ button \/ Continue designing$/,
   /^window Equipment \/ button \/ (Equipment catalog \d+|Project schedule \d+|Place .+)$/,
-  /^window Bill of materials \/ field \/ (Include installation labor|Unit cost for .+|Description|Quantity|Unit|Unit cost \(USD\))$/,
-  /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
   /^window Capacity planning \/ field \/ /,
   /^window Export design \/ button \/ Download editable project \(JSON\)$/,
 ];
@@ -62,11 +74,11 @@ export const READING = [
   /^panels \/ button \/ (Project & layers|Properties)$/,
   // Floors, and what is on the floor shown
   /^buildings \/ button \/ (Building A|Annexe) ?\d+$/,
-  /^buildings \/ button \/ (Ground floor|Level 2), (no drawing|drawing attached), \d+ devices?, \d+ barriers?$/,
+  /^buildings \/ button \/ (Ground floor|Level 2), (no drawing|drawing attached|drawing not saved), \d+ devices?, \d+ barriers?$/,
   /^sidebar \/ button \/ (Hide|Show) (site plan|cameras|access control|network switches)$/i,
   /^sidebar \/ button \/ Ground\.pngGround floor · Plan overlay$/,
   /^sidebar \/ button \/ (Import a drawingLevel 2 · Plan overlay|Equipment schedule|Combined coverage ?Overlap & blind spots)$/,
-  /^sidebar \/ button \/ (Zone 1Other area|Site visitMap pin1|Device checkC-01|Wall 13 m|Obstruction 12 m|Cable route 1)$/,
+  /^sidebar \/ button \/ (Zone 1Other area(Saved)?|Site visitMap pin(Saved)?|Device checkC-01(Saved)?|Wall 13 m(Saved)?|Obstruction 12 m(Saved)?|Cable route 1(Saved)?)$/,
   // The map
   /^map \/ field \/ (Search address or coordinates|Coverage view)$/,
   /^map \/ button \/ (Clear address search|Search property|Dismiss located property|Dismiss search results|Test HallExample Street 1, Springfield|Choose map provider|Street|Satellite|Use street map|Dismiss map message)$/,
@@ -78,18 +90,18 @@ export const READING = [
   // Items on the map, which can be chosen
   /^map \/ button \/ (C-01 — 4 MP varifocal dome|R-01 — Credential reader|SW-01 — 8-port PoE switch|Survey pin: (Site visit|New survey note))$/,
   // An item's properties
-  /^inspector \/ button \/ (Visibility|DORI|Zone 1|View combined summary|Fit zone|Close zone review|Fit area on map|Locate on map|Close survey note|Preview photo \d+, .+)$/,
-  /^inspector \/ button \/ (Device check|Recording & PoE|Switch capacity|Network & PoE)$/,
+  /^inspector \/ button \/ (Visibility|DORI|Zone 1|View combined summary|Fit zone|Close zone review|Fit area on map|Locate on map|Close survey note)$/,
+  /^inspector \/ button \/ (Device check(Saved)?|Recording & PoE|Switch capacity|Network & PoE)$/,
   // Not controls: values that scroll, and so take the focus.
   /^inspector \/ button \/ Values$/,
-  /^window Bill of materials \/ button \/ Estimate lines$/,
+  /^window Bill of materials \/ button \/ Quantities$/,
   /^inspector \/ link \/ IEC 62676-4:2014 DORI thresholds$/,
   // Windows
   /^window .+ \/ button \/ (Close dialog|Close)$/,
   /^window Equipment \/ (field \/ (Search equipment|Filter equipment type)|button \/ Locate .+)$/,
   /^window Bill of materials \/ button \/ Export materials CSV$/,
   /^window Capacity planning \/ button \/ (Recording|Switches(\d+ over)?|Unassigned \(\d+\)|Locate)$/,
-  /^window Export design \/ field \/ (Floors|Paper size|Plan coverage|Include survey photos)$/,
+  /^window Export design \/ field \/ (Floors|Paper size|Plan coverage)$/,
   /^window Export design \/ button \/ (Preview PDF|Preparing PDF…|Cancel|Download PDF|Previous report page|Next report page)$/,
   /^window Export design \/ field \/ Report page$/,
   /^window Connect Google Maps \/ (field \/ Maps JavaScript API key|link \/ Google Maps setup guide|button \/ (Keep current map|Connect Google Maps))$/,
@@ -101,7 +113,21 @@ export const READING = [
  * it is the same on every page and holds nothing of the project. So is the notice of input kept through a sign-in.
  */
 export function controlsOn(page) {
-  return page.evaluate(() => {
+  return read(page, null);
+}
+
+/**
+ * The first control that is `name`, a regular expression of the whole "place / kind / name", as a locator; it fails when
+ * there is none. One that can be seen is taken before one that cannot.
+ */
+export async function controlOn(page, name) {
+  await expect.poll(() => read(page, name.source), `the control ${name.source} is on the page`).toBe(true);
+  return page.locator("[data-control-under-test]");
+}
+
+/** The controls, or with `wanted` whether there is one of that name, which is then marked for `controlOn`. */
+function read(page, wanted) {
+  return page.evaluate((target) => {
     const placeOf = (element) => {
       const dialog = element.closest("dialog");
       if (dialog) return `window ${dialog.getAttribute("aria-label")}`;
@@ -125,15 +151,23 @@ export function controlsOn(page) {
       return element.matches("a") ? "link" : "button";
     };
     const found = new Set();
+    const named = [];
+    const add = (element, id) => { found.add(id); named.push([element, id]); };
     const app = document.querySelector(".app");
     for (const element of app.querySelectorAll("button, input, select, textarea, a[href], summary, [contenteditable], [role=button], [role=tab], [role=textbox], [tabindex='0'], .leaflet-interactive.leaflet-marker-icon")) {
       if (element.closest(".account-menu, .pending-notice") || element.matches(".leaflet-container, .leaflet-marker-draggable:not(.physec-device-marker)")) continue;
       const marker = element.classList.contains("leaflet-marker-icon");
-      found.add(`${placeOf(element)} / ${kindOf(element)} / ${marker ? element.title : nameOf(element)}`);
+      add(element, `${placeOf(element)} / ${kindOf(element)} / ${marker ? element.title : nameOf(element)}`);
     }
-    for (const element of app.querySelectorAll(".leaflet-marker-draggable, [draggable=true]")) found.add(`${placeOf(element)} / drag / ${element.title}`);
-    return [...found];
-  });
+    for (const element of app.querySelectorAll(".leaflet-marker-draggable, [draggable=true]")) add(element, `${placeOf(element)} / drag / ${element.title}`);
+    if (target === null) return [...found];
+    for (const element of document.querySelectorAll("[data-control-under-test]")) element.removeAttribute("data-control-under-test");
+    const is = new RegExp(`^(?:${target})$`);
+    const matches = named.filter(([, id]) => is.test(id)).map(([element]) => element);
+    const element = matches.find((each) => each.checkVisibility()) ?? matches[0];
+    element?.setAttribute("data-control-under-test", "");
+    return Boolean(element);
+  }, wanted);
 }
 
 const inList = (list, control) => list.some((pattern) => pattern.test(control));
@@ -149,8 +183,8 @@ export function listProblems(controls) {
 
 export const editingAmong = (controls) => controls.filter((control) => inList(EDITING, control));
 
-/** The entries of `EDITING` that none of `controls` matches. */
-export const unseenEditing = (controls) => unseen(EDITING, controls);
+/** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
+export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
 export const unseenReading = (controls) => unseen(READING, controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

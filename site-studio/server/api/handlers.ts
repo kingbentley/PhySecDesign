@@ -1265,13 +1265,13 @@ export const HANDLERS: RouteHandlers = {
     const room = projectRoom(env, admission);
     const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission });
     if (!contents.ok) return contents;
-    const { scope, buildings, floors, lastChangeAt } = contents.value;
+    const { scope, buildings, floors, items, lastChangeAt } = contents.value;
     if (lastChangeAt !== null && lastChangeAt > admission.lastActivityAt) await noteActivity(env, admission.project.id, lastChangeAt);
     const serverTime = new Date().toISOString();
-    return { ok: true, value: { id: admission.project.id, name: admission.project.name, role: admission.membership, scope, buildings, floors, serverTime } };
+    return { ok: true, value: { id: admission.project.id, name: admission.project.name, role: admission.membership, scope, buildings, floors, items, serverTime } };
   },
 
-  // Changing a project's items (story 2.1; AD-5): the gate decides in the installation, then the project's own room
+  // Changing a project's items, of any kind (stories 2.1 and 2.2; AD-5): the gate decides in the installation, then the project's own room
   // applies the operation, passed the decision in the same request. The actor is the decision's, never the input's.
   // Both calls may be sent again after a bare reset: the first writes nothing, and the room answers a repeated
   // identifier with its first result. The lists' last activity follows, and its failure changes nothing here.
@@ -1285,9 +1285,10 @@ export const HANDLERS: RouteHandlers = {
     const room = projectRoom(env, admission);
     const changed = await callObject<ItemsChanged>(room.namespace, room.id, "changeItems", { admission, operationId, requestHash, changes });
     if (!changed.ok) return changed;
-    const { at, buildings, floors } = changed.value;
+    // A result kept by the build before story 2.2 has no other items.
+    const { at, buildings, floors, items = [], deleted = [] } = changed.value;
     await noteActivity(env, admission.project.id, at);
-    return { ok: true, value: { buildings, floors } };
+    return { ok: true, value: { buildings, floors, items, deleted } };
   },
 
   // Every project with its member count (story 1.12, D-2): read-only, so retried once after a bare

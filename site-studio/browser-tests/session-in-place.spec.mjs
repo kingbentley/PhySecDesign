@@ -1616,6 +1616,8 @@ test("Read after a change refused: a sign-out-others with no answer, after the s
   await anotherSession(playwright, server.origin, account);
   await signIn(page, server.origin, account);
   await typeNameInMyAccount(page);
+  // The tokens' own read, refused once the session has ended, would open the dialog before the press.
+  await expect(myAccount(page).getByTestId("access-tokens")).not.toHaveAttribute("aria-busy");
   await markDocument(page);
   await page.route(pathIs(SIGN_OUT_OTHERS_PATH), (route) => (route.request().method() === "POST" ? route.abort("failed") : route.fallback()));
   await endSessionThroughApi(playwright, page.context(), server.origin);

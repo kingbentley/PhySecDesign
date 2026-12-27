@@ -11,6 +11,7 @@ import type { ProjectAdmission } from "../server/project-room/admission";
 import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
 import { BUILDINGS_TABLE, FLOORS_TABLE, ROOM_PROJECT_TABLE, SCOPES_TABLE } from "../server/project-room/projectItems";
 import type { ProjectRoom } from "../server/project-room/ProjectRoom";
+import { DELETED_ITEMS_TABLE, ITEMS_TABLE } from "../server/project-room/savedItems";
 import { get, gateAccountOn, gateAdministrator, insertMembership, operationIdAt, PROJECT_STORE_ROUTES, projectCreatedBy, type GateBrowser } from "./signin-helpers";
 import { bearer, codeOf, everything, query, send, setAgentAccess, tokenOf } from "./token-helpers";
 
@@ -28,7 +29,7 @@ async function roomExists(projectId: string): Promise<boolean> {
 const ROOM_TABLES = [ROOM_PROJECT_TABLE, SCOPES_TABLE, BUILDINGS_TABLE, FLOORS_TABLE];
 
 /** The tables only a change writes; opening leaves them empty. */
-const CHANGE_TABLES = [CHANGE_LOG_TABLE, ACCESS_TOKEN_OPERATIONS_TABLE];
+const CHANGE_TABLES = [CHANGE_LOG_TABLE, ACCESS_TOKEN_OPERATIONS_TABLE, ITEMS_TABLE, DELETED_ITEMS_TABLE];
 
 /** The rows of the store's own tables, by table, and the names of every table it has. */
 const roomRows = (projectId: string) =>
@@ -86,6 +87,7 @@ const firstContents = (id: string, name: string, role: string, scopeId: string, 
     scope: { id: scopeId, name: scopeName, state: "in_progress" },
     buildings: [item("Building A")],
     floors: [{ ...item("Ground floor"), buildingId: expect.any(String) }],
+    items: [],
   };
 };
 

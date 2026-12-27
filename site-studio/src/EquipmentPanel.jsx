@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { VideoCamera, CreditCard, Lightbulb, Door, Broadcast, PhoneCall, Network, HardDrives, MagnifyingGlass, Plus, MapPin } from '@phosphor-icons/react';
 import { DEVICE_TYPES, EQUIPMENT_CATALOG, catalogItemForDevice } from './catalog.js';
+import { deviceLabel } from './deviceLabel.js';
 import './project-panels.css';
 
 const ICONS = { camera: VideoCamera, reader: CreditCard, light: Lightbulb, door: Door, sensor: Broadcast, intercom: PhoneCall, switch: Network, cabinet: HardDrives };
@@ -17,7 +18,7 @@ export function EquipmentPanel({ project, saved = true, mayEdit = true, onPlace,
     return safeList(floor.devices).map(device => ({ ...device, floorId: floor.id, floorName: floor.name || 'Floor', buildingName: building?.name || 'Building' }));
   }), [project]);
   const normalized = query.trim().toLowerCase();
-  const matches = item => (type === 'all' || item.type === type) && [item.name, item.model, item.id, item.floorName, item.buildingName, DEVICE_TYPES[item.type]?.label].join(' ').toLowerCase().includes(normalized);
+  const matches = item => (type === 'all' || item.type === type) && [item.name, item.model, deviceLabel(item), item.floorName, item.buildingName, DEVICE_TYPES[item.type]?.label].join(' ').toLowerCase().includes(normalized);
   const entries = (tab === 'catalog' ? EQUIPMENT_CATALOG : schedule).filter(matches);
   const proposed = schedule.filter(item => item.status !== 'existing').length;
   const existing = schedule.length - proposed;
@@ -40,9 +41,9 @@ export function EquipmentPanel({ project, saved = true, mayEdit = true, onPlace,
         const catalog = tab === 'catalog' ? item : catalogItemForDevice(item);
         return <div className="poc-equipment-row" key={tab === 'catalog' ? item.id : `${item.floorId}:${item.id}`}>
           <div className="poc-device-icon" style={{ color: meta?.color || '#65717f' }}><Icon size={24} weight="regular"/></div>
-          <div className="poc-equipment-copy"><strong>{tab === 'schedule' && <span className="poc-device-id">{item.id}</span>}{item.name || meta?.singular || 'Device'}</strong><span>{tab === 'catalog' ? `${item.model} · ${item.defaults.mounting}` : `${item.buildingName} / ${item.floorName} · ${item.model || catalog?.model || meta?.singular || 'Generic device'}`}</span></div>
+          <div className="poc-equipment-copy"><strong>{tab === 'schedule' && <span className="poc-device-id">{deviceLabel(item)}</span>}{item.name || meta?.singular || 'Device'}</strong><span>{tab === 'catalog' ? `${item.model} · ${item.defaults.mounting}` : `${item.buildingName} / ${item.floorName} · ${item.model || catalog?.model || meta?.singular || 'Generic device'}`}</span></div>
           {tab === 'schedule' && <span className={`poc-status ${item.status === 'existing' ? 'poc-status-existing' : ''}`}>{item.status === 'existing' ? 'Existing' : 'Proposed'}</span>}
-          <button className="poc-row-action" type="button" onClick={() => tab === 'catalog' ? onPlace?.(item) : onLocate?.(item.floorId, item.id)} aria-label={tab === 'catalog' ? `Place ${item.name}` : `Locate ${item.id} on ${item.floorName}`}>{tab === 'catalog' ? <Plus size={17}/> : <MapPin size={17}/>}<span>{tab === 'catalog' ? 'Place' : 'Locate'}</span></button>
+          <button className="poc-row-action" type="button" onClick={() => tab === 'catalog' ? onPlace?.(item) : onLocate?.(item.floorId, item.id)} aria-label={tab === 'catalog' ? `Place ${item.name}` : `Locate ${deviceLabel(item)} on ${item.floorName}`}>{tab === 'catalog' ? <Plus size={17}/> : <MapPin size={17}/>}<span>{tab === 'catalog' ? 'Place' : 'Locate'}</span></button>
         </div>;
       })}
     </div>

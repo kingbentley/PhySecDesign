@@ -4,6 +4,7 @@
 // use ideal horizontal image sampling.
 import { DORI_BANDS, doriBand, imageWidth } from './dori.js';
 import { coverageContours } from './coverageContours.js';
+import { deviceLabel } from './deviceLabel.js';
 
 const emptyDoriBands = () => DORI_BANDS.map(band => ({ ...band, area: 0, polygons: [] }));
 const EARTH = 6371008.8;
@@ -629,7 +630,7 @@ export function computeCombinedCoverage(cameras, barriers = [], options = {}) {
       const local = localizedBarriers(prepared, offset, ratio, commonCamera.range);
       const model = buildModel(commonCamera, [], local);
       models[models.length - 1] = model;
-      for (const warning of model.warnings) result.warnings.push((camera.name || id || 'Camera') + ': ' + warning);
+      for (const warning of model.warnings) result.warnings.push((camera.name || deviceLabel(camera) || 'Camera') + ': ' + warning);
       active.push({ model, offset, ratio, bounds: nominalBounds });
     } catch { excludedSettings++; }
   }

@@ -3,7 +3,6 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { OPERATION_ID_AHEAD_MS } from "../shared/accessTokens";
 import { BUILDINGS_MAX, FLOORS_MAX, itemNameField, itemNameKey } from "../shared/projectItems";
 import { REFUSALS } from "../shared/refusal";
-import { ROUTES } from "../shared/routes";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
@@ -13,6 +12,7 @@ import {
   addFloor,
   agentChange,
   bodyOf,
+  callersOf,
   change,
   CHANGE,
   logOf,
@@ -30,8 +30,8 @@ import {
   worldOf,
   type World,
 } from "./project-change-helpers";
-import { gateAccountOn, insertMembership, operationIdAt, post, projectCreatedBy, type GateBrowser } from "./signin-helpers";
-import { bearer, codeOf, DAY, logged, query, send, tokenOf, type Token } from "./token-helpers";
+import { insertMembership, operationIdAt, post, projectCreatedBy } from "./signin-helpers";
+import { codeOf, DAY, logged, query, tokenOf } from "./token-helpers";
 
 // Changing a project's buildings and floors (story 2.1; AD-5): the one route a page and an agent change them by, who may,
 // and what the project's own store keeps or refuses. The change log and the lists' last activity are in
@@ -52,6 +52,8 @@ describe("adding and renaming (E01-REQ-13, 14, 29)", { timeout: 120_000 }, () =>
     expect(await saved(change(editor, a.id, [annexe]))).toEqual({
       buildings: [{ id: annexe.id, version: 1, name: { value: "Annexe", ...by } }],
       floors: [{ id: annexe.floor.id, version: 1, name: { value: "Ground floor", ...by }, buildingId: annexe.id }],
+      items: [],
+      deleted: [],
     });
     const level = addFloor(a.building.id, "  Level \u00a0 2 ");
     expect((await saved(change(editor, a.id, [level]))).floors).toEqual([{ id: level.id, version: 1, name: { value: "Level 2", ...by }, buildingId: a.building.id }]);
@@ -93,7 +95,8 @@ describe("adding and renaming (E01-REQ-13, 14, 29)", { timeout: 120_000 }, () =>
       ["too many", Array.from({ length: 101 }, (_, n) => addFloor(p.building.id, `Level ${n}`)), "changes"],
       ["a source of its own", [{ ...addFloor(p.building.id, "Level 1"), source: "import" }], "changes.0"],
       ["an identifier of another form", [{ ...addFloor(p.building.id, "Level 1"), id: "level-1" }], "changes.0.id"],
-      ["another action", [{ action: "delete", item: "floor", id: p.floor.id, version: 1 }], "changes.0.action"],
+      ["another action", [{ action: "move", item: "floor", id: p.floor.id, version: 1 }], "changes.0.action"],
+      ["a floor deleted", [{ action: "delete", item: "floor", id: p.floor.id, version: 1 }], "changes.0.item"],
     ];
     for (const [what, changes, field] of cases) expect(await refusal(change(editor, p.id, changes)), what).toMatchObject({ code: "invalid_input", field });
     expect(await store(p.id)).toBe(before);
@@ -102,59 +105,19 @@ describe("adding and renaming (E01-REQ-13, 14, 29)", { timeout: 120_000 }, () =>
 
 describe("every kind of caller (INV-1, INV-4; E01-REQ-15, 20, 21, 34)", { timeout: 120_000 }, () => {
   it("only an Editor, an administrator and an Editor's read-and-draft token save; whoever is refused leaves the store, the log and the project's row as they were", async () => {
-    const { installed, admin, editor, viewer, outsider } = world;
+    const { installed } = world;
     const p = await opened(world, "Callers");
-    const others = await opened(world, "Callers elsewhere");
-    const removed = await gateAccountOn(installed, { email: "remy@acme.test", name: "Remy Removed" });
-    await insertMembership(installed, { projectId: p.id, accountId: removed.accountId, role: null, version: 2 });
-    const memberAdmin = await gateAccountOn(installed, { email: "ada@acme.test", name: "Ada Admin", role: "administrator" });
-    await insertMembership(installed, { projectId: p.id, accountId: memberAdmin.accountId, role: "viewer" });
-
-    const body = () => bodyOf(p.id, [addBuilding(`Annexe ${uuid()}`)]);
-    const page = (who: GateBrowser | null, more: Record<string, unknown> = {}, options: { origin?: string; header?: null } = {}) =>
-      post(installed.env, CHANGE.path, { ...body(), accountId: (who ?? editor).accountId, ...more }, { cookies: who?.cookies ?? {}, ...options });
-    const agent = (token: Token, more: Record<string, unknown> = {}) => send(installed, CHANGE.path, { authorization: bearer(token), body: { ...body(), ...more } });
+    const { refused, admitted } = await callersOf(world, p.id);
+    const adding = () => [addBuilding(`Annexe ${uuid()}`)];
     const rows = async () => JSON.stringify(await query(installed, `SELECT * FROM ${PROJECTS_TABLE} ORDER BY id`));
-
-    const refused: [string, () => Promise<Response>, string][] = [
-      ["no session", () => page(null), "not_signed_in"],
-      ["a non-member", () => page(outsider), "access_changed"],
-      ["a removed member", () => page(removed), "access_changed"],
-      ["a Viewer", () => page(viewer), "access_changed"],
-      ["another origin", () => page(editor, {}, { origin: "https://elsewhere.acme.test" }), "origin_refused"],
-      ["no app header", () => page(editor, {}, { header: null }), "origin_refused"],
-      ["a page of another account", () => page(editor, { accountId: admin.accountId }), "account_changed"],
-      ["a Viewer whose page shows the Editor", () => page(viewer, { accountId: editor.accountId }), "account_changed"],
-      ["a page that names no account", () => page(editor, { accountId: undefined }), "invalid_input"],
-      ["a request that names its actor", () => page(viewer, { actor: { accountId: editor.accountId, name: "Eve Editor", via: null } }), "invalid_input"],
-      ["a request that names its role", () => page(viewer, { membership: "editor" }), "invalid_input"],
-      ["an Editor's read-only token", async () => agent(await tokenOf(editor, { kind: "read" })), "token_read_only"],
-      ["a Viewer's token", async () => agent(await tokenOf(viewer)), "access_changed"],
-      ["a Viewer's read-only token", async () => agent(await tokenOf(viewer, { kind: "read" })), "token_read_only"],
-      ["a non-member's token", async () => agent(await tokenOf(outsider)), "project_not_found"],
-      ["a removed member's token", async () => agent(await tokenOf(removed)), "project_not_found"],
-      ["an administrator's token without a membership", async () => agent(await tokenOf(admin)), "project_not_found"],
-      ["an administrator's token with a Viewer's membership", async () => agent(await tokenOf(memberAdmin)), "access_changed"],
-      ["an Editor's token for another project", async () => agent(await tokenOf(editor, { projects: [others.id] })), "project_not_found"],
-      ["an expired token", async () => agent(await tokenOf(editor, { expiresAt: Date.now() - 1 })), "token_not_accepted"],
-      ["a token that names an account", async () => agent(await tokenOf(editor), { accountId: editor.accountId }), "invalid_input"],
-      ["a session and a token at once", async () => send(installed, CHANGE.path, { authorization: bearer(await tokenOf(editor)), cookies: editor.cookies, body: body(), fromApp: true }), "session_and_token"],
-    ];
     const [before, rowsBefore] = [await store(p.id), await rows()];
     for (const [who, asks, code] of refused) {
-      expect((await refusal(asks())).code, who).toBe(code);
+      expect((await refusal(asks(adding()))).code, who).toBe(code);
       expect((await store(p.id)) === before, `${who}: the store is unchanged`).toBe(true);
       expect((await rows()) === rowsBefore, `${who}: the projects' rows are unchanged`).toBe(true);
     }
-    const admitted: [string, () => Promise<Response>][] = [
-      ["an Editor", () => page(editor)],
-      ["an administrator without a membership", () => page(admin)],
-      ["an administrator who is a Viewer member", () => page(memberAdmin)],
-      ["an Editor's draft token", async () => agent(await tokenOf(editor))],
-      ["an Editor's draft token for this project", async () => agent(await tokenOf(editor, { projects: [p.id] }))],
-    ];
     for (const [index, [who, asks]] of admitted.entries()) {
-      await saved(asks());
+      await saved(asks(adding()));
       expect((await logOf(p.id)).length, who).toBe(index + 1);
     }
   });
@@ -409,6 +372,7 @@ describe("names and places (E01-REQ-30)", { timeout: 120_000 }, () => {
     const id = uuid();
     expect(await refusal(change(editor, p.id, [{ ...addBuilding("Annexe"), id, floor: { id, name: "Ground floor" } }])), "a building and its floor").toMatchObject(exists("changes.0.floor.id"));
     expect(await refusal(change(editor, p.id, [rename("floor", p.floor, "Lobby"), rename("floor", p.floor, "Hall")])), "one item twice").toMatchObject({ code: "invalid_input", field: "changes.1.id" });
+    expect(await refusal(change(editor, p.id, [rename("floor", p.floor, "Lobby"), rename("building", p.floor, "Hall")])), "one identifier for two kinds is two items, and there is no such building").toMatchObject({ code: "item_not_found", field: "changes.1.id" });
     expect(await store(p.id)).toBe(before);
   });
 

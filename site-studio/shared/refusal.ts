@@ -1,4 +1,5 @@
 import type { ProjectItem } from "./projects";
+import type { SavedItem } from "./savedItems";
 
 // Every refusal the server sends: a reason code, its HTTP status and its wording (AD-22).
 // A refusal never repeats a value the caller entered; at most it names the field. A change made from an old version
@@ -7,6 +8,11 @@ import type { ProjectItem } from "./projects";
 /** `token_expiry`'s message (story 1.19, its wording.md), with the installation's longest lifetime, which the handler gives it. */
 export function tokenExpiryMessage(maxDays: number): string {
   return `Enter a whole number of days from 1 to ${maxDays}. No token was created.`;
+}
+
+/** `item_limit`'s message for a floor that holds the most of one kind (story 2.2): `called` is the kind in the plural. */
+export function floorLimitMessage(max: number, called: string): string {
+  return `A floor holds at most ${max} ${called}. Nothing was changed.`;
 }
 
 export const REFUSALS = {
@@ -293,10 +299,11 @@ export const REFUSALS = {
   // Changes to a project's saved items (story 2.1; AD-5). Each but `item_limit` names the field, and nothing of the
   // operation is applied: made from a version that is no longer the item's current one (with the items as they are now, in
   // `current`); a name another building of the project, or another floor of the building, has; an item the project
-  // does not have; an identifier it already uses; and more buildings or floors than a project holds.
+  // does not have; an identifier it already uses, or that a deleted item had; and more buildings or floors than a
+  // project holds, or more of another kind than a floor does, which has its message from `floorLimitMessage`.
   item_changed: { status: 409, message: "This was changed after the version you named. Nothing was changed." },
   item_name_taken: { status: 409, message: "Another one beside it already uses this name. Nothing was changed." },
-  item_not_found: { status: 404, message: "This project has no such building or floor. Nothing was changed." },
+  item_not_found: { status: 404, message: "This project has no such item. Nothing was changed." },
   item_exists: { status: 409, message: "This project already uses that identifier. Nothing was changed." },
   item_limit: { status: 409, message: "A project holds at most 100 buildings and 250 floors. Nothing was changed." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
@@ -327,7 +334,7 @@ export interface RefusalBody {
 }
 
 /** A saved item as a refused change is answered it. */
-export type CurrentItem = ProjectItem & { item: "building" | "floor" };
+export type CurrentItem = (ProjectItem & { item: "building" | "floor" }) | SavedItem;
 
 /** Seconds a caller should wait before resending after an `updating` refusal. */
 export const UPDATING_RETRY_AFTER_SECONDS = 5;

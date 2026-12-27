@@ -10,7 +10,8 @@ import { ProjectItems, type ProjectContents } from "./projectItems";
 
 // The project room: one per project (AD-2), reached only for the project the access gate decided on.
 // From story 2.1 it holds the project's own records: its work scope, its buildings and its floors
-// (projectItems.ts), its change log (changeLog.ts), and the results of the operations of the last 24 hours
+// (projectItems.ts), from story 2.2 every other kind of item and the identifiers of deleted ones
+// (savedItems.ts), its change log (changeLog.ts), and the results of the operations of the last 24 hours
 // (../objects/tokenOperations.ts). Every operation is registered through `admittedOp`: its input carries the gate's
 // decision, passed in the same request (admission.ts), and the room fills itself before the operation
 // runs when this is its first admitted request, whichever operation that is. No operation restores or

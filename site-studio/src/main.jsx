@@ -428,7 +428,7 @@ function wellFormedReviewLink(hash) {
 // over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
 // and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
 // does, since its reads were refused `two_step_setup_required` while it was true.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onUnsaved, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -455,7 +455,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
+            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onUnsaved={onUnsaved}
           />
         </Lazy>
       );
@@ -704,9 +704,8 @@ function Start() {
   // the page leaves the session-ended state signed in (the dialog's sign-in, or a read finding the
   // session signed in again; pull request 18, review round 1) and on the project page's Try again. A read that fails or answers signed out claims nothing and clears
   // nothing; so does a sign-out (it only forgets the last claim, `forgetClaim`). Claims run one after another, so an earlier account's claim can never complete after a
-  // later one's: `claimProjectData` runs them in the order asked for, and is asked at once, so a
-  // draft write made while one runs waits for it (pull request 18, review round 2). The Sites
-  // package (`none`) never claims.
+  // later one's: `claimProjectData` runs them in the order asked for. The Sites package (`none`)
+  // never claims.
   const [claim, setClaim] = useState(null);
   const claimNow = useRef(null);
   const runClaim = useCallback((accountId) => {
@@ -745,7 +744,8 @@ function Start() {
   // since it last opened (typed in a field, submitted a form, or pressed something, such as opening
   // a dialog). Until then a session found signed out shows the full sign-in page: there is nothing
   // to keep. Only what happens while the app is shown counts, not the sign-in page's own fields or
-  // the session-ended dialog; it starts again each time the app opens from the sign-in page.
+  // the session-ended dialog; it starts again each time the app opens from the sign-in page. The
+  // workspace sets it too, when something on it is not saved (`unsaved`, below).
   const deliberate = useRef(false);
   // The set-up-only dialog's code could not be loaded, and whether that dialog is drawn (SCRUM-328).
   const setupUndrawnNow = useRef(false);
@@ -1164,6 +1164,12 @@ function Start() {
       },
     };
   }
+
+  // The workspace's own word for it (story 2.2): an edit that is committed or not saved, however it was made. A finger
+  // dragging something on the map gives none of the events below.
+  const unsaved = useCallback(() => {
+    if (sessionNow.current?.kind === "signedIn") deliberate.current = true;
+  }, []);
 
   // What counts as deliberate (`deliberate`, above).
   useEffect(() => {
@@ -1822,6 +1828,7 @@ function Start() {
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
       onSessionLost={sessionLost}
+      onUnsaved={unsaved}
       onRetry={retriedFromPage}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.

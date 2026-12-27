@@ -23,10 +23,16 @@
 .view-only .compact-panels button{margin-left:0}
 .view-only .compact-panels button[aria-pressed=false]{color:var(--color-text-muted)}
 .view-only .blank-floor-card p{color:var(--color-text-muted)}
-/* On a phone the mark takes the room of the brand's word and the two buttons' icons, so the account menu stays on screen. */
-@media(max-width:500px){
- .view-only .app-header{padding:0 8px}
- .view-only .brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- .view-only .app-header>.button svg{display:none}
+/* On a phone or in a narrow window the brand's word and the two buttons' icons give way, so the account menu stays on screen. */
+@media(max-width:620px){
+ .shared-project .app-header{padding:0 8px}
+ .shared-project .brand span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .shared-project .app-header>.button svg{display:none}
  .view-only-mark{padding:0 7px}
 }
+/* What is said of a drawing that is not saved (story 2.2): in the sidebar, the list of floors, the properties and on the map. Ahead of the rules of the prototype's own paragraphs. */
+/* A file's name may be long: the map's line of a missing drawing then takes more than one row, within the map. */
+.app .drawing-hint{white-space:normal;width:max-content;max-width:90%;overflow-wrap:anywhere}
+/* On a phone a coverage or zone card lies where the map's line of a missing drawing would: the list of floors and the properties say it. */
+@media(max-width:850px){.map-viewport:has(.coverage-map-card) .drawing-hint{display:none}}
+.app .drawing-line{margin:4px 0 0;font-size:var(--text-xs);line-height:1.4;color:var(--color-text-muted);white-space:normal;overflow:visible;overflow-wrap:anywhere}

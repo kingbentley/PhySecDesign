@@ -31,3 +31,15 @@ An answer can come after its person has signed out, and a read that began earlie
 A lead or a limit of a second or two runs out when the computer is busy, and the test then fails though the code is right. Wait for what must happen, or have the test see that it came too early and set it up again.
 
 *Found in story 12.1: story 4, separate review, finding 2.*
+
+## Does a rule about what a person did know every way of doing it?
+
+A finger's drag gives neither the click nor the key that a mouse or a keyboard gives. Where the code asks whether something was done, typed or left, go through a drag by finger, keys alone, a paste and a dropped file, and what is lost when one is not counted.
+
+*Found in story 2.2: story 9, whole-story review, F1.*
+
+## Does a number field know its own value when it comes back changed?
+
+The page rounds, limits or works out what was typed, and the field may take the result for someone else's value, or its own old text for something already sent. Try all of these at once, not one in each round: more decimals than are kept, the last digit taken off again, the shown text typed again, a field left untouched, and someone else's value arriving while the field is in use.
+
+*Found in story 2.2: story 8, separate review, M1; story 9, separate review, L1, and second review.*

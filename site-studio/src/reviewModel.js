@@ -21,8 +21,8 @@ export function normalizeReviewRevision(revision, allowLocalAssets = false) {
     floors: design.floors.map(floor => ({
       id: floor.id, buildingId: floor.buildingId, name: floor.name, plan: floor.plan,
       devices: floor.devices.map(device => {
-        const { id, type, name, lat, lng, status, bearing } = device;
-        return { id, type, name, lat, lng, status, bearing };
+        const { id, label, type, name, lat, lng, status, bearing } = device;
+        return { id, label, type, name, lat, lng, status, bearing };
       }),
       routes: floor.routes, barriers: floor.barriers, zones: floor.zones,
     })),
@@ -32,7 +32,8 @@ export function normalizeReviewRevision(revision, allowLocalAssets = false) {
     buildings: clean.buildings,
     floors: clean.floors.map(({ id, buildingId, name, plan, devices, routes, barriers, zones }) => ({
       id, buildingId, name, plan, routes, barriers, zones,
-      devices: devices.map(({ id, type, name, lat, lng, status, bearing }) => ({ id, type, name, lat, lng, status, bearing })),
+      // A label is there until the export below has made it the identifier.
+      devices: devices.map(({ id, label, type, name, lat, lng, status, bearing }) => ({ id, ...(label === undefined ? {} : { label }), type, name, lat, lng, status, bearing })),
     })),
   } };
 }

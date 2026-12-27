@@ -168,8 +168,81 @@ Make a new one for each change, and send the same one again when no answer came.
 
 - A new item takes an identifier the caller makes: a lower-case UUID. A new building comes with its first floor.
 - A rename names the version it was based on, as `GET /api/v1/project?id=<the project>` answered it. If the item was changed since, the request is refused with `item_changed`, and `error.current` is a list of the items changed since, each as it is now.
-- A name has 1 to 80 characters. Two buildings of a project, or two floors of a building, cannot share a name; letter case does not count.
+- A building's or a floor's name has 1 to 80 characters. Two buildings of a project, or two floors of a building, cannot share a name; letter case does not count.
 - The reply holds each item added or changed, with its new version. Each name says where it came from: `agent` with the token's identifier, or `member` with the account's.
+
+**Walls and obstructions.** The same request also adds, changes and deletes them, alone or beside the changes above:
+
+    { "action": "add", "item": "obstruction", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "type": "wall", "name": "Lobby partition", "points": [{ "lat": 41.8898, "lng": -87.6366 }, { "lat": 41.8899, "lng": -87.6366 }], "height": 3, "blocksViews": true } }
+    { "action": "change", "item": "obstruction", "id": "<an obstruction>", "version": 1, "values": { "height": 2.4 } }
+    { "action": "delete", "item": "obstruction", "id": "<an obstruction>", "version": 2 }
+
+- `type` is `wall`, a line of 2 to 100 points, or `obstacle`, a closed outline of 3 to 100 points that does not repeat its first one and does not cross itself. It cannot be changed. Points next to each other are at least 1 cm apart.
+- An outline has an area of at least 0.01 square metres: three points on one line are refused, with `points` named. Two edges that are not next to each other may not touch either.
+- `lat` is -85 to 85 and `lng` is -180 to 180.
+- A wall or obstruction on a floor that the same request adds, alone or with its building, comes after that floor in `changes`.
+- `height` is 0.1 to 50 metres. The name has at most 100 characters, without line breaks or other control characters, and may be empty.
+- An addition carries every value, a change only the changed ones. Values are saved as they are sent, or the request is refused with the wrong field named.
+- A floor holds at most 100 of them. The identifier of a deleted one is never used again.
+- The project's `items` hold them, and so do the reply's; the reply's `deleted` names what was deleted.
+
+**Devices.** The same request adds and changes them. A device cannot be deleted yet.
+
+    { "action": "add", "item": "device", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "type": "camera", "name": "North door", "lat": 41.8898, "lng": -87.6366, "bearing": 180, "height": 3.2, "fov": 77.31961650818019, "range": 28, "lens": 4,
+                  "catalogId": "camera-dome-4mp", "model": "Generic 4 MP dome", "mounting": "Ceiling", "requirement": "", "notes": "", "status": "proposed",
+                  "sensorWidth": 6.4, "aspectRatio": 1.7777777777777777, "tilt": 25, "targetHeight": 0, "imageWidth": 2688, "poeWatts": 15.4, "bitrateMbps": 4, "recordingPercent": 100 } }
+    { "action": "change", "item": "device", "id": "<a device>", "version": 1, "values": { "bearing": 90 } }
+
+- `type` is `camera`, `reader`, `light`, `door`, `sensor`, `intercom`, `switch` or `cabinet`. It cannot be changed.
+- The server gives each device its label, such as `C-04`: one number above the highest of its type in the project. The reply holds it in `values.label`. A request that sends `label` is refused with that field named.
+- Every device has `name`, `lat`, `lng`, `bearing` (0 to 360), `height`, `fov`, `range`, `lens`, `catalogId`, `model`, `mounting`, `requirement`, `notes` and `status` (`proposed` or `existing`). `height` is 0 to 1000 metres, `fov` 1 to 180, `range` 0.1 to 10000, `lens` 0.1 to 1000.
+- A camera also has `sensorWidth` (1 to 36), `aspectRatio` (0.5 to 4), `tilt` (0 to 90), `targetHeight` (0 to 10, below `height`), `imageWidth` (a whole number from 160 to 16384), `poeWatts` (0 to 100), `bitrateMbps` (0 to 200) and `recordingPercent` (0 to 100). Its `height` is 0.5 to 30, `fov` 1 to 160 and within 0.1 of what its lens and sensor width give, `range` 1 to 150 and `lens` 0.5 to 100.
+- A switch also has `copperPorts` and `poePorts` (whole numbers from 0 to 128, `poePorts` no more than `copperPorts`), `poeBudgetWatts` (0 to 5000) and `poePerPortWatts` (0 to 100). Every other type has `networked` (true or false) and `poeWatts`.
+- `name` has at most 240 characters, `catalogId` 96, `model` and `mounting` 160, `requirement` 2000 and `notes` 4000. `requirement` and `notes` keep their line breaks and tabs; no other text has a control character.
+- A floor holds at most 5,000 devices.
+
+**Cable routes, security zones, survey notes and analysis settings.** The same request adds and changes them, and deletes routes and zones. A survey note cannot be deleted yet.
+
+    { "action": "add", "item": "route", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "name": "Door camera to switch", "fromDeviceId": "<a device>", "toDeviceId": "<a device>", "via": [], "cableType": "cat6", "slackPercent": 10 } }
+    { "action": "add", "item": "zone", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "name": "Loading dock", "type": "restricted", "targetLevel": "recognize", "targetPercent": 90,
+                  "points": [{ "lat": 41.8898, "lng": -87.6366 }, { "lat": 41.8899, "lng": -87.6366 }, { "lat": 41.8899, "lng": -87.6365 }] } }
+    { "action": "add", "item": "note", "id": "<new UUID>", "floorId": "<a floor>",
+      "values": { "title": "Mounting check", "notes": "", "measurements": [{ "label": "Ceiling", "value": 3.1, "unit": "m" }], "anchor": { "kind": "device", "deviceId": "<a device>" } } }
+    { "action": "add", "item": "analysis", "id": "<the floor>", "floorId": "<the same floor>", "values": { "area": null, "targetHeight": 1.5 } }
+    { "action": "change", "item": "analysis", "id": "<the floor>", "version": 1, "values": { "targetHeight": 0 } }
+    { "action": "delete", "item": "route", "id": "<a route>", "version": 1 }
+
+- A route joins two different devices of its floor, and a note's `anchor` names a device of its floor (`kind` `device`) or a place (`{ "kind": "point", "lat": …, "lng": … }`). Another is refused with the value named. A device added by the same request may be named.
+- A route has `name` (at most 100 characters, may be empty), `via` (at most 500 places), `cableType` (`cat6`, `fiber` or `security`) and `slackPercent` (0 to 100).
+- A zone has `name` (1 to 80 characters), `type` (`entrance`, `restricted`, `parking`, `perimeter` or `other`), `targetLevel` (`detect`, `observe`, `recognize`, `identify` or null), `targetPercent` (0.1 to 100) and `points`, a closed outline as an obstacle's.
+- A note has `title` (1 to 100 characters), `notes` (at most 5,000, keeping line breaks and tabs), at most 12 `measurements`, each with `label` (1 to 80 characters), `value` (0 to 1,000,000) and `unit` (`m`, `cm`, `mm`, `ft` or `in`), and `anchor`. It takes no photo.
+- A route's and a zone's name, a note's title and a measurement's label hold no line break or other control character, and a zone's name, a title and a label are not spaces alone. The lengths of these texts and of a note's text are counted in UTF-16 units, so an emoji may count as two.
+- A floor's analysis settings are one item, whose `id` is the floor's: `area` (a closed outline of 3 to 100 places in `points`, or null for the default area) and `targetHeight` (0 to 10 metres). A floor has none until they are added. Adding them where they are is refused with `item_changed`.
+- A floor holds at most 5,000 routes, 100 zones and 100 notes.
+
+**Drawing placements.** The same request says where a floor's drawing lies, and changes it. No image is sent or kept: the drawing itself is not saved yet.
+
+    { "action": "add", "item": "placement", "id": "<the floor>", "floorId": "<the same floor>",
+      "values": { "lat": 41.8898, "lng": -87.6366, "width": 140, "height": 105, "rotation": 0, "opacity": 0.75, "visible": true, "locked": false,
+                  "name": "Ground floor", "filename": "Ground floor.png", "sourcePdf": null } }
+    { "action": "change", "item": "placement", "id": "<the floor>", "version": 1, "values": { "rotation": 12, "locked": true } }
+
+- A floor has one, whose `id` is the floor's. It is made when a drawing is first imported, and is not deleted. Adding one where there is one is refused with `item_changed`.
+- `lat` and `lng` are its middle. `width` and `height` are 0.1 to 100,000 metres, `rotation` -360 to 360 degrees and `opacity` 0 to 1.
+- `name` (may be empty) and `filename` (not empty) have at most 240 characters and no control character.
+- `sourcePdf` is null for an image. For a page of a PDF it has `filename` (at most 240 characters), `pageNumber` and `pageCount` (1 to 10,000), `pageLabel` (at most 100) and, when known, `widthPoints`, `heightPoints` (0.01 to 1,000,000), `rasterWidth` and `rasterHeight` (whole numbers from 1 to 10,000). A change sends all of it.
+
+**Capacity settings.** The same request sets how long the project's recordings are kept:
+
+    { "action": "add", "item": "capacity", "id": "<the project>", "values": { "retentionDays": 45 } }
+    { "action": "change", "item": "capacity", "id": "<the project>", "version": 1, "values": { "retentionDays": 90 } }
+
+- A project has one, whose `id` is the project's, and it is on no floor: the project's `items` give its `floorId` as null. A project has none until they are added, and the retention is then 30 days. Adding them where they are is refused with `item_changed`, and they are not deleted.
+- `retentionDays` is a whole number from 1 to 3650.
 
 An agent's request does not name an account; a page's names the account it shows, in `accountId`.
 
@@ -201,11 +274,11 @@ A minute is always the last 60 seconds. A request over one of the limits by the 
 | `project_not_found` | 404 | The project does not exist, the token does not reach it, or its owner is not a member of it. |
 | `access_changed` | 403 | The token's owner is only a Viewer in this project. |
 | `operation_reused` | 409 | This `operationId` was already used for a different request. |
-| `item_changed` | 409 | The building or floor was changed after the version the request named. `error.current` lists each such item as it is now. |
+| `item_changed` | 409 | The item was changed after the version the request named. `error.current` lists each such item as it is now. |
 | `item_name_taken` | 409 | Another building of the project, or another floor of the building, already uses this name. |
-| `item_not_found` | 404 | The project has no such building or floor. |
-| `item_exists` | 409 | The project already uses the identifier given to a new item. |
-| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors. |
+| `item_not_found` | 404 | The project has no such item. |
+| `item_exists` | 409 | The project already uses the identifier given to a new item, or a deleted item had it. |
+| `item_limit` | 409 | The project would hold more than 100 buildings or 250 floors, or a floor more than 100 walls and obstructions, 5,000 devices, 5,000 routes, 100 zones or 100 survey notes. `error.message` names the limit. |
 | `updating` | 503 | The installation is being updated. Wait as many seconds as the `Retry-After` header says, then send the same request again, with the same `operationId` if it has one. |
 
 ## The deployment key on Cloudflare
@@ -250,7 +323,9 @@ Self-hosted installations get their own form of this command in story 2.23; unti
 
 ## Try the workflow
 
-These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project; undo and redo leave it.
+These steps are for the build with no server (the Sites package), where the browser keeps the project. On an installation, a project is one shared copy: its address shows the buildings, floors and work scope held on the server, starting with "Building A" and its "Ground floor". The page's notice says what is not saved yet: the drawings themselves, and an edit made just before the page closes may be lost. Named revisions, review and opening a project file are not available there yet, and neither is renaming the project or removing a floor. Adding or renaming a building or floor is saved on the server for everyone, who see it when they next open the project. A wall or solid obstruction is saved for everyone in the same way when it is drawn, changed or deleted, and so is a device when it is placed or changed. A name, a number or a text that is typed is saved when the field is left, on Enter (in a text of several lines, Enter starts a new line and commits nothing), or after two seconds without typing. The server gives each device its number, so two people can place cameras at once; until it has, the page shows its own guess, such as "C-02 · provisional", and makes no project file and no report. A device can be removed only while the server has refused it or has not been sent it. Cable routes, security zones, survey notes and each floor's analysis settings (the custom area and the common target height) are saved the same way; a route or a zone can be deleted, a survey note only while the server has refused it or has not been sent it, and a note takes no photo yet. A route or a note that names a device which is not saved yet waits for it, and is sent once the device is saved. When such a device is removed, a route or a note that the server has, or may have, goes back to the devices or the place it had there; a route it has nothing of goes with the device, and a note stays as a pin. The retention of the **Capacity** window is saved for the project, and the window shows and changes the same values of each device as the device's own properties. The **Materials** window lists quantities of equipment and cable alone: it has no prices, costs, accessories or labour, its CSV file has no cost columns, and it says that costs are not available yet. Where a floor's drawing lies (its position, size, rotation, opacity, whether it is shown and locked, the plan's name and the file's name, and a PDF's page) is saved the same way, but the drawing itself is not: it is in the open page alone. After a reload, and for another member, the page names the file that is missing; an Editor who imports the same file and page again gets it back at its saved place, and nothing is sent unless its proportions differ. A floor opens at its drawing's place, or with no drawing placed at the items on it. The header, an item's row beside the map and its properties say **Saving**, **Unsaved** or **Saved**, with a count in the header; **Saved** means that the server has the edit. Undo and redo are not available there yet.
+
+Choose the status in the header to list what is not saved, each item with its building and floor and the reason. Choose an item to go to it. A value that the server refuses stays on the page, marked "not saved:", and is sent again once you change it; one refused because the floor is full also goes by itself once you have deleted something of its kind there. While the server is updating, or when it does not answer, the edit is sent again by itself after 2, 5 and 15 seconds and then every 30, and is never saved twice; until it is known, the list says that it may have been saved. One that cannot be sent again, as it is over a day old, is looked for in the project instead. When your session ends, or you have to set up two-step verification first, your edits stay on the page and are sent once you have done so. When another account is signed in in this browser, they also go by themselves once yours is signed in again before the page reloads. A building or a floor without an answer is in the list too: save again in its form, or close the form and the page looks for it. When someone else changed the item first, your value stays on your page, theirs on the server, and nothing more of that item is sent until you reload the page. A deletion that is refused brings the item back.
 
 A Viewer opens the same project with "View only" in the header and none of the controls that change it, and has no project file export. They can switch floors, select and read items, choose map styles, measure, show and hide layers and the drawing for themselves, read coverage, zone results and schedules, and export the design report and the materials CSV. When an Editor becomes a Viewer while the project is open, the page follows at its next reading of the project or refused save.
 
@@ -281,7 +356,7 @@ Portable v2 project files embed floor images and retain buildings, floor names, 
 
 Use **Survey** on the map toolbar and click a location, or select a device and choose **Add device survey note**. Enter a title and installation notes, add labeled measurements with units, attach photos, and choose **Save survey note**. Open a note from the floor's **Site survey** list, a survey pin, or the device inspector.
 
-The prototype accepts up to six JPG, PNG or WebP attachments per note. Photos are resized in the browser and embedded in local saves and portable project files. Device notes follow their device and become map pins at its last location if it is removed.
+The build with no server accepts up to six JPG, PNG or WebP attachments per note. Photos are resized in the browser and embedded in local saves and portable project files. Device notes follow their device and become map pins at its last location if it is removed.
 
 ## Printable design report
 
@@ -295,11 +370,11 @@ Open **Capacity** to set retention days and edit each camera's average stream bi
 
 **Switches** compares assigned copper ports, powered ports and allocated watts with each switch's editable limits, including maximum watts per port. Cameras and IP intercoms start as network endpoints. Enable other IP devices in **Network & PoE**. A direct same-floor Cat6 route to one switch assigns the endpoint to that switch. A Cat6 route between switches counts one copper uplink port at each end. Missing or ambiguous endpoint assignments are flagged and their demand still counts in the project totals.
 
-Use the switch model's rated budgets and switch-side allocations. Allow separately for RAID, recorder overhead, peak traffic and undrawn uplinks. See the [AXIS Site Designer recording guidance](https://help.axis.com/en-us/axis-site-designer) and [Cisco PoE budget guidance](https://www.cisco.com/c/en/us/td/docs/IIOT/switches/ie35xx/sw-config-guide/17-17/b-ie3500-1717-cg/configuring-poe.html). Capacity inputs save with the project and in editable JSON exports.
+Use the switch model's rated budgets and switch-side allocations. Allow separately for RAID, recorder overhead, peak traffic and undrawn uplinks. See the [AXIS Site Designer recording guidance](https://help.axis.com/en-us/axis-site-designer) and [Cisco PoE budget guidance](https://www.cisco.com/c/en/us/td/docs/IIOT/switches/ie35xx/sw-config-guide/17-17/b-ie3500-1717-cg/configuring-poe.html). Capacity inputs save with the project and in editable JSON exports. In a shared project the server holds them: the retention as the project's capacity settings, and the others on each device.
 
 ## Undo and revisions
 
-Use **Undo** and **Redo** above the map, or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Site Survey Design keeps the last 40 project edits in the current session. Saved drawing changes, devices and their connections, zones, survey records, and estimate settings use the same edit history.
+In the build with no server, use **Undo** and **Redo** above the map, or Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. Site Survey Design keeps the last 40 project edits in the current session. Saved drawing changes, devices and their connections, zones, survey records, and estimate settings use the same edit history.
 
 Open **Revisions**, enter a name, and choose **Save revision** to capture the entire property design. **Compare layouts** shows a floor at the same scale in any two saved revisions or in a revision and the working draft. Device changes identify additions, removals, moves, and changes to device properties. **Restore** replaces the working layout with the selected revision. Use **Undo** to recover the previous working layout.
 
@@ -318,11 +393,11 @@ The review service runs in the local Vite dev and preview servers and stores dat
 
 The catalog contains nine generic items across eight types: cameras, credential readers, lights, door contacts, intrusion sensors, intercoms, network switches, and equipment cabinets. Camera choices include a dome and an outdoor bullet. These are editable planning objects, not live vendor models or verified specifications. The schedule can be searched and filtered, and shows each device's building, floor, and proposed/existing status.
 
-Cable routes connect two different devices on the same floor. Supported planning categories are Cat6, fiber optic, and security cable. A route can be direct or contain map waypoints; saved paths can be edited, and endpoint positions follow their devices. The route inspector reports horizontal map distance and distance with a configurable 0–100% slack allowance. Removing a device also removes its connected routes. Cross-floor risers, vertical runs, routing obstacles, cable limits, power budgets, and installation allowances are not engineered by the prototype.
+Cable routes connect two different devices on the same floor. Supported planning categories are Cat6, fiber optic, and security cable. A route can be direct or contain map waypoints; saved paths can be edited, and endpoint positions follow their devices. The route inspector reports horizontal map distance and distance with a configurable 0–100% slack allowance. In the build with no server, removing a device also removes its connected routes; in a shared project only a device that the server does not have can be removed, and a route that the server has goes back to the devices it had there. Cross-floor risers, vertical runs, routing obstacles, cable limits, power budgets, and installation allowances are not engineered by the prototype.
 
-The bill of materials groups proposed equipment by catalog item and cable by type across all floors. Cable quantities include saved slack. Enter accessories and installation labor as project-wide line items. The estimate shows separate equipment, cable, accessory, and labor subtotals. You can switch between materials-only and installed pricing with **Include installation labor**. The CSV includes the lines used in the estimate. Project autosave and portable backups preserve all lines and the labor setting. USD unit costs are planning allowances. Allow separately for taxes and freight.
+The bill of materials of the build with no server groups proposed equipment by catalog item and cable by type across all floors. Cable quantities include saved slack. Enter accessories and installation labor as project-wide line items. The estimate shows separate equipment, cable, accessory, and labor subtotals. You can switch between materials-only and installed pricing with **Include installation labor**. The CSV includes the lines used in the estimate. Project autosave and portable backups preserve all lines and the labor setting. USD unit costs are planning allowances. Allow separately for taxes and freight. A shared project's bill of materials has the quantities alone, with no price, accessory or labour: costs are not available there yet.
 
-There is no general undo history. The specific alignment undo and draft-route last-waypoint action remain available in their respective workflows.
+A shared project has no general undo history yet. The specific alignment undo and draft-route last-waypoint action remain available in their respective workflows.
 
 ## Camera geometry and obstruction coverage
 
@@ -376,7 +451,7 @@ Every percentage uses the entire sampled analysis area as its denominator, inclu
 
 The custom boundary and common target height autosave and export independently for each floor. Default bounds are derived from the floor's current plan or camera surroundings; a saved custom boundary remains geographically anchored. Older v2 projects migrate to default bounds and a 0 m common target height when these fields are absent.
 
-This remains a sampled 2.5D geometric estimate. Solid footprints are included in the analysis rather than silently removed from its area, and barrier heights affect sight lines. Sampling can miss fine details or narrow gaps; inspect the reported resolution and confirm the boundary, scale, and geometry. The view does not provide full 3D simulation, lighting analysis, or certified detection and identification guarantees. All calculations and saved drafts remain part of the local browser POC.
+This remains a sampled 2.5D geometric estimate. Solid footprints are included in the analysis rather than silently removed from its area, and barrier heights affect sight lines. Sampling can miss fine details or narrow gaps; inspect the reported resolution and confirm the boundary, scale, and geometry. The view does not provide full 3D simulation, lighting analysis, or certified detection and identification guarantees. All calculations run in the browser. In the build with no server the drafts are saved there too; an installation saves a shared project's items on its server.
 
 ## Two-point plan alignment
 
@@ -425,7 +500,7 @@ Search checks: node --test tests/geocoding.test.mjs
 
 The sample site plan is fictional and shown over real map tiles. Single-camera and combined floor coverage estimates include manually modeled walls and solid obstructions, camera optics, height, tilt, and a target plane. Combined results depend on the chosen analysis boundary and common target height. They remain sampled geometric estimates and do not model lighting, fisheye projection, lens distortion, or certified performance. Camera coverage, equipment specifications, cable quantities, and prices need field and professional verification. PDF page import is supported; native CAD sheets must first be exported as PDF or images.
 
-The POC combines browser-local autosave and portable export with a local review service for pinned comments and approvals. Hosted identity, cloud sync, live vendor pricing and engineering certification remain outside the POC. It makes no PSP compliance claim. Google rendering still requires live credential verification. Plan separately for production map/geocoding services, account and access controls, reliable backup/sync, validated engineering calculations, and requirements traceability using licensed PSP reference materials.
+The build with no server combines browser-local autosave and portable export with a local review service for pinned comments and approvals. Hosted identity, cloud sync, live vendor pricing and engineering certification remain outside that build. It makes no PSP compliance claim. Google rendering still requires live credential verification. Plan separately for production map/geocoding services, account and access controls, reliable backup/sync, validated engineering calculations, and requirements traceability using licensed PSP reference materials.
 
 Validation commands for the implemented modules:
 

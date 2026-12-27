@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { enteredText } from "./enteredText";
+import { itemVersion, projectIdField } from "./fields";
+import { savedItem } from "./savedItems";
 import { trimmedText } from "./setup";
 import { isShowableName } from "./showableName";
 
 export { isShowableName };
+
+export { PROJECT_ID_PATTERN, projectIdField } from "./fields";
 
 // The project catalogue's rules (story 1.7, spec 1), written once for the browser and the server
 // (standing rule 6). CA-21: a project's name has 1 to 120 characters after trimming, and two
@@ -35,10 +39,6 @@ export type WorkScopeState = (typeof WORK_SCOPE_STATES)[number];
 
 /** A project's active work scope as the lists show it: its name as stored and its state. */
 export const activeScope = z.object({ name: z.string(), state: z.enum(WORK_SCOPE_STATES) }).strict();
-
-/** A project's identifier: a lower-case UUID, as `crypto.randomUUID()` makes them (D-1). */
-export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-export const projectIdField = z.string().regex(PROJECT_ID_PATTERN);
 
 /**
  * A member's role in a project (story 1.8, D-1; FR-68): Editor or Viewer. An administrator opens every
@@ -134,7 +134,7 @@ const projectIdentity = z.object({ id: projectIdField, name: z.string() }).stric
  * version (1 when added, raised by one on every later change), and its name with where the name came from
  * (AD-22).
  */
-export const projectItem = z.object({ id: projectIdField, version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER), name: enteredText }).strict();
+export const projectItem = z.object({ id: projectIdField, version: itemVersion, name: enteredText }).strict();
 
 /** A floor: an item that names its building. */
 export const projectFloor = projectItem.extend({ buildingId: projectIdField }).strict();
@@ -142,7 +142,7 @@ export const projectFloor = projectItem.extend({ buildingId: projectIdField }).s
 /**
  * A project as opening it reads it (story 2.1): its identifier and the installation's name for it, the
  * caller's role in it (`editor` for an administrator, FR-68), and from the project's own store its work
- * scope, its buildings and its floors, each list in the order it is shown. `serverTime` is the server's clock
+ * scope, its buildings, its floors and every other item (story 2.2), each list in the order it is shown. `serverTime` is the server's clock
  * at the reading, by which a caller dates its operation identifiers whatever its own clock says.
  */
 export const projectReply = projectIdentity
@@ -151,6 +151,7 @@ export const projectReply = projectIdentity
     scope: activeScope.extend({ id: projectIdField }).strict(),
     buildings: z.array(projectItem),
     floors: z.array(projectFloor),
+    items: z.array(savedItem),
     serverTime: z.iso.datetime(),
   })
   .strict();

@@ -4,6 +4,7 @@ import {
   SECOND, buildings, openWithoutServer, person, placeNamedDevice, readProjectData, readStoredDraft, renameDraft, secondServerProjects, seedProjectData,
   setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
+import { freePlace } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 
 // A project as one shared copy on the server (Story 2.1, story 2; E01-REQ-09 to 12, 24 to 26 and 33)
@@ -14,7 +15,7 @@ import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } f
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const APP = { "x-site-survey-design": "1" };
-const NOTICE = "This build saves only buildings and floors. Other changes are lost when you close the page. Do not use it for real project data.";
+const NOTICE = "This build does not save drawings: import them again after you reload the page. An edit made just before you close the page may be lost. Do not use it for real project data.";
 const UNAVAILABLE = "Not available yet in a shared project.";
 const BACKUP_ADVICE = "Export a project file to transfer or back up your work.";
 const OLD_DRAFT = "Old drawings from an earlier build";
@@ -113,7 +114,7 @@ test("Administrator: one never added to the project opens it, with an Editor's c
   await expect(buildings(page).getByRole("button", { name: "Add building" })).toBeVisible();
 });
 
-test("Earlier draft: with a draft from an earlier build in the browser, the project shows the notice and nothing of the draft, and leaves the draft as it was; what is added to the page is lost with it (E01-REQ-24, 26; axe)", async ({ page, playwright }, testInfo) => {
+test("Earlier draft: with a draft from an earlier build in the browser, the project shows the notice and nothing of the draft, and leaves the draft as it was; a device added to the page is saved on the server, not in the draft (E01-REQ-24, 26; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = servers(testInfo)[1];
   const [project] = await secondServerProjects(playwright, origin, [`Draft beside ${testInfo.project.name}`]);
   await signInThroughApi(page.context(), origin, SECOND);
@@ -134,35 +135,38 @@ test("Earlier draft: with a draft from an earlier build in the browser, the proj
   for (const claim of [/saved locally/i, /saved on this device/i, /local save/i]) await expect(page.getByText(claim)).toHaveCount(0);
   await expectAccessible(page, ".shared-project-notice");
   await expectAccessible(page, ".shared-project-scope");
-  await placeNamedDevice(page, "Gone when the page closes");
+  await placeNamedDevice(page, "Kept by the server");
+  await expect(page.locator(".project-save-state > button .save-state")).toHaveText("Saved");
   await pastAutosave(page);
   expect(await readStoredDraft(page), "the draft is untouched").toBe(before);
   await page.reload();
-  await expectNewProject(page, project.name);
+  await showBuildings(page);
+  await expect(buildings(page).getByRole("button", { name: /^Ground floor, no drawing, 1 device/ })).toBeVisible();
   expect(await readStoredDraft(page)).toBe(before);
 });
 
-test("On this page only: finishing a wall says it was applied, and no window or panel says anything in the project was saved (E01-REQ-24)", async ({ page, playwright }, testInfo) => {
+test("On this page only: finishing a wall says it was applied, and no window or panel says anything in the project was saved, but for the wall's own save state and the header's (E01-REQ-24)", async ({ page, playwright }, testInfo) => {
   const { origin } = servers(testInfo)[1];
   const [project] = await secondServerProjects(playwright, origin, [`Applied ${testInfo.project.name}`]);
   await signInThroughApi(page.context(), origin, SECOND);
   await page.goto(`${origin}/projects/${project.id}`);
   await expect(notice(page)).toBeVisible();
-  const claimsNoSave = async (where) => expect(page.getByText(/\bsaved\b(?! slack)/i), where).toHaveCount(0);
+  // The save state is true of what the server holds (save-state.spec.mjs): the header's, and one mark for each wall.
+  const claimsNoSave = async (where) => expect(page.getByText(/\bsaved\b(?! slack)/i).and(page.locator(":not(.app-header .save-state, .barrier-sidebar-list .save-state, .barrier-inspector-header .save-state)")), where).toHaveCount(0);
   await claimsNoSave("as opened");
   await showBuildings(page);
   await page.getByRole("button", { name: "Wall", exact: true }).first().click();
-  const map = page.locator(".leaflet-container");
-  await map.click({ position: { x: 100, y: 250 } });
+  // Places that nothing lies over: how much of a phone's map is free depends on how its text wraps.
+  await page.mouse.click(...await freePlace(page, 0.25, 0.4));
   // On a phone the wall's properties are open over the map: closed for the next point, then opened to save.
   const properties = page.getByRole("button", { name: "Properties", exact: true });
   if ((await properties.isVisible()) && (await properties.getAttribute("aria-pressed")) === "true") await properties.click();
-  await map.click({ position: { x: 180, y: 290 } });
+  await page.mouse.click(...await freePlace(page, 0.45, 0.5));
   const save = page.getByRole("button", { name: "Save wall" });
   if (!(await save.isVisible())) await properties.click();
   await save.click();
   await expect(page.locator(".toast")).toHaveText(/^Wall applied\. Camera coverage updated\./);
-  await expect(page.locator(".barrier-status")).toHaveText("Applied");
+  await expect(page.locator(".barrier-inspector-header .save-state")).toHaveText("Saved");
   await claimsNoSave("a finished wall");
   const workflow = page.getByRole("navigation", { name: "Project workflow" });
   for (const tab of ["Overview", "Equipment", "Materials", "Capacity"]) {

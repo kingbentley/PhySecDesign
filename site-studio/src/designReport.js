@@ -1,6 +1,7 @@
 import { normalizeProject } from './projectModel.js';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
 import { DEVICE_TYPES } from './catalog.js';
+import { deviceLabel, labelById, unfinishedNumber } from './deviceLabel.js';
 import { ZONE_TYPES, formatZonePercent } from './securityZones.js';
 import { packPdfPages } from './rasterPdf.js';
 import { drawReportPlan, refId } from './reportPlan.js';
@@ -13,7 +14,7 @@ const MAX_REPORT_BYTES = 80 * 1024 * 1024;
 const LINE_HEIGHT = 13;
 const metres = value => Number(value).toFixed(1) + ' m';
 
-function reportBook(paper, project, signal, onProgress) {
+function reportBook(paper, project, includePhotos, signal, onProgress) {
   const stamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date());
   const pages = [];
   const warnings = [];
@@ -26,7 +27,7 @@ function reportBook(paper, project, signal, onProgress) {
     signal?.throwIfAborted();
     page = null;
     bytes += encoded.jpeg.byteLength;
-    if (bytes > MAX_REPORT_BYTES) throw new Error('This report is too large. Export one floor at a time or omit survey photos.');
+    if (bytes > MAX_REPORT_BYTES) throw new Error('This report is too large. Export one floor at a time' + (includePhotos ? ' or omit survey photos.' : '.'));
     pages.push(encoded);
     onProgress?.(pages.length);
     // Allow the browser to paint and handle cancellation between pages.
@@ -143,7 +144,7 @@ async function drawSchedules(book, floor, label) {
   await drawTable(book, layout, label, 'Equipment', [
     ['ID', 0.10], ['Type', 0.15], ['Name / model', 0.28], ['Mounting / installation notes', 0.35], ['Status', 0.12],
   ], floor.devices.map(device => [
-    device.id, DEVICE_TYPES[device.type].singular,
+    deviceLabel(device), DEVICE_TYPES[device.type].singular,
     [device.name, device.model].filter(Boolean).join('\n'),
     [[device.mounting, device.type === 'camera' ? metres(device.height) + ' high' : ''].filter(Boolean).join(' · '), device.notes].filter(Boolean).join('\n'),
     device.status === 'existing' ? 'Existing' : 'Proposed',
@@ -152,7 +153,7 @@ async function drawSchedules(book, floor, label) {
     ['Ref', 0.075], ['Route', 0.23], ['Endpoints', 0.23], ['Cable', 0.16],
     ['Drawn', 0.10], ['Slack', 0.085], ['Planned', 0.12],
   ], floor.routes.map((route, index) => [
-    refId('R', index), route.name, route.fromDeviceId + ' → ' + route.toDeviceId,
+    refId('R', index), route.name, labelById(floor.devices, route.fromDeviceId) + ' → ' + labelById(floor.devices, route.toDeviceId),
     CABLE_TYPES[route.cableType]?.label ?? route.cableType,
     metres(routeLengthMeters(route, floor.devices)), route.slackPercent + '%',
     metres(routeBillableMeters(route, floor.devices)),
@@ -184,7 +185,7 @@ async function drawSurvey(book, floor, floorLabel, includePhotos) {
     const device = note.anchor.kind === 'device'
       ? floor.devices.find(item => item.id === note.anchor.deviceId)
       : null;
-    const anchor = device ? device.id + ' · ' + device.name
+    const anchor = device ? deviceLabel(device) + ' · ' + device.name
       : 'Map pin · ' + note.anchor.lat.toFixed(6) + ', ' + note.anchor.lng.toFixed(6);
 
     function drawHeading(continued) {
@@ -253,12 +254,14 @@ async function drawSurvey(book, floor, floorLabel, includePhotos) {
 }
 
 export async function buildDesignReport(input, options, { signal, onProgress } = {}) {
+  const unfinished = unfinishedNumber(input);
+  if (unfinished) throw new Error(unfinished);
   const project = normalizeProject(input, { allowLocalAssets: true });
   const paper = REPORT_PAPERS[options.paper] ?? REPORT_PAPERS.letter;
   const floorIds = new Set(options.floorIds);
   const floors = project.floors.filter(floor => floorIds.has(floor.id));
   if (!floors.length) throw new Error('Select at least one floor to export.');
-  const book = reportBook(paper, project, signal, onProgress);
+  const book = reportBook(paper, project, options.includePhotos, signal, onProgress);
   for (const floor of floors) {
     const label = floorTitle(project, floor);
     const page = await book.start('Labeled floor plan', label);

@@ -2,7 +2,7 @@
 
 This chapter follows the order most people work in: open a project, bring in a drawing, line it up with the map, place equipment, and check what the cameras see.
 
-> Your design is kept only in this browser, and all your projects show the same one. Export a backup when you stop. See [Save a backup and open it again](08-survey-revisions-and-reports.md#save-a-backup-and-open-it-again).
+> The design of a project is kept on your installation and shared by its members. Floor drawings are not saved yet. See [What is saved](#what-is-saved).
 
 ## Open a project
 
@@ -10,19 +10,17 @@ This chapter follows the order most people work in: open a project, bring in a d
 
    ![The Projects page](images/projects-list.png)
 
-2. The design workspace opens. The first time, it shows a made-up sample called Westbrook Campus. You can practise on it.
+2. The design workspace opens. A new project has one building, "Building A", with its "Ground floor" and nothing on it.
 
 ![The design workspace](images/workspace.png)
 
 | Part of the page | What it is for |
 | --- | --- |
-| Top row | The design's name, the save status, **Export**, **Review design**, and the menu under your name |
-| Second row | **Undo** and **Redo** arrows, then **Overview**, **Design**, **Revisions**, **Equipment**, **Materials**, **Capacity** and **Review** |
+| Top row | The project's name, the save status, **Export**, **Review design**, and the menu under your name |
+| Second row | **Overview**, **Design**, **Revisions**, **Equipment**, **Materials**, **Capacity** and **Review** |
 | Left side | Buildings and floors, the floor's drawing, layers you can show or hide, zones, survey notes, walls and cables |
 | Middle | The map, with an address search at the top and the toolbar at the bottom |
 | Right side | The settings of whatever you selected |
-
-The name at the top belongs to the design, so it can differ from the project's name in the list.
 
 If you see "Project not found. This project is not on this installation, or you do not have access to it.", ask an administrator to add you.
 
@@ -38,9 +36,19 @@ The left and right sides are hidden. Select **Project & layers** or **Properties
 
 If the **Camera coverage** card is in the way, select the eye on it. To see the whole drawing, select the button with four arrows at the bottom right of the map.
 
-The design's name and the save status are not shown on a phone or in a narrow window. Select **Overview** to see them.
+The project's name is not shown on a phone or in a narrow window. Select **Overview** to see it.
 
 ![The workspace on a phone](images/first-project-phone.png)
+
+### What is saved
+
+There is no Save button. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is taken when you leave the field, press Enter (in a text of several lines, Enter only starts a new line), or stop typing for two seconds. It is then sent to your installation, and is saved once the top of the page says **Saved**. A building's or floor's name is saved by its **Add** or **Save** button, and a survey note by **Save survey note**: a note, a shape or a name you have not finished is not saved.
+
+- The top of the page says **Saved**, **Saving** or **Unsaved**, with the number of items. Select it to see what is not saved and why.
+- **Saved** means that your installation has the change. A change made just before you close the page may be lost.
+- Floor drawings are not saved: only where each one lies. After you reload the page, import each drawing again.
+- What you only look at is not saved: the floor shown, the map, the layers you hide, a measurement, and a Google Maps key.
+- **Undo**, saved versions, sharing for review and opening a project file are not available yet.
 
 ## Add buildings and floors
 
@@ -48,12 +56,12 @@ The design's name and the save status are not shown on a phone or in a narrow wi
 2. Make your changes:
    - To add something, select **Add building** or **Add floor**, type a name, and select **Add**.
    - To change a name, select the pencil beside it, type the new name, and select **Save**.
-   - To remove a floor, select the wastebasket beside it, then **Remove floor** to confirm. Its drawing and equipment go too.
+   - A floor or a building cannot be removed yet.
 3. Select **Done**.
 
 ![Managing buildings and floors](images/floors-manage.png)
 
-A new floor has no drawing or equipment. Select a floor on the left to work on it. You cannot remove the last floor.
+A new floor has no drawing or equipment. Select a floor on the left to work on it.
 
 On a phone, a card covers part of the list after you add a floor. Select a floor that has a drawing to make the card go away.
 
@@ -79,7 +87,7 @@ Select the map's name at the top right of the map.
 
 - **OpenStreetMap:** street map. No key needed.
 - **USGS Imagery:** pictures from the air, for the United States only. No key needed.
-- **Google Maps:** asks for a **Maps JavaScript API key** of your own. The key is used only until you close the browser session.
+- **Google Maps:** asks for a **Maps JavaScript API key** of your own. The key is not saved: it is used until you reload or leave the project.
 
 ## Bring in a floor drawing
 
@@ -98,6 +106,8 @@ You can use a PDF of up to 50 MB, or a PNG, JPG or WebP picture of up to 12 MB. 
 ![A floor drawing just brought in](images/plan-imported.png)
 
 **It worked when** the drawing appears on the map. The file stays in your browser and is not uploaded.
+
+Where the drawing lies is saved, but the drawing itself is not yet. After you reload the page, and for other members, the page names the file and says that it is not saved. To see it again, import the same file, and for a PDF the same page: it comes back at its saved place, and you do not line it up again.
 
 The map changes to **Satellite** so that you can line up the drawing. These pictures cover the United States only. Elsewhere, select **Street**.
 
@@ -144,14 +154,15 @@ Equipment you have already placed does not move with the drawing. Line up the dr
 **It worked when** a label such as C-07 appears on the map.
 
 - Drag a device to move it.
-- Select **Remove device** at the bottom of the right side to delete it. This also deletes cables connected to it: the button is then called **Remove device & connected routes**.
+- The server gives each device its number. Until it has, the number reads like "C-07 · provisional", and no project file or report can be made.
+- A saved device cannot be removed yet. One that the server refused or never got has **Remove device** at the bottom of the right side. A cable that the server already has is not deleted with it: it goes back to the devices it joined there.
 - Select **Equipment** in the second row, then **Project schedule**, for a list of everything on all floors.
 
 The items in the catalog are general examples, not real products. Type the real model in the device's details.
 
-### Undo a mistake
+### Correct a mistake
 
-Select the **Undo** arrow, or press Ctrl+Z (Cmd+Z on a Mac). **Redo** brings the change back. You can undo your last 40 changes, until you close or reload the page.
+There is no **Undo** in a project yet. Change the value back, or move the item back. You can delete a wall, an obstacle, a cable route and a zone. **Undo last alignment** takes back the last two-point alignment.
 
 ## Check what one camera sees
 
@@ -187,7 +198,7 @@ The program does not read walls from your drawing. A camera "sees" through a wal
 
 ![Tracing a wall](images/wall-draw.png)
 
-**It worked when** you see "Wall saved. Camera coverage updated." and the camera colours change. To correct it later, select it on the left and select **Edit shape**.
+**It worked when** you see "Wall applied. Camera coverage updated." and the camera colours change. To correct it later, select it on the left and select **Edit shape**.
 
 ## Check all cameras together
 
@@ -222,7 +233,7 @@ The panel shows how much of the zone meets the level. "Below target" means the z
 
 ![Drawing a cable route](images/cable-draw.png)
 
-**It worked when** you see "Cable route saved. Length and materials updated." Lengths are measured flat on the plan. Allow extra for going up and down walls.
+**It worked when** you see "Cable route applied. Length and materials updated." Lengths are measured flat on the plan. Allow extra for going up and down walls.
 
 > **What these results are worth**
 >

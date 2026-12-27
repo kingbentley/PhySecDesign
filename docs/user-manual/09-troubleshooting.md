@@ -30,19 +30,15 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | "This installation holds data from a newer release of Site Survey Design than the one running here. …" | An older version was put over a newer one. | Deploy the newer version again. |
 | "An update of this installation was not completed, so sign-in cannot run. …" | The last update stopped half way. | Deploy the newest version again. |
 
-## My design has gone
+## Part of my design is missing
 
-Your design is kept in one browser on one device. It is missing if:
+- **A floor drawing:** drawings are not saved yet. Import the same file again, and for a PDF the same page. It comes back where it was.
+- **A change:** it may not have been saved before the page was closed or reloaded. Make it again, and wait for **Saved**.
+- **Someone else's change:** reload the page to see the latest.
 
-- you are using another browser, another device or a private window;
-- someone else signed in on the same browser since you last worked, which erases it;
-- the browser's site data was cleared.
+## A change stays Unsaved
 
-If you exported a backup, [open it](08-survey-revisions-and-reports.md#save-a-backup-and-open-it-again). If you did not, the design cannot be brought back, by you or by an administrator.
-
-## All my projects show the same design
-
-This is how the test version works. See the note in the [quick start](01-quick-start.md).
+Select **Unsaved** at the top of the page. The list says why. "… someone else changed this. Reload the page to see the latest. Reloading loses your edit." means that you have to make your change again after you reload.
 
 ## The project does not open
 

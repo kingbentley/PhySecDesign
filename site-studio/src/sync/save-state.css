@@ -1,0 +1,81 @@
+/* The save state of a shared project (story 2.2): the header's status, and the mark on an item. */
+.save-state{flex-shrink:0;gap:4px;padding:2px 8px 2px 5px;border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text-muted);font-size:var(--text-xs);line-height:1.4;white-space:nowrap}
+.save-state-saved svg{color:var(--color-accent)}
+.save-state-saving{border-color:var(--color-accent-border-soft);background:var(--color-accent-soft);color:var(--color-accent-text)}
+.save-state-unsaved{border-color:var(--color-warning);background:var(--color-warning-soft);color:var(--color-warning-text)}
+/* On a row beside the map, under the item's name. */
+.barrier-sidebar-list:has(.save-row){grid-template-columns:minmax(0,1fr)}
+.barrier-sidebar-list>button:has(.save-row){flex-wrap:wrap}
+.barrier-sidebar-list>button>.save-row{flex-basis:100%;padding-left:25px;line-height:1}
+.save-row .save-state{padding:1px 7px 1px 4px}
+/* The same on the rows of routes and of survey notes. */
+.route-sidebar-list:has(.save-row),.survey-note-list:has(.save-row){grid-template-columns:minmax(0,1fr)}
+.route-sidebar-list button:has(.save-row),.survey-note-list button:has(.save-row){flex-wrap:wrap}
+.route-sidebar-list button>.save-row,.survey-note-list button>.save-row{flex-basis:100%;padding-left:25px;line-height:1}
+.survey-note-list button:has(.save-row)>span{flex-basis:calc(100% - 25px)}
+.route-sidebar-list button:has(.save-row)>span{flex:1;min-width:0}
+/* In the heading of a zone's and of the combined coverage's properties, on a line of its own. */
+.combined-panel-heading>.save-state{display:inline-flex;margin-bottom:6px}
+.combined-panel-heading>.save-reason,.route-inspector-header .save-reason,.survey-inspector .inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
+/* A wall that blocks no view is drawn pale; its save state is not. */
+.barrier-sidebar-list>button.disabled-barrier:has(.save-row){opacity:1}
+.barrier-sidebar-list>button.disabled-barrier:has(.save-row)>:not(.save-row){opacity:.55}
+/* A narrow header has no room for the status beside its buttons: it has a line of its own under them, with "View only"
+   when that shows, so that the buttons and the account menu stay where they are whatever the status says. */
+@media(max-width:900px){
+ .shared-project .app-header:has(.project-save-state){flex-wrap:wrap;height:auto;padding-block:8px;row-gap:6px}
+ .shared-project .app-header:has(.project-save-state)::after{content:"";order:1;flex-basis:100%;height:0;margin-top:-6px}
+ .shared-project .app-header:has(.project-save-state)>:is(.project-save-state,.view-only-mark){order:2}
+}
+/* Both beside each other need the room for longer. */
+@media(max-width:1050px){
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark){flex-wrap:wrap;height:auto;padding-block:8px;row-gap:6px}
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark)::after{content:"";order:1;flex-basis:100%;height:0;margin-top:-6px}
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark)>:is(.project-save-state,.view-only-mark){order:2}
+}
+/* The project's name needs the room of the prototype's stage beside the status, and with "View only" that of the product's name too. */
+@media(max-width:1400px){
+ .shared-project .app-header:has(.project-save-state) .stage-badge{display:none}
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark) .studio-label{display:none}
+}
+/* The header's status is a button, and the list it opens hangs under it (E01-REQ-21). */
+.project-save-state{position:relative;flex-shrink:0}
+.save-status{display:inline-flex;align-items:center;min-height:var(--target-desktop);padding:0;border-radius:var(--radius-pill)}
+.save-status .save-state{min-height:var(--target-dense)}
+.save-status:hover .save-state,.save-status[aria-expanded=true] .save-state{border-color:var(--color-accent)}
+.app-header:has(.save-list){z-index:var(--layer-header)}
+/* While the plan is aligned the header cannot be used, and the map is needed. */
+.app-header[inert] .save-list{display:none}
+.save-list{position:absolute;right:0;top:calc(100% + 8px);z-index:var(--layer-menu);width:400px;max-height:min(60dvh,520px);overflow-y:auto;padding:14px;white-space:normal;font-size:var(--text-sm);line-height:1.45}
+.save-list-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.save-list-close{justify-content:center;flex:none;width:var(--target-desktop);min-height:var(--target-desktop);padding:0}
+.save-list-empty{margin:0;color:var(--color-text-secondary)}
+.save-list ul{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.save-list-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;padding:10px 12px;border-color:var(--color-border);font-weight:400;text-align:left;overflow-wrap:anywhere}
+.save-list-name{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.save-list-name strong{min-width:0;font-weight:650}
+.save-list-place{color:var(--color-text-muted);font-size:var(--text-xs)}
+.save-reason{color:var(--color-warning-text)}
+.barrier-inspector-header .save-reason,.device-inspector-header .save-reason,.drawing-inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
+/* Where the status has a line of its own, the list begins at the header's edge and is as wide as fits. */
+@media(max-width:900px){
+ .shared-project .app-header:has(.project-save-state){position:relative}
+ .project-save-state{position:static}
+ .save-list{left:8px;right:auto;top:calc(100% + 4px);width:min(400px,calc(100vw - 16px))}
+}
+@media(max-width:1050px){
+ .shared-project .app-header:has(.project-save-state):has(.view-only-mark){position:relative}
+ .view-only-mark~.project-save-state{position:static}
+ .view-only-mark~.project-save-state .save-list{left:8px;right:auto;top:calc(100% + 4px);width:min(400px,calc(100vw - 16px))}
+}
+@media(max-width:850px){
+ .save-status,.save-list-close{min-height:var(--target-field)}
+ .save-list-close{width:var(--target-field)}
+ .save-list-item{padding:12px}
+}
+/* A label that is not final is longer: it is shown whole, with the badge and the mark beside it. */
+.device-inspector-header .title-row { flex-wrap: wrap; }
+.device-inspector-header .title-row h1 { margin-right: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* In the Capacity window (story 2.2): a mark and its reason stay in their column. */
+.capacity-device-name .save-state,.capacity-controls .save-state{justify-self:start;width:fit-content}
+.capacity-device-name .save-reason,.capacity-controls .save-reason{max-width:240px;margin:4px 0 0;font-size:var(--text-sm);line-height:1.45;overflow-wrap:anywhere}

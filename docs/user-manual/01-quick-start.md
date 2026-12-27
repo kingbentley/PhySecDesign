@@ -6,15 +6,14 @@ Your organisation runs its own copy, called an **installation**. People sign in 
 
 > **Important: this version is for testing**
 >
-> The Projects page says so itself: "Testing only. This build keeps project data only in this browser, and every project shows the same data under the name last saved in it. Do not use it for real project data."
+> The Projects page says so itself: "Testing only. This build does not save drawings: import them again after you reload the page. An edit made just before you close the page may be lost. Do not use it for real project data."
 >
 > In practice:
 >
-> - Your design is kept in the browser you made it in. Nobody else sees it, and you do not see it on another device.
-> - All your projects open the same design.
-> - If another person signs in on the same browser, your design is erased from it.
->
-> Export a backup file at the end of each session. See [Save a backup and open it again](08-survey-revisions-and-reports.md#save-a-backup-and-open-it-again).
+> - Each project has one design, kept on your installation. Its members see the same design, on any device.
+> - Your changes are saved by themselves. The top of the page says whether they are **Saved**.
+> - The floor drawings are not saved. After you reload the page, import each one again: it comes back where it was.
+> - Some things are not available in a project yet: undo, saved versions, sharing for review, opening a project file, photos in notes, and costs.
 
 ## Which part is for you
 
@@ -30,10 +29,10 @@ Your organisation runs its own copy, called an **installation**. People sign in 
 2. Type a password of 12 to 128 characters in **Password**, and again in **Password again**. Select **Set password and sign in**.
 3. On **Protect your account**, select **Set up two-step verification** (recommended) and follow [these steps](06-signing-in-and-your-account.md#turn-on-two-step-verification), or select **Skip for now**.
 4. If you are a member of one project, it opens at once. Otherwise select a project on the **Projects** page. If the page says "You have not been added to a project yet. Ask an administrator.", do that.
-5. The project opens with a sample design called Westbrook Campus. Select **Camera** in the toolbar at the bottom of the map, then select a place on the map. A new camera appears, with the area it can see. On a phone, the **Properties** panel opens over it: select **Properties** to see the map again.
-6. Select **Export**, then **Download editable project (JSON)**, to keep a copy.
+5. A new project has one building, "Building A", with its "Ground floor" and nothing on it. Select **Camera** in the toolbar at the bottom of the map, then select a place on the map. A new camera appears, with the area it can see. On a phone, the **Properties** panel opens over it: select **Properties** to see the map again.
+6. Look at the top of the page: **Saved** means that the camera is on the installation. There is no Save button.
 
-![The design workspace, with the sample project](images/workspace.png)
+![The design workspace](images/workspace.png)
 
 ## Administrator: from set-up to first user
 

@@ -7,7 +7,7 @@
 // next to the kind of character that takes it.
 
 /** A control character (Unicode category Cc, line breaks and tabs included) or a lone surrogate (Cs). */
-const CONTROL_CHARACTER = /[\p{Cc}\p{Cs}]/u;
+export const CONTROL_CHARACTER = /[\p{Cc}\p{Cs}]/u;
 /**
  * A character that shows something on its own: not a space, a control, a surrogate, a
  * default-ignorable character (U+200B, bidirectional controls), a combining mark or U+2800.

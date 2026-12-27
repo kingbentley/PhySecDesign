@@ -1,38 +1,67 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { ArrowCounterClockwise, Check, Info, Path, PencilSimple, Trash } from '@phosphor-icons/react';
 import { CABLE_TYPES, routeBillableMeters, routeLengthMeters } from './cables.js';
+import { deviceLabel, labelById } from './deviceLabel.js';
 import ItemValues, { READING_BODY } from './ItemValues.jsx';
+import SaveMark from './sync/SaveMark.jsx';
+import SavedText from './sync/SavedText.jsx';
+import { TypedValues, useTypedValue } from './sync/typedValues.js';
 import './routes.css';
 
 const formatLength = value => `${value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`;
 
-function SlackField({ value, onChange }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
+const slackOf = text => (text.trim() === '' || !Number.isFinite(Number(text)) ? undefined : Number(text));
+const inRange = slack => Math.min(100, Math.max(0, slack));
 
-  function commit() {
-    const parsed = Number(draft);
-    const next = draft.trim() === '' || !Number.isFinite(parsed) ? value : Math.min(100, Math.max(0, parsed));
-    setDraft(String(next));
-    if (next !== value) onChange(next);
-  }
-
+function SlackInput(props) {
   return <label className="route-field route-slack-field">
     <span>Slack allowance</span>
     <div className="route-number-field">
-      <input type="number" min="0" max="100" step="1" value={draft} onChange={event => {
-        const next = event.target.value;
-        setDraft(next);
-        if (next.trim() !== '' && Number.isFinite(Number(next)) && Number(next) >= 0 && Number(next) <= 100) onChange(Number(next));
-      }} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}/>
+      <input type="number" min="0" max="100" step="1" {...props} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}/>
       <span aria-hidden="true">%</span>
     </div>
     <small>Extra cable for service loops and termination.</small>
   </label>;
 }
 
-export default function RouteInspector({ route, devices = [], isDraft = false, mayEdit = true, savedText = 'Saved', onChange, onSave, onCancel, onEditPath, onRemove, onUndoPoint }) {
+function SlackField({ value, onChange }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+
+  function commit() {
+    const parsed = slackOf(draft);
+    const next = parsed === undefined ? value : inRange(parsed);
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  }
+
+  return <SlackInput value={draft} onChange={event => {
+    const next = event.target.value;
+    setDraft(next);
+    const parsed = slackOf(next);
+    if (parsed !== undefined && inRange(parsed) === parsed) onChange(parsed);
+  }} onBlur={commit}/>;
+}
+
+/** The slack of a saved route of a shared project: passed on once it is committed (sync/typedValues.js), not at each key. */
+function SavedSlackField({ of, value, onChange }) {
+  const { text, onChange: onType, onBlur } = useTypedValue({
+    of, name: 'Slack allowance', value, onCommit: onChange,
+    read: typed => { const slack = slackOf(typed); return slack !== undefined && inRange(slack) === slack ? slack : undefined; },
+    leave: typed => { const slack = slackOf(typed); return slack === undefined ? undefined : inRange(slack); },
+  });
+  return <SlackInput value={text} onChange={onType} onBlur={onBlur}/>;
+}
+
+/**
+ * `item` is the route as the project's store knows it, and `saveState` and `reasons` say how it stands there; they are left
+ * out where there is no store, and for a route being drawn.
+ */
+export default function RouteInspector({ route, devices = [], isDraft = false, mayEdit = true, savedText = 'Saved', item, saveState = null, reasons = [], onChange, onSave, onCancel, onEditPath, onRemove, onUndoPoint }) {
+  const typed = useContext(TypedValues);
   if (!route) return null;
+  // What is typed into a drawing under way goes to that drawing at once, as in a project with no server.
+  const heldBack = typed !== null && !isDraft;
 
   const fromId = route.fromDeviceId || '';
   const toId = route.toDeviceId || '';
@@ -51,9 +80,9 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
       <span>{label}</span>
       <select value={value} onChange={event => onChange({ [field]: event.target.value })}>
         <option value="" disabled>Choose a device</option>
-        {value && !devices.some(device => device.id === value) && <option value={value} disabled>{value} — unavailable</option>}
+        {value && !devices.some(device => device.id === value) && <option value={value} disabled>{labelById(devices, value)} — unavailable</option>}
         {devices.map(device => <option key={device.id} value={device.id} disabled={device.id === otherId}>
-          {device.id}{device.name ? ` — ${device.name}` : ''}
+          {deviceLabel(device)}{device.name ? ` — ${device.name}` : ''}
         </option>)}
       </select>
     </label>;
@@ -61,14 +90,17 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
 
   const deviceText = id => {
     const device = devices.find(item => item.id === id);
-    return device ? device.id + (device.name ? ` — ${device.name}` : '') : id && `${id} — unavailable`;
+    return device ? deviceLabel(device) + (device.name ? ` — ${device.name}` : '') : id && `${labelById(devices, id)} — unavailable`;
   };
 
   return <>
     <div className="inspector-header route-inspector-header">
       <div className="eyebrow">CABLE ROUTE</div>
-      <div className="title-row"><h1>{isDraft ? 'Trace a cable route' : route.name?.trim() || 'Cable route'}</h1>{mayEdit && <span className="route-status">{isDraft ? 'Draft' : savedText}</span>}</div>
+      <div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{isDraft ? 'Trace a cable route' : route.name?.trim() || 'Cable route'}</h1>
+        {item ? saveState && <SaveMark state={saveState}/> : mayEdit && <span className="route-status">{isDraft ? 'Draft' : savedText}</span>}
+      </div>
       <p>{isDraft ? 'Connect equipment on this floor' : CABLE_TYPES[cableType].label}</p>
+      {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
     </div>
     <div className={'inspector-body route-inspector-body' + (mayEdit ? '' : ' ui-focus-ring')} {...(mayEdit ? null : READING_BODY)}>
       {isDraft && <div className="route-guide"><Path size={20} aria-hidden="true"/><p>Choose two devices, then click the map to trace the cable path.</p></div>}
@@ -76,7 +108,8 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
       {mayEdit ? <>
       <label className="route-field">
         <span>Route name</span>
-        <input value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onChange={event => onChange({ name: event.target.value })}/>
+        {heldBack ? <SavedText key={route.id} of={item} name="Route name" value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onCommit={name => onChange({ name })}/>
+          : <input value={route.name || ''} maxLength={100} placeholder="e.g. Lobby camera to network cabinet" onChange={event => onChange({ name: event.target.value })}/>}
       </label>
 
       <div className="route-endpoints">
@@ -92,7 +125,8 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
           {Object.entries(CABLE_TYPES).map(([key, type]) => <option key={key} value={key}>{type.label}</option>)}
         </select>
       </label>
-      <SlackField value={slack} onChange={value => onChange({ slackPercent: value })}/>
+      {heldBack ? <SavedSlackField key={route.id} of={item} value={slack} onChange={value => onChange({ slackPercent: value })}/>
+        : <SlackField value={slack} onChange={value => onChange({ slackPercent: value })}/>}
       </> : <ItemValues items={[['From device', deviceText(fromId)], ['To device', deviceText(toId)], ['Slack allowance', `${slack}%`]]}/>}
 
       <div className="route-length-card" aria-live="polite" aria-atomic="true">

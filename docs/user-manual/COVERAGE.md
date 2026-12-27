@@ -49,7 +49,7 @@ Story 1.19 (personal access tokens) and Epics 2 to 11 are not finished on `devel
 | Administration: Settings | `/administration/settings` | 5 |
 | Administration: Activity | `/administration/activity` | 5 |
 | Design workspace: Design, Equipment | `/projects/…` | 7 |
-| Design workspace: Overview, Revisions, Materials, Capacity, Review, Export | `/projects/…` | 8 |
+| Design workspace: Overview, Materials, Capacity, Export | `/projects/…` | 8 |
 
 The design workspace is the proof of concept. It is reachable by everyone who can open a project, so the manual covers it as it behaves today.
 
@@ -61,13 +61,13 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 
 **Email: no real service or mail server was used.** Resend was walked against a local stand-in that accepts every message. Postmark uses the same form and was not sent through. For a mail server, the form, its checks, and the messages for a server that is not reached, is not a mail server or has no secure connection were seen. No mail server accepted a message. The other messages come from `src/admin/settingsClient.js`.
 
-**Share & review does not work.** **Start review** failed with "Failed to fetch" on the local run. The server's own refusal is "Review links are not available on this server yet. They work only in the local development server." The manual tells people not to use it. Because of this, the reviewer's page was not reached.
+**Corrected after the walk.** On 26 December 2026 the text of chapters 1 and 5 to 10 was changed, from the source, for projects that are saved on the installation. It was not followed again on a fresh installation. The pictures are still those of 21 December: some show **Undo** and **Redo**, "Saved locally" or a sample design, which a project no longer has. The scripts in `tools/` that take the pictures still walk the earlier pages. Saved versions and sharing for review are not available in a project, so the reviewer's page was not reached.
 
 **Also not verified:**
 
 - Google Maps with a real key. The dialog that asks for a key was seen.
 - The address search with a real address, because it sends the address to a public service. Coordinates, and the refusal of a short address, were tried. Its other messages come from the source.
-- Expired links, password-protected or oversized files, the limit of 20 revisions, and the "too large" messages.
+- Expired links, password-protected or oversized files, and the "too large" messages.
 - Scanning the square code with a real phone. Codes were calculated from the key.
 - Real phones, and browsers other than Chromium. A phone-sized window with touch was used.
 - Messages about a busy or updating server, a wrong or missing deployment key, and data from another version. They come from `shared/refusal.ts` and the pages' own message files.
@@ -78,14 +78,10 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 Seen while writing. The manual works around them, and nothing in the product was changed.
 
 - The self-hosted configuration has no way to give a set-up code (above).
-- A person's design is erased from the browser when somebody else signs in there, and the program does not warn them. The manual does.
-- A **Viewer** can change a design just as an **Editor** can.
 - The set-up page says an administrator manages "backups and updates". Neither exists yet.
 - The sign-in page tells reviewers to open their review link. Such links cannot be made on a server.
 - The **Maps** group in Settings saves a Google Maps key that the map does not use yet.
 - Set-up does not offer two-step verification to the first administrator, although every invited person is offered it.
-- The name at the top of a project is the design's name, not the project's.
-- The save status is hidden in windows 1250 pixels wide or less.
 - On a phone, **Properties** opens over the map as soon as a drawing tool is chosen.
 - Two printed commands in the deploy output leave out `npx`, so they do not run as shown.
 - A grey (disabled) button gives no reason, for example **Two-point alignment** while the drawing is locked.

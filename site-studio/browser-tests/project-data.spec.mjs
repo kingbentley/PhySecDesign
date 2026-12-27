@@ -325,7 +325,12 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
   });
   const edited = await editedAsSecond({ page, playwright }, testInfo, label, named);
   // Something done on the page, without which an ended session shows the full sign-in page, not the dialog.
+  const nameSaved = page.waitForResponse((reply) => reply.url().endsWith("/api/v1/project/change") && Boolean(reply.request().postData()?.includes("Placed before the dialog")));
   await placeNamedDevice(page, "Placed before the dialog");
+  // The name is sent two seconds after it was typed (story 2.2). A save still to come when tab 2 has signed out is refused,
+  // and tab 1 then reads the session and, the other account signed in by now, loads again as that account.
+  expect((await nameSaved).status()).toBe(200);
+  await expect(page.locator(".project-save-state .save-state")).toHaveText("Saved");
   await page.evaluate(() => { window.__tabOne = true; });
   const tab2 = await context.newPage();
   await tab2.goto(`${edited.second.origin}/projects/${edited.project.id}`);

@@ -14,10 +14,7 @@ export function isPlainClick(event) {
   return event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
 
-/**
- * Shows `path` in this document, as a new history entry, from the top: the one place a page adds an
- * entry (projectAddress.js's header, which says that none does, is about its own replacements).
- */
+/** Shows `path` in this document, as a new history entry, from the top: the one place a page adds an entry. */
 export function openInPage(path) {
   history.pushState(null, '', path);
   // Tells `Signed`; the entry it replaces is the one just added.

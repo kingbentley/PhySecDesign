@@ -1,8 +1,10 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useContext, useEffect, useId, useState } from 'react';
 import { BoundingBox, PencilSimple, ArrowCounterClockwise, Check, X, WarningCircle, Info, CursorClick } from '@phosphor-icons/react';
 import { CoverageStyleControl, DoriBreakdown } from './DoriControls.jsx';
 import { withoutAdvice } from './coverage.js';
 import ItemValues from './ItemValues.jsx';
+import SaveMark from './sync/SaveMark.jsx';
+import { TypedValues, useTypedValue } from './sync/typedValues.js';
 import './combined-coverage.css';
 
 const nonnegative = (value, fallback = 0) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : fallback;
@@ -11,15 +13,26 @@ const percent = value => number(Math.min(100, nonnegative(value)), 1);
 
 const PLANE_NOTE = '0 m is ground level. The same plane is used for all cameras.';
 
-function TargetPlaneField({ value, onCommit }) {
+/** The target height a text stands for, or undefined while it is none. */
+const heightOf = text => (text.trim() !== '' && Number(text) >= 0 && Number(text) <= 10 ? Number(text) : undefined);
+
+function TargetPlaneInput({ invalid, ...props }) {
   const id = useId();
+  return <div className="combined-target-field">
+    <label htmlFor={id}>Common target height</label>
+    <div className={`combined-target-input${invalid ? ' is-invalid' : ''}`}><input id={id} type="number" aria-label="Combined coverage target height" min="0" max="10" step="0.1" aria-invalid={invalid} aria-describedby={`${id}-help`} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} {...props}/><span>m</span></div>
+    <p id={`${id}-help`} className={invalid ? 'combined-input-error' : 'combined-target-help'}>{invalid ? 'Enter 0–10 m. The previous height was kept.' : PLANE_NOTE}</p>
+  </div>;
+}
+
+function TargetPlaneField({ value, onCommit }) {
   const current = Math.min(10, nonnegative(value));
   const [draft, setDraft] = useState(String(current));
   const [invalid, setInvalid] = useState(false);
   useEffect(() => { setDraft(String(current)); setInvalid(false); }, [current]);
   function commit() {
-    const next = Number(draft);
-    if (!draft.trim() || !Number.isFinite(next) || next < 0 || next > 10) {
+    const next = heightOf(draft);
+    if (next === undefined) {
       setDraft(String(current));
       setInvalid(true);
       return;
@@ -27,11 +40,18 @@ function TargetPlaneField({ value, onCommit }) {
     setInvalid(false);
     if (next !== current) onCommit?.(next);
   }
-  return <div className="combined-target-field">
-    <label htmlFor={id}>Common target height</label>
-    <div className={`combined-target-input${invalid ? ' is-invalid' : ''}`}><input id={id} type="number" aria-label="Combined coverage target height" value={draft} min="0" max="10" step="0.1" aria-invalid={invalid} aria-describedby={`${id}-help`} onChange={event => { setDraft(event.target.value); setInvalid(false); }} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }}/><span>m</span></div>
-    <p id={`${id}-help`} className={invalid ? 'combined-input-error' : 'combined-target-help'}>{invalid ? 'Enter 0–10 m. The previous height was kept.' : PLANE_NOTE}</p>
-  </div>;
+  return <TargetPlaneInput invalid={invalid} value={draft} onChange={event => { setDraft(event.target.value); setInvalid(false); }} onBlur={commit}/>;
+}
+
+/** The height of a floor of a shared project: passed on once it is committed (sync/typedValues.js), not at each key. */
+function SavedTargetPlaneField({ of, value, onCommit }) {
+  const current = Math.min(10, nonnegative(value));
+  const [invalid, setInvalid] = useState(false);
+  const { text, onChange, onBlur } = useTypedValue({
+    of, name: 'Common target height', value: current, read: heightOf, onCommit,
+    leave: typed => { const next = heightOf(typed); setInvalid(next === undefined); return next; },
+  });
+  return <TargetPlaneInput invalid={invalid} value={text} onChange={event => { setInvalid(false); onChange(event); }} onBlur={onBlur}/>;
 }
 
 function CoverageMetric({ kind, label, percentage, area, detail }) {
@@ -41,8 +61,13 @@ function CoverageMetric({ kind, label, percentage, area, detail }) {
   </div>;
 }
 
-/** Inspector content only; the parent owns map drawing state and calculation errors. */
-export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCount = 0, targetHeight = 0, onTargetHeightChange, areaSource = 'Camera surroundings', hasCustomArea = false, savedText = 'Saved', isDrawing = false, mayEdit = true, pointCount = 0, error, onStartDrawing, onFinishDrawing, onCancelDrawing, onUndoPoint, onEditArea, onResetArea, onFitArea }) {
+/**
+ * Inspector content only; the parent owns map drawing state and calculation errors. `item` is the floor's analysis
+ * settings as the project's store knows them, and `saveState` and `reasons` say how they stand there; they are left out
+ * where there is no store.
+ */
+export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCount = 0, targetHeight = 0, onTargetHeightChange, areaSource = 'Camera surroundings', hasCustomArea = false, savedText = 'Saved', isDrawing = false, mayEdit = true, pointCount = 0, error, onStartDrawing, onFinishDrawing, onCancelDrawing, onUndoPoint, onEditArea, onResetArea, onFitArea, item, saveState = null, reasons = [] }) {
+  const typed = useContext(TypedValues);
   const stats = result?.stats;
   const area = nonnegative(stats?.area);
   const samples = nonnegative(stats?.sampledCells);
@@ -56,9 +81,9 @@ export function CombinedCoveragePanel({ result, dori, onOverlayChange, cameraCou
   const points = Math.floor(nonnegative(pointCount));
 
   return <section className="combined-coverage-panel" aria-label="Combined coverage">
-    <div className="combined-panel-heading"><span className="combined-eyebrow">COVERAGE ANALYSIS</span><h2>Combined coverage</h2><p>{number(totalCameras, 0)} {totalCameras === 1 ? 'camera' : 'cameras'} considered · Active floor</p></div>
+    <div className="combined-panel-heading"><span className="combined-eyebrow">COVERAGE ANALYSIS</span><h2 tabIndex={-1} className="ui-focus-target">Combined coverage</h2>{saveState && <SaveMark state={saveState}/>}<p>{number(totalCameras, 0)} {totalCameras === 1 ? 'camera' : 'cameras'} considered · Active floor</p>{reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}</div>
     <CoverageStyleControl dori={dori} onChange={onOverlayChange}/>
-    {mayEdit ? <TargetPlaneField value={targetHeight} onCommit={onTargetHeightChange}/> : <><ItemValues items={[['Common target height', `${targetHeight} m`]]}/><p className="view-only-note">{PLANE_NOTE}</p></>}
+    {mayEdit ? typed !== null && item ? <SavedTargetPlaneField key={item.id} of={item} value={targetHeight} onCommit={onTargetHeightChange}/> : <TargetPlaneField value={targetHeight} onCommit={onTargetHeightChange}/> : <><ItemValues items={[['Common target height', `${targetHeight} m`]]}/><p className="view-only-note">{PLANE_NOTE}</p></>}
     <p className="combined-common-plane-note">Includes all cameras on this floor, even hidden camera layers. This analysis overrides their individual target heights with the common plane above.</p>
     {dori && mayEdit && <p className="combined-common-plane-note">Set the plane to the height of the detail you want to assess, such as face height.</p>}
 

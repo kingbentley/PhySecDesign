@@ -1,5 +1,5 @@
 import { planPointToLatLng } from './alignment.js';
-import { createBlankPlan } from './projectModel.js';
+import { createBlankPlan, hasPlacement } from './projectModel.js';
 
 const EARTH_METRES = 6371008.8;
 const DEG = Math.PI / 180;
@@ -27,7 +27,8 @@ function planCorners(plan) {
  */
 export function defaultCoverageArea(plan, cameras = []) {
   const extent = planCorners(plan);
-  if (plan?.url && extent) return { points: extent, source: 'Site plan extent' };
+  // Where the drawing lies, whether or not its image is here (E01-REQ-40).
+  if (hasPlacement(plan) && extent) return { points: extent, source: 'Site plan extent' };
 
   const usable = (Array.isArray(cameras) ? cameras : []).filter(camera => validLocation(camera)
     && (camera.range === undefined || finite(camera.range)));

@@ -3,7 +3,7 @@ import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
-import { PROJECT_MESSAGES as TEXT, readProject } from './projectsClient.js';
+import { PROJECT_MESSAGES as TEXT, readProject, readProjectFor } from './projectsClient.js';
 import { ITEM_SAVING } from './projectChanges.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
@@ -30,11 +30,12 @@ import './project-page.css';
  * `onRetryClaim` runs it again. `ended` is whether the session-ended dialog is drawn over the page,
  * `confined` whether the session must set up two-step verification first: the set-up-only dialog is
  * drawn, except while the offer's own set-up is held (story 1.11, D-17; story 1.16, D-15).
+ * `onUnsaved` hears from the workspace that something on it is not saved (main.jsx, `deliberate`).
  * The rest are the props `App` and the account menu are given (main.jsx's `Signed`).
  */
 export default function ProjectPage({
   path, account, claim, onRetryClaim, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost,
-  onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+  onDeliberateOpening, onSessionRotated, runSetupConfirm, onUnsaved, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const canonical = canonicalProjectPath(path, PROJECT_ID_PATTERN);
   const id = canonical === null ? null : canonical.slice(LIST_PATH.length + 1);
@@ -45,6 +46,8 @@ export default function ProjectPage({
   const [record, setRecord] = useState(() => (id === null ? { state: 'notFound', message: TEXT.notFound } : { state: 'loading' }));
   const recordNow = useRef(record);
   recordNow.current = record;
+  // How often the open project was read again without an answer: its unsaved edits go on all the same (story 2.2).
+  const [readInVain, setReadInVain] = useState(0);
   const generation = useRef(0);
   const live = useRef(true);
   const retryButton = useRef(null);
@@ -72,15 +75,17 @@ export default function ProjectPage({
   /**
    * Reads the record. With `keepFound`, a reply that is not the record leaves a record already read
    * as it is, so an open project is never taken away by a later read. "Not found" says that the person has no role in
-   * it any more, so the open project can then only be viewed (story 2.1, story 4).
+   * it any more, so the open project can then only be viewed (story 2.1, story 4). Such a later read counts only when it
+   * is this account's (story 2.2, E01-REQ-61).
    */
   const read = useCallback(async ({ keepFound = false } = {}) => {
     const mine = ++generation.current;
-    const outcome = await readProject(id);
+    const outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
     if (!live.current || mine !== generation.current) return;
     if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return; }
     if (keepFound && recordNow.current.state === 'found') {
       if (outcome.kind === 'notFound') setRecord((kept) => ({ ...kept, project: { ...kept.project, role: null } }));
+      else setReadInVain((count) => count + 1);
       return;
     }
     if (outcome.kind === 'notFound') { setRecord({ state: 'notFound', message: outcome.message }); return; }
@@ -93,7 +98,7 @@ export default function ProjectPage({
       if (lost) message = lost;
     }
     setRecord({ state: 'failed', message });
-  }, [id]);
+  }, [id, account.accountId]);
 
   useEffect(() => {
     if (id !== null && !replacing) read();
@@ -135,9 +140,9 @@ export default function ProjectPage({
   if (open) {
     return (
       <App
-        shared={record.project} saving={ITEM_SAVING} account={account}
+        shared={record.project} readInVain={readInVain} saving={ITEM_SAVING} account={account}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
+        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onUnsaved={onUnsaved}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
       />
     );

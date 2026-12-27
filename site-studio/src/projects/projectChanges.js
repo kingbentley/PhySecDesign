@@ -6,15 +6,25 @@
 // - A change the server did not answer may have been saved. It is kept, and the next save from the same form sends
 //   that same request first, which the server answers with its first result, so it is never made twice. When the
 //   name was changed meanwhile and the first one turns out to be saved, the new name is saved as a rename of it.
-// - A form that was closed never writes again: what it sent without an answer is looked for in the project, and taken
-//   into the page when it is there, before the next save from that form. So is a request too old to be sent again.
+// - A form that was closed never writes again: what it sent without an answer is looked for in the project by itself, and
+//   taken into the page when it is there (story 2.2, E01-REQ-55). When the project cannot be read it is looked for again
+//   after a while, and before the next save from that form. So is a request too old to be sent again.
+// - What is being saved, or may have been, is told to the page as the queue's items are (`onStates`).
+//
+// Every other item is saved by a queue (story 2.2; ../sync/saveQueue.js), which is given its requests and outcomes here.
 //
 // No message repeats what was typed. The names' rules are the server's own (shared/projectItems.ts).
 import { changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey } from '../../shared/projectItems.ts';
+import { operationIdAge } from '../../shared/accessTokens.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, postJson } from '../admin/postJson.js';
+import { readSession } from '../admin/setupState.js';
 import { randomUuid } from '../projectModel.js';
-import { readProject } from './projectsClient.js';
+import { whatBecame } from '../sync/arrived.js';
+import { createSaveQueue, waitAfter } from '../sync/saveQueue.js';
+import { SAVING, UNSAVED } from '../sync/saveState.js';
+import { REASONS, stopReason } from '../sync/unsavedReasons.js';
+import { readProject, readProjectFor } from './projectsClient.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
 /** How long a save may take before it counts as no answer. */
@@ -39,15 +49,23 @@ export const CHANGE_MESSAGES = {
   noAnswerStanding: 'the server did not answer, so this may have been saved. Reload the page to check.',
 };
 
-/** `standing` is the message that stays where the form it was for is gone, when that is another one. */
+/**
+ * `standing` is the message that stays where the form it was for is gone, when that is another one, and `openId` names the
+ * item of a change that may have been saved: once its form is closed it is looked for, and told of by `onStates` and
+ * `onLooked`.
+ */
 export class NotSaved extends Error {
-  constructor(reason, standing = reason) {
+  constructor(reason, standing = reason, openId = null) {
     super(`${NOT_SAVED} ${reason}`);
     this.standing = `${NOT_SAVED} ${standing}`;
+    this.openId = openId;
   }
 }
-const mayBeSaved = (reason) => new NotSaved(reason, CHANGE_MESSAGES.noAnswerStanding);
+const mayBeSaved = (reason, { id }) => new NotSaved(reason, CHANGE_MESSAGES.noAnswerStanding, id);
+/** What a person who may no longer edit is told of a closed form's change once the project was read for it; null when it is there. */
+const LOOKED = { made: null, notMade: REASONS.access, changedFirst: REASONS.changed, madeThenChanged: REASONS.changedSince, changedSince: REASONS.changedSince, deletedSince: REASONS.deletedSince };
 
+const AGAIN = { updating: 'updating', data_newer_than_build: 'data', update_not_completed: 'data' };
 const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cs}]/gu;
 
 /** Why a cleaned name is refused, or ''. */
@@ -67,32 +85,43 @@ export const SHARED_NAME_RULES = {
 };
 
 /**
- * What a change's reply means: `{ kind: 'saved', items }`; `{ kind: 'refused', reason }`, with `signedOut: true` for a
- * session that ended, `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an earlier sending of the same request
- * was not saved, and `expired: true` when its identifier's time is out of bounds, which says nothing of an earlier one; or `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer,
- * a 5xx, or a reply that is not the declared one.
+ * What a change's reply means:
+ * - `{ kind: 'saved', items }`.
+ * - `{ kind: 'refused', code, reason }`, with `field` when the server named one, `signedOut: true` for a session that ended,
+ *   `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an
+ *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
+ *   which says nothing of an earlier one.
+ * - `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer, a 5xx, or a reply that is
+ *   not the declared one. It has `again` when the server asks for the same request again: 'updating' while it updates, 'data'
+ *   while it cannot open the project's data (standing rule 11). That does not say that nothing was saved. It has
+ *   `isUnreadable: true` for a whole reply, not a 5xx, that this build cannot read: sending again may bring the same.
  */
 export function changeOutcome(reply, item) {
   const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
   if (reply === NO_ANSWER) return unanswered;
+  const unreadable = reply.bodyUnreadable ? unanswered : { ...unanswered, isUnreadable: true };
   if (reply.status >= 200 && reply.status < 300) {
     const parsed = changedItems.safeParse(reply.body);
-    return parsed.success ? { kind: 'saved', items: parsed.data } : unanswered;
+    return parsed.success ? { kind: 'saved', items: parsed.data } : unreadable;
   }
   const code = reply.body?.error?.code;
   const known = typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code].message : null;
-  if (known === null || code === 'internal_error') return unanswered;
-  // The server tries an update's refusal again itself, so an earlier try of its own may have been saved.
-  if (reply.status >= 500) return { kind: 'unanswered', reason: known };
+  if (known === null || code === 'internal_error') return reply.status >= 500 ? unanswered : unreadable;
+  // Also an update's refusal, and one for the data's format: the server sends a change with an identifier twice by itself,
+  // and one whose first sending was cut off may have been saved though the second is refused so (server/objects/call.ts).
+  if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
-  if (code === 'item_changed') return { kind: 'refused', settled, reason: CHANGE_MESSAGES.changed };
+  if (code === 'item_changed') return { kind: 'refused', code, settled, reason: CHANGE_MESSAGES.changed };
   // The gate's answer to a Viewer, and to a person who is no member any more.
-  if (code === 'access_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.access, notEditor: true };
-  if (code === 'project_not_found') return { kind: 'refused', reason: CHANGE_MESSAGES.access };
-  if (code === 'account_changed') return { kind: 'refused', reason: CHANGE_MESSAGES.otherAccount };
-  if (code === 'item_name_taken') return { kind: 'refused', settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
-  return { kind: 'refused', settled, expired, reason: known, ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
+  if (code === 'access_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access, notEditor: true };
+  if (code === 'project_not_found') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access };
+  if (code === 'account_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.otherAccount };
+  if (code === 'item_name_taken') return { kind: 'refused', code, settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
+  // The server's own words name which limit was met.
+  const reason = code === 'item_limit' && typeof reply.body.error.message === 'string' ? reply.body.error.message : known;
+  const { field } = reply.body.error;
+  return { kind: 'refused', code, settled, expired, reason, ...(typeof field === 'string' ? { field } : {}), ...(code === 'not_signed_in' ? { signedOut: true } : {}) };
 }
 
 /**
@@ -124,15 +153,59 @@ const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeo
  * holds after each operation that was saved, and throws `NotSaved` otherwise; `onSignedOut` hears of an ended session,
  * and `onRole` of the person's role each time the project is read again, null when a save is refused because they may no longer edit. Nothing is
  * sent while `mayEdit()` is false.
+ *
+ * `onStates(rows)` hears of every addition and rename that is being saved or may have been saved, each time that changes: rows
+ * as `createSaveQueue` has them, with `named`, `{ kind, name, place, buildingId }`, as the name is not on the page.
+ * `onLooked(id, reason)` hears what became of a closed form's change to the item `id`: null when it is there as sent, or why
+ * it is not. `later` is the clock of what looks for one again.
  */
-export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, mayEdit = () => true, ask = send, look = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, onStates, onLooked, mayEdit = () => true, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), clock = serverClock(contents.serverTime) }) {
   /** Each item as the server last answered it. */
   const held = new Map([...contents.buildings, ...contents.floors].map((item) => [item.id, item]));
   /**
    * What each form left open: `request`, sent and not known to be saved or not, with `closed` once its form was; and
    * `added`, the addition that turned out to be saved while the form asks for another name, which is then its rename.
+   * A closed one has `looking`, what `arrived` will answer, while the project is read for it, `tries`, how often that failed,
+   * and `line`, why it is still not known, `REASONS.mayBeReload` for a project that could not be read.
    */
   const open = new Map();
+  /** The requests on their way for the first time. */
+  const onTheirWay = new Set();
+  /** The items that someone else renamed, as a closed form's reading found, since the form in use was opened. */
+  const renamedSince = new Set();
+  let isLive = true;
+  let toldRows = '[]';
+
+  /** The row of `change` (`onStates`): an addition is shown at its building, with the name that was typed. */
+  function rowOf(change, state, reason) {
+    const floors = [...held.values()].filter((item) => item.buildingId !== undefined);
+    const nameOf = (id) => held.get(id)?.name.value ?? '';
+    const now = change.action === 'rename' ? nameOf(change.id) : '';
+    const buildingId = change.item === 'building' ? change.id : change.buildingId ?? held.get(change.id)?.buildingId;
+    const place = change.item === 'building' ? [now] : [nameOf(buildingId), now];
+    const floorId = change.item === 'floor' && change.action === 'rename' ? change.id : floors.find((floor) => floor.buildingId === buildingId)?.id;
+    return {
+      item: change.item, id: change.id, floorId, state, ...(reason ? { reason } : {}),
+      named: { kind: change.item === 'building' ? 'Building' : 'Floor', name: change.name, place: place.filter(Boolean).join(' · '), buildingId },
+    };
+  }
+
+  /** Why a closed form's change is not known. One who may no longer edit may not be able to open the project again either. */
+  const lineOf = (line = REASONS.unanswered) => (line === REASONS.mayBeReload && !mayEdit() ? REASONS.mayBeAccess : line);
+
+  /** Tells the page what is being saved, or may have been, when that has changed. One sent again stays Unsaved. */
+  function tell() {
+    if (!isLive) return;
+    const left = [...open.values()].filter(({ request }) => request);
+    const rows = [
+      ...left.map(({ request, closed, line }) => rowOf(request.change, UNSAVED, closed ? lineOf(line) : REASONS.mayBeInForm)),
+      ...[...onTheirWay].map(({ change }) => rowOf(change, SAVING)),
+    ];
+    const now = JSON.stringify(rows);
+    if (now === toldRows) return;
+    toldRows = now;
+    onStates?.(rows);
+  }
 
   /**
    * Reads the project and tells the page the person's role in it, null when there is no such project for them. Answers
@@ -166,20 +239,21 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   /**
    * Reads the project for what `change` did, sending nothing: takes the items it names into the page as the server holds
    * them when it had arrived, and answers `{ found }`, whether it had, and `barred` as the reading has it. When the
-   * project could not be read, answers `{ unread }`, the reason.
+   * project could not be read, answers `{ unread, read }`, the reason and the reading. `became` is what `whatBecame` says.
    */
   async function arrived(change) {
     const read = await readProjectAgain();
     if (read.kind !== 'found') {
-      if (read.kind === 'signedOut') onSignedOut?.(read.message);
-      return { unread: read.kind === 'signedOut' ? read.message : read.kind === 'notFound' ? CHANGE_MESSAGES.access : CHANGE_MESSAGES.noAnswer };
+      if (read.kind === 'signedOut') read.heard = onSignedOut?.(read.message);
+      return { unread: read.kind === 'signedOut' ? read.message : read.kind === 'notFound' ? CHANGE_MESSAGES.access : CHANGE_MESSAGES.noAnswer, read };
     }
     const named = ({ id }) => id === change.id || id === change.floor?.id;
     const items = { buildings: read.project.buildings.filter(named), floors: read.project.floors.filter(named) };
     const now = [...items.buildings, ...items.floors].find(({ id }) => id === change.id);
-    const found = Boolean(now) && (change.action !== 'rename' || now.version > change.version);
+    const became = whatBecame(change, now?.version ?? null, now?.name.value === change.name);
+    const found = Boolean(now) && became !== 'notMade';
     if (found) takeIn(items);
-    return { found, barred: read.barred };
+    return { found, became, barred: read.barred };
   }
 
   /** Sends `request` ({ change, body }); answers its outcome, with a saved one's items taken in. */
@@ -190,19 +264,82 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     return outcome;
   }
 
+  /** Makes the request for `change` and sends it, which the page hears of from the start; answers both. */
+  async function sentFirst(change) {
+    const request = { change };
+    onTheirWay.add(request);
+    tell();
+    try {
+      request.body = { projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] };
+      return { request, outcome: await sent(request) };
+    } finally {
+      onTheirWay.delete(request);
+    }
+  }
+
+  /** The project could not be read for the closed `left`, as `read` says: it stays in the list, and is looked for again. */
+  function stillOpen(form, left, read) {
+    // Nothing but the person can change these: it waits for `resume`, or for the next form.
+    const waits = { signedOut: REASONS.mayBeSignedOut, notFound: REASONS.mayBeNoMember }[read.kind] ?? (read.otherAccount ? REASONS.mayBeOtherAccount : null);
+    // A session that must set up two-step verification is told so, and the reading is made again all the same.
+    left.line = waits ?? (read.setupRequired ? REASONS.mayBeTwoStep : REASONS.mayBeReload);
+    left.turn = (left.turn ?? 0) + 1;
+    const { turn } = left;
+    const again = () => {
+      later(() => { if (left.turn === turn) void lookForClosed(form, left); }, waitAfter(left.tries ?? 0));
+      left.tries = (left.tries ?? 0) + 1;
+    };
+    if (!waits) again();
+    // The same person is signed in after all, or it could not be told: no sign-in dialog will say when to go on.
+    else if (read.kind === 'signedOut') Promise.resolve(read.heard).then((line) => { if (typeof line === 'string') again(); }, () => {});
+  }
+
+  /** What the project says of the closed `left`: one reading at a time, whoever asks. */
+  function lookedFor(left) {
+    left.looking ??= arrived(left.request.change)
+      .catch(() => ({ unread: CHANGE_MESSAGES.noAnswer, read: { kind: 'failed' } }))
+      .finally(() => { left.looking = null; });
+    return left.looking;
+  }
+
+  /** Looks in the project for what a closed form sent, unless that is done already: a save from that form does it too. */
+  async function lookForClosed(form, left) {
+    if (!isLive || left.looking || open.get(form) !== left) return;
+    left.isTaken = false;
+    const looked = await lookedFor(left);
+    // A save took the reading for its own, or has settled it since.
+    if (left.isTaken || open.get(form) !== left) return;
+    if (looked.unread !== undefined) stillOpen(form, left, looked.read);
+    else {
+      const { change } = left.request;
+      open.delete(form);
+      if (looked.found && looked.became !== 'made' && change.action === 'rename') renamedSince.add(change.id);
+      if (isLive) onLooked?.(change.id, LOOKED[looked.became]);
+    }
+    tell();
+  }
+
   /** The identifier saved, or the reason thrown. */
   function finished({ change }, outcome) {
     if (outcome.kind === 'saved') return change.id;
     if (outcome.signedOut) onSignedOut?.(outcome.reason);
     if (outcome.notEditor) onRole?.(null);
-    throw outcome.kind === 'unanswered' ? mayBeSaved(outcome.reason) : new NotSaved(outcome.reason);
+    throw outcome.kind === 'unanswered' ? mayBeSaved(outcome.reason, change) : new NotSaved(outcome.reason);
   }
 
   /** The change to `name` of an item held, from the version held. */
   const renamed = (item, id, name) => ({ action: 'rename', item, id, version: held.get(id).version, name });
 
   /** Saves `name` from `form`; `make` makes the change, once what the form left open is settled. */
-  async function save(form, name, make) {
+  async function save(...given) {
+    try {
+      return await saveName(...given);
+    } finally {
+      tell();
+    }
+  }
+
+  async function saveName(form, name, make) {
     const left = open.get(form);
     if (left?.request) {
       const { change } = left.request;
@@ -210,17 +347,30 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       // Refused to a person who may no longer edit, which says nothing of the first sending: it is looked for once.
       const notEditor = Boolean(outcome?.notEditor);
       if (notEditor) onRole?.(null);
-      const looks = left.closed || outcome.expired || notEditor;
+      // Too old, or kept for another request, as a build before may have: neither says that it was not saved.
+      const looks = left.closed || outcome.expired || outcome.code === 'operation_reused' || notEditor;
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
-      if (!looks && outcome.kind !== 'saved' && !outcome.settled) return finished(left.request, outcome);
-      const looked = looks ? await arrived(change) : null;
+      if (!looks && outcome.kind !== 'saved' && !outcome.settled) {
+        const isOwn = change.name === name;
+        if (isOwn && outcome.kind === 'unanswered') return finished(left.request, outcome);
+        if (outcome.signedOut) onSignedOut?.(outcome.reason);
+        // Of a name that may have been saved, "not saved:" is not said: the form says what the list does.
+        if (isOwn) throw Object.assign(mayBeSaved(outcome.reason, change), { message: REASONS.mayBeInForm });
+        // The name typed since was never sent: nothing of the first, which may be found saved, stays with it.
+        throw new NotSaved(outcome.reason, CHANGE_MESSAGES.access);
+      }
+      left.isTaken = true;
+      const looked = left.closed ? await lookedFor(left) : looks ? await arrived(change) : null;
       if (looked?.unread !== undefined) {
+        if (left.closed) stillOpen(form, left, looked.read);
         const own = change.name === name;
         if (notEditor || looked.unread === CHANGE_MESSAGES.access) {
           // Whether the name typed was saved cannot be told; another name typed since was never sent.
-          throw new NotSaved(own ? CHANGE_MESSAGES.noAnswerStanding : CHANGE_MESSAGES.access);
+          throw own ? mayBeSaved(CHANGE_MESSAGES.noAnswerStanding, change) : new NotSaved(CHANGE_MESSAGES.access);
         }
-        throw own ? mayBeSaved(looked.unread) : new NotSaved(looked.unread);
+        // Of a name that may have been saved, "not saved:" is not said of an ended session either (E01-REQ-52).
+        if (own && looked.read.kind === 'signedOut') throw Object.assign(mayBeSaved(looked.unread, change), { message: REASONS.mayBeInForm });
+        throw own ? mayBeSaved(looked.unread, change) : new NotSaved(looked.unread, CHANGE_MESSAGES.access);
       }
       const saved = looks ? looked.found : outcome.kind === 'saved';
       open.delete(form);
@@ -236,7 +386,11 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
         }
         // Changed again since by someone else: the name typed was not meant for that one, which the page shows only now.
         const own = now.name.value === change.name && now.version === (change.version ?? 0) + 1;
-        if (!own && !(left.closed && change.action === 'add')) throw new NotSaved(CHANGE_MESSAGES.changed);
+        if (!own && !(left.closed && change.action === 'add')) {
+          // Nor is it said of a name that was, or may have been, saved and was changed since.
+          if (change.name === name && (looked.became === 'changedSince' || looked.became === 'madeThenChanged')) throw Object.assign(new NotSaved(REASONS.changedSince), { message: REASONS.changedSince, standing: REASONS.changedSince });
+          throw new NotSaved(CHANGE_MESSAGES.changed);
+        }
       }
       if (notEditor || looked?.barred) throw new NotSaved(CHANGE_MESSAGES.access);
     }
@@ -247,8 +401,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       open.delete(form);
       return change.id;
     }
-    const request = { change, body: { projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] } };
-    const outcome = await sent(request);
+    const { request, outcome } = await sentFirst(change);
     if (outcome.kind === 'saved') open.delete(form);
     if (outcome.kind === 'unanswered') open.set(form, { request, added });
     return finished(request, outcome);
@@ -258,6 +411,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const form = `rename ${id}`;
     // Nothing to save, unless an earlier rename may have been saved.
     if (held.get(id).name.value === name && !open.has(form)) return id;
+    // The page has shown their name only since this form was opened.
+    if (renamedSince.delete(id)) throw new NotSaved(CHANGE_MESSAGES.changed);
     return save(form, name, () => renamed(item, id, name));
   };
   return {
@@ -268,15 +423,140 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     addFloor: (buildingId, name) => save(`add a floor to ${buildingId}`, name, () => ({ action: 'add', item: 'floor', id: randomUuid(), buildingId, name })),
     renameBuilding: rename('building'),
     renameFloor: rename('floor'),
-    /** The form was closed or another opened: what it sent is not sent again, and another name is another item. */
+    /** The form was closed or another opened: what it sent is not sent again but looked for, and another name is another item. */
     formClosed() {
-      for (const [form, { request }] of [...open]) {
-        if (request) open.set(form, { request, closed: true });
-        else open.delete(form);
+      renamedSince.clear();
+      for (const [form, left] of [...open]) {
+        if (!left.request) { open.delete(form); continue; }
+        if (!left.closed) open.set(form, { request: left.request, closed: true });
+        void lookForClosed(form, open.get(form));
       }
+      tell();
+    },
+    /** The person can use the page again: what closed forms left open is looked for now. */
+    resume() {
+      for (const [form, left] of [...open]) if (left.closed) void lookForClosed(form, left);
+    },
+    open() {
+      isLive = true;
+    },
+    /** Looks for nothing more by itself, and tells the page nothing more. */
+    close() {
+      isLive = false;
     },
   };
 }
 
-/** What the workspace is given to save a shared project's buildings and floors (App.jsx's `saving`). */
-export const ITEM_SAVING = { createSaver: createItemSaver, nameRules: SHARED_NAME_RULES };
+/**
+ * The queue that saves the project's other items (../sync/saveQueue.js), for the project `contents` and the account the
+ * page shows. `onSignedOut` and `onRole` are told what `createItemSaver`'s are when a refusal stops the queue.
+ * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
+ * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, at once the first time, and after a while when it
+ * is refused again before anything was saved, or when the session could not be read.
+ * After `two_step_setup_required` or `account_changed` the queue reads the session itself (`session`, `readSession`),
+ * with the same waits, and goes on once the page's account is signed in and owes no set-up.
+ * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
+ * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
+ */
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => readSession(), clock = serverClock(contents.serverTime) }) {
+  async function serverTime() {
+    if (clock.now() === null) {
+      // The time is the server's, whoever is signed in.
+      const read = await lookAtClock();
+      if (read.kind === 'found') clock.set(read.project.serverTime);
+    }
+    return clock.now() ?? clock.guess();
+  }
+  /** How often the queue went on by itself after `not_signed_in` since something was saved. */
+  let wentOn = 0;
+  /** How often it waited for the session after another refusal of the session since something was saved. */
+  let waited = 0;
+  /** The wait for the session that counts, so that a later refusal's takes an earlier one's place; and whether the queue is open. */
+  let [turn, isOpen] = [0, false];
+  /** Whether a refusal said that the person may not edit, and whether a reading then said once that they may. */
+  let [roleLost, roleBack] = [false, false];
+
+  /** Reads the project for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
+  async function lookFor() {
+    const read = await look();
+    if (read.kind === 'found') {
+      const { role, items, serverTime: time } = read.project;
+      clock.set(time);
+      if (role !== 'editor') { onRole?.(role); return { items, isBarred: true }; }
+      if (!roleLost && mayEdit?.() !== false) return { items };
+      // Refused, and yet an Editor: given back meanwhile. Believed once, or the two could go on for ever.
+      if (roleBack) return { items, isBarred: true };
+      [roleLost, roleBack] = [false, true];
+      onRole?.(role);
+      return { items, isBack: true };
+    }
+    if (read.kind === 'notFound') { onRole?.(null); return { isGone: true }; }
+    if (read.kind === 'signedOut') return { refusal: { kind: 'refused', code: 'not_signed_in', signedOut: true, reason: read.message } };
+    if (read.setupRequired) return { refusal: { kind: 'refused', code: 'two_step_setup_required', reason: REFUSALS.two_step_setup_required.message } };
+    return read.otherAccount ? { refusal: { kind: 'refused', code: 'account_changed', reason: CHANGE_MESSAGES.otherAccount } } : {};
+  }
+
+  const queue = createSaveQueue({
+    items: contents.items,
+    mayEdit,
+    onStates,
+    onPutBack,
+    onTakeIn,
+    onNumbered,
+    isInUse,
+    later,
+    look: lookFor,
+    isTooOld: ({ operationId }) => operationIdAge(operationId, clock.now() ?? clock.guess()) === 'operation_expired',
+    requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
+    send: async (request, { item }) => {
+      const outcome = changeOutcome(await ask(request), item);
+      if (outcome.kind === 'saved') { wentOn = 0; waited = 0; roleBack = false; }
+      return outcome;
+    },
+    async onStopped({ code, signedOut, notEditor, reason }) {
+      // A project that is not there for this person any more is one they may not edit.
+      if (notEditor || code === 'project_not_found') { roleLost = true; onRole?.(null); }
+      // The page may hear nothing more of these: its own read may fail, or find nothing changed (story 2.2, E01-REQ-30).
+      if (code === 'two_step_setup_required' || code === 'account_changed') { waitForSession(stopReason({ code })); return; }
+      if (!signedOut) return;
+      const line = await onSignedOut?.(reason);
+      // Null: the sign-in dialog is open, or the page is left. The page says when the person is back.
+      if (typeof line !== 'string') return;
+      if (line !== reason && wentOn === 0) { wentOn = 1; void queue.resumeFrom('signedOut'); return; }
+      later(() => void queue.resumeFrom('signedOut'), waitAfter(wentOn));
+      wentOn += 1;
+    },
+  });
+
+  /** Reads the session after a while, until it lets the queue that `reason` stopped go on, or the queue has gone on. */
+  function waitForSession(reason) {
+    const mine = ++turn;
+    const isWanted = () => isOpen && mine === turn && queue.isStopped(reason);
+    // Stopped by something else, a lost role say: there is nothing for the session to let go on.
+    if (!isWanted()) return;
+    later(async () => {
+      if (!isWanted()) return;
+      const now = await session();
+      if (!isWanted()) return;
+      if (now.kind === 'signedIn' && now.accountId === accountId && now.twoStepSetupRequired !== true) void queue.resumeFrom(reason);
+      else waitForSession(reason);
+    }, waitAfter(waited++));
+  }
+
+  return {
+    ...queue,
+    open() {
+      isOpen = true;
+      // One stopped when it was closed waits again.
+      for (const reason of ['twoStep', 'otherAccount']) if (queue.isStopped(reason)) waitForSession(reason);
+      return queue.open();
+    },
+    close() {
+      isOpen = false;
+      queue.close();
+    },
+  };
+}
+
+/** What the workspace is given to save a shared project (App.jsx's `saving`). */
+export const ITEM_SAVING = { createSaver: createItemSaver, createQueue: createItemQueue, nameRules: SHARED_NAME_RULES };
