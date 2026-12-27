@@ -1,0 +1,89 @@
+# The version 6 stories of Epic 7, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-cameras-with-several-views"
+title = "Story 7.1: Cameras with several views and streams"
+description = "As a designer, I want one camera body to carry several views and streams, so that multi-head and panoramic cameras are analysed honestly and bought once."
+covers = ["R2", "R7"]
+v6_key = "7-1-cameras-with-several-views-and-streams"
+
+[[epic]]
+id = 2
+slug = "epic-pan-tilt-zoom-cameras-stored"
+title = "Story 7.2: Pan/tilt/zoom cameras: stored positions and the resting view"
+description = "As a designer, I want a pan/tilt/zoom camera to count only where it rests, so that coverage is not overstated."
+covers = ["R4", "R15"]
+v6_key = "7-2-pan-tilt-zoom-cameras-stored-positions-and-the-resting-view"
+
+[[epic]]
+id = 3
+slug = "epic-pan-tilt-zoom-cameras-reach"
+title = "Story 7.3: Pan/tilt/zoom cameras: reach on demand"
+description = "As a designer, I want to see separately where a pan/tilt/zoom camera could look, so that nobody mistakes what it can reach for what it covers."
+covers = ["R15"]
+v6_key = "7-3-pan-tilt-zoom-cameras-reach-on-demand"
+
+[[epic]]
+id = 4
+slug = "epic-doors-and-gates-with-linked"
+title = "Story 7.4: Doors and gates with linked components"
+description = "As a designer, I want a door or gate to be its own record linked to its reader, contact, lock and controller, so that an opening can be read as a whole without any component being counted twice."
+covers = ["R8"]
+v6_key = "7-4-doors-and-gates-with-linked-components"
+
+[[epic]]
+id = 5
+slug = "epic-site-annotations"
+title = "Story 7.5: Site annotations"
+description = "As a designer, I want to mark fences, entrances, directions, notes and dimensions on a plan, so that the drawing explains the site without changing any analysis."
+covers = ["R9", "R14"]
+v6_key = "7-5-site-annotations"
+
+[[epic]]
+id = 6
+slug = "epic-closets-and-port-schedules"
+title = "Story 7.6: Closets and port schedules"
+description = "As a designer, I want to record equipment closets and which device is on which switch port, so that the network side of the design is written down."
+covers = ["R10", "R14"]
+v6_key = "7-6-closets-and-port-schedules"
+
+[[epic]]
+id = 7
+slug = "epic-port-claims-power-and-capacity"
+title = "Story 7.7: Port claims, power and capacity"
+description = "As a designer, I want port and power capacity checked from the recorded assignments, so that a port is never claimed twice and unknown loads are never passed off as headroom."
+covers = ["R2", "R3", "R6", "R10"]
+v6_key = "7-7-port-claims-power-and-capacity"
+
+[[epic]]
+id = 8
+slug = "epic-ports-through-removal"
+title = "Story 7.8: Ports through removal, restoration and draft deletion"
+description = "As a designer, I want ports handled deliberately when a device is removed, restored or deleted, so that a port is never freed or taken back by a side effect."
+covers = ["R12", "R13", "R16"]
+v6_key = "7-8-ports-through-removal-restoration-and-draft-deletion"
+
+[[epic]]
+id = 9
+slug = "epic-cable-runs-between-floors"
+title = "Story 7.9: Cable runs between floors through named risers"
+description = "As a designer, I want one cable run to cross floors through a named riser, so that each run is drawn where it really goes and counted once."
+covers = ["R1", "R11", "R14"]
+v6_key = "7-9-cable-runs-between-floors-through-named-risers"
+
+[[epic]]
+id = 10
+slug = "epic-the-length-ledger"
+title = "Story 7.10: The length ledger"
+description = "As a designer, I want each run's length built up part by part, so that cable quantities are right and I can see where every metre comes from."
+covers = ["R1", "R11"]
+v6_key = "7-10-the-length-ledger"
+
+[[epic]]
+id = 11
+slug = "epic-package-sheets-for-the-extended"
+title = "Story 7.11: Package sheets for the extended model"
+description = "As a designer, I want packages to carry the closets, ports, inter-floor runs, annotations and camera analysis detail, so that the printed record matches the model."
+covers = ["R5"]
+v6_key = "7-11-package-sheets-for-the-extended-model"

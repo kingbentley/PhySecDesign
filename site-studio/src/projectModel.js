@@ -1,8 +1,16 @@
+import { bareLabel, unfinishedNumber } from './deviceLabel.js';
+import { CAMERA_LIMITS, DEVICE_LIMITS, DEVICE_TEXT_MAX } from '../shared/deviceRules.ts';
 import { imageWidth } from './dori.js';
 import { ZONE_DORI_LEVELS, ZONE_TYPES } from './securityZones.js';
 import { MEASUREMENT_UNITS, SURVEY_LIMITS, SURVEY_PHOTO_LIMIT_MESSAGE, surveyPhotoSize } from './survey.js';
 import { normalizeCapacity, normalizeDeviceCapacity } from './capacity.js';
 import { ESTIMATE_LINE_LIMIT, ESTIMATE_UNITS } from './materials.js';
+import {
+  COMMON_TARGET_HEIGHT, LATITUDE_LIMIT, LONGITUDE_LIMIT, MEASUREMENT_LABEL_MAX, MEASUREMENT_VALUE, NOTE_TEXT_MAX, NOTE_TITLE_MAX,
+  OBSTRUCTION_HEIGHT, OBSTRUCTIONS_PER_FLOOR, POINTS_MAX, ROUTE_WAYPOINTS_MAX, ROUTES_PER_FLOOR, SLACK_PERCENT, ZONE_NAME_MAX,
+  ZONE_PERCENT, ZONES_PER_FLOOR,
+} from '../shared/itemLimits.ts';
+import { lineProblem, openRing, outlineProblem } from '../shared/outline.ts';
 
 export const DEVICE_TYPES = Object.freeze(['camera', 'reader', 'light', 'door', 'sensor', 'intercom', 'switch', 'cabinet']);
 export const MAX_PROJECT_REVISIONS = 20;
@@ -18,6 +26,10 @@ const object = (value, label) => {
 const text = (value, fallback = '', max = 240) => typeof value === 'string'
   ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, max)
   : fallback;
+/** The same of a text of several lines, whose line breaks and tabs stay (story 2.2, E01-REQ-35). */
+const lines = (value, fallback, max) => typeof value === 'string'
+  ? value.replace(/\r\n?/g, '\n').replace(/(?![\n\t])[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, max)
+  : fallback;
 const number = (value, label, min, max, fallback) => {
   if (value === undefined && fallback !== undefined) return fallback;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw new Error(label + ' is outside its supported range.');
@@ -32,8 +44,8 @@ const list = (value, label, limit) => {
   return value;
 };
 const coordinate = (value, label) => ({
-  lat: number(value.lat, label + ' latitude', -85, 85),
-  lng: number(value.lng, label + ' longitude', -180, 180),
+  lat: number(value.lat, label + ' latitude', -LATITUDE_LIMIT, LATITUDE_LIMIT),
+  lng: number(value.lng, label + ' longitude', -LONGITUDE_LIMIT, LONGITUDE_LIMIT),
 });
 function uniqueId(value, label, seen) {
   const checked = id(value, label);
@@ -41,16 +53,43 @@ function uniqueId(value, label, seen) {
   seen.add(checked);
   return checked;
 }
+// A version 4 UUID. crypto.randomUUID exists only in secure contexts (HTTPS or localhost), so a
+// page opened over plain HTTP on a local network builds the same shape from crypto.getRandomValues,
+// which every supported browser, Worker and Node version provides in any context. With neither,
+// the runtime is unsupported, and making an ID fails rather than fall back to a weak source.
+export function randomUuid() {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
+  if (typeof cryptoApi?.getRandomValues !== 'function') throw new Error('This environment cannot generate secure random IDs.');
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+}
 export function makeId(prefix = 'item') {
   const safePrefix = String(prefix).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'item';
-  const random = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
-  return safePrefix + '-' + random;
+  return safePrefix + '-' + randomUuid();
 }
 export function createBlankPlan(center = FALLBACK_CENTER) {
   return {
     url: '', name: 'No plan imported', filename: '', ...coordinate(center, 'Plan'),
     width: 140, height: 105, rotation: 0, opacity: 0.65, visible: false, locked: false,
   };
+}
+/**
+ * Whether a floor's plan says where a drawing lies: with its image, or, in a shared project, by the file it was read from
+ * alone, as the image is not saved yet (story 2.2, E01-REQ-38).
+ */
+export const hasPlacement = plan => Boolean(plan?.url || plan?.filename);
+/**
+ * `design` with no placement on a floor that has no image, for the package with no server, which saves drawings with the
+ * project: a shared project's file names a drawing that it does not hold, and there the floor has none.
+ */
+export function withoutMissingDrawings(design) {
+  const without = ({ sourcePdf, ...plan }) => ({ ...plan, filename: '', name: 'No plan imported', visible: false });
+  const floors = list => list.map(floor => (!floor.plan.url && floor.plan.filename ? { ...floor, plan: without(floor.plan) } : floor));
+  return { ...design, floors: floors(design.floors) };
 }
 function normalizeImageUrl(value, allowLocalAssets) {
   if (value === '') return '';
@@ -90,53 +129,57 @@ function normalizePlan(raw, allowLocalAssets) {
     width: number(p.width, 'Plan width', 0.1, 100000), height: number(p.height, 'Plan height', 0.1, 100000),
     rotation: number(p.rotation, 'Plan rotation', -360, 360, 0),
     opacity: number(p.opacity, 'Plan opacity', 0, 1, 0.65),
-    visible: url ? p.visible !== false : false, locked: p.locked === true,
+    visible: hasPlacement({ url, filename: p.filename }) ? p.visible !== false : false, locked: p.locked === true,
     ...(sourcePdf ? { sourcePdf } : {}),
   };
 }
 function normalizeCamera(d) {
-  const height = number(d.height, 'Camera mounting height', 0.5, 30, 3.2);
-  const sensorWidth = number(d.sensorWidth, 'Camera sensor width', 1, 36, 6.4);
-  const fov = number(d.fov, 'Camera field of view', 1, 160, 72);
+  const height = number(d.height, 'Camera mounting height', ...CAMERA_LIMITS.height, 3.2);
+  const sensorWidth = number(d.sensorWidth, 'Camera sensor width', ...CAMERA_LIMITS.sensorWidth, 6.4);
+  const fov = number(d.fov, 'Camera field of view', ...CAMERA_LIMITS.fov, 72);
   // The former lens field did not drive coverage. Preserve existing FOV when
   // upgrading older v1/v2 cameras and derive a matching focal length instead.
   const legacy = d.sensorWidth === undefined;
   const lens = legacy ? sensorWidth / (2 * Math.tan(fov * Math.PI / 360))
-    : number(d.lens, 'Camera lens', 0.5, 100);
-  number(lens, 'Camera lens required by the field of view', 0.5, 100);
+    : number(d.lens, 'Camera lens', ...CAMERA_LIMITS.lens);
+  number(lens, 'Camera lens required by the field of view', ...CAMERA_LIMITS.lens);
   const derivedFov = 2 * Math.atan(sensorWidth / (2 * lens)) * 180 / Math.PI;
   if (!legacy && Math.abs(derivedFov - fov) > 0.1) {
     throw new Error('Camera field of view does not match its lens and sensor width.');
   }
-  const targetHeight = number(d.targetHeight, 'Camera target height', 0, 10, 0);
+  const targetHeight = number(d.targetHeight, 'Camera target height', ...CAMERA_LIMITS.targetHeight, 0);
   if (targetHeight >= height) throw new Error('Camera target height must be below its mounting height.');
   return {
     height, fov, lens, sensorWidth,
     imageWidth: imageWidth(d),
-    range: number(d.range, 'Camera range', 1, 150, 28),
-    aspectRatio: number(d.aspectRatio, 'Camera aspect ratio', 0.5, 4, 16 / 9),
-    tilt: number(d.tilt, 'Camera downward tilt', 0, 90, 25),
+    range: number(d.range, 'Camera range', ...CAMERA_LIMITS.range, 28),
+    aspectRatio: number(d.aspectRatio, 'Camera aspect ratio', ...CAMERA_LIMITS.aspectRatio, 16 / 9),
+    tilt: number(d.tilt, 'Camera downward tilt', ...CAMERA_LIMITS.tilt, 25),
     targetHeight,
   };
 }
 
-function normalizeDevice(raw, seen) {
+function normalizeDevice(raw, seen, labels, keepsBreaks) {
   const d = object(raw, 'Device');
+  // A shared project's file and report keep a text's line breaks (E01-REQ-35), as one kind of break, and still trim the
+  // spaces around it; a project with no server keeps the prototype's rule, one line.
+  const severalLines = keepsBreaks || (labels && d.label !== undefined) ? lines : text;
   if (!DEVICE_TYPES.includes(d.type)) throw new Error('A device has an unsupported type.');
   if (d.status !== undefined && !['proposed', 'existing'].includes(d.status)) throw new Error('A device has an unsupported status.');
   return {
     id: uniqueId(d.id, 'Device', seen), type: d.type, name: text(d.name, 'New ' + d.type),
+    ...(labels && d.label !== undefined ? { label: text(d.label, '', 96) } : {}),
     ...coordinate(d, 'Device'),
-    bearing: number(d.bearing, 'Device bearing', 0, 360, 0),
-    height: number(d.height, 'Device mounting height', 0, 1000, 3.2),
-    fov: number(d.fov, 'Camera field of view', 1, 180, 72),
-    range: number(d.range, 'Camera range', 0.1, 10000, 28),
-    lens: number(d.lens, 'Camera lens', 0.1, 1000, 4),
+    bearing: number(d.bearing, 'Device bearing', ...DEVICE_LIMITS.bearing, 0),
+    height: number(d.height, 'Device mounting height', ...DEVICE_LIMITS.height, 3.2),
+    fov: number(d.fov, 'Camera field of view', ...DEVICE_LIMITS.fov, 72),
+    range: number(d.range, 'Camera range', ...DEVICE_LIMITS.range, 28),
+    lens: number(d.lens, 'Camera lens', ...DEVICE_LIMITS.lens, 4),
     ...(d.type === 'camera' ? normalizeCamera(d) : {}),
     capacity: normalizeDeviceCapacity(d),
-    catalogId: text(d.catalogId, DEFAULT_CATALOG[d.type], 96),
-    model: text(d.model, '', 160), mounting: text(d.mounting, '', 160),
-    requirement: text(d.requirement, '', 2000), notes: text(d.notes, '', 4000),
+    catalogId: text(d.catalogId, DEFAULT_CATALOG[d.type], DEVICE_TEXT_MAX.catalogId),
+    model: text(d.model, '', DEVICE_TEXT_MAX.model), mounting: text(d.mounting, '', DEVICE_TEXT_MAX.mounting),
+    requirement: severalLines(d.requirement, '', DEVICE_TEXT_MAX.requirement), notes: severalLines(d.notes, '', DEVICE_TEXT_MAX.notes),
     status: d.status || 'proposed',
   };
 }
@@ -151,115 +194,72 @@ function normalizeRoute(raw, floorDevices, routeIds) {
   return {
     id: uniqueId(r.id, 'Cable route', routeIds), name: text(r.name, 'Cable route'),
     fromDeviceId, toDeviceId,
-    via: list(r.via ?? [], 'Cable waypoints', 500).map(p => coordinate(object(p, 'Waypoint'), 'Waypoint')),
-    cableType: r.cableType, slackPercent: number(r.slackPercent, 'Cable slack', 0, 100, 10),
+    via: list(r.via ?? [], 'Cable waypoints', ROUTE_WAYPOINTS_MAX).map(p => coordinate(object(p, 'Waypoint'), 'Waypoint')),
+    cableType: r.cableType, slackPercent: number(r.slackPercent, 'Cable slack', SLACK_PERCENT.min, SLACK_PERCENT.max, 10),
   };
 }
-function barrierLocalPoints(points) {
-  const first = points[0];
-  const metresLng = 111320 * Math.cos(first.lat * Math.PI / 180);
-  return points.map(p => {
-    const longitudeDelta = ((p.lng - first.lng + 540) % 360) - 180;
-    return { x: longitudeDelta * metresLng, y: (p.lat - first.lat) * 111320 };
-  });
-}
-function barrierSegmentsIntersect(a, b, c, d) {
-  const cross = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  const side = (p, q, r) => {
-    const value = cross(p, q, r);
-    const tolerance = 1e-10 * Math.max(1, Math.hypot(q.x - p.x, q.y - p.y) * Math.hypot(r.x - p.x, r.y - p.y));
-    return Math.abs(value) <= tolerance ? 0 : Math.sign(value);
-  };
-  const onSegment = (p, q, r) => r.x >= Math.min(p.x, q.x) - 1e-7 && r.x <= Math.max(p.x, q.x) + 1e-7
-    && r.y >= Math.min(p.y, q.y) - 1e-7 && r.y <= Math.max(p.y, q.y) + 1e-7;
-  const abC = side(a, b, c), abD = side(a, b, d), cdA = side(c, d, a), cdB = side(c, d, b);
-  if (abC * abD < 0 && cdA * cdB < 0) return true;
-  return (abC === 0 && onSegment(a, b, c)) || (abD === 0 && onSegment(a, b, d))
-    || (cdA === 0 && onSegment(c, d, a)) || (cdB === 0 && onSegment(c, d, b));
-}
-function assertSimpleObstacle(points, message) {
-  for (let i = 0; i < points.length; i++) {
-    for (let j = i + 1; j < points.length; j++) {
-      // Adjacent edges share their defining vertex, including first/last edges.
-      if (j === i + 1 || (i === 0 && j === points.length - 1)) continue;
-      if (barrierSegmentsIntersect(points[i], points[(i + 1) % points.length], points[j], points[(j + 1) % points.length])) {
-        throw new Error(message);
-      }
-    }
-  }
-}
-
 function canonicalPolygonPoints(input, label, crossingMessage) {
-  const points = [...input];
-  if (points.length < 3) throw new Error(label + ' needs at least three points.');
-  const local = barrierLocalPoints(points);
+  if (input.length < 3) throw new Error(label + ' needs at least three points.');
   // Store the unique vertices whether the input ring is open or explicitly closed.
-  if (Math.hypot(local.at(-1).x, local.at(-1).y) < 0.01) {
-    points.pop();
-    local.pop();
+  const points = openRing(input);
+  const problem = outlineProblem(points);
+  if (problem) {
+    throw new Error({
+      few: label + ' needs at least three distinct points.',
+      short: label + ' edges must be at least one centimetre long.',
+      crossing: crossingMessage,
+      area: label + ' must enclose a nonzero area.',
+    }[problem]);
   }
-  if (points.length < 3) throw new Error(label + ' needs at least three distinct points.');
-  for (let i = 0; i < local.length; i++) {
-    const a = local[i], next = local[(i + 1) % local.length];
-    if (Math.hypot(next.x - a.x, next.y - a.y) < 0.01) {
-      throw new Error(label + ' edges must be at least one centimetre long.');
-    }
-  }
-  assertSimpleObstacle(local, crossingMessage);
-  let twiceArea = 0;
-  for (let i = 0; i < local.length; i++) {
-    const a = local[i], next = local[(i + 1) % local.length];
-    twiceArea += a.x * next.y - next.x * a.y;
-  }
-  if (Math.abs(twiceArea) < 0.02) throw new Error(label + ' must enclose a nonzero area.');
   return points;
 }
 function normalizedBarrier(raw, seen) {
   const b = object(raw, 'Barrier');
   if (!['wall', 'obstacle'].includes(b.kind)) throw new Error('A barrier has an unsupported kind.');
-  let points = list(b.points, 'Barrier points', 100).map(p => coordinate(object(p, 'Barrier point'), 'Barrier point'));
+  let points = list(b.points, 'Barrier points', POINTS_MAX).map(p => coordinate(object(p, 'Barrier point'), 'Barrier point'));
   if (b.kind === 'obstacle') {
     points = canonicalPolygonPoints(points, 'An obstacle', 'Draw the obstruction outline without crossing its edges.');
   } else {
-    if (points.length < 2) throw new Error('A wall needs at least two points.');
-    const local = barrierLocalPoints(points);
-    for (let i = 0; i < local.length - 1; i++) {
-      if (Math.hypot(local[i + 1].x - local[i].x, local[i + 1].y - local[i].y) < 0.01) {
-        throw new Error('Barrier segments must be at least one centimetre long.');
-      }
-    }
+    const problem = lineProblem(points);
+    if (problem === 'few') throw new Error('A wall needs at least two points.');
+    if (problem) throw new Error('Barrier segments must be at least one centimetre long.');
   }
   if (b.enabled !== undefined && typeof b.enabled !== 'boolean') throw new Error('Barrier enabled must be true or false.');
   return {
     id: uniqueId(b.id, 'Barrier', seen), name: text(b.name, b.kind === 'wall' ? 'Wall' : 'Obstacle'),
-    kind: b.kind, points, height: number(b.height, 'Barrier height', 0.1, 50), enabled: b.enabled !== false,
+    kind: b.kind, points, height: number(b.height, 'Barrier height', OBSTRUCTION_HEIGHT.min, OBSTRUCTION_HEIGHT.max), enabled: b.enabled !== false,
   };
 }
+/** One wall or obstruction by the rules of a project file; throws, saying why, when it breaks one. */
+export const normalizeBarrier = raw => normalizedBarrier(raw, new Set());
 function normalizeCoverageArea(raw) {
   if (raw === undefined || raw === null) return null;
   const area = object(raw, 'Coverage area');
-  const points = list(area.points, 'Coverage area points', 100).map(p => coordinate(object(p, 'Coverage area point'), 'Coverage area point'));
+  const points = list(area.points, 'Coverage area points', POINTS_MAX).map(p => coordinate(object(p, 'Coverage area point'), 'Coverage area point'));
   return {
     points: canonicalPolygonPoints(points, 'The coverage area', 'Draw the coverage area outline without crossing its edges.'),
   };
 }
 
-export const MAX_FLOOR_ZONES = 100;
+/** One drawn analysis area, checked as the areas of a whole project are. */
+export const normalizeArea = normalizeCoverageArea;
+
+export const MAX_FLOOR_ZONES = ZONES_PER_FLOOR;
 
 export function normalizeSecurityZone(raw) {
   const zone = object(raw, 'Security zone');
-  const name = text(zone.name, '', 80);
+  const name = text(zone.name, '', ZONE_NAME_MAX);
   if (!name) throw new Error('Enter a name for the security zone.');
   if (!Object.hasOwn(ZONE_TYPES, zone.type)) throw new Error('Choose a valid zone type.');
   if (zone.targetLevel !== null && !ZONE_DORI_LEVELS.some(level => level.id === zone.targetLevel)) {
     throw new Error('Choose a valid DORI target for the zone.');
   }
-  const points = list(zone.points, 'Zone points', 100).map(point =>
+  const points = list(zone.points, 'Zone points', POINTS_MAX).map(point =>
     coordinate(object(point, 'Zone point'), 'Zone point'));
   return {
     id: id(zone.id, 'Zone'), name, type: zone.type,
     targetLevel: zone.targetLevel,
-    targetPercent: number(zone.targetPercent, 'Required zone coverage', 0.1, 100),
+    targetPercent: number(zone.targetPercent, 'Required zone coverage', ZONE_PERCENT.min, ZONE_PERCENT.max),
     points: canonicalPolygonPoints(points, 'The security zone', 'Draw the zone outline without crossing its edges.'),
   };
 }
@@ -275,17 +275,17 @@ export function normalizeSurveyNote(raw, floorDevices) {
   } else {
     throw new Error('A device survey note must refer to a device on the same floor.');
   }
-  const title = text(note.title, '', 100);
+  const title = text(note.title, '', NOTE_TITLE_MAX);
   if (!title) throw new Error('Enter a title for the survey note.');
   const notes = typeof note.notes === 'string'
-    ? note.notes.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 5000)
+    ? note.notes.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, NOTE_TEXT_MAX)
     : '';
   const measurements = list(note.measurements ?? [], 'Survey measurements', SURVEY_LIMITS.measurementsPerNote).map(rawMeasurement => {
     const measurement = object(rawMeasurement, 'Survey measurement');
-    const label = text(measurement.label, '', 80);
+    const label = text(measurement.label, '', MEASUREMENT_LABEL_MAX);
     if (!label) throw new Error('Give each measurement a label.');
     if (!MEASUREMENT_UNITS.includes(measurement.unit)) throw new Error('Choose a supported measurement unit.');
-    return { label, value: number(measurement.value, 'Measurement', 0, 1000000), unit: measurement.unit };
+    return { label, value: number(measurement.value, 'Measurement', MEASUREMENT_VALUE.min, MEASUREMENT_VALUE.max), unit: measurement.unit };
   });
   const photos = list(note.photos ?? [], 'Survey photos', SURVEY_LIMITS.photosPerNote).map(rawPhoto => {
     const photo = object(rawPhoto, 'Survey photo');
@@ -348,7 +348,7 @@ function migrateV1(data) {
     costs: {},
   };
 }
-function normalizeDesign(data, allowLocalAssets) {
+function normalizeDesign(data, allowLocalAssets, labels = true, keepsBreaks = false) {
   object(data, 'Project');
   if (data.format !== 'physec-studio' || ![1, 2].includes(data.version)) throw new Error('This is not a supported PhySec project file.');
   const p = data.version === 1 ? migrateV1(data) : data;
@@ -363,7 +363,7 @@ function normalizeDesign(data, allowLocalAssets) {
     const f = object(raw, 'Floor');
     const floorId = uniqueId(f.id, 'Floor', floorIds);
     if (!buildingIds.has(f.buildingId)) throw new Error('A floor refers to a missing building.');
-    const devices = list(f.devices ?? [], 'Devices', 5000).map(d => normalizeDevice(d, deviceIds));
+    const devices = list(f.devices ?? [], 'Devices', 5000).map(d => normalizeDevice(d, deviceIds, labels, keepsBreaks));
     const floorDevices = new Set(devices.map(d => d.id));
     const barrierIds = new Set();
     const zoneIds = new Set();
@@ -383,12 +383,12 @@ function normalizeDesign(data, allowLocalAssets) {
     return {
       id: floorId, buildingId: f.buildingId, name: text(f.name, 'Floor'),
       plan: normalizePlan(f.plan, allowLocalAssets), devices,
-      routes: list(f.routes ?? [], 'Cable routes', 5000).map(r => normalizeRoute(r, floorDevices, routeIds)),
-      barriers: list(f.barriers ?? [], 'Barriers', 100).map(b => normalizedBarrier(b, barrierIds)),
+      routes: list(f.routes ?? [], 'Cable routes', ROUTES_PER_FLOOR).map(r => normalizeRoute(r, floorDevices, routeIds)),
+      barriers: list(f.barriers ?? [], 'Barriers', OBSTRUCTIONS_PER_FLOOR).map(b => normalizedBarrier(b, barrierIds)),
       zones,
       surveyNotes,
       coverageArea: normalizeCoverageArea(f.coverageArea),
-      coverageTargetHeight: number(f.coverageTargetHeight, 'Coverage target height', 0, 10, 0),
+      coverageTargetHeight: number(f.coverageTargetHeight, 'Coverage target height', COMMON_TARGET_HEIGHT.min, COMMON_TARGET_HEIGHT.max, 0),
     };
   });
   if (!floors.length || !floorIds.has(p.activeFloorId)) throw new Error('The active floor is missing from the project.');
@@ -399,15 +399,18 @@ function normalizeDesign(data, allowLocalAssets) {
   };
 }
 
-/** Rebuild known fields only. Revision designs cannot contain their own revision histories. */
-export function normalizeProject(data, { allowLocalAssets = false } = {}) {
-  const design = normalizeDesign(data, allowLocalAssets);
+/**
+ * Rebuild known fields only. Revision designs cannot contain their own revision histories. `labels` false is for a
+ * project file that is opened: a prototype file names a device by its identifier, so a label written into one is dropped.
+ */
+export function normalizeProject(data, { allowLocalAssets = false, labels = true, keepsBreaks = false } = {}) {
+  const design = normalizeDesign(data, allowLocalAssets, labels, keepsBreaks);
   const ids = new Set();
   const revisions = list(data.revisions ?? [], 'Revisions', MAX_PROJECT_REVISIONS).map(raw => {
     const revision = object(raw, 'Revision');
     const name = text(revision.name, '', MAX_REVISION_NAME);
     if (!name) throw new Error('Enter a name for the revision.');
-    const snapshot = normalizeDesign(revision.design, allowLocalAssets);
+    const snapshot = normalizeDesign(revision.design, allowLocalAssets, labels, keepsBreaks);
     if (snapshot.id !== design.id) throw new Error('A revision belongs to a different project.');
     return {
       id: uniqueId(revision.id, 'Revision', ids), name,
@@ -451,8 +454,25 @@ function blobDataUrl(blob) {
     reader.readAsDataURL(blob);
   });
 }
+// A prototype file names a device by its label (E01-REQ-50). So a shared project's devices, and the routes and notes
+// that name them, take the labels as identifiers. Devices without a label are left as they are.
+function namedByLabels(design) {
+  return { ...design, floors: design.floors.map(floor => {
+    const labels = new Map(floor.devices.map(device => [device.id, bareLabel(device)]));
+    return {
+      ...floor,
+      devices: floor.devices.map(({ label, ...device }) => ({ ...device, id: label ?? device.id })),
+      routes: floor.routes.map(route => ({ ...route, fromDeviceId: labels.get(route.fromDeviceId), toDeviceId: labels.get(route.toDeviceId) })),
+      surveyNotes: floor.surveyNotes.map(note => note.anchor.kind === 'device'
+        ? { ...note, anchor: { ...note.anchor, deviceId: labels.get(note.anchor.deviceId) } } : note),
+    };
+  }) };
+}
 /** Portable object suitable for JSON.stringify; local demo assets are embedded once. */
 export async function exportPortableProject(project) {
+  // Said before two devices of one label would be, and before the rebuilding drops the mark.
+  const unfinished = unfinishedNumber(project);
+  if (unfinished) throw new Error(unfinished);
   const clean = normalizeProject(project, { allowLocalAssets: true });
   const assets = new Map();
   const floors = [...clean.floors, ...clean.revisions.flatMap(revision => revision.design.floors)];
@@ -466,5 +486,8 @@ export async function exportPortableProject(project) {
     }
     floor.plan.url = assets.get(assetUrl);
   }
-  return normalizeProject(clean);
+  // Checked once more under the labels: two devices with one label make no file. The labels are identifiers by now, so
+  // whether the line breaks of a shared project's texts stay is said here.
+  const keepsBreaks = clean.floors.some(floor => floor.devices.some(device => device.label !== undefined));
+  return normalizeProject({ ...namedByLabels(clean), revisions: clean.revisions.map(revision => ({ ...revision, design: namedByLabels(revision.design) })) }, { keepsBreaks });
 }

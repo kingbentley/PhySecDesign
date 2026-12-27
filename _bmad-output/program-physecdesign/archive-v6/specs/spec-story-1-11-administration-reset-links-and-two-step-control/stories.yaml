@@ -1,0 +1,77 @@
+- id: "1"
+  title: Reset links and cancelling in the store
+  description: >-
+    password_resets with issuing, link ids and cancelling for both kinds; deactivation, demotion and an email change
+    cancel reset links, and cancelled links get their own refusals. Owns criteria 4, 17 and 20; supports 1, 2, 3, 13,
+    16, 18 and 21.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-04 on the rulings. Builds to D-1, D-2, D-3, D-8, D-9, D-10, D-11 (data), D-12,
+    D-19 (data), D-21, D-22, D-24, D-25, D-28. Kevin's: D-3, D-9, D-22. Files as the story file lists (server, plus
+    invitationClient.js and two browser expectations); deferred rows R1 (text), R2, R4, R10, R11. Re-create every local
+    installation afterwards.
+- id: "2"
+  title: Using a reset link
+  description: >-
+    The public reset read and use, which end every session and ticket, clear the email's wait, set the marker floor
+    and store the once-only notice; hash_identity compared. Owns criteria 3, 5, 7, 14, 15 and 18; supports 2 and 6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Builds to D-1, D-4, D-5, D-6, D-7 (referrer paths), D-8, D-14 (flag), D-22, D-23, D-24. Kevin's: D-6,
+    D-22. Needs spec 1. Files as the story file lists, signInClient.js's parsers included; deferred rows R3, R6, R7,
+    R8. Never retried after a bare reset. Re-create every local installation.
+- id: "3"
+  title: Two-step reset and requirement in the store
+  description: >-
+    accountTwoStepReset and accountTwoStepRequire, the gate's set-up-only refusal and turning off refused while
+    required. Owns criteria 9 and 19; supports 8, 10, 11, 12 and 21.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Builds to D-3, D-13, D-14 (data), D-15, D-16, D-18, D-19 (data), D-25, D-27, D-28. Kevin's: D-3, D-27.
+    Needs spec 2. Files as the story file lists; stop and report if it proves too large (review A11). Re-create
+    every local installation.
+- id: "4"
+  title: The reset page and the sign-in notice
+  description: >-
+    /reset with its address clearing, the reset page and every refused view, and the notice shown once after the
+    next sign-in on either path. Owns criteria 2 and 6; supports 5, 14 and 16.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Builds to D-6 (page), D-7, D-8 (page). Kevin's: D-6. Needs spec 3. Files as the story file lists. Browser
+    files in both projects, alone on the machine.
+- id: "5"
+  title: Password and two-step in a user's detail
+  description: >-
+    The detail's Password and Two-step verification sections, the table's two-step chip, and story 1.10's three
+    UserDetail leftovers. Owns criteria 1, 10 and 12; supports 8 and 20.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Builds to D-2, D-3, D-10, D-11, D-12, D-13, D-15, D-19, D-20, D-28 (page), with story 1.10's D-17 and D-18.
+    Kevin's: D-3. Needs spec 4. Files as the story file lists; deferred rows R12, R13, R14. Browser files in both
+    projects, alone on the machine.
+- id: "6"
+  title: Unused links in Users
+  description: >-
+    The Unused links section listing invitations and reset links with Cancel. Owns criteria 13 and 16; supports 4.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Builds to D-10, D-11, D-12. Kevin's: D-9 (checked in the browser). Needs spec 5. Files as the story file
+    lists; deferred rows R1 (cancel), R4 (page check), R9, R10. Browser files in both projects, alone on the machine.
+- id: "7"
+  title: Set-up-only sessions and the offer
+  description: >-
+    The set-up-only dialog over any page, the extracted offer after a reset, and My account's required state. Owns
+    criteria 8 and 11; supports 19.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Builds to D-6 (order), D-14, D-16 (page), D-17, D-18 (page). Kevin's: D-6. Needs spec 6. Files as the story
+    file lists (new twoStepRequired.js called from postJson.js, usersClient.js getJson, projectsClient.js and
+    accountClient.js; new TwoStepOffer.jsx); deferred row R19 in part.
+    Browser files in both projects, alone on the machine.

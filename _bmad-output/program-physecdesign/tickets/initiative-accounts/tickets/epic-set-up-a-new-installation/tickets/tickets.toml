@@ -1,0 +1,46 @@
+# The builds of story 1.2, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Data, rules and storage"
+description = "Shared set-up input rules (D-4), scrypt hashing, the installation object's tables for users, set-up settings and wrong-code counts, and nodejs_compat in both host configs. Covers CAP-5, CAP-6, the storage half of CAP-7 and CAP-11 in SPEC.md."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R5", "R6", "R7", "R11"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Routes, retry and deploy command"
+description = "The set-up state and set-up routes, the origin and header check, the HTTPS redirect (D-1), the callObject retry rule (D-2), the wrong-code limits (D-3) and the deploy script that issues the code. Covers CAP-1, CAP-2, CAP-4, the route half of CAP-7, CAP-8 and CAP-9 in SPEC.md."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1", "R2", "R4", "R7", "R8", "R9"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "Playwright and the set-up page"
+description = "Playwright set up in desktop Chromium and WebKit with an iPhone viewport with axe, the CI job, and the S-25 set-up page with its already-complete state (D-5), shipped with its browser tests. Covers CAP-3, CAP-12 and the screen side of CAP-4 and CAP-7 in SPEC.md."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R3", "R4", "R7", "R12"]
+after = []
+
+[[entry]]
+id = 4
+type = "story"
+title = "Acceptance on Cloudflare"
+description = "Deploy two test Workers and run the deployed checks: CAP-10, the deployed parts of CAP-1, CAP-4 and CAP-9, the D-2 reason check, scrypt memory under two concurrent hashes and the Workers Paid plan; record the results."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1", "R4", "R9", "R10"]
+after = []
+
+[[entry]]
+id = 5
+type = "story"
+title = "Code review fixes"
+description = "Apply the independent code review of story 1.2 in one round: The product owner's decisions D-7 (rollout window), D-8 (transport), D-9 (Unicode), D-10 (next step) and the D-2 amendment, the set-up code comparison, the Windows deploy spawn, and the set-up page's robustness, wording and test gaps (patches 1-14)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []

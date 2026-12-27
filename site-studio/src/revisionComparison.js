@@ -1,5 +1,6 @@
 import { latLngToPlanPoint, planProjectedSize } from './alignment.js';
 import { sameDesignValue } from './projectHistory.js';
+import { deviceLabel } from './deviceLabel.js';
 
 export function comparisonFloors(left, right) {
   const floors = new Map();
@@ -27,9 +28,9 @@ export function compareFloorDevices(before, after) {
     const detail = moved ? ['Location'] : [];
     if (changedFields.includes('bearing')) detail.push(`Aim ${a.bearing}° → ${b.bearing}°`);
     if (changedFields.some(key => key !== 'bearing')) detail.push('Properties');
-    changes.push({ id, name: (b ?? a).name, state, detail: detail.join(' · ') });
+    changes.push({ id, label: deviceLabel(b ?? a), name: (b ?? a).name, state, detail: detail.join(' · ') });
   }
-  return changes.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  return changes.sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
 
 export function comparisonFrame(left, right) {

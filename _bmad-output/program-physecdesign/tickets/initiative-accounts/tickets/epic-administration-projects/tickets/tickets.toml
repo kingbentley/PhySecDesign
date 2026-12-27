@@ -1,0 +1,86 @@
+# The builds of story 1.12, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The Projects read"
+description = "A new administrator-only read of every project with its member count, capped at 2,000, and a Users-read projectCount that ignores removed projects. Supports criteria 2, 3 and 5."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R1"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Projects in Administration"
+description = "Projects in the left-hand list, the Projects table at its own address and Create project there, through a form extracted from the projects list. Owns criteria 1 and 2; supports 5."
+verify = "Criteria 1, 2 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R7"]
+after = [1]
+
+[[entry]]
+id = "3a"
+type = "story"
+title = "The members page, adding and roles"
+description = "The members page at a project's address with its reads, the members table, Add a member and Make Editor / Make Viewer, administrators among members, and the members client's whole outcome mapping. Owns criterion 3."
+verify = "Criterion 3 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R3", "R6", "R7"]
+after = [2]
+
+[[entry]]
+id = "3b"
+type = "story"
+title = "Removing, and the remaining outcomes"
+description = "Remove with its confirmation that earlier entries stay, no answer with its landed check, held controls, the members view's refresh and focus guard, and the standard Editor test. Owns criteria 4 and 5."
+verify = "Criteria 4, 5 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R4", "R5"]
+after = ["3a"]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Administrators' memberships in a user's detail"
+description = "A user's detail names an administrator's memberships, the demotion step says which projects they keep, and each membership links to the project's members; the detail's focus effect gains the open-modal guard. Supports CAP-6."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R6", "R7"]
+after = ["3b"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Story 1.12, pull request 24, review round 1: fix the ruled findings"
+description = "Codacy and CodeRabbit left 13 open threads on pull request 24 (story 1.12, round 1)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-pr-24-round-1"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Story 1.12, pull request 24, review round 2: fix the ruled findings"
+description = "CodeRabbit left three open threads on pull request 24 (story 1.12) at `63b8ee5`, after round 1. The \"No answer, landed, list replaced\" browser test can pass before the replacement list arrives, because the held people read times out at 10 seconds and the check then runs on the first list."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-pr-24-round-2"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.12, pull request 24, round 4: wait for the header in the stacking test; raise the browser shard time limit"
+description = "The CI run on `14eca64` had two WebKit failures that block pull request 24's merge."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-pr-24-round-4"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.12 whole-story review: fix the ruled findings"
+description = "Story 1.12's whole-story review (2026-12-07, 17 findings, 6 doubts) left these ruled \"fix\" by the orchestrator: #1 a failed `CreateProjectForm-*.css` escapes the page retry, so the create form opens unstyled; #2 the Remove step asks \"Remove ‹name› from ?\" when no project name was read; #3 no server test pins the Projects and members clients' addresses to `shared/routes.ts`; #4 nothing asserts the Users read stays off at the Projects views, nor counts the members page's accounts reads exactly; #5 a no-answer change whose follow-up read was replaced leaves the first line with no Read again; #6 ..."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-whole-story-review-1"

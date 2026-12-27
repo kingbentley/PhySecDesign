@@ -1,0 +1,155 @@
+- id: "1"
+  title: The deciding clock in the stores
+  description: >-
+    raiseCount never moves a failure's time backward, and SignInStore.attempt and complete, the
+    two-step account check, startTwoStep, confirmTwoStep, turnOffTwoStep and renewRecoveryCodes
+    decide with one clock reading taken in their deciding step, as secondStep does, with the real
+    clock wired and tested at operation level. Owns no criterion; takes deferred-intake.md row 30 (D-15).
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-15 as ruled. Server only: signInStore.ts, twoStepStore.ts, Installation.ts and server
+    tests. Story 1.3's and 1.5's store tests pass unchanged; new tests pin the clock. Record each
+    proving test's title in the spec file.
+- id: "2a"
+  title: Session limits, use and details in the store
+  description: >-
+    The 24-hour idle limit beside the 30-day limit, recording use on a live session on every counted
+    use, the session_details table with one delete helper and an orphan sweep, the idle prune, device
+    labels, canonical addresses and validated places. Owns criteria 8, 9, 18 and 19.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1 (store side), D-2, D-3 and D-4 (store side) as ruled. Built after spec 1. The details
+    field of each session-writing operation is optional until spec 4a passes it. No raw User-Agent
+    stored. Update all four operation sweeps.
+- id: "2b"
+  title: The session list, ending others, rotation and the tombstone
+  description: >-
+    The account's session list, ending its other sessions with the current token rotated, the
+    60-second session_rotations tombstone written by every replacing step, and account_changed.
+    Owns no criterion; supports criteria 4, 5, 7, 14 and 19.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-4 (order), D-7 and D-8 (store side) and C1 as ruled. Built after spec 2a. The tombstone
+    grants nothing; the sweeps and the read-only sweep cover the new table.
+- id: "3"
+  title: Name and password change in the store
+  description: >-
+    The name change, the password change through the counted account check with purpose
+    change_password and its own ticket table, ending the account's other sessions, pending sign-ins
+    and tickets, and marker floors. Owns criterion 4 and standing rule 9's restore statement.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-5, D-6, D-7 and D-8 (store side) as ruled. Built after spec 2b. Reuse accountCheck and
+    consumeTicket; do not copy them; do not change account_check_tickets. The rotation uses spec 2b's helper and tombstone.
+    Adds account_password_wrong to shared/refusal.ts. The Worker never
+    passes a password to the object.
+- id: "4a"
+  title: Use recording and the account read
+  description: >-
+    A required countsAsUse on every non-GET session-reading declaration, the router's use call and its
+    failure path, the use route, client details on every session-making route, the account read, and
+    the session read honouring the tombstone. Owns criteria 6 and 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1, D-4 and D-8 (the account read) as ruled. Built after spec 3. Every "records no use"
+    test ages last_used_at through runInDurableObject first. Run npm run test:browser too.
+- id: "4b"
+  title: Name, password and sign-out-others routes
+  description: >-
+    The name, password and sign-out-others routes with the account binding, the queue tests, the
+    fresh-codes reply's email, the rotation and tombstone route rows, and the smoke suite step. Owns
+    criteria 3 and 7.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-5, D-7, D-8 and D-9 as ruled. Built after spec 4a. Every new route appOriginOnly and
+    readsSessionCookie with an origin refusal test. Password check and new hash both through hashQueue;
+    the email rule before counting. Run npm run test:browser too.
+- id: "5"
+  title: The sign-in page's leftovers from story 1.5
+  description: >-
+    The untested paths, the sign-out body test, the stale-read tests and the four small fixes
+    story 1.5's review rounds 4 and 5 left to this story, with round 3's reloads narrowed. Owns no
+    criterion; takes deferred-intake.md rows 22 to 29.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-13 as ruled. Page and browser tests only: SignInPage.jsx, main.jsx and second-step.spec.mjs (signin.spec.mjs
+    run, and changed only if a test there pins a removed reload). Built alone, never at the same time as another spec on this machine (fixed
+    browser-server ports), at any point before spec 6.
+- id: "6"
+  title: My account's profile, password and sessions
+  description: >-
+    My account's Profile, Password and Where you're signed in sections beside two-step verification,
+    the account binding on its forms, the pending labels and zero-codes line, the fresh-codes file's
+    account, and their Playwright and axe tests. Owns criteria 1, 2 and 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-4 (page side), D-8 (page side), D-9, D-17 and D-18 as ruled. Built after spec 4b and
+    after spec 5. Its main.jsx part is onAccountChanged and onSessionChanging only. Every visible string from wording.md. Failure-producing tests use test-addresses.mjs.
+- id: "7a1"
+  title: The session-ended state and the dialog
+  description: >-
+    The ended session kind that keeps the app mounted, inert and hidden under a sign-in dialog, the
+    dialog variant of the sign-in page with no reload paths, the dialog stack, the deferred checks,
+    and the visibility trigger. Owns criteria 12 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-10, D-12 and D-13 as ruled, exactly as SPEC.md's state table says for E3, E6, E7 and
+    E10. Built after specs 5 and 6. The second step must work in the dialog. Change only
+    signin.spec.mjs 305 among existing tests.
+- id: "7a2"
+  title: Refused requests reach the dialog
+  description: >-
+    Every form and read refused as not signed in runs a session read first, through a new
+    onSessionLost callback, and reaches the dialog only when the session is gone; account_changed
+    handled. Supports criterion 12.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-10 (request refusals) and D-8 (page side) as ruled, as SPEC.md's state table says for
+    E1 and E11. Built after spec 7a1. Every call site listed in the spec file is changed and tested.
+    Change only invitation.spec.mjs 702 and two-step.spec.mjs 609-620 among existing tests.
+- id: "7b"
+  title: The use ping and the cross-tab message
+  description: >-
+    The page's throttled use ping on a visible page open, a sign-in in place and deliberate openings,
+    and one BroadcastChannel per tab with session-changed and signed-out messages, posted only for
+    the tab's own changes. Owns criterion 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1 (page side) and D-11 as ruled, as SPEC.md's ping and posting rules say. Built after
+    spec 7a2. No existing test changes.
+- id: "8"
+  title: Pending input bound to its account
+  description: >-
+    My account's unsaved name held in memory and mirrored to localStorage per account, offered again
+    to its own account, hidden from another, removed in every tab on a deliberate sign-out after a
+    warning, and purged at the first load or show after 7 days. Owns criteria 14, 15, 16 and 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-14 as ruled. Built after specs 7a1, 7a2 and 7b. Never write a password or code to
+    storage; every storage access in try/catch. The prototype's IndexedDB draft is untouched.
+- id: "9"
+  title: Acceptance on Cloudflare (optional)
+  description: >-
+    With Kevin's explicit go-ahead only: a fresh test Worker on the PhySec Site Studio account, two
+    sign-ins, the session list's place and address as Cloudflare itself supplies them, and story
+    1.5's failed-put check. Owns no criterion; supporting evidence for criterion 6 and
+    deferred-intake.md row 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-16 as ruled. Ask Kevin before using the test account; check the Worker name is free
+    first and delete it at the end. Write tests/acceptance-sessions.test.mjs first. No wrangler tail.
+    Never print, log or store a password, code, cookie, set-up code or key beyond the deploy
+    command's own one-time lines.

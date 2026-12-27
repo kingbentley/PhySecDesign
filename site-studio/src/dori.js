@@ -1,3 +1,4 @@
+import { CAMERA_LIMITS } from '../shared/deviceRules.ts';
 // IEC 62676-4:2014 thresholds as listed in Axis's pixel-density guide (px/m).
 export const DORI_BANDS = [
   { label: 'Unseen', minimum: null, color: '#d66e6a', opacity: 0.32 },
@@ -8,8 +9,7 @@ export const DORI_BANDS = [
   { label: 'Identify', minimum: 250, color: '#7552be', opacity: 0.55 },
 ];
 
-export const MIN_IMAGE_WIDTH = 160;
-export const MAX_IMAGE_WIDTH = 16384;
+export const [MIN_IMAGE_WIDTH, MAX_IMAGE_WIDTH] = CAMERA_LIMITS.imageWidth;
 
 export function defaultImageWidth(catalogId) {
   return catalogId === 'camera-bullet-8mp' ? 3840 : 2688;

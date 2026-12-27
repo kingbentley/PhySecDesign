@@ -1,0 +1,82 @@
+# Digest: who owns field checklists in comparable software and in the trade (r1-1)
+
+Scope: who writes, edits and completes inspection or commissioning checklists in construction, field-service and commissioning software, and what commissioning practice says. Run on 2026-12-04, with about 18 tool calls and 9 sources read or excerpted. "Excerpt" in the confidence column means the evidence came from search-result summaries of the page, not from a full read.
+
+## Claims
+
+| id | claim | source title | publisher | URL | pub date | accessed | primary/secondary | confidence |
+|---|---|---|---|---|---|---|---|---|
+| C1 | Procore has inspection templates at two levels, company and project. Its documented best practice is to build templates at company level, add them to projects, and change them there for each project's needs. | Create a Company Level Inspection Template; Company Inspections | Procore (support) | https://support.procore.com/products/online/user-guide/company-level/inspections/tutorials/create-a-company-level-inspection-template | n.d. | 2026-12-04 | primary | high (excerpt) |
+| C2 | In Procore, creating a company-level inspection template needs Admin permission on the company Inspections tool. Creating, editing or deleting a project-level template needs Admin on the project tool. | Project Inspections (permissions table) | Procore (support) | https://support.procore.com/products/online/user-guide/project-level/inspections | n.d. | 2026-12-04 | primary | high |
+| C3 | Procore templates made at project level cannot be added to other projects, but they can be cloned up to company level (Admin only). Admins can add company templates to several projects at once, and remove them in bulk. | Project Inspections; release notes | Procore (support) | https://support.procore.com/products/online/user-guide/project-level/inspections | n.d. | 2026-12-04 | primary | medium |
+| C4 | In Procore, project templates can be changed throughout the project, but a change reaches only checklists created afterwards from that template, not existing ones. | Procore SOP: Inspections (customer-published company process page on Procore's site) | Procore-hosted customer SOP | https://support.procore.com/tc/Koester/Procore_SOP/Inspections | n.d. | 2026-12-04 | secondary | medium (excerpt) |
+| C5 | Procore's project Inspections page names a "Some Templates Need Updates" warning banner, which suggests projects are told when the company template they use has changed. The answer text was not shown. | Project Inspections | Procore (support) | https://support.procore.com/products/online/user-guide/project-level/inspections | n.d. | 2026-12-04 | primary | low |
+| C6 | Field users of Procore inspections can comment on items and attach files. The page does not say that they can add new line items. | Project Inspections | Procore (support) | https://support.procore.com/products/online/user-guide/project-level/inspections | n.d. | 2026-12-04 | primary | medium |
+| C7 | In Autodesk BIM 360 / Build, project administrators create checklist templates for quality, safety, punch-list or commissioning checks. Only account administrators can edit account-level templates, which serve many projects. Project users copy an account template instead of editing it. | Create Checklist Templates in BIM 360 | Autodesk | https://help.autodesk.com/cloudhelp/ENU/BIM360D-Field-Management/files/About-Templates-and-Checklists/GUID-CA43357F-0018-458A-B49D-A66D65688319.html | n.d. | 2026-12-04 | primary | high |
+| C8 | Autodesk templates carry version numbers. Account templates start at version 1 and go up by 1 with each update published to projects. Project templates go up by 1 with each edit. Copies start again at 1. A checklist's detail page shows which template version it was created from. Changes to auto-issue settings do not raise the version. | Create Checklist Templates in BIM 360 | Autodesk | (as C7) | n.d. | 2026-12-04 | primary | high |
+| C9 | Autodesk templates can name default assignees for a checklist and for each section. Templates can be imported from Excel or exported and imported between projects. | Templates and Checklists; AU 2020 class | Autodesk | https://help.autodesk.com/cloudhelp/ENU/BIM360D-Field-Management/files/GUID-2E722645-C437-4134-97F8-0CD86A13F5DA.html | n.d. / 2020 | 2026-12-04 | primary | medium (excerpt) |
+| C10 | SafetyCulture controls templates per user or group with three access levels: Conduct; Conduct and edit (content and access rules); and Conduct, edit and delete (adds archive and delete, and only holders of this level can grant it). Template access belongs to global roles, not site or group roles. | Manage template and inspection access rules (help article; help.safetyculture.com now redirects to help.mitti.com) | SafetyCulture | https://help.mitti.com/000137 | updated 2026-11-23 | 2026-12-04 | primary | high |
+| C11 | SafetyCulture warns that users with "Conduct, edit" can change a template's structure, which can cause data-access problems. Organizations created on or after 2025-07-29 default to "Conduct, edit, delete" for all users. | SafetyCulture help (template access) | SafetyCulture | https://help.safetyculture.com/001074 | n.d. | 2026-12-04 | primary | medium (excerpt) |
+| C12 | SafetyCulture's mobile template editor has a Publish step. The article did not describe template versioning. | Manage template and inspection access rules | SafetyCulture | https://help.mitti.com/000137 | updated 2026-11-23 | 2026-12-04 | primary | low |
+| C13 | ServiceTitan form triggers attach a form to jobs of a given job type, among other triggers. A "Required" trigger stops a job advancing until the form is done; the example is a closing checklist required before a technician closes the job. | Use form triggers | ServiceTitan | https://help.servicetitan.com/docs/use-form-triggers.md | n.d. | 2026-12-04 | primary | medium (excerpt) |
+| C14 | In ServiceTitan, a form becomes required only when its trigger tag is already on the job, and the check runs at job completion. Forms trigger in ServiceTitan Mobile only at job level. Forms can also be published to the technician side and picked by the technician. | Use form triggers; Add technician forms in ServiceTitan Mobile | ServiceTitan | https://help.servicetitan.com/docs/add-technician-forms-in-servicetitan-mobile.md | n.d. | 2026-12-04 | primary | medium (excerpt) |
+| C15 | CxAlloy's Template Builder (May 2024), built on a customer request for a commissioning component library, lets users write checklist templates per component (for example an air handler's cooling coil, gas heating and unit electrical) and combine them into one equipment checklist. | CxAlloy blog post on Template Builder | CxAlloy | https://cxalloy.com/?p=4153 | 2024 | 2026-12-04 | primary (vendor) | medium (excerpt) |
+| C16 | CxPlanner's Template Center draws on personal templates, company templates, project-specific templates and a vendor library of 171 pre-built templates. | Manage and use templates in the Template Center | CxPlanner (help) | https://help.cxplanner.com/en-us/article/manage-and-use-templates-in-the-template-center-16ho0v7/ | n.d. | 2026-12-04 | primary | medium (excerpt) |
+| C17 | Fulcrum keeps a full version history of each record, which starts at version 1 and goes up with each edit. Its Forms API gained a history endpoint (Feb 2020) for fetching and restoring past form schema versions. | How does version history work; REST API changelog | Fulcrum | https://help.fulcrumapp.com/en/articles/76663-how-does-version-history-work | n.d. / 2020 | 2026-12-04 | primary | medium (excerpt) |
+| C18 | In commissioning specifications, the commissioning authority (CxA) develops the functional performance test procedures, and the installing contractors and vendors carry them out. | A11 Commissioning Process (NY OGS master spec); 01 91 13 Systems Commissioning and Testing Overview (Kentucky FAC) | NY Office of General Services; Commonwealth of Kentucky | https://online2.ogs.ny.gov/DNC/MasterSpec24/pdf/A11CommissioningProcess.pdf | 2024 / 2013 | 2026-12-04 | primary (owner specs) | medium (excerpt) |
+| C19 | Contractors and subcontractors fill in and document the prefunctional (verification) checklists and do startup and initial checkout. The CxA confirms they were done to the approved plans, spot-checks them, and witnesses functional tests. Functional tests follow completed prefunctional checklists and startup. | Section 01 91 13 Commissioning (Columbia University); NY OGS; Kentucky | Columbia University Facilities; NY OGS; Kentucky FAC | https://designconstruct.cufo.columbia.edu/sites/designconstruct.cufo.columbia.edu/files/content/Design%20Requirements/SECTION%20019113%20COMMISSIONING.pdf | n.d. | 2026-12-04 | primary (owner specs) | medium (excerpt) |
+| C20 | Some owner specs require contractors to review and accept the CxA's test procedures (Houston), or require final functional test procedures to reach the commissioning team for review three weeks before testing (Kentucky). Who does what is set in each project's Commissioning Plan. | 01 91 13 General Commissioning Requirements (Univ. of Houston); Kentucky 01 91 13 | University of Houston; Kentucky FAC | https://www.uh.edu/facilities-planning-construction/vendor-resources/owners-design-criteria/master-specs/pdf/01-91-13-fl-general-commissioning-reqmts.pdf | n.d. / 2013 | 2026-12-04 | primary (owner specs) | medium (excerpt) |
+| C21 | D-Tools' Resource Center shows adding a checklist to a project's Gantt view so the team works through the project's to-do items. No documentation of a checklist template library was found. | Tip: Checklists – making your list, check it twice | D-Tools | https://d-tools.com/resource-center/tech-terminal/tip-checklists-making-your-list-check-it-twice-si | n.d. | 2026-12-04 | primary (vendor tip) | low (excerpt) |
+
+## Patterns
+
+**P1. Who writes the checklists: the office, not the technician.** Every product looked at keeps template authoring with an administrator role:
+- Procore: company Admin for company templates, project Admin for project templates (C1, C2).
+- Autodesk: account admin for account templates, project admin for project templates (C7).
+- SafetyCulture: a per-template "edit" access level granted by holders of the top level (C10).
+- ServiceTitan: forms are built and triggered in office settings (C13, C14).
+
+The trade does the same. The commissioning authority, a design-side role, writes the functional tests; installers complete checklists and do not write them (C18, C19). None of the help pages read describes the person completing an inspection as its author.
+
+**P2. Who completes the checklists: field users and installing contractors.** Procore and Autodesk project members create checklists from templates and complete them (C6, C7). Autodesk can preset assignees per checklist and per section (C9). In commissioning, contractors fill in the prefunctional checklists and the CxA verifies and witnesses (C19). This is a two-level split: one party fills in, another checks or witnesses.
+
+**P3. Library levels: a company (account) library above project copies.** The usual shape is company or account templates, pushed or added to projects, with project-local templates beside them:
+- Procore: two levels; project templates can be cloned up; templates added to many projects in bulk (C1, C3).
+- Autodesk: two levels; project users copy account templates rather than edit them (C7).
+- CxPlanner: three sources (personal, company, project) plus a vendor starter library of 171 templates (C16). This is the closest evidence of a vendor-supplied starter library alongside the company's own.
+- CxAlloy: reusable component templates combined into an equipment checklist (C15). This points to composition: small parts building up a device checklist.
+
+**P4. Turning templates on or off per job.**
+- Procore: company templates are added to or removed from each project, singly or in bulk (C3).
+- Autodesk: account templates are published to chosen projects (C8).
+- ServiceTitan: forms attach automatically by job type or tag, and can be made required so the job cannot close without them (C13, C14). This is the only evidence found of automatic selection by a job attribute plus a completion gate.
+
+Nothing found describes switching off single items of a template for one job. Projects get that by copying and editing (Procore C1 "modify for each project", Autodesk C7 copy).
+
+**P5. Versioning.**
+- Autodesk: explicit version numbers on templates, and each checklist records the template version it was created from (C8). This is the strongest evidence.
+- Procore: template edits reach only checklists created afterwards (C4), and a warning banner appears to flag templates that need updates (C5, low confidence).
+- Fulcrum: form schema history can be fetched and restored, and each record has its own version history (C17).
+- SafetyCulture: a Publish step was found, but no versioning detail (C12).
+
+The common rule is that completed or in-progress checklists keep the version they started from, and edits apply to new ones (Autodesk C8, Procore C4).
+
+**P6. Field edits, meaning technicians adding items on site.** No product page read documents a field user adding new check items to a checklist created from a template:
+- Procore field users comment and attach files (C6).
+- Autodesk members "create and complete" checklists (C7).
+- SafetyCulture lets anyone holding "Conduct, edit" change the template itself, and warns that this risks structural changes (C11). Field editing is therefore a permission choice, and vendors treat it with caution.
+- ServiceTitan lets technicians pick technician-side forms themselves (C14). This adds whole forms, not single items.
+
+In the trade, contractors take part by reviewing and accepting the CxA's procedures (C20), not by adding items freely.
+
+**P7. Standardising for quality.** The direct evidence that companies standardise is Procore's stated best practice of company-level templates (C1), Autodesk's restriction of account templates to account admins (C7), and ServiceTitan's required closing checklists (C13). No independent (non-vendor) evidence of quality outcomes was found.
+
+## Leads and gaps
+
+- **Security-integrator tools not evidenced.** Searches for SiteOwl returned nothing relevant. D-Tools gave only a Gantt checklist tip (C21). System Surveyor, SecurityTrax, simPRO and access-control vendors' commissioning tools were not reached within budget. Next leads: SiteOwl's "installer app" or deployment docs, System Surveyor's "Site Audit" templates, simPRO's "Forms" help, and Genetec or LenelS2 commissioning or acceptance-test templates.
+- **Field-added items.** No documentation was found either way on whether Procore, Autodesk or SafetyCulture let an inspector add ad-hoc items to one inspection. Worth checking: Procore's "add item to inspection" mobile help, Autodesk Build Forms (the successor to BIM 360 checklists), SafetyCulture's "add question during inspection" (if any), and simPRO forms. Forum or user-review evidence of technicians wanting their own items was not found. The memory note's hypothesis that installers want to build their own checklists remains unverified by this run.
+- **Commissioning specs read only as search excerpts.** The EPA 01 91 00 PDF did not parse. C18 to C20 should be confirmed by a full read of one spec (NY OGS A11 or Columbia 01 91 13), especially on who drafts the prefunctional checklists: the CxA, or the contractor from manufacturer startup procedures. The excerpts say who fills them in but not clearly who drafts them. ASHRAE Guideline 0 and Standard 202 were not reached; cite their official pages if needed.
+- **Procore's propagation rule (C4)** comes from a customer SOP hosted on Procore's site, not from Procore's own manual. The "Some Templates Need Updates" FAQ (C5) should be read to confirm how company-template changes reach projects.
+- **CxAlloy** permissions and versioning (support.cxalloy.com) and Facility Grid were not read.
+- **Workiz** (403) and MeasureQuick (404) checklist pages could not be fetched. Search snippets suggested Workiz can require a checklist template before a job is marked done, but this is unconfirmed.
+- **No contradictions found.** All sources agree: the office or a design-side role authors, the field completes, and the template version is frozen per checklist (where documented).

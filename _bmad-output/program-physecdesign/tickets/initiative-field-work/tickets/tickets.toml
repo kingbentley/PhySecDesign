@@ -1,0 +1,225 @@
+# The version 6 stories of Epic 5, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-field-shell-and-the-issued"
+title = "Story 5.1: Field shell and the issued-design chip"
+description = "As a technician, I want the app on my phone to open in a layout made for site work, with the issued design always in view, so that I can use it with one hand and know which design I am building."
+covers = ["R25", "R31"]
+v6_key = "5-1-field-shell-and-the-issued-design-chip"
+
+[[epic]]
+id = 2
+slug = "epic-find-a-device-in-the-field"
+title = "Story 5.2: Find a device in the field"
+description = "As a technician, I want to reach one device quickly by search, by list or by tapping the plan, so that I spend my time on the work and not on the app."
+covers = ["R31"]
+v6_key = "5-2-find-a-device-in-the-field"
+
+[[epic]]
+id = 3
+slug = "epic-the-device-sheet-and-the-issued"
+title = "Story 5.3: The device sheet and the issued reference"
+description = "As a technician, I want to see what is recorded on site beside what the issued design requires, so that I know what to do at each device and can see where the site differs."
+covers = ["R1", "R7", "R16", "R25"]
+v6_key = "5-3-the-device-sheet-and-the-issued-reference"
+
+[[epic]]
+id = 4
+slug = "epic-mark-work-installed"
+title = "Story 5.4: Mark work Installed and Configured"
+description = "As a technician, I want to mark a device installed and configured, so that the project shows what work has actually been done."
+covers = ["R7", "R11", "R23"]
+v6_key = "5-4-mark-work-installed-and-configured"
+
+[[epic]]
+id = 5
+slug = "epic-reverse-a-mistaken-mark"
+title = "Story 5.5: Reverse a mistaken mark"
+description = "As a technician, I want to take back an Installed or Configured mark I set by mistake, so that the record does not claim work that was not done."
+covers = ["R23"]
+v6_key = "5-5-reverse-a-mistaken-mark"
+
+[[epic]]
+id = 6
+slug = "epic-report-a-change-found-on-site"
+title = "Story 5.6: Report a change found on site"
+description = "As a technician, I want to record where the site differs from the drawing, so that the project shows what is actually there without waiting for anyone's review."
+covers = ["R7", "R8", "R14"]
+v6_key = "5-6-report-a-change-found-on-site"
+
+[[epic]]
+id = 7
+slug = "epic-checklists-and-starters"
+title = "Story 5.7: Checklists and starters"
+description = "As a designer, I want editable checklists with starters for each device type, so that technicians know what to check and what result is expected."
+covers = ["R10", "R17"]
+v6_key = "5-7-checklists-and-starters"
+
+[[epic]]
+id = 8
+slug = "epic-checklist-expectations"
+title = "Story 5.8: Checklist expectations in revisions and the Design package"
+description = "As a designer, I want the Design package to list the checks expected for each planned device, so that the installer receives the acceptance expectations with the drawings."
+covers = ["R10", "R14", "R15"]
+v6_key = "5-8-checklist-expectations-in-revisions-and-the-design-package"
+
+[[epic]]
+id = 9
+slug = "epic-record-a-check-s-outcome"
+title = "Story 5.9: Record a check's outcome"
+description = "As a technician, I want to record Pass, Fail or N/A against each check, with the measurement where one is asked for, so that a result is only as good as what was observed."
+covers = ["R10", "R11", "R19", "R31"]
+v6_key = "5-9-record-a-check-s-outcome"
+
+[[epic]]
+id = 10
+slug = "epic-attempts-retests-and-corrections"
+title = "Story 5.10: Attempts, retests and corrections"
+description = "As a technician, I want each retest kept as a new attempt and each mistake corrected without erasing it, so that the history of what was tested is complete."
+covers = ["R11", "R12", "R19", "R23"]
+v6_key = "5-10-attempts-retests-and-corrections"
+
+[[epic]]
+id = 11
+slug = "epic-photos-and-notes-as-evidence"
+title = "Story 5.11: Photos and notes as evidence for a check"
+description = "As a technician, I want to take a photo for a check and see when it is really saved, so that a result never claims evidence that is not stored."
+covers = ["R2", "R12", "R30", "R31", "R32"]
+v6_key = "5-11-photos-and-notes-as-evidence-for-a-check"
+
+[[epic]]
+id = 12
+slug = "epic-large-photos-over-a-poor"
+title = "Story 5.12: Large photos over a poor connection"
+description = "As a technician, I want a large photo to finish uploading when the signal is weak, so that evidence from a basement or a car park is not lost."
+covers = ["R30", "R31"]
+v6_key = "5-12-large-photos-over-a-poor-connection"
+
+[[epic]]
+id = 13
+slug = "epic-a-change-on-site-flags"
+title = "Story 5.13: A change on site flags the checks it affects"
+description = "As a technician, I want a change on site to flag the checks it puts in doubt, so that nothing stays passed for a condition that no longer exists."
+covers = ["R9", "R19", "R23"]
+v6_key = "5-13-a-change-on-site-flags-the-checks-it-affects"
+
+[[epic]]
+id = 14
+slug = "epic-definition-changes-added-checks"
+title = "Story 5.14: Definition changes, added checks and clearing a flag"
+description = "As a designer, I want a changed expectation to call for a retest and a valid retest to clear it, so that current status always reflects current requirements."
+covers = ["R9", "R12", "R19", "R22"]
+v6_key = "5-14-definition-changes-added-checks-and-clearing-a-flag"
+
+[[epic]]
+id = 15
+slug = "epic-phase-progress-remaining-work"
+title = "Story 5.15: Phase progress, remaining work and the contradiction warning"
+description = "As a designer, I want progress by phase and one list of what remains, so that I can see what stands between the project and closeout."
+covers = ["R11", "R12"]
+v6_key = "5-15-phase-progress-remaining-work-and-the-contradiction-warning"
+
+[[epic]]
+id = 16
+slug = "epic-site-checks"
+title = "Story 5.16: Site checks"
+description = "As a technician, I want checks that belong to the whole project or a floor, so that end-to-end operation and handover are tested and recorded, not assumed from device results."
+covers = ["R18", "R24"]
+v6_key = "5-16-site-checks"
+
+[[epic]]
+id = 17
+slug = "epic-raise-and-track-issues"
+title = "Story 5.17: Raise and track issues"
+description = "As a technician, I want to raise an issue against a device or a failed check and track what is done about it, so that a known fault is never lost or quietly closed."
+covers = ["R21", "R23"]
+v6_key = "5-17-raise-and-track-issues"
+
+[[epic]]
+id = 18
+slug = "epic-issues-in-remaining-work-counts"
+title = "Story 5.18: Issues in remaining work, counts and the Design package"
+description = "As a designer, I want open issues to show wherever outstanding work is counted, so that a deferred fault stays in view until it is resolved."
+covers = ["R14", "R21", "R27"]
+v6_key = "5-18-issues-in-remaining-work-counts-and-the-design-package"
+
+[[epic]]
+id = 19
+slug = "epic-define-a-reliability-period"
+title = "Story 5.19: Define a reliability period"
+description = "As a designer, I want to define an optional period of observed operation in stages, so that reliability is tested under terms the project chose."
+covers = ["R26"]
+v6_key = "5-19-define-a-reliability-period"
+
+[[epic]]
+id = 20
+slug = "epic-start-end-and-stop-a-run"
+title = "Story 5.20: Start, end and stop a run"
+description = "As a technician, I want to record when each run of a stage starts and ends, and why it stopped if it stopped early, so that the period observed is a matter of record."
+covers = ["R19", "R26"]
+v6_key = "5-20-start-end-and-stop-a-run"
+
+[[epic]]
+id = 21
+slug = "epic-downtime-log-and-availability"
+title = "Story 5.21: Downtime log and availability"
+description = "As a technician, I want to log outages during a run and have availability worked out from the log, so that the figure is a fact of the record and not an opinion."
+covers = ["R26"]
+v6_key = "5-21-downtime-log-and-availability"
+
+[[epic]]
+id = 22
+slug = "epic-the-outcome-of-a-run"
+title = "Story 5.22: The outcome of a run"
+description = "As a designer, I want each ended run to become a Pass or a Fail by rule, so that a reliability stage cannot be passed by assertion."
+covers = ["R19", "R26"]
+v6_key = "5-22-the-outcome-of-a-run"
+
+[[epic]]
+id = 23
+slug = "epic-choose-completed-or-closed"
+title = "Story 5.23: Choose Completed or Closed with outstanding items"
+description = "As a designer, I want the app to tell me whether the scope can be closed as Completed and why not, so that the closing state is honest."
+covers = ["R6", "R13", "R21", "R26"]
+v6_key = "5-23-choose-completed-or-closed-with-outstanding-items"
+
+[[epic]]
+id = 24
+slug = "epic-close-the-scope-and-write"
+title = "Story 5.24: Close the scope and write the closeout record"
+description = "As a designer, I want closing to write one fixed record of the scope from a single moment, so that what was closed can never be changed or half-captured."
+covers = ["R13", "R17", "R23", "R24", "R26", "R29"]
+v6_key = "5-24-close-the-scope-and-write-the-closeout-record"
+
+[[epic]]
+id = 25
+slug = "epic-a-closed-scope-and-a-project"
+title = "Story 5.25: A closed scope, and a project with no active scope"
+description = "As a designer, I want clear rules for what can be recorded after the scope is closed, so that nothing is added to a finished scope by accident and a new fault can still be logged."
+covers = ["R5", "R13", "R17", "R20", "R21"]
+v6_key = "5-25-a-closed-scope-and-a-project-with-no-active-scope"
+
+[[epic]]
+id = 26
+slug = "epic-final-acceptance-of-the-closeout"
+title = "Story 5.26: Final acceptance of the closeout record"
+description = "As a client reviewer, I want to review the fixed closeout record and give my decision on it, so that acceptance is on record when it is wanted and never holds up the closing."
+covers = ["R4", "R5", "R6", "R28"]
+v6_key = "5-26-final-acceptance-of-the-closeout-record"
+
+[[epic]]
+id = 27
+slug = "epic-closeout-package"
+title = "Story 5.27: Closeout package"
+description = "As a designer, I want a Closeout package generated from the closeout record, so that the client receives what was installed, tested and left open exactly as it was closed."
+covers = ["R14", "R15", "R26", "R28", "R33"]
+v6_key = "5-27-closeout-package"
+
+[[epic]]
+id = 28
+slug = "epic-lost-connection-and-conflicts"
+title = "Story 5.28: Lost connection and conflicts on a phone"
+description = "As a technician, I want my entries kept when the signal drops and shown clearly when they clash with someone else's, so that I do not lose work or overwrite a colleague's."
+covers = ["R3", "R17", "R30", "R31"]
+v6_key = "5-28-lost-connection-and-conflicts-on-a-phone"

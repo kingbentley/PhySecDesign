@@ -1,0 +1,65 @@
+# The version 6 stories of Epic 11, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-api-description"
+title = "Story 11.1: API description"
+description = "As a developer connecting an agent, I want a machine-readable description of the API, so that my agent can call it correctly without reading the code."
+covers = ["R7"]
+v6_key = "11-1-api-description"
+
+[[epic]]
+id = 2
+slug = "epic-mcp-endpoint"
+title = "Story 11.2: MCP endpoint"
+description = "As a designer, I want to connect an AI agent to Site Survey Design through MCP, so that it can work in my projects using tools it discovers by itself."
+covers = ["R6", "R7"]
+v6_key = "11-2-mcp-endpoint"
+
+[[epic]]
+id = 3
+slug = "epic-experiment-r17-then-coverage"
+title = "Story 11.3: Experiment R17, then coverage and estimates for agents"
+description = "As a designer working with an agent, I want the agent to get the same coverage and estimate figures that I see, so that its suggestions rest on the app's own calculations."
+covers = ["R8", "R9"]
+v6_key = "11-3-experiment-r17-then-coverage-and-estimates-for-agents"
+
+[[epic]]
+id = 4
+slug = "epic-inventory-import-for-agents"
+title = "Story 11.4: Inventory import for agents"
+description = "As a designer, I want an agent to import an equipment spreadsheet into my project, so that it can do the mapping work while I review what it found."
+covers = ["R1", "R2", "R3", "R8"]
+v6_key = "11-4-inventory-import-for-agents"
+
+[[epic]]
+id = 5
+slug = "epic-check-that-text-from-others"
+title = "Story 11.5: Check that text from others reaches agents marked"
+description = "As a designer, I want text that came from outside my team to reach an agent marked as such, so that a comment or a spreadsheet cell cannot pass itself off as an instruction."
+covers = ["R6", "R10"]
+v6_key = "11-5-check-that-text-from-others-reaches-agents-marked"
+
+[[epic]]
+id = 6
+slug = "epic-experiment-r18-and-setting-up"
+title = "Story 11.6: Experiment R18 and setting up an agent on either host"
+description = "As an organisation's administrator, I want instructions for connecting an agent on my host, so that our agents can reach Site Survey Design on Cloudflare or inside our own network."
+covers = ["R7"]
+v6_key = "11-6-experiment-r18-and-setting-up-an-agent-on-either-host"
+
+[[epic]]
+id = 7
+slug = "epic-oauth-sign-in-for-mcp-connectors"
+title = "Story 11.7: OAuth sign-in for MCP connectors"
+description = "As a designer using an AI service whose connectors require OAuth, I want to connect it by signing in to Site Survey Design, so that I need not copy a token by hand."
+covers = ["R4", "R7"]
+v6_key = "11-7-oauth-sign-in-for-mcp-connectors"
+
+[[epic]]
+id = 8
+slug = "epic-acceptance-an-agent-does-real"
+title = "Story 11.8: Acceptance: an agent does real work on both hosts"
+description = "As the product owner, I want to see an agent do a real piece of design work on both hosts, so that I know agents can use Site Survey Design as intended."
+covers = ["R4", "R5", "R6", "R7", "R8", "R11"]
+v6_key = "11-8-acceptance-an-agent-does-real-work-on-both-hosts"

@@ -14,7 +14,7 @@ function revisionSummary(design) {
   return `${design.floors.length} ${design.floors.length === 1 ? 'floor' : 'floors'} · ${devices} ${devices === 1 ? 'device' : 'devices'}`;
 }
 
-function LayoutComparison({ entries, pair, setPair, activeFloorId }) {
+export function LayoutComparison({ entries, pair, setPair, activeFloorId }) {
   const [floorId, setFloorId] = useState(activeFloorId);
   const left = entries.find(entry => entry.id === pair.left) ?? entries[1];
   const right = entries.find(entry => entry.id === pair.right) ?? entries[0];
@@ -60,7 +60,7 @@ function LayoutComparison({ entries, pair, setPair, activeFloorId }) {
       {drawingChanged && <p className="revision-drawing-change">The drawing or its overlay settings changed.</p>}
       {changes.length > 0 && <div className="revision-change-list"><ul aria-label="Changed devices">{changes.map(change => <li key={change.id}>
         <span className={`revision-change-state ${change.state.toLowerCase()}`}>{change.state}</span>
-        <strong>{change.id}</strong><span>{change.name}</span>{change.detail && <small>{change.detail}</small>}
+        <strong>{change.label}</strong><span>{change.name}</span>{change.detail && <small>{change.detail}</small>}
       </li>)}</ul></div>}
     </div>
   </section>;

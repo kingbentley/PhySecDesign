@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createBlankPlan, createDemoProject, createProjectRevision, exportPortableProject, normalizeProject } from '../src/projectModel.js';
 import { createProjectPersistence } from '../src/projectStorage.js';
-import { createProjectHistory, projectHistoryReducer as reduce, UNDO_LIMIT } from '../src/projectHistory.js';
+import { admitsAction, createProjectHistory, projectHistoryReducer as reduce, UNDO_LIMIT } from '../src/projectHistory.js';
 import { compareFloorDevices, comparisonFloors, comparisonFrame } from '../src/revisionComparison.js';
 
 const edit = (history, update, group = null, time = 0) => reduce(history, { type: 'edit', update, group, time });
@@ -27,6 +28,30 @@ test('undo and redo group rapid field edits without merging discrete actions', (
   assert.equal(history.project.name, 'North');
   history = edit(history, rename('South'));
   assert.equal(history.future.length, 0);
+});
+
+test('what the server holds goes into every state, is no edit, and undo and redo leave it (story 2.1)', () => {
+  const original = createDemoProject();
+  const floorNames = history => history.project.floors.map(floor => floor.name);
+  const noDevices = design => replaceDevices(design, () => []);
+  let history = edit(createProjectHistory(original), noDevices);
+  history = edit(history, rename('North'));
+  history = reduce(history, { type: 'undo' });
+  const upper = { ...original.floors[0], id: 'floor-upper', name: 'Upper', devices: [] };
+  history = reduce(history, { type: 'saved', update: design => ({ ...design, floors: [{ ...design.floors[0], name: 'Lobby' }, ...design.floors.slice(1), upper] }) });
+  const saved = floorNames(history);
+  assert.deepEqual([saved[0], saved.at(-1)], ['Lobby', 'Upper']);
+  assert.deepEqual([history.past.length, history.future.length], [1, 1], 'no edit was added, and none to redo was lost');
+  assert.equal(history.project.floors[0].devices.length, 0);
+  history = reduce(history, { type: 'undo' });
+  assert.deepEqual(floorNames(history), saved);
+  assert.equal(history.project.floors[0].devices.length, original.floors[0].devices.length);
+  for (const devices of [0, 0]) {
+    history = reduce(history, { type: 'redo' });
+    assert.deepEqual(floorNames(history), saved);
+    assert.equal(history.project.floors[0].devices.length, devices);
+  }
+  assert.equal(history.project.name, 'North');
 });
 
 test('floor navigation and revision saves preserve undo and restore is itself undoable', () => {
@@ -98,4 +123,12 @@ test('layout comparison identifies changed, removed and added devices and works 
   assert.ok(frame.project(after.floors[0].devices[0]).x > frame.project(first).x);
   assert.ok(frame.viewBox.split(' ').every(part => Number.isFinite(Number(part))));
   assert.ok(comparisonFrame(undefined, floor).marker > 0);
+});
+
+test('a person who may only view admits a floor chosen and what the server holds, and no action that changes the design', () => {
+  const source = readFileSync(new URL('../src/projectHistory.js', import.meta.url), 'utf8');
+  const types = [...source.matchAll(/case '([\w-]+)':/g)].map(([, type]) => type);
+  assert.ok(types.includes('edit') && types.includes('undo') && types.includes('saved'), 'the reducer\'s actions were found');
+  assert.deepEqual(types.filter(type => admitsAction({ type }, false)).sort(), ['navigate', 'saved']);
+  assert.deepEqual(types.filter(type => !admitsAction({ type }, true)), []);
 });

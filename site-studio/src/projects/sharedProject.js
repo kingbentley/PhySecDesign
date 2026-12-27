@@ -1,0 +1,97 @@
+// A shared project in the workspace (story 2.1): the workspace's own model of the project, built from
+// what the server answers when the project is opened, and the words the page shows for what is not
+// available or not saved yet. Nothing here reads or writes the browser's stored project data.
+import { sameDesignValue } from '../projectHistory.js';
+import { createBlankPlan, normalizeBarrier, normalizeProject } from '../projectModel.js';
+import { withItems } from '../sync/itemKinds.js';
+import { PROJECTS_MESSAGES } from './projectsClient.js';
+
+export const SHARED_PROJECT_MESSAGES = {
+  noticeLabel: PROJECTS_MESSAGES.noticeLabel,
+  notice: PROJECTS_MESSAGES.notice,
+  // For a Viewer, who makes no changes: why the project may show so little.
+  noticeViewOnly: 'This build does not save drawings. Do not use it for real project data.',
+  viewOnly: 'View only',
+  becameViewOnly: 'You can no longer edit this project.',
+  unavailable: 'Not available yet in a shared project.',
+  costsUnavailable: 'Costs are not available yet in a shared project.',
+  // Items the person deleted that the page shows again; the list of unsaved items says why.
+  putBack: names => (names.length === 1 ? `${names[0]} is back: its deletion is not saved.` : `${names.length} items are back: their deletions are not saved.`),
+  scopeLabel: 'Work scope',
+  // A drawing (story 2.2, E01-REQ-37, 38): its placement is saved and its image is not.
+  placementSaved: 'Position saved. The drawing itself is not saved yet.',
+  drawingNotSaved: 'The drawing itself is not saved yet.',
+  drawingMissing: name => `${name} is placed on this floor, but the drawing is not saved yet. Import it again to see it.`,
+  drawingMissingViewOnly: name => `${name} is placed on this floor, but drawings are not saved yet.`,
+};
+
+/**
+ * The workspace's model of `contents` (the project read's reply): the server's name, buildings and floors
+ * under the server's identifiers, each floor with no drawing, and on it the items the server holds (story 2.2),
+ * exactly as saved: `normalizeProject` cuts and rewrites texts, so they are put in after it. The first floor is the
+ * one shown.
+ */
+export function sharedProjectModel(contents) {
+  const model = normalizeProject({
+    format: 'physec-studio',
+    version: 2,
+    id: contents.id,
+    name: contents.name,
+    activeFloorId: contents.floors[0]?.id,
+    buildings: contents.buildings.map(({ id, name }) => ({ id, name: name.value })),
+    floors: contents.floors.map(({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan: createBlankPlan(), devices: [], routes: [] })),
+    costs: {},
+  });
+  return withItems(model, contents.items);
+}
+
+/**
+ * A wall or an obstruction edited on the page: `after` made to fit the page's rules, as `normalizeBarrier` has them and
+ * throws, but for what is as it was `before` (undefined for a new one), which is left alone. So an edit of its height
+ * does not rewrite the name another person or an agent gave it.
+ */
+export function editedBarrier(before, after) {
+  const clean = normalizeBarrier(after);
+  if (!before) return clean;
+  return Object.fromEntries(Object.entries(clean).map(([key, value]) => [key, sameDesignValue(after[key], before[key]) ? before[key] : value]));
+}
+
+/**
+ * What a form or a drawing changed of an item of a shared project (story 2.2): the values of `after`, as the page's rules
+ * made them, whose values in `draft` are not as they were `before`. The rest is not rewritten, so what another person or an
+ * agent saved stays as they saved it.
+ */
+export function editedFields(before, draft, after) {
+  return Object.fromEntries(Object.entries(after).filter(([key]) => !sameDesignValue(draft[key], before[key])));
+}
+
+/**
+ * `rows`, the measurements a note's form is saved with, as the page's rules made them from `drafts`, one for one: a label
+ * that was not changed stays as it was `before`, spaces around it too, so that it keeps where it came from.
+ */
+export function keptLabels(rows, drafts, before) {
+  const labels = new Set(before.map(({ label }) => label));
+  return rows.map((row, index) => (labels.has(drafts[index].label) ? { ...row, label: drafts[index].label } : row));
+}
+
+/** What an edit of a stored wall changed: the values of `editedBarrier` that are not as they were `before`. */
+export function barrierEdit(before, after) {
+  return Object.fromEntries(Object.entries(editedBarrier(before, after)).filter(([key, value]) => value !== before[key]));
+}
+
+/**
+ * `project` with the buildings and floors the server answered after a change (story 2.1): each one there gets the
+ * server's name, and each new one is added at the end, a floor with `plan` and nothing on it.
+ */
+export function withSavedItems(project, items, plan) {
+  const merged = (list, saved, added) => {
+    const known = new Set(list.map(({ id }) => id));
+    const names = new Map(saved.map(({ id, name }) => [id, name.value]));
+    return [...list.map(item => names.has(item.id) ? { ...item, name: names.get(item.id) } : item), ...saved.filter(({ id }) => !known.has(id)).map(added)];
+  };
+  return {
+    ...project,
+    buildings: merged(project.buildings, items.buildings, ({ id, name }) => ({ id, name: name.value })),
+    floors: merged(project.floors, items.floors, ({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan, devices: [], routes: [], barriers: [] })),
+  };
+}

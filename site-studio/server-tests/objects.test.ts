@@ -31,12 +31,12 @@ function loggedEvents(spy: { mock: { calls: unknown[][] } }): Record<string, unk
 }
 
 const startIdOf = (stub: DurableObjectStub<Installation> | DurableObjectStub<ProjectRoom>) =>
-  runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase) => instance.startId);
+  runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase) => instance.startId);
 
 describe("data-format version", () => {
   it("is recorded when each object is first created and read back after a restart", async () => {
     for (const stub of [installationStub("format-restart"), roomStub("format-restart")]) {
-      const before = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase) => ({
+      const before = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase) => ({
         meta: instance.readMeta(),
         startId: instance.startId,
       }));
@@ -44,7 +44,7 @@ describe("data-format version", () => {
       expect(Number.isNaN(Date.parse(before.meta.createdAt))).toBe(false);
 
       await evictDurableObject(stub);
-      const after = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase) => ({
+      const after = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase) => ({
         meta: instance.readMeta(),
         startId: instance.startId,
       }));
@@ -93,7 +93,7 @@ describe("conversion runner", () => {
   it("ships an empty list and is never run by an object starting", async () => {
     expect(CONVERSIONS).toEqual([]);
     const stub = roomStub("conversions-start");
-    const startMeta = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase) => instance.readMeta());
+    const startMeta = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase) => instance.readMeta());
     expect(startMeta.formatVersion).toBe(DATA_FORMAT_VERSION);
   });
 
@@ -108,7 +108,7 @@ describe("conversion runner", () => {
         sql.exec("INSERT INTO sample (note) VALUES ('converted')");
       },
     };
-    const result = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase, state) => {
+    const result = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => {
       const first = instance.runConversions([sample], 2);
       const second = instance.runConversions([sample], 2);
       const rows = state.storage.sql.exec("SELECT COUNT(*) AS n FROM sample").one().n;
@@ -121,7 +121,7 @@ describe("conversion runner", () => {
 
     // A restart does not run anything again.
     await evictDurableObject(stub);
-    const afterRestart = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase, state) => ({
+    const afterRestart = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => ({
       rows: state.storage.sql.exec("SELECT COUNT(*) AS n FROM sample").one().n,
       meta: instance.readMeta(),
     }));
@@ -143,7 +143,7 @@ describe("conversion runner", () => {
         },
       },
     ];
-    const outcome = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase, state) => {
+    const outcome = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase, state) => {
       let failed = false;
       try {
         instance.runConversions(broken, 3);
@@ -276,7 +276,7 @@ describe("one version at a time", () => {
 
   it("marks no operation of either class as version-independent yet", async () => {
     for (const stub of [installationStub("marking"), roomStub("marking")]) {
-      const marked = await runInDurableObject(stub as DurableObjectStub<Installation>, (instance: ObjectBase) =>
+      const marked = await runInDurableObject(stub as unknown as DurableObjectStub<Installation>, (instance: ObjectBase) =>
         [...instance.ops.entries()].filter(([, op]) => op.versionIndependent).map(([name]) => name),
       );
       expect(marked).toEqual([]);

@@ -1,0 +1,92 @@
+# The builds of story 1.5, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Two-step rules, cryptography and the deployment-key guard"
+description = "Shared TOTP, base32, authenticator URI and recovery-code rules; HKDF, AES-GCM and the fingerprint under DEPLOYMENT_KEY; the new refusals; the stored fingerprint and the public deployment-key state. Owns criteria 23 and 26 (acceptance-trace.md)."
+verify = "Criteria 23, 26 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R5", "R10"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Two-step storage and account actions"
+description = "The installation object's two-step tables and operations: state, counted password and code checks for account actions, start, confirm, turn off and fresh recovery codes. Owns criteria 10, 11, 24 and 28."
+verify = "Criteria 10, 11, 24, 28 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R6", "R7", "R10", "R12"]
+after = []
+
+[[entry]]
+id = 3
+type = "story"
+title = "The second sign-in step in the store"
+description = "completeSignIn's pending branch for two-step accounts, the pending table, and the second step with a code or a recovery code under the shared counts and wait. Owns criteria 4, 14, 15 and 25."
+verify = "Criteria 4, 14, 15, 25 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R4", "R5", "R6"]
+after = []
+
+[[entry]]
+id = 4
+type = "story"
+title = "Routes and cookies"
+description = "The changed sign-in reply, the pending cookie, the second-step route, the five account two-step routes and the deployment-key state route, with the Worker's key passed to the object. Owns criteria 3, 5, 8, 16, 17, 18, 19 and 20."
+verify = "Criteria 3, 5, 8, 16, 17, 18, 19, 20 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R3", "R4", "R6", "R7", "R9", "R10"]
+after = []
+
+[[entry]]
+id = 5
+type = "story"
+title = "The self-hosted deployment key"
+description = "DEPLOYMENT_KEY from an environment variable in the self-hosted configuration, and smoke-suite runs with a key across a restart, without one and with a changed key. Owns no criterion; supporting evidence for criteria 3, 6, 11 and 23 (standing rule 7)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R3", "R5", "R10"]
+after = [4]
+
+[[entry]]
+id = 6
+type = "story"
+title = "The deploy command's deployment key"
+description = "The Cloudflare deploy command lists secrets, generates and shows the key only when absent, uses an operator's key, restores and confirms a lost key, never replaces one, and says to run one deploy at a time. Owns criteria 12, 13 and 22."
+verify = "Criteria 12, 13, 22 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R11"]
+after = []
+
+[[entry]]
+id = 7
+type = "story"
+title = "My account, set-up and the offer"
+description = "\"My account\" in the account menu with the two-step section, the turn-on flow with the QR code, recovery codes with Copy and Download, fresh codes, turning off, the offer after accepting an invitation, and their Playwright and axe tests. Owns criteria 1, 2, 7 and 9."
+verify = "Criteria 1, 2, 7, 9 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R2", "R7", "R8", "R14"]
+after = []
+
+[[entry]]
+id = 8
+type = "story"
+title = "The second-step page"
+description = "The sign-in page's second step with a code or a recovery code, its refusals and the return to the password form, the phone attributes, and their Playwright and axe tests. Owns criteria 6 and 27."
+verify = "Criteria 6, 27 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R3", "R4", "R13", "R14"]
+after = []
+
+[[entry]]
+id = 9
+type = "story"
+title = "Acceptance on Cloudflare"
+description = "A scripted run on the PhySec Site Studio test account: first deploy prints the key, redeploy keeps it and an earlier two-step set-up still signs in, a supplied key is used, and the deploy command's Wrangler assumptions, reply timing after a secret put and restore paths are shown for real (checks 9 to 14, added 2026-11-23 from spec 6). Owns criterion 21."
+verify = "Criterion 21 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R11"]
+after = []
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.5 follow-up: focus timing on the remaining pages and per-test addresses in the browser tests"
+description = "Focus moves made in passive `useEffect`s after a reply can run after typing has started and lose keystrokes (story 1.5 spec 7's webkit-iphone failure); the set-up page, the invitation page and the invite panel still use them, and the sign-in page's first-step alert and \"Sign-in cannot be checked\" heading have no test that would see the race."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-5-follow-up-focus-and-test-addresses"

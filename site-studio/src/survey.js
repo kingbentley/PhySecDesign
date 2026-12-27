@@ -1,5 +1,7 @@
+import { MEASUREMENTS_MAX, NOTES_PER_FLOOR } from '../shared/itemLimits.ts';
+
 export const SURVEY_LIMITS = {
-  notesPerFloor: 100, measurementsPerNote: 12, photosPerNote: 6,
+  notesPerFloor: NOTES_PER_FLOOR, measurementsPerNote: MEASUREMENTS_MAX, photosPerNote: 6,
   photoFileBytes: 20 * 1024 * 1024,
   encodedPhotoChars: 700_000,
   totalPhotoChars: 24 * 1024 * 1024,

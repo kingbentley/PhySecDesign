@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, DownloadSimple, FileCode, FilePdf } from '@phosphor-icons/react';
 import { REPORT_PAPERS } from './reportPaper.js';
+import { unfinishedNumber } from './deviceLabel.js';
 import './report-export.css';
 
-export default function ReportExportPanel({ project, floor, dori, onDownload, onBackup }) {
+// With `photos` false, as for a shared project, whose notes hold none yet, nothing is asked about survey photos.
+export default function ReportExportPanel({ project, floor, dori, photos = true, onDownload, onBackup }) {
   const [scope, setScope] = useState('floor');
   const [paper, setPaper] = useState('letter');
   const [coverage, setCoverage] = useState(dori ? 'dori' : 'visibility');
@@ -16,6 +18,8 @@ export default function ReportExportPanel({ project, floor, dori, onDownload, on
   const job = useRef(null);
   const page = report?.pages[pageIndex];
   const busy = progress !== null;
+  // No file while a number in it is not final: said here, and gone once it is saved or removed (E01-REQ-60).
+  const unfinished = unfinishedNumber(project);
 
   useEffect(() => () => job.current?.abort(), []);
   useEffect(() => {
@@ -46,7 +50,7 @@ export default function ReportExportPanel({ project, floor, dori, onDownload, on
     try {
       const { buildDesignReport } = await import('./designReport.js');
       const floorIds = scope === 'floor' ? [floor.id] : project.floors.map(item => item.id);
-      const result = await buildDesignReport(project, { floorIds, paper, coverage, includePhotos }, {
+      const result = await buildDesignReport(project, { floorIds, paper, coverage, includePhotos: photos && includePhotos }, {
         signal: controller.signal,
         onProgress: count => { if (!controller.signal.aborted) setProgress(count); },
       });
@@ -93,18 +97,19 @@ export default function ReportExportPanel({ project, floor, dori, onDownload, on
             <option value="none">No coverage layer</option>
           </select>
         </label>
-        <label className="report-photo-option"><input type="checkbox" checked={includePhotos}
-          onChange={event => update(setIncludePhotos, event.target.checked)}/>Include survey photos</label>
+        {photos && <label className="report-photo-option"><input type="checkbox" checked={includePhotos}
+          onChange={event => update(setIncludePhotos, event.target.checked)}/>Include survey photos</label>}
       </fieldset>
       <div className="report-export-actions">
         {report ? <button type="button" className="button primary" onClick={download}><DownloadSimple size={17}/>Download PDF</button>
-          : <button type="submit" className="button primary" disabled={busy}><FilePdf size={17}/>{busy ? 'Preparing PDF…' : 'Preview PDF'}</button>}
+          : <button type="submit" className="button primary" disabled={busy || Boolean(unfinished)}><FilePdf size={17}/>{busy ? 'Preparing PDF…' : 'Preview PDF'}</button>}
         {busy && <button type="button" className="button secondary" onClick={cancel}>Cancel</button>}
       </div>
+      {unfinished && <p className="report-error" role="status">{unfinished}</p>}
       {busy && <p className="report-status" role="status">{progress ? progress + ' page(s) prepared' : 'Rendering floor plans…'}</p>}
       {error && <p className="report-error" role="alert">{error}</p>}
       {!!report?.warnings.length && <p className="report-error" role="status">{report.warnings.length} image(s) unavailable. The report marks missing images.</p>}
-      <button type="button" className="text-button report-backup" onClick={onBackup} disabled={busy}><FileCode size={16}/>Download editable project (JSON)</button>
+      {onBackup && <button type="button" className="text-button report-backup" onClick={onBackup} disabled={busy || Boolean(unfinished)}><FileCode size={16}/>Download editable project (JSON)</button>}
     </form>
     <section className="report-preview" aria-label="PDF report preview">
       {report && page ? <>

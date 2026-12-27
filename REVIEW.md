@@ -1,0 +1,45 @@
+# Review guide
+
+Questions for whoever reviews a change here, a person or an agent. Each has found real faults that the builder's own review missed. What a tool can check belongs in a test, not here.
+
+## Does a message state an outcome the page does not know?
+
+After a lost reply, a refusal to a repeated request or an ended session, a change may have been saved. The page must not say "not saved" as a fact until it has looked, and must not tell a person to press a control that is gone.
+
+*Found in story 2.1: story 3, F1; story 4, findings 1a, 1b and 4.*
+
+## Does a list of exclusions hide something new?
+
+A test that passes over known faults (axe rules, listed stylesheets, selectors) also passes over new text and controls that match. Check what the change adds against the list, and keep each entry as narrow as the fault it was made for.
+
+*Found in story 2.1: story 4, finding 5.*
+
+## Does a test that says "every" reach each state?
+
+Search results, error states, busy states and windows opened from other windows are easy to miss. Look for conditional parts the test never opens, and for a way it could pass with one missing.
+
+*Found in story 2.1: story 4, finding 2.*
+
+## Does something late reach the wrong person, or stay after it stopped being true?
+
+An answer can come after its person has signed out, and a read that began earlier can end later. Check whose answer it is after every wait. For each line that stays on the page, ask what makes it untrue and whether that takes it away.
+
+*Found in story 12.1: story 3, F1, F3 and F4.*
+
+## Does a test depend on the speed of the machine?
+
+A lead or a limit of a second or two runs out when the computer is busy, and the test then fails though the code is right. Wait for what must happen, or have the test see that it came too early and set it up again.
+
+*Found in story 12.1: story 4, separate review, finding 2.*
+
+## Does a rule about what a person did know every way of doing it?
+
+A finger's drag gives neither the click nor the key that a mouse or a keyboard gives. Where the code asks whether something was done, typed or left, go through a drag by finger, keys alone, a paste and a dropped file, and what is lost when one is not counted.
+
+*Found in story 2.2: story 9, whole-story review, F1.*
+
+## Does a number field know its own value when it comes back changed?
+
+The page rounds, limits or works out what was typed, and the field may take the result for someone else's value, or its own old text for something already sent. Try all of these at once, not one in each round: more decimals than are kept, the last digit taken off again, the shown text typed again, a field left untouched, and someone else's value arriving while the field is in use.
+
+*Found in story 2.2: story 8, separate review, M1; story 9, separate review, L1, and second review.*

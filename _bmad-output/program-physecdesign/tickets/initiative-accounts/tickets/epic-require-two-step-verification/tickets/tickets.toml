@@ -1,0 +1,66 @@
+# The builds of story 1.16, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The rule in the store and the gate"
+description = "The require_two_step column and reader, one module of SQL fragments for \"required\" and \"owing set-up\", used in the gate, the session read, the notices, the two-step store, the Users read and detail, and the two offer CASEs; the reads' new fields. Owns criteria 2, 3, 7, 8, 12, 13, 14; supports 4, 5, 15."
+verify = "Criteria 2, 3, 7, 8, 12, 13, 14, 14a of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R4", "R5", "R6"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "The setting's save and its entry"
+description = "settingsSignIn carries requireTwoStep; turning it on refused without a usable deployment key or the saver's own two-step; one setting_changed entry per change; shared words. Owns criteria 6, 9, 10, 15; supports 1."
+verify = "Criteria 6, 9, 10, 15 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1"]
+after = [1]
+
+[[entry]]
+id = 3
+type = "story"
+title = "The Settings control, Users and the user detail"
+description = "The Sign-in group's checkbox with its hint and refusals, the Users chip and Invited rows from the effective field, the detail's Settings note and reset confirmation. Owns criteria 1, 5, 11; supports 7, 8, 9, 10."
+verify = "Criteria 1, 5, 11 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R4"]
+after = [2]
+
+[[entry]]
+id = 4
+type = "story"
+title = "The invitation path and open pages under the setting"
+description = "A required account goes from acceptance to the set-up-only dialog; the offer's set-up holds confinement (deferred row 1050); the new two-step-everyone browser file. Owns criterion 4; supports 2, 3, 12."
+verify = "Criterion 4 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R3"]
+after = [3]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Evidence"
+description = "evidence.md: every criterion with its test, command and result in both browser projects; the deferred rows met. Owns criterion 16."
+verify = "Criterion 16 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R7"]
+after = [4]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Story 1.16: whole-story review fixes"
+description = "The whole-story review of story 1.16 (`3bac743`) found no way past the access rule and kept 16 findings: 2 medium and 14 low."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "6-whole-story-review-fixes"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.16: pull request 33, review round 1"
+description = "CodeRabbit left nine minor comments on pull request 33, all about tests. Eight tests or test helpers could pass, or fail, for the wrong reason, or could print a reply in a failure message."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "7-pull-request-33-round-1"

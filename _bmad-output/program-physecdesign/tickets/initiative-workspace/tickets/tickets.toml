@@ -1,0 +1,57 @@
+# The version 6 stories of Epic 3, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-project-frame"
+title = "Story 3.1: Project frame"
+description = "As a designer, I want to see which property, scope and reference I am working in, so that I always know where I am."
+covers = ["R1", "R3"]
+v6_key = "3-1-project-frame"
+
+[[epic]]
+id = 2
+slug = "epic-eight-areas-each-with-its-own"
+title = "Story 3.2: Eight areas, each with its own address"
+description = "As a designer, I want to move between the areas of a project and return to one by its address, so that the whole job has a place."
+covers = ["R1"]
+v6_key = "3-2-eight-areas-each-with-its-own-address"
+
+[[epic]]
+id = 3
+slug = "epic-status-language-components"
+title = "Story 3.3: Status language components"
+description = "As a designer, I want every status drawn the same way everywhere, so that I can read the state of things at a glance."
+covers = ["R5"]
+v6_key = "3-3-status-language-components"
+
+[[epic]]
+id = 4
+slug = "epic-readable-text-contrast-targets"
+title = "Story 3.4: Readable text, contrast, targets and focus"
+description = "As a designer, I want text I can read and controls I can hit, so that long sessions and field use are comfortable."
+covers = ["R5"]
+v6_key = "3-4-readable-text-contrast-targets-and-focus"
+
+[[epic]]
+id = 5
+slug = "epic-plan-workspace-regrouped"
+title = "Story 3.5: Plan workspace regrouped"
+description = "As a designer, I want grouped tools and a docked analysis summary, so that the map is not covered and tools are easy to find."
+covers = []
+v6_key = "3-5-plan-workspace-regrouped"
+
+[[epic]]
+id = 6
+slug = "epic-equipment-as-a-full-page"
+title = "Story 3.6: Equipment as a full page"
+description = "As a designer, I want the schedule as a full table with filters, so that a large property is workable."
+covers = ["R2", "R4", "R6"]
+v6_key = "3-6-equipment-as-a-full-page"
+
+[[epic]]
+id = 7
+slug = "epic-device-inspector-with-tabs"
+title = "Story 3.7: Device inspector with tabs"
+description = "As a designer, I want one inspector layout for every device, so that I know where each kind of information is."
+covers = []
+v6_key = "3-7-device-inspector-with-tabs"

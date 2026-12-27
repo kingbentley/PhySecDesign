@@ -1,0 +1,64 @@
+/* Administration's Settings (S-33; story 1.15, spec 6; D-14, D-18). The Administration look
+   (administration.css): the lead, then the groups, each a white box with its heading, its fields
+   (label, hint, field, bounds sentence), its Save and its own status line, with Reload beside the line
+   when it offers one. The Maps notice (CA-37) sits beside the key field: an information icon and its
+   label in status language, never colour alone (standing rule 3). On a phone the notice goes under
+   the field and every target is 44 px. */
+.settings-lead,.settings-quiet{max-width:760px;color:var(--color-text-lead)}
+.settings-group{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:860px;min-width:0;padding:16px 18px 18px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
+.settings-group h3{font-size:var(--text-h3);font-weight:700;line-height:1.3}
+.settings-group-lead{max-width:720px;color:var(--color-text-lead)}
+.settings-key-state{font-weight:600;color:var(--color-text);overflow-wrap:anywhere}
+
+.settings-field{align-items:flex-start;gap:6px;min-width:0;max-width:100%}
+.settings-field label{font-weight:700;color:var(--color-text)}
+.settings-hint{max-width:640px;color:var(--color-text-secondary);font-size:var(--text-base)}
+.settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:40px;padding:0 12px;border:1px solid var(--color-control-border-alt);font:inherit;max-width:100%}
+.settings-field input[type=text]:not(.settings-number),.settings-field input[type=url],.settings-field input[type=password]{width:min(480px,100%)}
+.settings-field .settings-number{width:7em}
+.settings-field select{padding:0 10px}
+.settings-field input[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
+.settings-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.settings-field-wide{align-self:stretch}
+.settings-host-notes{display:flex;flex-direction:column;gap:6px}
+.settings-unit{color:var(--color-text-lead);font-weight:600}
+.settings-check input[type=checkbox]{width:20px;height:20px}
+.settings-choices{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:100%;margin:0;padding:0;border:0}
+.settings-choices legend{padding:0;margin-bottom:6px;font-weight:700}
+.settings-choice{display:flex;align-items:center;gap:8px;min-height:32px;padding-right:12px}
+.settings-choice input{width:20px;height:20px;margin:0}
+.settings-address{align-self:stretch;display:flex;flex-direction:column;gap:8px;min-width:0}
+.settings-copy-status{color:var(--color-text-lead);font-weight:600}
+.settings-copy-status.failed{color:var(--color-danger-text)}
+.settings-error{color:var(--color-danger-text);max-width:640px}
+.settings-note{max-width:640px;padding:8px 12px;border-left:4px solid var(--color-warning-border);border-radius:var(--radius-sm);background:var(--color-warning-soft);color:var(--color-warning-text);font-weight:600}
+
+.settings-key{align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:16px;align-items:start}
+.settings-notice{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-size:var(--text-base)}
+.settings-notice svg{flex:none;margin-top:1px}
+
+.settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.settings-status-area{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:100%}
+.settings-status p{padding:8px 12px;overflow-wrap:anywhere}
+.settings-hidden,.settings-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+.settings-dialog{width:min(480px,calc(100vw - 32px));padding:22px;border:1px solid var(--color-border);border-radius:var(--radius-lg);background:var(--color-surface);color:var(--color-text);box-shadow:var(--shadow-dialog-alt)}
+.settings-dialog::backdrop{background:var(--color-backdrop-alt)}
+.settings-dialog h3{font-size:19px;font-weight:700;line-height:1.3;margin-bottom:8px}
+.settings-dialog p{color:var(--color-text-lead)}
+.settings-dialog p+p{margin-top:10px}
+.settings-dialog-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+
+@media(max-width:850px){
+ .settings-key{grid-template-columns:minmax(0,1fr)}
+ .settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:var(--target-field)}
+ .settings-check input[type=checkbox],.settings-choice input{width:24px;height:24px}
+ .settings-choice{min-width:var(--target-field);min-height:var(--target-field)}
+ .settings-check label{display:inline-flex;align-items:center;min-height:var(--target-field)}
+}
+
+/* A secret's text field, masked (story 1.18, spec 7; D-18): SettingsPage.jsx makes the field text only where the
+   browser passes this same test, so the type and the mask agree. */
+@supports (-webkit-text-security:disc){
+ .settings-secret{-webkit-text-security:disc}
+}

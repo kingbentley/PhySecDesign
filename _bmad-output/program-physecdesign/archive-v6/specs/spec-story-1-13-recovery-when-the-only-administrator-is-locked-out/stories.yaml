@@ -1,0 +1,58 @@
+- id: "1"
+  title: The recovery command
+  description: >-
+    A script run on the operator's machine that makes an administrator recovery code, puts only its hash, the
+    account's email and the expiry into the Worker secret ADMIN_RECOVERY, then prints the code; with its README
+    section. Owns criteria 1, 2, 12 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-07 on the rulings; ready-for-dev. Builds to D-1, D-2, D-3 (content), D-10, D-15. Kevin's: D-1, D-3.
+    No server or page change; no Wrangler call outside the unit tests' stand-in; never run the command against
+    Cloudflare.
+- id: "2"
+  title: Recovery in the installation object
+  description: >-
+    The secret parser in shared/, the current, replaced and used tables, recovery counting through set-up's
+    shared counts and tickets, and the operations that read and use a code with every effect of a use. Owns
+    criteria 3, 5, 6 and 9.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-07 on the rulings; ready-for-dev. Builds to D-3 (parse, clock), D-4, D-5, D-6, D-7, D-16, D-19. Needs spec 1 (pins the parser
+    to its output). Kevin's: D-3, D-4, D-5, D-6, D-7, D-19. May stop at its stated split point (counting and the attempt; then the use). Changes setupStore.ts only by extracting counting and tickets;
+    set-up's tests must pass unchanged. Every test that lists the installation's operations (account-store.test.ts)
+    gains the new ones. New tables are created if absent, so nothing is re-created. Deferred rows I2, I3, I5.
+- id: "3"
+  title: The recovery routes
+  description: >-
+    The two public, app-origin-only routes, the Worker's handling of ADMIN_RECOVERY, the new refusals, the
+    no-referrer path and the sweeps showing no route issues a code. Owns criteria 7, 8, 10 and 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-07 on the rulings; ready-for-dev. Builds to D-8, D-10, D-11, D-12, D-18, D-19. Kevin's: D-8, D-19. Needs spec 2. ADMIN_RECOVERY set per test as
+    SETUP_CODE is (setup-routes.test.ts). Deferred rows I1, I4.
+- id: "4"
+  title: The recovery page
+  description: >-
+    The page at /recover with its code step, password step and Done, its client and outcome mapping, and browser
+    tests with a per-run secret on each project's second sign-in server. Owns criterion 4.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-07 on the rulings; ready-for-dev. Builds to D-9, D-10, D-13, wording.md's page. Needs spec 3. Changes
+    playwright.config.mjs, serve.mjs, test-addresses.mjs, tests/browser-serve.test.mjs, tests/invitation-address.test.mjs
+    and possibly ResetPasswordPage.jsx (the shared password form). Browser files recover, reset-page, invitation,
+    signin, second-step, setup and the eleven server-b files of brownfield.md together in one invocation per browser
+    project, alone on the machine.
+- id: "5"
+  title: Evidence on Cloudflare
+  description: >-
+    Three deployed runs on a throwaway Worker from Kevin's workstation, each using a code within 60 seconds of the
+    command finishing. Owns criterion 14.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-07 on the rulings; ready-for-dev. Builds to D-14 (Kevin's). Needs specs 1 to 4 merged. Part of the story;
+    runs only with Kevin's go-ahead at the time, from his workstation, on the "PhySec Site Studio" test account; the session never prints, stores or reports a code or password.

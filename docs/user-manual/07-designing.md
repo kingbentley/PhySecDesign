@@ -1,0 +1,240 @@
+# 7. Designing on the map
+
+This chapter follows the order most people work in: open a project, bring in a drawing, line it up with the map, place equipment, and check what the cameras see.
+
+> The design of a project is kept on your installation and shared by its members. Floor drawings are not saved yet. See [What is saved](#what-is-saved).
+
+## Open a project
+
+1. On the **Projects** page, select the project's name. Your role, such as Editor, is shown beside it.
+
+   ![The Projects page](images/projects-list.png)
+
+2. The design workspace opens. A new project has one building, "Building A", with its "Ground floor" and nothing on it.
+
+![The design workspace](images/workspace.png)
+
+| Part of the page | What it is for |
+| --- | --- |
+| Top row | The project's name, the save status, **Export**, **Review design**, and the menu under your name |
+| Second row | **Overview**, **Design**, **Revisions**, **Equipment**, **Materials**, **Capacity** and **Review** |
+| Left side | Buildings and floors, the floor's drawing, layers you can show or hide, zones, survey notes, walls and cables |
+| Middle | The map, with an address search at the top and the toolbar at the bottom |
+| Right side | The settings of whatever you selected |
+
+If you see "Project not found. This project is not on this installation, or you do not have access to it.", ask an administrator to add you.
+
+### On a phone
+
+The left and right sides are hidden. Select **Project & layers** or **Properties** above the map to show them, and select the same button again to hide them. When you place or select something, **Properties** opens by itself. Slide the toolbar and the second row sideways to see all their buttons.
+
+**To draw on a phone:** **Wall**, **Obstacle**, **Zone**, **Cable**, **Coverage** and **Draw area** open **Properties** over the map.
+
+1. Select **Properties** to hide it.
+2. Select the points on the map.
+3. Select **Properties** again to fill in the details and save. Your drawing is kept.
+
+If the **Camera coverage** card is in the way, select the eye on it. To see the whole drawing, select the button with four arrows at the bottom right of the map.
+
+The project's name is not shown on a phone or in a narrow window. Select **Overview** to see it.
+
+![The workspace on a phone](images/first-project-phone.png)
+
+### What is saved
+
+There is no Save button. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is taken when you leave the field, press Enter (in a text of several lines, Enter only starts a new line), or, if the value is valid, stop typing for two seconds. If the value is not valid when you leave the field, the field goes back to its earlier value, or changes a number to the nearest one allowed. A few camera and capacity numbers that would change another value too wait until you leave the field. A value that is taken is then sent to your installation, and is saved once the top of the page says **Saved**. A building's or floor's name is saved by its **Add** or **Save** button, and a survey note by **Save survey note**: a note, a shape or a name you have not finished is not saved.
+
+- The top of the page says **Saved**, **Saving** or **Unsaved**, with the number of items. Select it to see what is not saved and why. If your access changes to **View only** while something is not saved, it stays in that list and waiting does not save it. It can be saved only if you may edit again while the page is still open.
+- **Saved** means that your installation has the change. A change made just before you close the page may be lost.
+- Floor drawings are not saved: only where each one lies. After you reload the page, import each drawing again.
+- What you only look at is not saved: the floor shown, the map, the layers you hide, a measurement, and a Google Maps key.
+- **Undo**, saved versions, sharing for review and opening a project file are not available yet.
+
+## Add buildings and floors
+
+1. On the left, select **Manage** beside **Project**.
+2. Make your changes:
+   - To add something, select **Add building** or **Add floor**, type a name, and select **Add**.
+   - To change a name, select the pencil beside it, type the new name, and select **Save**.
+   - A floor or a building cannot be removed yet.
+3. Select **Done**.
+
+![Managing buildings and floors](images/floors-manage.png)
+
+A new floor has no drawing or equipment. Select a floor on the left to work on it.
+
+On a phone, a card covers part of the list after you add a floor. Select a floor that has a drawing to make the card go away.
+
+## Find the property on the map
+
+1. Type an address or place in **Search address or coordinates**, and select the arrow. You can also type a latitude and longitude, such as `41.8898, -87.6366`.
+2. Select a result if there are several.
+3. Choose **Street** or **Satellite** to change the kind of map. On a phone, first close the card with the search result.
+
+**It worked when** the map moves and you see "Property located". Your design stays where it was. To move the floor drawing here too, select **Bring plan here**. If that button is grey, select **Unlock alignment** first. Select the X on the card to close it.
+
+An address you search for is sent to a public address service on the internet. A latitude and longitude are not.
+
+| Message | What to do |
+| --- | --- |
+| "Enter an address or place name with at least 3 characters." | Type more of the address. |
+| "Address search is unavailable right now. Try again or enter latitude, longitude." | Wait a little, or type the coordinates. |
+| "Could not reach address search. Check your connection, or enter latitude, longitude." | Check your internet connection. |
+
+### Choose another map
+
+Select the map's name at the top right of the map.
+
+- **OpenStreetMap:** street map. No key needed.
+- **USGS Imagery:** pictures from the air, for the United States only. No key needed.
+- **Google Maps:** asks for a **Maps JavaScript API key** of your own. The key is not saved: it is used until you reload or leave the project.
+
+## Bring in a floor drawing
+
+You can use a PDF of up to 50 MB, or a PNG, JPG or WebP picture of up to 12 MB. Each floor holds one drawing. A new drawing replaces the one that is there.
+
+1. Select the floor on the left.
+2. Select **Import site plan**. On a phone, select **Import plan**.
+
+   ![Choosing a drawing](images/import-plan.png)
+
+3. Choose your file, or drag it onto the page. To practise, select **Try a sample PDF drawing set**.
+4. For a PDF, choose the page you need. Select **Use page** and its number.
+
+   ![Choosing a page of a PDF](images/import-pdf-page.png)
+
+![A floor drawing just brought in](images/plan-imported.png)
+
+**It worked when** the drawing appears on the map. The file stays in your browser and is not uploaded.
+
+Where the drawing lies is saved, but the drawing itself is not yet. After you reload the page, and for other members, the page names the file and says that it is not saved. To see it again, import the same file, and for a PDF the same page: it comes back at its saved place, and you do not line it up again.
+
+The map changes to **Satellite** so that you can line up the drawing. These pictures cover the United States only. Elsewhere, select **Street**.
+
+If nothing happens when you choose a file, look for a message at the top of the screen, over the open window. It disappears after a few seconds.
+
+| Message | What to do |
+| --- | --- |
+| "Choose a PDF, PNG, JPG, or WebP drawing." | Save the drawing as one of these. A CAD program can export a PDF. |
+| "Choose a PDF smaller than 50 MB." or "Choose an image smaller than 12 MB." | Make the file smaller, or split the PDF. |
+| "This PDF needs a password before its pages can be opened." | Type the PDF's password. |
+| "This file could not be read as a PDF. Try another copy of the drawing." | The file may be damaged. Get a new copy. |
+
+## Line up the drawing with the map
+
+You need this so that distances and camera views are right. The best way is to match two points.
+
+1. Select the drawing under **Floor drawing** on the left. The right side shows **Alignment**.
+2. Select **Two-point alignment**. If the button is grey, select **Unlock alignment** first. The map changes to **Satellite**. If you do not see your building there, select **Street**.
+
+   ![Marking two corners on the drawing](images/align-1-plan.png)
+
+3. Select two corners of the building on the drawing. Choose corners that are far apart.
+4. Select **Match building**. The drawing disappears so that you can see the building.
+5. Select the same two corners on the map, in the same order.
+6. The drawing comes back in its new place. Check the other walls.
+
+   ![Checking the result](images/align-3-preview.png)
+
+7. Select **Apply alignment**, or **Start over**.
+8. Select **Lock alignment**, so that you do not move the drawing by accident.
+
+You can also line it up by hand. Drag the handle in the middle to move the drawing, and the handle at the corner to resize it. Or type values in **Rotation** and **Width**. **50% overlay** lets you see the map through the drawing.
+
+Equipment you have already placed does not move with the drawing. Line up the drawing before you place anything.
+
+## Place equipment
+
+1. In the toolbar, select **Camera**, **Reader** or **Light**. For anything else, select **Catalog**, then **Place** beside the item.
+2. Select the spot on the map.
+3. On the right, fill in the details: a name, the model, and the **Installation status**. Choose **Proposed** for new equipment, and **Existing** for equipment that is already there.
+
+![A camera just placed](images/camera-placed.png)
+
+**It worked when** a label such as C-07 appears on the map.
+
+- Drag a device to move it.
+- The server gives each device its number. Until it has, the number reads like "C-07 · provisional", and no project file or report can be made.
+- A saved device cannot be removed yet. One that the server refused or never got has **Remove device** at the bottom of the right side. A cable that the server already has is not deleted with it: it goes back to the devices it joined there.
+- Select **Equipment** in the second row, then **Project schedule**, for a list of everything on all floors.
+
+The items in the catalog are general examples, not real products. Type the real model in the device's details.
+
+### Correct a mistake
+
+There is no **Undo** in a project yet. Change the value back, or move the item back. You can delete a wall, an obstacle, a cable route and a zone. **Undo last alignment** takes back the last two-point alignment.
+
+## Check what one camera sees
+
+1. Select the camera on the map.
+2. On the right, under **Camera geometry**, set the **Mounting height**, **Tilt downward**, **Aim / bearing** and **Lens focal length** or **Horizontal FOV** (how wide the camera sees).
+3. Set the **Target plane height**: how high above the floor the things are that you want to see. 0 is the floor. It must be lower than the camera.
+4. Look at the colours on the map:
+
+| Colour | Meaning |
+| --- | --- |
+| Green | The camera can see this area. |
+| Red | A wall or object blocks the view. |
+| Amber | Too close to the camera, below its view. |
+
+### Check how much detail it shows
+
+Select **DORI** instead of **Visibility**. DORI is a common scale for how much a camera picture tells you: Detect, Observe, Recognize, Identify.
+
+![The detail a camera shows](images/camera-dori.png)
+
+In **DORI** the colours on the map mean something else: read the key on the map. Select **Visibility** to go back.
+
+Set the **Horizontal stream resolution** to the width in pixels of your camera's video, or the result will be wrong.
+
+## Draw walls and obstacles
+
+The program does not read walls from your drawing. A camera "sees" through a wall until you trace it.
+
+1. In the toolbar, select **Wall** for a line, or **Obstacle** for a solid shape such as a cabinet.
+2. Select each corner on the map: at least two for a wall, at least three for an obstacle.
+3. Set the **Height above floor**. Leave **Blocks camera views** on.
+4. Select **Save wall** or **Save obstruction**.
+
+![Tracing a wall](images/wall-draw.png)
+
+**It worked when** you see "Wall applied. Camera coverage updated." and the camera colours change. To correct it later, select it on the left and select **Edit shape**.
+
+## Check all cameras together
+
+1. In the toolbar, select **Coverage**.
+2. Look at the map: teal areas are seen by one camera, purple by two or more, and red areas by none.
+3. The right side shows how much is **Covered**, the **Overlap**, and the **Blind spots**, as a share of the area being checked.
+
+![All cameras together](images/combined-coverage.png)
+
+The area checked is the whole drawing, including its margins. To check a smaller area, select **Draw area**, select its corners on the map, and select **Finish area**.
+
+## Set a target for an important area
+
+**When:** you want to know if, say, the main entrance is covered well enough.
+
+1. In the toolbar, select **Zone**, and select at least three corners on the map.
+2. Give it a **Zone name** and **Zone type**.
+3. Choose a **DORI target**, and the **Required zone coverage (%)**.
+4. Select **Save zone**.
+
+![A zone that misses its target](images/zone-saved.png)
+
+The panel shows how much of the zone meets the level. "Below target" means the zone does not reach your percentage. Move a camera or add one, and look again.
+
+## Draw a cable
+
+1. In the toolbar, select **Cable**.
+2. Choose a **From device** and a **To device** on the same floor.
+3. Choose the **Cable type** and the **Slack allowance**, which is extra length.
+4. For a route with bends, select each bend on the map. For a straight one, do nothing.
+5. Select **Save route**.
+
+![Drawing a cable route](images/cable-draw.png)
+
+**It worked when** you see "Cable route applied. Length and materials updated." Lengths are measured flat on the plan. Allow extra for going up and down walls.
+
+> **What these results are worth**
+>
+> Coverage is a calculation from the shapes and numbers you enter. It does not know about lighting, glass or picture quality. Check everything on site before you order or install equipment.

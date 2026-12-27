@@ -1,0 +1,61 @@
+# The stories of version 6 story 2.1, in build order. One lane: each uses what the one before built.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A project starts with a named work scope"
+description = "Create project asks for the first work scope, and both project lists show each project's scope, state and last activity."
+verify = "Create a project with the default scope name: the projects list and Administration both show \"Initial design\", In progress and the creation time."
+covers = ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08"]
+invariants = ["INV-1", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 17.2 Getting in", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-7, AD-12, AD-22)"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Members open one shared copy"
+description = "A member opens a project read from its own store on the server, and nobody else can. Takes the first scope from story 1."
+verify = "Two members open one new project and both see Building A and its Ground floor; a non-member typing the address sees \"Project not found\"."
+covers = ["E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-12", "E01-REQ-24", "E01-REQ-25", "E01-REQ-26", "E01-REQ-28", "E01-REQ-33"]
+invariants = ["INV-1", "INV-2"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 17.2 Getting in", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-7, AD-12, AD-22)"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Editors save buildings and floors for everyone"
+description = "An Editor's building and floor changes are saved in the project's own store, once and under their name, for every member. Uses the opened project from story 2."
+verify = "Two members in two browsers: one adds a building, the other reloads and sees it; a second project does not show it."
+covers = ["E01-REQ-13", "E01-REQ-14", "E01-REQ-15", "E01-REQ-16", "E01-REQ-17", "E01-REQ-18", "E01-REQ-19", "E01-REQ-20", "E01-REQ-21", "E01-REQ-22", "E01-REQ-23", "E01-REQ-29", "E01-REQ-30", "E01-REQ-31", "E01-REQ-32", "E01-REQ-34", "E01-REQ-35", "E01-REQ-36"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 17.2 Getting in", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-7, AD-12, AD-22)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A Viewer sees the project with nothing to edit"
+description = "A Viewer opens and reads the whole project, with \"View only\" in the header and every editing control gone. Uses the opened project from story 2, with the saving of story 3."
+verify = "Sign in as a Viewer and open a project: \"View only\" shows, floors can be switched, and nothing can be added, moved, renamed or deleted."
+covers = ["E01-REQ-27"]
+invariants = ["INV-1"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 17.2 Getting in", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-7, AD-12, AD-22)"]
+after = [3]
+hitl = false
+risk = "medium"
+refine = true

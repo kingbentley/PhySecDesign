@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { ArrowCounterClockwise, ArrowsOutSimple, Check, Crosshair, PencilSimple, Polygon, Trash, X } from '@phosphor-icons/react';
 import { ZONE_DORI_LEVELS, ZONE_TYPES, formatZonePercent } from './securityZones.js';
+import { withoutAdvice } from './coverage.js';
+import ItemValues from './ItemValues.jsx';
+import SaveMark from './sync/SaveMark.jsx';
+import { TypedValues, useTypedValue } from './sync/typedValues.js';
 import './zones.css';
 
-export function ZoneResult({ zone, result, compact = false }) {
-  if (!zone.targetLevel) return <p className="zone-result-note">Choose a DORI target to highlight gaps.</p>;
+export function ZoneResult({ zone, result, compact = false, mayEdit = true }) {
+  if (!zone.targetLevel) return <p className="zone-result-note">{mayEdit ? 'Choose a DORI target to highlight gaps.' : 'This zone has no DORI target.'}</p>;
   if (!result) return <p className="zone-result-note">Coverage is unavailable for this zone.</p>;
 
   return <div className="zone-result" aria-live="polite">
@@ -27,10 +31,31 @@ export function ZoneResult({ zone, result, compact = false }) {
   </div>;
 }
 
+/** The required coverage a text stands for, or undefined while it is none. */
+const percentOf = text => (text.trim() !== '' && Number(text) >= 0.1 && Number(text) <= 100 ? Number(text) : undefined);
+const NAME_NEEDED = 'Enter a zone name.';
+const PERCENT_NEEDED = 'Enter a coverage target from 0.1% to 100%.';
+
+/** A text field of a saved zone of a shared project: passed on once it is committed (sync/typedValues.js). */
+function SavedZoneInput({ of, name, value, read, refusal, onCommit, onRefused, ...props }) {
+  const { text, onChange, onBlur } = useTypedValue({
+    of, name, value, read, onCommit,
+    leave: typed => { const next = read(typed); onRefused(next === undefined ? refusal : ''); return next; },
+  });
+  // What was refused is gone as soon as something else is typed.
+  return <input {...props} value={text} onChange={event => { onRefused(''); onChange(event); }} onBlur={onBlur}/>;
+}
+
+/**
+ * `item` is the zone as the project's store knows it, and `saveState` and `reasons` say how it stands there; they are left
+ * out where there is no store, and for a zone being drawn.
+ */
 export default function ZoneInspector({
-  zone, drawing, result, coverage, targetHeight, error, onChange,
-  onUndo, onSave, onCancel, onRedraw, onFit, onRemove, onClose,
+  zone, drawing, result, coverage, targetHeight, error, mayEdit = true, onChange,
+  onUndo, onSave, onCancel, onRedraw, onFit, onRemove, onClose, item, saveState = null, reasons = [],
 }) {
+  const typed = useContext(TypedValues);
+  const heldBack = typed !== null && !drawing;
   const [name, setName] = useState(zone.name);
   const [percent, setPercent] = useState(String(zone.targetPercent));
   const [inputError, setInputError] = useState('');
@@ -39,7 +64,7 @@ export default function ZoneInspector({
   function commitName() {
     if (!name.trim()) {
       if (!drawing) setName(zone.name);
-      setInputError('Enter a zone name.');
+      setInputError(NAME_NEEDED);
       return;
     }
     setInputError('');
@@ -52,7 +77,7 @@ export default function ZoneInspector({
     const value = Number(percent);
     if (!percent.trim() || !Number.isFinite(value) || value < 0.1 || value > 100) {
       setPercent(String(zone.targetPercent));
-      setInputError('Enter a coverage target from 0.1% to 100%.');
+      setInputError(PERCENT_NEEDED);
       return;
     }
     setInputError('');
@@ -68,24 +93,27 @@ export default function ZoneInspector({
   return <section className="combined-coverage-panel zone-inspector" aria-label="Security zone settings">
     <div className="combined-panel-heading">
       <span className="combined-eyebrow">SECURITY ZONE</span>
-      <h2>{drawing ? 'Draw security zone' : zone.name}</h2>
+      <h2 tabIndex={-1} className="ui-focus-target">{drawing ? 'Draw security zone' : zone.name}</h2>
+      {saveState && <SaveMark state={saveState}/>}
       <p>{drawing ? 'Click the map to place each corner.' : ZONE_TYPES[zone.type]}</p>
+      {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
     </div>
 
     {!drawing && <>
-      <ZoneResult zone={zone} result={result}/>
+      <ZoneResult zone={zone} result={result} mayEdit={mayEdit}/>
       {zone.targetLevel && <p className="zone-result-note">
         Best available camera at each point · {targetHeight} m floor target plane
         {coverage?.stats?.sampledCells > 0 && <> · {coverage.stats.cellSize.toFixed(2)} m sampling</>}
       </p>}
       {coverage?.warnings?.length > 0 && <div className="zone-analysis-notes">
-        {coverage.warnings.map(message => <p key={message}>{message}</p>)}
+        {coverage.warnings.map(message => <p key={message}>{mayEdit ? message : withoutAdvice(message)}</p>)}
       </div>}
     </>}
 
-    <div className="zone-fields">
+    {mayEdit ? <div className="zone-fields">
       <label className="text-field"><span>Zone name</span>
-        <input value={name} maxLength={80} onChange={event => setName(event.target.value)} onBlur={commitName} onKeyDown={commitOnEnter}/>
+        {heldBack ? <SavedZoneInput of={item} name="Zone name" value={zone.name} maxLength={80} read={text => text.trim() || undefined} refusal={NAME_NEEDED} onRefused={setInputError} onCommit={next => onChange({ name: next })} onKeyDown={commitOnEnter}/>
+          : <input value={name} maxLength={80} onChange={event => setName(event.target.value)} onBlur={commitName} onKeyDown={commitOnEnter}/>}
       </label>
       <label className="text-field"><span>Zone type</span>
         <select value={zone.type} onChange={event => onChange({ type: event.target.value })}>
@@ -99,11 +127,16 @@ export default function ZoneInspector({
         </select>
       </label>
       {zone.targetLevel && <label className="text-field"><span>Required zone coverage (%)</span>
-        <input type="number" min="0.1" max="100" step="any" value={percent}
-          onChange={event => setPercent(event.target.value)} onBlur={commitPercent} onKeyDown={commitOnEnter}/>
+        {heldBack ? <SavedZoneInput type="number" min="0.1" max="100" step="any" of={item} name="Required zone coverage" value={zone.targetPercent} read={percentOf} refusal={PERCENT_NEEDED} onRefused={setInputError} onCommit={next => onChange({ targetPercent: next })} onKeyDown={commitOnEnter}/>
+          : <input type="number" min="0.1" max="100" step="any" value={percent}
+            onChange={event => setPercent(event.target.value)} onBlur={commitPercent} onKeyDown={commitOnEnter}/>}
       </label>}
       {(inputError || error) && <p className="zone-error" role="alert">{error || inputError}</p>}
-    </div>
+    </div> : <ItemValues items={[
+      ['Zone type', ZONE_TYPES[zone.type]],
+      ['DORI target', ZONE_DORI_LEVELS.find(level => level.id === zone.targetLevel)?.label ?? 'No requirement'],
+      ...(zone.targetLevel ? [['Required zone coverage', `${zone.targetPercent}%`]] : []),
+    ]}/>}
 
     {drawing ? <div className="combined-drawing-controls">
       <div className="combined-drawing-progress">
@@ -115,22 +148,22 @@ export default function ZoneInspector({
         <button type="button" className="combined-secondary" onClick={onCancel}><X size={16}/>Cancel</button>
       </div>
     </div> : <div className="zone-actions">
-      <p className="zone-result-note">Drag a numbered corner to adjust the boundary. Select a camera to refine coverage while this zone stays on the map.</p>
+      {mayEdit && <p className="zone-result-note">Drag a numbered corner to adjust the boundary. Select a camera to refine coverage while this zone stays on the map.</p>}
       <button type="button" className="combined-secondary" onClick={onFit}><ArrowsOutSimple size={16}/>Fit zone</button>
-      <button type="button" className="combined-secondary" onClick={onRedraw}><PencilSimple size={16}/>Redraw boundary</button>
+      {mayEdit && <button type="button" className="combined-secondary" onClick={onRedraw}><PencilSimple size={16}/>Redraw boundary</button>}
       <button type="button" className="combined-secondary" onClick={onClose}><Polygon size={16}/>Close zone review</button>
-      {confirmRemove ? <div className="zone-remove">
+      {mayEdit && (confirmRemove ? <div className="zone-remove">
         <span>Remove this zone?</span>
         <button type="button" className="text-button" onClick={onRemove}>Remove</button>
         <button type="button" className="text-button" onClick={() => setConfirmRemove(false)}>Keep</button>
-      </div> : <button type="button" className="text-button zone-remove-button" onClick={() => setConfirmRemove(true)}><Trash size={16}/>Remove zone</button>}
+      </div> : <button type="button" className="text-button zone-remove-button" onClick={() => setConfirmRemove(true)}><Trash size={16}/>Remove zone</button>)}
     </div>}
   </section>;
 }
 
-export function ZoneCameraSummary({ zone, result, onOpen }) {
+export function ZoneCameraSummary({ zone, result, onOpen, mayEdit = true }) {
   return <div className="zone-camera-summary">
     <button type="button" className="text-button" onClick={onOpen}><Crosshair size={15}/>{zone.name}</button>
-    <ZoneResult zone={zone} result={result} compact/>
+    <ZoneResult zone={zone} result={result} compact mayEdit={mayEdit}/>
   </div>;
 }

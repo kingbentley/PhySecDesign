@@ -1,0 +1,99 @@
+- id: "1a"
+  title: "The message as SMTP carries it"
+  description: >-
+    A message written as mail text: headers, encoded names and base64 text. Supports criterion 18.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches no secret, access rule or network: a Sonnet implementer may build it (D-23). Frozen 2026-12-18;
+    ready-for-dev.
+- id: "1b"
+  title: "The SMTP conversation"
+  description: >-
+    One SMTP conversation over the runtime's socket with its encryption rules and time limits, tested against a
+    throwaway mail server. Owns criteria 7, 8 and 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches secrets and security: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev. After build
+    1a.
+- id: "2"
+  title: "SMTP settings in the store"
+  description: >-
+    SMTP details and the password in the Email group's storage, tied to their server, with a state for an
+    unknown service and the host's kind. Owns criteria 16 and 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches secrets and access rules: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev.
+- id: "3"
+  title: "Sending by SMTP"
+  description: >-
+    Every message of story 1.17 through the saved mail server, its failures named and safely tried again. Owns
+    criteria 9 and 18.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches secrets and security: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev.
+- id: "4"
+  title: "The real run: experiment R13 on both hosts (gate)"
+  description: >-
+    Experiment R13 for real: a script tried on stand-ins, then one approved session from Cloudflare and from the
+    self-hosted runtime to a real mailbox. Owns criteria 2, 3, 12 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches a real mailbox's password and a deployed installation: build with an Opus implementer. Frozen
+    2026-12-18; ready-for-dev. The run needs the product owner's go-ahead in that session, for D-1 and D-2 as
+    ruled, and their presence. The script and its tests need none.
+- id: "4b"
+  title: "Without SMTP (only after a failed gate)"
+  description: >-
+    Only after a failed gate: the SMTP code taken out, and the deferred items that do not depend on it. Owns
+    criterion 2 then.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches secrets, stored settings and the network block: build with an Opus implementer. Frozen 2026-12-18;
+    ready-for-dev once its condition is met. Built only if the product owner rules that the gate failed, or that
+    the run is not to be made after all. Builds 5, 6 and 7 are then not built.
+- id: "5"
+  title: "The self-hosted setting and its standing check"
+  description: >-
+    The documented network and certificate block for a private mail server, and a standing check of self-hosted
+    email in CI. Owns criteria 4, 5, 14 and 15.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches what the server may reach: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev. May go
+    ahead of build 4 (D-22).
+- id: "6"
+  title: "SMTP on the Settings page"
+  description: >-
+    The SMTP choice, its fields, the note for each host and every answer of the test message. Owns criteria 1, 6
+    and 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches a secret in the page (the password as it is typed): build with an Opus implementer. Frozen
+    2026-12-18; ready-for-dev once its condition is met. Does not start before the product owner has ruled build
+    4's result a pass on both hosts.
+- id: "7"
+  title: "The invite panel and the secret fields"
+  description: >-
+    One list of outcomes and one wait for the invite panel, one rule for the three secrets, and what real
+    browsers do with their fields. Supports criterion 19.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches no server rule; texts, a shared rule and how three fields look: a Sonnet implementer may build it
+    (D-23). Frozen 2026-12-18; ready-for-dev once its condition is met. After build 6.
+- id: "8"
+  title: "Evidence"
+  description: >-
+    Every criterion with its test or record and its result. Owns criterion 19.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches no secret, access rule or product code: a Sonnet implementer may build it (D-23). Frozen 2026-12-18;
+    ready-for-dev. Last. After a failed gate it records the failure and what remains.

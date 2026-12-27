@@ -1,13 +1,6 @@
-export const CAPACITY_LIMITS = {
-  retentionDays: [1, 3650],
-  bitrateMbps: [0, 200],
-  recordingPercent: [0, 100],
-  poeWatts: [0, 100],
-  copperPorts: [0, 128],
-  poePorts: [0, 128],
-  poeBudgetWatts: [0, 5000],
-  poePerPortWatts: [0, 100],
-};
+import { CAPACITY_LIMITS } from '../shared/deviceRules.ts';
+
+export { CAPACITY_LIMITS };
 
 function setting(value, key, fallback, label, whole = false) {
   if (value === undefined) return fallback;

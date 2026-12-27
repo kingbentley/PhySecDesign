@@ -1,0 +1,60 @@
+/* Shared ui- classes (story 1.21, standing rule 17, architecture K26). Each class holds what every
+   copy of its kind writes alike; size, placement and layout stay on each screen's class, which loads
+   after this file. Every value comes from src/theme/tokens.css, apart from the dialog's padding and
+   gap, which have no token (spacing has none), and the busy dim's opacity:.6. */
+
+/* Buttons: ui-button on every button (its focus ring), plus one variant. */
+.ui-button-primary{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-weight:700;text-decoration:none}
+.ui-button-primary:hover{background:var(--color-accent-hover)}
+.ui-button-secondary{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-weight:700;text-decoration:none}
+.ui-button-secondary:hover{background:var(--color-accent-soft)}
+.ui-button-quiet{display:inline-flex;align-items:center;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-weight:600}
+.ui-button-quiet:hover{background:var(--color-accent-soft)}
+.ui-button-danger{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--radius);background:var(--color-danger);color:var(--color-surface);font-weight:700}
+.ui-button-danger:hover{background:var(--color-danger-hover)}
+.ui-button-danger-outline{border:1px solid var(--color-danger-text);border-radius:var(--radius);background:var(--color-surface);color:var(--color-danger-text);font-weight:700}
+.ui-button-link{border:0;background:none;color:var(--color-accent);font-weight:600;text-decoration:underline;cursor:pointer;text-align:left}
+.ui-button-link:hover{color:var(--color-accent-hover)}
+/* The compact buttons of the account menu, the pending-changes bar and the reset notice. */
+.ui-button-compact{border-radius:var(--radius-sm)}
+/* While a request runs (aria-disabled): the form buttons take the hover fill and a progress cursor;
+   the Administration buttons dim. */
+.ui-button-busy-fill[aria-disabled="true"]{cursor:progress;background:var(--color-accent-hover)}
+.ui-button-busy-dim[aria-disabled="true"]{opacity:.6;cursor:default}
+
+/* Fields: ui-field on the wrapper, ui-field-control on the input or select. */
+.ui-field{display:flex;flex-direction:column}
+.ui-field-control{border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text)}
+.ui-field-control[aria-invalid="true"]{border:2px solid var(--color-danger)}
+.ui-field-hint{color:var(--color-text-muted)}
+.ui-field-error{color:var(--color-danger);font-weight:600}
+/* Radio buttons and checkboxes (story 1.21's Settings recount, D-6). */
+.ui-choice{accent-color:var(--color-accent)}
+
+/* Chips: the shape only; each chip's colours stay on its screen (story 3.3 owns statuses). */
+.ui-chip{display:inline-flex;align-items:center;border-radius:var(--radius-pill);font-weight:700}
+.ui-chip svg{flex:none}
+
+/* Panels: a white card; raised adds the dialog shadow. */
+.ui-panel{border:1px solid var(--color-border);border-radius:var(--radius-xl);background:var(--color-surface)}
+.ui-panel-raised{box-shadow:var(--shadow-dialog);color:var(--color-text)}
+
+/* The pale teal status message, and the red error box. */
+.ui-notice{border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600}
+.ui-alert{border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
+
+/* Dialogs: the card, and the backdrop that holds it (solid for the native modal dialogs, dimmed for
+   the panels). */
+.ui-dialog{display:flex;flex-direction:column;gap:18px;padding:28px 28px 24px;border:1px solid var(--color-border);border-radius:var(--radius-lg);background:var(--color-surface);box-shadow:var(--shadow-card)}
+.ui-dialog-backdrop{position:fixed;inset:0;align-items:flex-start;justify-content:center;overflow-y:auto}
+.ui-dialog-backdrop-solid{margin:0;border:0;box-sizing:border-box;background:var(--color-backdrop-solid);color:var(--color-text)}
+.ui-dialog-backdrop-solid[open]{display:flex}
+.ui-dialog-backdrop-solid::backdrop{background:var(--color-backdrop-solid)}
+.ui-dialog-backdrop-dim{display:flex;background:var(--color-backdrop)}
+
+/* Focus (the one focus rule): the 2 px ring on buttons, field controls and other focusable elements
+   (ui-focus-ring); the 4 px ring on elements the app moves focus to (ui-focus-target), hidden after a
+   mouse click. Class plus pseudo-class, (0,2,0), outranks the prototype's button:focus-visible. */
+.ui-button:focus-visible,.ui-field-control:focus-visible,.ui-focus-ring:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.ui-focus-target:focus:not(:focus-visible){outline:none}
+.ui-focus-target:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}

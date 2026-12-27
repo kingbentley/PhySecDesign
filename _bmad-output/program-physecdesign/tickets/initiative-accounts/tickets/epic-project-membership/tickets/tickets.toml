@@ -1,0 +1,84 @@
+# The builds of story 1.8, in build order. Each plan beside this file owns its status.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Route classes on every declaration, and the build check"
+description = "Every declaration carries one of the seven classes, the origin rule and cookie reading derived from the class for gated routes, the declaration sweeps kept and widened, the build failing without a class, and the guarded test-build constant. Owns criterion 11; supports 2, 10 and 17."
+verify = "Criterion 11 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R2", "R6", "R7"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "The gate in the installation object, and the test routes"
+description = "The Worker half and the object half of the gate, the membership table and its read, the actor with via, the page binding, access_changed, the six test routes under the constant, and the gate-input test helper. Owns criteria 1, 5, 8, 10, 13, 16 and 17."
+verify = "Criteria 1, 5, 8, 10, 13, 16, 17 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R1", "R5", "R6", "R7"]
+after = [1]
+
+[[entry]]
+id = 3
+type = "story"
+title = "The membership functions"
+description = "Members read, add, change role and remove for administrators, with a base version and their refusals, on the gate; the restore statement and the sweeps. Owns criteria 3, 6, 14 and 18."
+verify = "Criteria 3, 6, 14, 18 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R3", "R7"]
+after = [2]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Projects and invitations on the gate"
+description = "The project list, record and create, and the invite, moved onto the gate; story 1.7's stop-gaps removed; the list scoped by membership; the invitation's sender name stored at the time. Owns criteria 7, 9 and 15."
+verify = "Criteria 7, 9, 15 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R2", "R4", "R5", "R7"]
+after = [3]
+
+[[entry]]
+id = 5
+type = "story"
+title = "The use ping, My account and sessions on the gate"
+description = "The use ping, My account, name, password and sign-out-others moved onto the gate, their own session and account checks removed, the router's counted use kept ungated. Supports criterion 2."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = ["R2", "R7"]
+after = [4]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Two-step verification on the gate, and the source sweep"
+description = "The two-step routes moved onto the gate, and the source sweep showing no access check is left anywhere under server/. Owns criterion 2."
+verify = "Criterion 2 of the epic's acceptance-trace.md passes, with the plan's own checks."
+covers = ["R2", "R7"]
+after = [5]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Roles on the projects list, and the browser checks"
+description = "The list reply gains each project's role and the page shows it; browser tests for a standard user's list, landing and a non-member's address; the built Worker answering the test routes not found and its bundle holding none. Owns criteria 4 and 12; supports 15."
+verify = "Criteria 4, 12 of the epic's acceptance-trace.md pass, with the plan's own checks."
+covers = ["R4", "R6", "R7"]
+after = [6]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Pull request 19, review round 1: story 1.8 (project membership and the access gate)"
+description = "CodeRabbit and Codacy reviewed pull request 19 (branch `story/1.8` into `develop`, at `e56ea8cf443341202b27f319f553386e5beaa640`) and left seven findings: two from CodeRabbit and five from Codacy (three of them the same \"unnecessary conditional\" in three stores)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-1"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Pull request 19, review round 2: story 1.8 (project membership and the access gate)"
+description = "On pull request 19 (branch `story/1.8` into `develop`, at `63fb738`), CI passes and CodeRabbit's full review left no new findings, but Codacy still names one issue:"
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "review-round-2"

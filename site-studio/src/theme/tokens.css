@@ -1,0 +1,93 @@
+/* Theme tokens (story 1.20, architecture K25, standing rule 16). Every value is one the app used
+   before this file existed; near-duplicates stay apart until story 3.4 merges them. Defined on
+   ::backdrop too, so a dialog's backdrop sees them in browsers that do not pass :root's custom
+   properties to ::backdrop. */
+:root,
+::backdrop {
+  /* Surfaces and page */
+  --color-surface: #ffffff;
+  --color-page: #fafbf9;
+  --color-surface-sunken: #f6f8f6;
+  --color-backdrop-solid: #eef3f1;
+  --color-backdrop: #17231f66;
+  --color-backdrop-alt: #17312665; /* the Settings dialog's backdrop (D-2) */
+  /* Text */
+  --color-text: #17231f;
+  --color-text-lead: #26322e;
+  --color-text-secondary: #36413d;
+  --color-text-muted: #4f5b57;
+  /* Borders */
+  --color-border: #d9e0db;
+  --color-border-subtle: #e1e6e3;
+  --color-control-border: #6f7c77;
+  --color-control-border-alt: #6b7671;
+  /* Accent (teal) */
+  --color-accent: #007e73;
+  --color-accent-hover: #006c63;
+  --color-accent-text: #005a52;
+  --color-accent-text-strong: #004d46;
+  --color-accent-soft: #eaf6f1;
+  --color-accent-softer: #f3faf8;
+  --color-accent-tint: #e5f3ef; /* the account menu's hover; the prototype's --mint (D-2) */
+  --color-accent-panel: #f2f8f5;
+  --color-accent-border-soft: #89bdb1;
+  --color-accent-border-softer: #9cc9c0;
+  /* Status: success, danger, warning */
+  --color-success-text: #14532d;
+  --color-success-soft: #ecf7ef;
+  --color-danger-text: #8a1c12;
+  --color-danger: #b42318;
+  --color-danger-hover: #912018;
+  --color-danger-strong: #6b1d14;
+  --color-danger-text-alt: #9a2b1f;
+  --color-danger-soft: #fff5f4;
+  --color-danger-soft-alt: #fdf1ef;
+  --color-warning-text: #5c4000;
+  --color-warning-text-alt: #7a4d00;
+  --color-warning: #8a5a00;
+  --color-warning-border: #6a4a00;
+  --color-warning-soft: #fff8eb;
+  /* Shadows */
+  --shadow-dialog: 0 18px 48px #183c2240;
+  --shadow-dialog-alt: 0 24px 80px #102f2438; /* the Settings dialog (D-2) */
+  --shadow-card: 0 10px 30px #183c2224;
+  --shadow-menu: 0 10px 30px #183c2230;
+  --shadow-toast: 0 6px 20px rgba(23,35,31,.18);
+  /* Radii */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+  /* Type sizes (UX section 10, plus headings) */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-field: 16px;
+  --text-h3: 18px;
+  --text-h2: 22px;
+  --text-h1: 28px;
+  /* Focus ring */
+  --focus-ring: 2px solid var(--color-accent);
+  --focus-offset: 2px;
+  --focus-offset-wide: 4px;
+  /* Targets (UX section 10) */
+  --target-field: 44px;
+  --target-desktop: 32px;
+  --target-dense: 24px;
+  /* Layers */
+  --layer-notice: 760;
+  --layer-header: 800;
+  --layer-menu: 1200;
+  --layer-dialog: 4000;
+  --layer-modal: 4900;
+  --layer-session: 5000;
+  /* The prototype's variables, moved from styles.css with their values (D-6). --muted keeps a
+     value no Epic 1 token has, for story 3.4 to merge. */
+  --teal: var(--color-accent);
+  --deep: var(--color-accent-hover);
+  --mint: var(--color-accent-tint);
+  --line: var(--color-border-subtle);
+  --muted: #71807d;
+}

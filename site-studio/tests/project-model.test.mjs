@@ -32,6 +32,47 @@ test('demo is a complete v2 project with globally unique equipment and safe IDs'
   assert.notEqual(makeId('floor'), makeId('floor'));
   assert.match(makeId('../floor'), /^floor-/);
 });
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function withCrypto(replacement, run) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const random = Math.random;
+  Object.defineProperty(globalThis, 'crypto', { value: replacement, configurable: true, writable: true });
+  Math.random = () => { throw new Error('Math.random must not be used for IDs.'); };
+  try { run(); } finally {
+    Math.random = random;
+    if (descriptor) Object.defineProperty(globalThis, 'crypto', descriptor);
+    else delete globalThis.crypto;
+  }
+}
+test('IDs are version 4 UUIDs from crypto.randomUUID when it exists', () => {
+  assert.match(makeId('floor'), new RegExp('^floor-' + UUID_V4.source.slice(1)));
+  const fixed = '12345678-9abc-4def-8123-456789abcdef';
+  withCrypto({ randomUUID: () => fixed, getRandomValues: () => { throw new Error('getRandomValues must not be used when randomUUID exists.'); } }, () => {
+    assert.equal(makeId('floor'), 'floor-' + fixed);
+  });
+});
+test('without crypto.randomUUID, IDs keep the UUID shape and come from crypto.getRandomValues', () => {
+  const real = globalThis.crypto;
+  withCrypto({ getRandomValues: bytes => real.getRandomValues(bytes) }, () => {
+    const ids = Array.from({ length: 50 }, () => makeId('floor'));
+    for (const value of ids) {
+      assert.equal(value.length, 'floor-'.length + 36);
+      assert.match(value.slice('floor-'.length), UUID_V4);
+    }
+    assert.equal(new Set(ids).size, ids.length);
+  });
+  withCrypto({ getRandomValues: bytes => bytes.fill(0xff) }, () => {
+    assert.equal(makeId('zone'), 'zone-ffffffff-ffff-4fff-bfff-ffffffffffff');
+  });
+  withCrypto({ getRandomValues: bytes => bytes.fill(0) }, () => {
+    assert.equal(makeId('zone'), 'zone-00000000-0000-4000-8000-000000000000');
+  });
+});
+test('without any secure random source, making an ID fails instead of falling back to Math.random', () => {
+  withCrypto(undefined, () => {
+    assert.throws(() => makeId('floor'), /cannot generate secure random IDs/);
+  });
+});
 test('v1 exports migrate into one building and floor with existing geometry and PDF identity', () => {
   const modern = fixture();
   const old = { format: 'physec-studio', version: 1, name: 'Legacy site', plan: modern.floors[0].plan, devices: modern.floors[0].devices };

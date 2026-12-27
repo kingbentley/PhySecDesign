@@ -1,0 +1,161 @@
+# The version 6 stories of Epic 6, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-existing-equipment-condition"
+title = "Story 6.1: Existing equipment, condition, provenance and the surveyed baseline"
+description = "As a designer, I want to record the equipment and cable already on site with what is known about it and how it is known, so that planning starts from the real building and not from guesses."
+covers = ["R8"]
+v6_key = "6-1-existing-equipment-condition-provenance-and-the-surveyed-bas"
+
+[[epic]]
+id = 2
+slug = "epic-choose-an-inventory-file"
+title = "Story 6.2: Choose an inventory file and sheet"
+description = "As a designer, I want to load an equipment spreadsheet and pick the sheet and header row, so that an existing inventory does not have to be retyped."
+covers = ["R22"]
+v6_key = "6-2-choose-an-inventory-file-and-sheet"
+
+[[epic]]
+id = 3
+slug = "epic-map-inventory-columns"
+title = "Story 6.3: Map inventory columns"
+description = "As a designer, I want to say which column means what, so that a spreadsheet with its own headings fills the right fields."
+covers = ["R22"]
+v6_key = "6-3-map-inventory-columns"
+
+[[epic]]
+id = 4
+slug = "epic-review-import-rows-and-match"
+title = "Story 6.4: Review import rows and match them to devices"
+description = "As a designer, I want to see what an import would add or change before it happens, so that a spreadsheet cannot overwrite what was confirmed on site or create duplicates."
+covers = ["R19", "R22"]
+v6_key = "6-4-review-import-rows-and-match-them-to-devices"
+
+[[epic]]
+id = 5
+slug = "epic-apply-an-import-and-re-import"
+title = "Story 6.5: Apply an import and re-import safely"
+description = "As a designer, I want the rows I ticked applied once and reported clearly, so that repeating or interrupting an import never duplicates or damages records."
+covers = ["R17", "R18", "R19", "R22"]
+v6_key = "6-5-apply-an-import-and-re-import-safely"
+
+[[epic]]
+id = 6
+slug = "epic-awaiting-placement-and-verifying"
+title = "Story 6.6: Awaiting placement, and verifying on site"
+description = "As a technician, I want to find imported records that have no position, check them against what is really there and place them, so that the inventory becomes a verified survey."
+covers = ["R1", "R17", "R18"]
+v6_key = "6-6-awaiting-placement-and-verifying-on-site"
+
+[[epic]]
+id = 7
+slug = "epic-bulk-cleanup-of-mistaken-records"
+title = "Story 6.7: Bulk cleanup of mistaken records"
+description = "As a designer, I want to remove a batch of mistaken records in one step after seeing what would go, so that a bad import can be undone without touching real equipment."
+covers = ["R20"]
+v6_key = "6-7-bulk-cleanup-of-mistaken-records"
+
+[[epic]]
+id = 8
+slug = "epic-planned-actions-on-existing"
+title = "Story 6.8: Planned actions on existing equipment"
+description = "As a designer, I want to say what will happen to each existing device, so that an upgrade is planned without rewriting the record of what is there."
+covers = ["R9", "R16"]
+v6_key = "6-8-planned-actions-on-existing-equipment"
+
+[[epic]]
+id = 9
+slug = "epic-current-installation-proposed"
+title = "Story 6.9: Current installation, Proposed design and Changes"
+description = "As a designer, I want to see the site as it is, as it will be, and the difference, so that everyone reads the same plan of the upgrade."
+covers = ["R3", "R10"]
+v6_key = "6-9-current-installation-proposed-design-and-changes"
+
+[[epic]]
+id = 10
+slug = "epic-work-scope-categories"
+title = "Story 6.10: Work scope categories"
+description = "As a designer, I want to mark each device and route as worked on now, only inspected, or only shown for reference, so that the estimate and the checks cover exactly the work in this scope."
+covers = ["R12"]
+v6_key = "6-10-work-scope-categories"
+
+[[epic]]
+id = 11
+slug = "epic-record-a-removal-and-archive"
+title = "Story 6.11: Record a removal and archive the device"
+description = "As a technician, I want to record that a device has actually been taken out, so that the record matches the site and nothing about the device is lost."
+covers = ["R1", "R4", "R11", "R19", "R21", "R26"]
+v6_key = "6-11-record-a-removal-and-archive-the-device"
+
+[[epic]]
+id = 12
+slug = "epic-review-a-removal-and-settle-its"
+title = "Story 6.12: Review a removal and settle its cable ends"
+description = "As a technician, I want to see what a removal leaves behind and say what became of each cable, so that open work and loose ends stay visible."
+covers = ["R3", "R4", "R14", "R24", "R26"]
+v6_key = "6-12-review-a-removal-and-settle-its-cable-ends"
+
+[[epic]]
+id = 13
+slug = "epic-restore-the-same-device"
+title = "Story 6.13: Restore the same device"
+description = "As a technician, I want to put an archived device back on the plan as the same record, so that its history follows the physical equipment."
+covers = ["R5", "R15", "R26"]
+v6_key = "6-13-restore-the-same-device"
+
+[[epic]]
+id = 14
+slug = "epic-reconnect-a-restored-device"
+title = "Story 6.14: Reconnect a restored device, or link a replacement"
+description = "As a technician, I want to reconnect a restored device deliberately, or record a different unit as its replacement, so that connections and history are never assumed."
+covers = ["R5", "R14"]
+v6_key = "6-14-reconnect-a-restored-device-or-link-a-replacement"
+
+[[epic]]
+id = 15
+slug = "epic-reopen-for-later-work-carrying"
+title = "Story 6.15: Reopen for later work, carrying issues forward"
+description = "As a designer, I want to reopen a finished project for new work at the same property, so that later work starts from what is installed and keeps the earlier records fixed."
+covers = ["R7", "R12", "R13"]
+v6_key = "6-15-reopen-for-later-work-carrying-issues-forward"
+
+[[epic]]
+id = 16
+slug = "epic-archive-and-un-archive-a-project"
+title = "Story 6.16: Archive and un-archive a project"
+description = "As an Editor or an administrator, I want to archive a project that is no longer being worked on and un-archive it when needed, so that finished records stay readable and cannot be changed by accident."
+covers = ["R6", "R11", "R24"]
+v6_key = "6-16-archive-and-un-archive-a-project"
+
+[[epic]]
+id = 17
+slug = "epic-warranty-records"
+title = "Story 6.17: Warranty records"
+description = "As a designer, I want to record the warranty on an installation and on individual devices, so that anyone can see what is covered and until when."
+covers = ["R3", "R23"]
+v6_key = "6-17-warranty-records"
+
+[[epic]]
+id = 18
+slug = "epic-service-visits"
+title = "Story 6.18: Service visits"
+description = "As a technician, I want to record each visit made to fix a fault, so that anyone can see what was found and what was done."
+covers = ["R3", "R13", "R23"]
+v6_key = "6-18-service-visits"
+
+[[epic]]
+id = 19
+slug = "epic-start-a-service-visit-when-no"
+title = "Story 6.19: Start a service visit when no scope is active"
+description = "As a technician, I want one action that reopens the project for a service call, so that a fault reported months later can be attended and recorded without planning a new project."
+covers = ["R2", "R7", "R23"]
+v6_key = "6-19-start-a-service-visit-when-no-scope-is-active"
+
+[[epic]]
+id = 20
+slug = "epic-external-tickets-on-issues"
+title = "Story 6.20: External tickets on issues, visits and warranties"
+description = "As a technician, I want to note the customer's or our own ticket number, with its link, on an issue, a service visit or a warranty, so that anyone can go from Site Survey Design to the ticket in the other system."
+covers = ["R3", "R13", "R23", "R25", "R27"]
+v6_key = "6-20-external-tickets-on-issues-visits-and-warranties"

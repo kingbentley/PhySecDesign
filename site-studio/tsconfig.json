@@ -14,6 +14,9 @@
     "verbatimModuleSyntax": false,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": false,
     "forceConsistentCasingInFileNames": true
   },
   "include": ["shared/**/*.ts", "server/**/*.ts", "server-tests/**/*.ts"]

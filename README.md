@@ -2,7 +2,7 @@
 
 Site Survey Design is a web application for physical security professionals. It follows one property from the first design through installation, testing, closeout and later changes, all in a single continuing project. A professional finds the property on a map, aligns its floor plans, places cameras and other equipment, checks camera coverage, routes cable, estimates cost and capacity, and shares a design package. The same project then records what was actually installed, how it was configured, what was tested, and what is still outstanding.
 
-**It is a proof of concept, and most of it is not built yet.** The requirements are final: [PRD 1.2 with amendments 1.3 and 1.4](_bmad-output/planning-artifacts/prds/prd-PhySecDesign-2026-11-16/prd.md). A design prototype that saves in one browser works today. The shared, multi-user product the requirements describe is planned as 175 stories, of which the first is done. [What works today](#what-works-today) separates the two.
+**It is a proof of concept, and most of it is not built yet.** The requirements are final: [PRD 1.2 with amendments 1.3 and 1.4](_bmad-output/program-physecdesign/prd-PhySecDesign-2026-11-16/prd-PhySecDesign-2026-11-16.md). Today people can sign in to an installation and design in a shared project, but floor drawings are not saved there yet, and much of what the requirements describe has not been started. It is for testing only: do not use it for real project data. [What works today](#what-works-today) lists what is there and what is missing.
 
 The product was called Site Studio until 2026-11-20, which is why its folder is still `site-studio/`. This repository, PhySecDesign, holds the app, its planning documents and its design references.
 
@@ -74,7 +74,7 @@ This section describes the product the requirements define. Each part says what 
 
 - Save named revisions, compare two of them at the same scale, and restore an earlier design.
 - Assign reviewers per project. A reviewer either signs in or uses a revocable link to one fixed revision, and can comment on the plan and approve or request changes.
-- Issue a design to create the fixed reference that installers work from. Later edits never alter it, and issuing a newer design marks the earlier one superseded while keeping it.
+- Issue a design to create the fixed reference that installers work from. Later edits never alter it, and every issued design is kept. Someone chooses which one is current; issuing or saving another does not change that by itself.
 
 ### Install and test
 
@@ -147,28 +147,50 @@ The proof of concept leaves out:
 
 ## What works today
 
-The prototype in [`site-studio/`](site-studio/README.md) is a design workspace for one person. It saves the project in the browser it runs in; there are no accounts and no sharing of a live project.
+The app in [`site-studio/`](site-studio/README.md) runs in two forms:
 
-| Area | Works in the prototype | Specified, not built |
-| --- | --- | --- |
-| Property and plans | Buildings and floors; address search; street and satellite maps; image and PDF-page import; two-point alignment | Annotations; keeping the original PDF; guarded floor deletion |
-| Equipment | Nine generic catalog items of eight types; a property-wide schedule; proposed or existing status | The wider catalog; doors and gates with linked components; inventory import; planned actions and current, proposed and changes views |
-| Camera coverage | Single-camera and combined coverage with walls and obstructions; DORI overlay; zones | Camera model templates; multi-view cameras; pan/tilt/zoom cameras |
-| Cable and capacity | Same-floor routes with a slack allowance; storage, bandwidth, switch-port and PoE estimates | Runs across floors; closets and port schedules |
-| Estimate | Equipment, cable, accessory and labor lines; CSV export | Percentage lines; subsystem subtotals; estimates per work scope |
-| Survey | Notes with measurements and photos, on a device or a location | The existing-site survey workflow and baseline |
-| Revisions and review | Named revisions, comparison and restore; undo and redo; reviewer links with pinned comments and decisions, on the local development server only | Issued designs; review on a deployed installation |
-| Field work and closeout | None | Checklists, tests, issues, closeout, archives, reopening, warranties and service visits |
-| Deliverables | A printable design report as PDF; a portable project file | Design and Closeout packages; retained editions; automatic backups |
-| Accounts and sharing | None | Accounts, roles, shared editing, the activity log |
-| Hosting | One server build that runs on Cloudflare and, self-hosted, under Cloudflare's open-source runtime. It serves the app and a status address only. | Installation instructions, the Docker image, updates from the interface |
-| AI agents | None | Tokens, the API and the MCP endpoint |
+- **On a server, with accounts.** An installation has its own people and projects. Each project is one shared design kept on the server, and edits to it save automatically.
+- **With no server.** One person works on one project, which is saved in the browser it runs in. This is the original prototype. It has no accounts and starts with a fictional sample property.
 
-The planning documents behind this are in [`_bmad-output/planning-artifacts/`](_bmad-output/planning-artifacts/): the requirements, the UX specification, the architecture, and the epics and stories. Story progress is in [`sprint-status.yaml`](_bmad-output/implementation-artifacts/sprint-status.yaml).
+A shared project does not have everything the original prototype has:
 
-## Run the prototype
+- **The image of a floor drawing is not saved.** Only its place on the map is. After a reload, and for every other member, the drawing has to be imported again.
+- Other people's edits show after the page is reloaded, not by themselves.
+- An edit made just before the page is closed may be lost.
+- There is no undo or redo, apart from taking back the last two-point alignment, and there are no named revisions, reviews, survey photos or prices.
+- A saved device or survey note cannot be deleted, and neither can a building or a floor.
+- An exported project file cannot be opened in it.
+
+There is no deployment for real use, and the app itself says not to use it for real project data.
+
+| Area | In a shared project | With no server | Specified, not built |
+| --- | --- | --- | --- |
+| Property and plans | Buildings and floors; address search; street and satellite maps; image and PDF-page import; two-point alignment. The drawing's place is saved, its image is not | The same, with the image saved; floors can be removed | Annotations; keeping the original PDF; guarded floor deletion |
+| Equipment | Nine generic catalog items of eight types; a property-wide schedule; proposed or existing status | The same, and devices can be removed | The wider catalog; doors and gates with linked components; inventory import; planned actions and current, proposed and changes views |
+| Camera coverage | Single-camera and combined coverage with walls and obstructions; DORI overlay; zones with a target | The same | Camera model templates; multi-view cameras; pan/tilt/zoom cameras |
+| Cable and capacity | Same-floor routes with a slack allowance; storage, bandwidth, switch-port and PoE estimates | The same | Runs across floors; closets and port schedules |
+| Estimate | Quantities of equipment and cable; CSV export | Also prices, accessory and labor lines | Percentage lines; subsystem subtotals; estimates per work scope |
+| Survey | Notes with measurements, on a device or a location | Also photos | The existing-site survey workflow and baseline |
+| Revisions and review | None | Named revisions, comparison and restore; undo and redo | Issued designs; review by link on an installation. A local review service exists in the code, but neither form offers a working review today |
+| Field work and closeout | None | None | Checklists, tests, issues, closeout, archives, reopening, warranties and service visits |
+| Deliverables | A printable design report as PDF; a project file to download | The same, and a project file can be opened | Design and Closeout packages; retained editions; automatic backups |
+| Accounts and sharing | Accounts by invitation; two-step verification; password reset; Editor and Viewer roles enforced by the server; project members; an activity log; optional email | None | Other people's edits appearing by themselves; resolving two edits of the same item |
+| Hosting | One server build. A command deploys it to Cloudflare. It also starts under Cloudflare's open-source runtime on your own server, but set-up cannot be completed there as delivered | Static files | Self-hosted set-up and recovery, the Docker image, updates from the interface |
+| AI agents | Access tokens, off until an administrator turns them on, and an HTTP API to list and read projects and change a design | None | The MCP endpoint; the API's published description; inventory import by agents |
+
+The [user manual](docs/user-manual/README.md) explains how to install the app on Cloudflare and how to use it. The planning documents are in [`_bmad-output/program-physecdesign/`](_bmad-output/program-physecdesign/): the requirements, the UX specification, the architecture, and the [ticket tree](_bmad-output/program-physecdesign/tickets/), which holds each story and its status.
+
+## Run it locally
 
 Requires Node.js 22.13 or newer (or Node.js 24+) and npm.
+
+**On a local server, with accounts.** First make up a set-up code of at least 20 letters and digits, and put it in the file `site-studio/deploy/cloudflare/.dev.vars`, which git ignores:
+
+```text
+SETUP_CODE=<your code>
+```
+
+Then start the app:
 
 ```sh
 cd site-studio
@@ -176,18 +198,23 @@ npm ci
 npm run dev -- --host 127.0.0.1 --port 4174
 ```
 
-Open <http://127.0.0.1:4174/>. See the [Site Survey Design README](site-studio/README.md) for a walkthrough, build and test commands, deployment to each host, and the prototype's limits. The [POC roadmap](site-studio/POC-ROADMAP.md) describes the prototype's scope; [design QA notes](site-studio/design-qa.md) record verification separately.
+Open <http://127.0.0.1:4174/>. The first page asks for the set-up code and creates the first administrator. Sign in, create a project and open it. Two-step verification needs one more line in that file, a deployment key; the [Site Survey Design README](site-studio/README.md#run-locally) says how to make one.
+
+**With no server.** Run `npm ci` and `npm run build` in `site-studio/`, then serve the folder `dist/client` with any static file server, for example `python -m http.server 4175 --bind 127.0.0.1 --directory dist/client`, and open <http://127.0.0.1:4175/>.
+
+See the [Site Survey Design README](site-studio/README.md) for a walkthrough, build and test commands, deployment to each host, and the app's limits. The [POC roadmap](site-studio/POC-ROADMAP.md) describes the original prototype's scope; [design QA notes](site-studio/design-qa.md) record verification separately.
 
 ## Repository layout
 
 - [`site-studio/`](site-studio/README.md): the app. A React and Vite front end, with a TypeScript server that runs as a Cloudflare Worker.
-- [`_bmad-output/planning-artifacts/`](_bmad-output/planning-artifacts/): product planning documents.
+- [`docs/user-manual/`](docs/user-manual/README.md): the user manual, also as one PDF.
+- [`_bmad-output/program-physecdesign/`](_bmad-output/program-physecdesign/): product planning documents and the ticket tree.
 - [`experiments/`](experiments/README.md): technical experiments run for the architecture, with their records.
 - [`design-mockups/`](design-mockups/): visual design mockups.
 - [`design-references/`](design-references/README.md): links to external product references.
 - [`AGENTS.md`](AGENTS.md): workspace instructions for coding agents.
 
-Dependencies, generated build/PDF.js assets, local environment settings, and private review data are excluded from version control. All files under `_bmad/`, including configuration and customizations, and generated agent skills are also excluded; planning artifacts under `_bmad-output/` are retained. BMAD Core and Method 6.12.4 are used by this workspace.
+Dependencies, generated build/PDF.js assets, local environment settings, and private review data are excluded from version control. All files under `_bmad/`, including configuration and customizations, and generated agent skills are also excluded; planning artifacts under `_bmad-output/` are retained. BMAD Core Tools and Method 7.3.0 are used by this workspace.
 
 ## License and scope
 

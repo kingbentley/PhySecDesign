@@ -1,0 +1,136 @@
+# The stories of version 6 story 2.2, in build order. One lane, one pull request: each uses what the one before built.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A finished wall is saved for everyone"
+description = "Walls and obstructions go to the project's store by themselves when drawn, moved or deleted, and every member finds them there. Every other kind of item uses the path built here."
+verify = "Draw a wall in one browser: a second member who opens the project sees it. Drag its corner: only the final shape is sent."
+covers = ["E01-REQ-01", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "E01-REQ-06", "E01-REQ-07", "E01-REQ-08", "E01-REQ-09", "E01-REQ-10", "E01-REQ-11", "E01-REQ-13", "E01-REQ-14", "E01-REQ-15", "E01-REQ-16", "E01-REQ-17", "E01-REQ-18", "E01-REQ-57"]
+invariants = ["INV-1", "INV-3", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 6 The status language", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-2, AD-5, AD-7, AD-12, AD-20, AD-22)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "The page says whether an edit is saved"
+description = "The item and the header say Saving, Saved or Unsaved, typed values are saved when finished, and undo is not offered. Uses the saving of story 1."
+verify = "Type a wall's height: the header says Unsaved, then Saving, then Saved, and says Saved only once the server has answered."
+covers = ["E01-REQ-02", "E01-REQ-19", "E01-REQ-20", "E01-REQ-47", "E01-REQ-62", "E01-REQ-63", "E01-REQ-64"]
+invariants = ["INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-7; section 10)"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Every unsaved edit is listed with its reason"
+description = "Choosing the save status lists what is not saved and why and goes to it, and a refused edit or deletion stays on the page with its reason. Uses the status of story 2."
+verify = "Have another member change a wall first, then change it: the header says Unsaved 1, the list says that someone else changed it, and the typed value is still there."
+covers = ["E01-REQ-21", "E01-REQ-22", "E01-REQ-25", "E01-REQ-26", "E01-REQ-27", "E01-REQ-31", "E01-REQ-54", "E01-REQ-58"]
+invariants = ["INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "A save without an answer settles by itself"
+description = "A save whose reply was lost, or whose session ended, is sent again or looked for until it is known what became of it, buildings and floors included, and is meanwhile said to be possibly saved. Uses the list of story 3."
+verify = "Lose the reply to a wall's save: the header says Unsaved 1, the list says why, and it turns to Saved by itself, with one entry in the change log."
+covers = ["E01-REQ-23", "E01-REQ-24", "E01-REQ-29", "E01-REQ-30", "E01-REQ-52", "E01-REQ-53", "E01-REQ-55", "E01-REQ-61", "E01-REQ-65"]
+invariants = ["INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "A device's label is no longer its identity"
+description = "In a shared project a device has a random identifier, and people see its label everywhere, the report and the exported file included. Devices are not saved until story 6."
+verify = "Place a camera in a shared project: C-01 is shown on the map, in every list and in the report, and the exported file opens in the build without a server."
+covers = ["E01-REQ-34", "E01-REQ-50"]
+invariants = ["INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 6 The status language", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-22; section 10)"]
+after = [4]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Devices are saved, and the server numbers them"
+description = "Every device is saved with all its values, and the server gives its label, so that two people can place cameras at once. Uses the saving of stories 1 to 4 and the identity of story 5."
+verify = "Two members each place a camera at the same time: after a reload both see C-01 and C-02, each where it was placed."
+covers = ["E01-REQ-32", "E01-REQ-33", "E01-REQ-35", "E01-REQ-36", "E01-REQ-41", "E01-REQ-59", "E01-REQ-60"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 6 The status language", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-22; section 10)"]
+after = [5]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Routes, zones, notes and analysis settings are saved"
+description = "What is drawn and written on a floor besides devices and walls is saved the same way, and a route or a note always names a device the server holds. Uses the devices of story 6."
+verify = "Draw a route, a zone and an analysis area and write a note on a device: a second member who opens the project sees all four."
+covers = ["E01-REQ-12", "E01-REQ-28", "E01-REQ-45"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 6 The status language", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-22)"]
+after = [6]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 8
+type = "story"
+title = "A drawing's placement is saved, and the page says that the drawing is not"
+description = "Where a drawing lies and how it is turned and scaled is saved for everyone, while its image stays on the page until version 6 story 2.9. The page says so, and takes the same file back to its place."
+verify = "Import a drawing, align it and reload: the page names the drawing and asks for it again, and importing the same file puts it back where it was."
+covers = ["E01-REQ-37", "E01-REQ-38", "E01-REQ-39", "E01-REQ-40", "E01-REQ-56"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 6 The status language; section 7.1 Plan workspace (S-03)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-3, AD-5, AD-22)"]
+after = [7]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 9
+type = "story"
+title = "Nothing is left in the browser alone"
+description = "The Capacity and Materials windows work from the saved values, costs say they are not available yet, and the notices tell what is still not saved. A test goes through every editing control of stories 1 to 8."
+verify = "Change one item of every kind, close the browser, restart the server and open the project as another member: everything is there but the drawing, and the notice says so."
+covers = ["E01-REQ-42", "E01-REQ-43", "E01-REQ-44", "E01-REQ-46", "E01-REQ-48", "E01-REQ-49", "E01-REQ-51"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 17.1 What changes in the screens already designed", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-7)"]
+after = [8]
+hitl = false
+risk = "medium"
+refine = true

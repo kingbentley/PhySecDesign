@@ -1,0 +1,113 @@
+# The version 6 stories of Epic 8, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-daily-backup-of-each-project"
+title = "Story 8.1: Daily backup of each project and of the installation's data"
+description = "As an administrator, I want every project and the installation's own data backed up each day through the server, so that a lost store costs at most a day of work."
+covers = ["R1", "R6", "R8"]
+v6_key = "8-1-daily-backup-of-each-project-and-of-the-installation-s-data"
+
+[[epic]]
+id = 2
+slug = "epic-backup-area-kept-generations"
+title = "Story 8.2: Backup area, kept generations and rotation"
+description = "As an administrator, I want backups kept apart from live data and seven successful daily backups retained, so that losing the live store or one bad backup does not lose the project."
+covers = ["R1"]
+v6_key = "8-2-backup-area-kept-generations-and-rotation"
+
+[[epic]]
+id = 3
+slug = "epic-backups-screen-and-backup-status"
+title = "Story 8.3: Backups screen and backup status"
+description = "As an administrator, I want to see the latest backup of everything and start one myself, so that I know backups are succeeding before I rely on them."
+covers = ["R1", "R5", "R6"]
+v6_key = "8-3-backups-screen-and-backup-status"
+
+[[epic]]
+id = 4
+slug = "epic-restore-a-project-into"
+title = "Story 8.4: Restore a project into a separate copy and check it"
+description = "As an administrator, I want to restore a project from a backup into a separate copy and see it checked, so that a bad restore never touches the working project."
+covers = ["R1", "R5", "R7"]
+v6_key = "8-4-restore-a-project-into-a-separate-copy-and-check-it"
+
+[[epic]]
+id = 5
+slug = "epic-make-the-checked-copy-current"
+title = "Story 8.5: Make the checked copy current"
+description = "As an administrator, I want to switch to the restored copy only by a deliberate action after every check has passed, so that the working project is replaced knowingly and can be got back."
+covers = ["R1", "R5", "R6", "R7"]
+v6_key = "8-5-make-the-checked-copy-current"
+
+[[epic]]
+id = 6
+slug = "epic-experiment-r3-time-a-full-size"
+title = "Story 8.6: Experiment R3: time a full-size project restore on both hosts"
+description = "As the product owner, I want a full-size restore timed on each host before recovery is relied on, so that the 60-minute target is known to be reachable or the fallback is chosen early."
+covers = ["R1"]
+v6_key = "8-6-experiment-r3-time-a-full-size-project-restore-on-both-hosts"
+
+[[epic]]
+id = 7
+slug = "epic-recover-a-whole-installation"
+title = "Story 8.7: Recover a whole installation"
+description = "As an organisation's administrator, I want a written procedure that rebuilds the whole installation from its backups, so that we can recover after losing the server or the account's storage."
+covers = ["R1", "R6", "R8"]
+v6_key = "8-7-recover-a-whole-installation"
+
+[[epic]]
+id = 8
+slug = "epic-recovery-without-the-key"
+title = "Story 8.8: Recovery without the key, and backups that do not match"
+description = "As an organisation's administrator, I want recovery to finish and tell me what it could not bring back, so that a lost key or a missing backup does not stop us working."
+covers = ["R1", "R6", "R8"]
+v6_key = "8-8-recovery-without-the-key-and-backups-that-do-not-match"
+
+[[epic]]
+id = 9
+slug = "epic-time-a-whole-installation"
+title = "Story 8.9: Time a whole-installation recovery on both hosts"
+description = "As the product owner, I want a full-size recovery of an installation timed on each host, so that the recovery target is measured before acceptance."
+covers = ["R1", "R9"]
+v6_key = "8-9-time-a-whole-installation-recovery-on-both-hosts"
+
+[[epic]]
+id = 10
+slug = "epic-create-and-download-a-portable"
+title = "Story 8.10: Create and download a portable backup"
+description = "As a designer (an Editor), I want to download a complete backup of a project, so that it can be kept outside the system or moved to another installation."
+covers = ["R1", "R4", "R6", "R8"]
+v6_key = "8-10-create-and-download-a-portable-backup"
+
+[[epic]]
+id = 11
+slug = "epic-import-a-portable-backup"
+title = "Story 8.11: Import a portable backup as a new project"
+description = "As a designer (an Editor), I want to bring a portable backup into this or another installation as a new project, so that a project can be moved between hosts without changing anything that is already there."
+covers = ["R1", "R2", "R3", "R4", "R6", "R7", "R9"]
+v6_key = "8-11-import-a-portable-backup-as-a-new-project"
+
+[[epic]]
+id = 12
+slug = "epic-replace-a-live-project"
+title = "Story 8.12: Replace a live project from a portable backup"
+description = "As an administrator, I want to replace a live project from a portable backup through the same checked copy and deliberate switch, so that a replacement is as safe as a restore."
+covers = ["R1", "R4", "R5", "R6"]
+v6_key = "8-12-replace-a-live-project-from-a-portable-backup"
+
+[[epic]]
+id = 13
+slug = "epic-experiment-r5-and-moving"
+title = "Story 8.13: Experiment R5 and moving a project between hosts"
+description = "As the product owner, I want a full-size portable backup built, checked and restored on each host and moved between them, so that the one-file format is known to work at the limit."
+covers = ["R1", "R9"]
+v6_key = "8-13-experiment-r5-and-moving-a-project-between-hosts"
+
+[[epic]]
+id = 14
+slug = "epic-limits-and-usage"
+title = "Story 8.14: Limits and usage"
+description = "As a designer (an Editor), I want to see how much of the storage budget a project uses and be warned before I exceed it, so that a large job fails safely and never damages saved work."
+covers = ["R1", "R5"]
+v6_key = "8-14-limits-and-usage"

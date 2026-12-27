@@ -1,0 +1,145 @@
+# The version 6 stories of Epic 4, in build order. An id is the story's number within the epic.
+
+[[epic]]
+id = 1
+slug = "epic-save-named-revisions-and-list"
+title = "Story 4.1: Save named revisions and list them in the Records timeline"
+description = "As a designer, I want to save the design as a named revision that never changes afterwards, so that I can try alternatives without losing a version I may need again."
+covers = ["R1", "R6", "R12", "R15", "R20"]
+v6_key = "4-1-save-named-revisions-and-list-them-in-the-records-timeline"
+
+[[epic]]
+id = 2
+slug = "epic-compare-revisions-and-restore"
+title = "Story 4.2: Compare revisions and restore one into the working design"
+description = "As a designer, I want to compare two revisions and restore an earlier one, so that I can see what changed and go back without losing the record of what happened since."
+covers = ["R6"]
+v6_key = "4-2-compare-revisions-and-restore-one-into-the-working-design"
+
+[[epic]]
+id = 3
+slug = "epic-more-equipment-types-and-device"
+title = "Story 4.3: More equipment types and device fields"
+description = "As a designer, I want to record doors, gates, controllers, locks, power supplies, recorders and custom equipment, so that the design covers the whole system and not only cameras and sensors."
+covers = ["R2"]
+v6_key = "4-3-more-equipment-types-and-device-fields"
+
+[[epic]]
+id = 4
+slug = "epic-camera-model-templates"
+title = "Story 4.4: Camera-model templates"
+description = "As a designer, I want reusable camera definitions by manufacturer, model and lens, so that I enter a camera's optics once and coverage uses the real figures."
+covers = ["R13"]
+v6_key = "4-4-camera-model-templates"
+
+[[epic]]
+id = 5
+slug = "epic-estimate-with-labour-percentage"
+title = "Story 4.5: Estimate with labour, percentage lines and subsystems"
+description = "As a designer, I want an estimate with equipment, cable, accessory, labour and percentage lines grouped by subsystem, so that I can give a budget figure that shows what it rests on."
+covers = ["R3", "R4", "R6"]
+v6_key = "4-5-estimate-with-labour-percentage-lines-and-subsystems"
+
+[[epic]]
+id = 6
+slug = "epic-capacity-estimates"
+title = "Story 4.6: Capacity estimates"
+description = "As a designer, I want storage and bandwidth estimates that follow the recorded streams, so that I can size the recorder and the network."
+covers = ["R5"]
+v6_key = "4-6-capacity-estimates"
+
+[[epic]]
+id = 7
+slug = "epic-approval-assignments"
+title = "Story 4.7: Approval assignments"
+description = "As a designer, I want to say who reviews a design and who gives final acceptance, so that everyone can see whose sign-off is expected."
+covers = ["R7", "R9", "R17"]
+v6_key = "4-7-approval-assignments"
+
+[[epic]]
+id = 8
+slug = "epic-request-a-review-comment"
+title = "Story 4.8: Request a review, comment and decide by account"
+description = "As a reviewer with an account, I want to comment on a saved revision and record my decision, so that my sign-off is on record against the exact design I looked at."
+covers = ["R8", "R17"]
+v6_key = "4-8-request-a-review-comment-and-decide-by-account"
+
+[[epic]]
+id = 9
+slug = "epic-bypass-a-review-and-the-review"
+title = "Story 4.9: Bypass a review, and the review state of a revision"
+description = "As a designer, I want to bypass a review and to see at a glance where each revision stands, so that sign-off never blocks the work and a bypass is never mistaken for an approval."
+covers = ["R9", "R17"]
+v6_key = "4-9-bypass-a-review-and-the-review-state-of-a-revision"
+
+[[epic]]
+id = 10
+slug = "epic-reviewer-links-open-one-revision"
+title = "Story 4.10: Reviewer links: open one revision, comment and decide"
+description = "As a client reviewer, I want to open one revision from a link, comment on the plan and give my decision without an account, so that I can review a design without being given the project."
+covers = ["R8", "R17", "R19", "R21"]
+v6_key = "4-10-reviewer-links-open-one-revision-comment-and-decide"
+
+[[epic]]
+id = 11
+slug = "epic-reviewer-links-replace-revoke"
+title = "Story 4.11: Reviewer links: replace, revoke, expire and oversee"
+description = "As a designer or an administrator, I want to replace, revoke and oversee reviewer links, so that an unauthenticated link never stays open longer or wider than intended."
+covers = ["R8", "R18", "R19", "R21"]
+v6_key = "4-11-reviewer-links-replace-revoke-expire-and-oversee"
+
+[[epic]]
+id = 12
+slug = "epic-issue-a-design-as-the-current"
+title = "Story 4.12: Issue a design as the current reference"
+description = "As a designer, I want to issue a named revision and mark it as the current reference, so that installers know exactly which design they are building."
+covers = ["R9", "R10", "R14", "R16"]
+v6_key = "4-12-issue-a-design-as-the-current-reference"
+
+[[epic]]
+id = 13
+slug = "epic-supersede-an-issued-design"
+title = "Story 4.13: Supersede an issued design and compare it with the working project"
+description = "As a designer, I want to issue a later revision in place of an earlier one and compare what was issued with the project as it stands, so that the reference can move on without the earlier one being lost."
+covers = ["R8", "R10", "R16"]
+v6_key = "4-13-supersede-an-issued-design-and-compare-it-with-the-working-p"
+
+[[epic]]
+id = 14
+slug = "epic-cancel-a-proposal-and-correct"
+title = "Story 4.14: Cancel a proposal and correct a record"
+description = "As a designer, I want to cancel a proposal that will not be installed, or correct a record entered in error, so that the design is right without deleting history or inventing a removal."
+covers = ["R14"]
+v6_key = "4-14-cancel-a-proposal-and-correct-a-record"
+
+[[epic]]
+id = 15
+slug = "epic-design-package-contents-drawn"
+title = "Story 4.15: Design package: contents drawn from a saved revision"
+description = "As a designer, I want a Design package generated from a saved revision with everything an installer needs in it, so that what I hand over matches one fixed design."
+covers = ["R11", "R12", "R17"]
+v6_key = "4-15-design-package-contents-drawn-from-a-saved-revision"
+
+[[epic]]
+id = 16
+slug = "epic-design-package-page-layout"
+title = "Story 4.16: Design package: page layout and options"
+description = "As a designer, I want the package laid out on readable pages with clear options for what is included, so that it prints well and nothing is left out without saying so."
+covers = ["R11", "R22"]
+v6_key = "4-16-design-package-page-layout-and-options"
+
+[[epic]]
+id = 17
+slug = "epic-design-package-volumes-upload"
+title = "Story 4.17: Design package: volumes, upload and verification"
+description = "As a designer, I want a large package split into volumes and uploaded reliably, so that a big property still produces one complete, checked edition."
+covers = ["R11", "R12", "R22"]
+v6_key = "4-17-design-package-volumes-upload-and-verification"
+
+[[epic]]
+id = 18
+slug = "epic-design-package-editions-kept"
+title = "Story 4.18: Design package: editions kept exactly"
+description = "As a designer, I want every generated edition kept exactly as it was, so that what I handed over can always be downloaded again unchanged."
+covers = ["R12", "R16"]
+v6_key = "4-18-design-package-editions-kept-exactly"

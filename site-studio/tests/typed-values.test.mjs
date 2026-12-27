@@ -1,0 +1,328 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, mock, test } from "node:test";
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { TYPED_FOR_MS, TypedValues, createTypedValues, useTypedValue } from "../src/sync/typedValues.js";
+
+// A field that holds a typed value (src/sync/typedValues.js), for what a browser does not say to every test: a control
+// that leaves the page without a blur, a press that lasts while the field's two seconds end, and a release of another
+// button. The component draws nothing, so that React needs only the little of a page that is here.
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+globalThis.window ??= globalThis;
+// React asks whether the focused element is a frame.
+window.HTMLIFrameElement ??= class {};
+
+/** A page's element as far as React and the field look at one. */
+const container = () => {
+  const doc = { nodeType: 9, nodeName: "#document", addEventListener() {}, removeEventListener() {} };
+  return { nodeType: 1, nodeName: "DIV", tagName: "DIV", namespaceURI: "http://www.w3.org/1999/xhtml", ownerDocument: doc, addEventListener() {}, removeEventListener() {} };
+};
+/** The control that a field waits for, as "Remove device" is. */
+function control() {
+  const heard = new Set();
+  return {
+    isConnected: true,
+    hasAttribute: (name) => name === "data-keeps-typed",
+    addEventListener: (_name, listener) => heard.add(listener),
+    removeEventListener: (_name, listener) => heard.delete(listener),
+    /** The browser says that it lost the focus. */
+    blur: () => [...heard].forEach((listener) => listener()),
+    listeners: () => heard.size,
+  };
+}
+const act = (run) => React.act(async () => run());
+
+async function field({ read = (text) => text, show } = {}) {
+  const sent = [];
+  const role = { mayEdit: true };
+  let rows = [];
+  const typed = createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
+  let api;
+  let value = "";
+  function Field() {
+    api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value, show, read, onCommit: (next) => sent.push(next) });
+    return null;
+  }
+  const root = createRoot(container());
+  // With `next`, the item's value is that now.
+  const draw = (next = value) => {
+    value = next;
+    return act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Field))));
+  };
+  await draw();
+  return {
+    typed, sent, role, draw, rows: () => rows,
+    api: () => api,
+    type: (value) => act(() => api.onChange({ target: { value } })),
+    leaveTo: (next) => act(() => api.onBlur({ relatedTarget: next })),
+    remove: () => act(() => root.unmount()),
+  };
+}
+
+describe("a field whose text waits for a control that takes the item away", () => {
+  test("is committed when the control has left the page, also in a browser that says nothing of that", async () => {
+    const page = await field();
+    const button = control();
+    await page.type("Kept");
+    await page.leaveTo(button);
+    await page.draw();
+    assert.deepEqual(page.sent, [], "it waits while the control is there");
+    button.isConnected = false;
+    await page.draw();
+    assert.deepEqual([page.sent, page.rows(), button.listeners()], [["Kept"], [], 0]);
+  });
+
+  test("is committed when the focus goes on from the control, and not twice", async () => {
+    const page = await field();
+    const button = control();
+    await page.type("Kept");
+    await page.leaveTo(button);
+    await act(() => button.blur());
+    await page.draw();
+    assert.deepEqual([page.sent, button.listeners()], [["Kept"], 0]);
+  });
+
+  test("is kept, not committed, when the control leaves as the person becomes view-only, whether or not the browser says so", async () => {
+    for (const connectedAtBlur of [false, true]) {
+      const page = await field();
+      const button = control();
+      await page.type("Kept");
+      await page.leaveTo(button);
+      // As the page is drawn: the control goes, and what says whether the person may edit follows a moment later.
+      await act(() => {
+        button.isConnected = connectedAtBlur;
+        button.blur();
+        button.isConnected = false;
+        page.role.mayEdit = false;
+      });
+      assert.deepEqual(page.sent, [], String(connectedAtBlur));
+      await page.remove();
+      assert.deepEqual([page.sent, page.rows().map(({ typed }) => typed)], [[], [{ field: "Notes", text: "Kept" }]], String(connectedAtBlur));
+    }
+  });
+
+  test("stops listening to the control when the field goes away", async () => {
+    const page = await field();
+    const button = control();
+    await page.type("Gone");
+    await page.leaveTo(button);
+    await page.remove();
+    assert.equal(button.listeners(), 0);
+  });
+});
+
+describe("while a control that takes the item away is pressed", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  test("the two seconds commit nothing until it is let go, wherever, and then they do", async () => {
+    for (const release of ["pointerup", "pointercancel"]) {
+      const page = await field();
+      const pointer = new EventTarget();
+      await page.type("Pressed");
+      await act(() => mock.timers.tick(TYPED_FOR_MS - 1));
+      page.typed.press(pointer);
+      await act(() => mock.timers.tick(60_000));
+      assert.deepEqual(page.sent, [], release);
+      pointer.dispatchEvent(new Event(release));
+      // The click comes first: whatever it takes away is not saved before it.
+      assert.deepEqual(page.sent, [], release);
+      await act(() => mock.timers.tick(100));
+      assert.deepEqual(page.sent, ["Pressed"], release);
+      await page.type("Again");
+      await act(() => mock.timers.tick(TYPED_FOR_MS));
+      assert.deepEqual(page.sent, ["Pressed", "Again"], release);
+    }
+  });
+});
+
+describe("a press whose release is not heard as a pointer's", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  test("is ended by a release as a mouse, the browser's menu, its own drag or the window losing the focus, and the two seconds go on", async () => {
+    for (const end of ["blur", "contextmenu", "mouseup", "dragend"]) {
+      const page = await field();
+      const pointer = new EventTarget();
+      page.typed.press(pointer);
+      pointer.dispatchEvent(new Event(end));
+      await act(() => mock.timers.tick(100));
+      await page.type("Later text");
+      await act(() => mock.timers.tick(TYPED_FOR_MS + 100));
+      assert.deepEqual(page.sent, ["Later text"], end);
+    }
+  });
+
+  test("a second press just after a release holds what came due too, until it is let go", async () => {
+    const page = await field();
+    const pointer = new EventTarget();
+    await page.type("Pressed");
+    page.typed.press(pointer);
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    pointer.dispatchEvent(new Event("pointerup"));
+    await act(() => mock.timers.tick(50));
+    page.typed.press(pointer);
+    await act(() => mock.timers.tick(60));
+    assert.deepEqual(page.sent, []);
+    pointer.dispatchEvent(new Event("pointerup"));
+    await act(() => mock.timers.tick(100));
+    assert.deepEqual(page.sent, ["Pressed"]);
+  });
+});
+
+describe("a text that was passed on while its field is still in use", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  test("stays as typed when its own value comes back, and gives way to someone else's, which the next key does not write over (E01-REQ-64)", async () => {
+    const page = await field({ read: (text) => text.trim() || undefined });
+    await page.draw("Zone 1");
+    await page.type("Lobby ");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.deepEqual(page.sent, ["Lobby"]);
+    await page.draw("Lobby");
+    assert.equal(page.api().text, "Lobby ");
+    await page.draw("Entrance");
+    assert.equal(page.api().text, "Entrance");
+  });
+
+  test("stays as typed when the item's value shows the same, and while something newer is being typed", async () => {
+    const page = await field({ read: (text) => Number(text), show: (number) => Number(number).toFixed(2) });
+    await page.draw(1);
+    await page.type("41.890001");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.draw(41.89);
+    assert.equal(page.api().text, "41.890001");
+    await page.type("41.9");
+    await page.draw(12);
+    assert.equal(page.api().text, "41.9");
+  });
+});
+
+describe("a value that the field's own commit brought about", () => {
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  afterEach(() => mock.timers.reset());
+
+  /** A field over a number of the page's own, which shows it rounded to one decimal, as the drawing's width does. */
+  async function rounding({ takes = (next) => next } = {}) {
+    const sent = [];
+    const typed = createTypedValues({ mayEdit: () => true, onRows: () => {} });
+    let api, set;
+    function Owner() {
+      const [number, setNumber] = React.useState(12);
+      set = setNumber;
+      api = useTypedValue({ of: { item: "placement", id: "f", floorId: "f" }, name: "Width", value: Number(number.toFixed(1)), read: Number, onCommit: (next) => { sent.push(next); setNumber((before) => takes(next, before)); } });
+      return null;
+    }
+    const root = createRoot(container());
+    await act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Owner))));
+    return {
+      sent, api: () => api, set: (next) => act(() => set(next)), type: (text) => act(() => api.onChange({ target: { value: text } })),
+      leave: () => act(() => api.onBlur({})),
+    };
+  }
+
+  test("leaves the text as typed, whatever rounding made of it, and the next key goes on from there (E01-REQ-64)", async () => {
+    const page = await rounding();
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.equal(page.api().text, "45.72");
+    // Someone else's value afterwards is shown.
+    await page.set(30);
+    assert.equal(page.api().text, "30");
+  });
+
+  test("is what the next text is compared with, not the rounded number: taking the last digit off again is sent", async () => {
+    for (const commit of [(page) => act(() => mock.timers.tick(TYPED_FOR_MS)), (page) => page.leave()]) {
+      const page = await rounding();
+      await page.type("45.72");
+      await act(() => mock.timers.tick(TYPED_FOR_MS));
+      await page.type("45.7");
+      await commit(page);
+      assert.deepEqual(page.sent, [45.72, 45.7]);
+    }
+  });
+
+  test("is not sent again as the field is left with no new key, nor once someone else's value was taken in", async () => {
+    const page = await rounding();
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.leave();
+    assert.deepEqual(page.sent, [45.72]);
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.set(30);
+    assert.equal(page.api().text, "30");
+    await page.leave();
+    assert.deepEqual(page.sent, [45.72, 45.72], "nothing is written over theirs");
+  });
+
+  test("goes again once someone else's value has taken its place in the field that is still in use", async () => {
+    const page = await rounding();
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await page.set(30);
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.deepEqual(page.sent, [45.72, 45.72]);
+  });
+
+  test("does not count as passed on when the shown text of an exact number is typed again, however often (E01-REQ-02)", async () => {
+    const exact = 77.3196;
+    const sent = [];
+    const typed = createTypedValues({ mayEdit: () => true, onRows: () => {} });
+    const show = (number) => number.toFixed(2);
+    let api;
+    function Camera() {
+      // As a camera's field reads it: the shown text stands for the exact number, unless that text was passed on.
+      api = useTypedValue({ of: { item: "device", id: "c", floorId: "f" }, name: "Horizontal FOV", value: exact, show, read: (text, isPassedOn) => (!isPassedOn && text === show(exact) ? exact : Number(text)), onCommit: (next) => sent.push(next) });
+      return null;
+    }
+    const root = createRoot(container());
+    await act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Camera))));
+    const type = (text) => act(() => api.onChange({ target: { value: text } }));
+    await type("77.3");
+    await type("77.32");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    await type("77.3");
+    await type("77.32");
+    await act(() => api.onBlur({}));
+    assert.deepEqual(sent, []);
+  });
+
+  test("that changed nothing does not make a later value of someone else's count as the field's own", async () => {
+    const page = await rounding({ takes: (_next, before) => before });
+    await page.type("45.72");
+    await act(() => mock.timers.tick(TYPED_FOR_MS));
+    assert.equal(page.api().text, "45.72");
+    await page.set(30);
+    assert.equal(page.api().text, "30");
+  });
+});
+
+describe("a text kept from a field that went away as the person became view-only", () => {
+  test("is committed once they may edit again", async () => {
+    const page = await field();
+    await page.type("Kept");
+    page.role.mayEdit = false;
+    await page.remove();
+    assert.deepEqual([page.sent, page.rows().map(({ typed }) => typed)], [[], [{ field: "Notes", text: "Kept" }]]);
+    page.role.mayEdit = true;
+    await act(() => page.typed.takeUp());
+    assert.deepEqual([page.sent, page.rows()], [["Kept"], []]);
+  });
+});
+
+describe("a slider", () => {
+  test("is let go by the release that is heard, whichever button it names; a release of nothing held does nothing", async () => {
+    const page = await field();
+    assert.equal(page.api().onPointerUp({ button: 2 }), false);
+    await act(() => page.api().onPointerDown({ button: 0 }));
+    await page.type("40");
+    let letGo;
+    // The second button was pressed while the first was held, and is the last to come up.
+    await act(() => (letGo = page.api().onPointerUp({ button: 2 })));
+    assert.deepEqual([letGo, page.sent], [true, ["40"]]);
+  });
+});

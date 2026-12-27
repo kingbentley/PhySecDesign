@@ -1,0 +1,5 @@
+{
+  "//": "The production typecheck that `npm run build` runs first (story 1.8, D-5): the server's own sources only, so a type slip in a test file never blocks a deploy. The full `npm run typecheck` covers the tests as well.",
+  "extends": "./tsconfig.json",
+  "include": ["shared/**/*.ts", "server/**/*.ts"]
+}
