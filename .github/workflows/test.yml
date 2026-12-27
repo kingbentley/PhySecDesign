@@ -102,8 +102,9 @@ jobs:
                 case "$file" in
                   # Records: planning and implementation records, design references and mockups,
                   # Markdown at any depth (nothing in the build or the tests reads a .md file), the
-                  # licence text at the root.
-                  _bmad-output/* | design-references/* | design-mockups/* | *.md | LICENSE) ;;
+                  # licence text at the root, and the user manual with its PDF, pictures and tools
+                  # (nothing in the build or the tests reads or runs a file under docs/user-manual/).
+                  _bmad-output/* | design-references/* | design-mockups/* | docs/user-manual/* | *.md | LICENSE) ;;
                   *) code=true; echo "Not a record: $file"; break ;;
                 esac
               done <<< "$files"
