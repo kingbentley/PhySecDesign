@@ -2118,3 +2118,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Safari on an iPhone or iPad shows no leave-page warning, so an unsaved edit can be lost there by closing the page. Whether real phones behave as the epic says has to be looked at.
   owner: version 6 story 10.6 for real devices.
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+## Deferred from: story 2.3, its first story (2026-12-27)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
+  summary: A reviewer link opened by its hash in a project's tab relies on the browser's leave-page warning. Safari on an iPhone or iPad has none, so there the link replaces a page with unsaved edits without a question.
+  owner: version 6 story 10.6, with the other check of the warning on real devices.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
+  summary: A building's or floor's name whose save was refused as the person lost the right to edit is kept as a line of text in the list of floors. The header does not count it, so leaving or signing out does not ask about it.
+  owner: version 6 story 2.3, its story 4 (an edit that lost its access).
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
