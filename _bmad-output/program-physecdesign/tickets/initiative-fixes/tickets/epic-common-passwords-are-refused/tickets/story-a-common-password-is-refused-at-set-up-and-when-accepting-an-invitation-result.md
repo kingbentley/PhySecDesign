@@ -80,14 +80,13 @@ All reviewers were started on `opus` at high effort; each reported Opus 5.6 and 
 2. A separate `bmad-code-review` (seven subagents): 4 medium and 6 low. All fixed.
 3. Of the fixes: 4 low and 2 notes. Fixed.
 4. Of those fixes: 4 low. Fixed, but for the dropped connection at set-up, fixed after the next review.
-5. A further review of `ae250b3..72d9b24` by a fresh Opus 5.6 agent: 3 low and 1 test gap. All fixed, `AnnouncedLine` added to the shared parts in `site-studio/AGENTS.md` among them. The orchestrator starts the review of these fixes.
-6. A second review of part 1 (`8063aae`), by a fresh Opus 5.6 agent: 4 low, all settled. (a) The browser test looked for the absence of the "An earlier request of yours" line before the heading was drawn, so it could not fail: moved after it, with the link's text checked. (b) A 5xx whose code the page does not know was told as "could not be completed": it now counts as "may have been set", as a 5xx with no readable code does. (c) The deferred entry of the earlier review named two faults and one was fixed. Fixed: set-up remembers a request that got no answer, a dropped connection included, and a later "already complete" says so. Accepted: the message for a dropped connection itself stays without a sign-in link, because it asks the person to try again and the next try says it (`accepted-limits.md`, story 12.2 row 1; the orchestrator's ruling). (d) The manual's row for "Set-up is already complete" now says that the reader's own earlier request may have completed it.
+5. A further review of `ae250b3..72d9b24` by a fresh Opus 5.6 agent: 3 low and 1 test gap. All fixed, `AnnouncedLine` added to the shared parts in `site-studio/AGENTS.md` among them. Reviewed by the sixth.
+6. A second review of part 1 (`8063aae`), by a fresh Opus 5.6 agent: 4 low, all settled. (a) The browser test looked for the absence of the "An earlier request of yours" line before the heading was drawn, so it could not fail: moved after it, with the link's text checked. (b) A 5xx whose code the page does not know was told as "could not be completed": it now counts as "may have been set", as a 5xx with no readable code does. (c) The deferred entry of the earlier review named two faults and one was fixed. Fixed: set-up remembers a request that got no answer, a dropped connection included, and a later "already complete" says so. Accepted: the message for a dropped connection itself stays without a sign-in link, because it asks the person to try again and the next try says it (`accepted-limits.md`, story 12.2 row 1; the orchestrator's ruling). (d) The manual's row for "Set-up is already complete" now says that the reader's own earlier request may have completed it. The fixes of this item (`693b924`) were in the range of the second part's build review, which found no fault in them.
 
 ## Not verified
 
 - No screen reader and no real phone. A line may be heard twice when focus also moves to the field.
 - Nothing was deployed: Cloudflare's size and start-up limits are as the epic records them.
-- The fixes of the fifth review are not yet reviewed.
 
 ## For the second story
 

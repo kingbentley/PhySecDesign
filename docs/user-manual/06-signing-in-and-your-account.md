@@ -75,7 +75,7 @@ Each recovery code works once. If you have none left either, ask an administrato
 4. Type the new password twice, and select **Set password**. If the page says "This password is too easy to guess. Choose another.", your link still works: type another password in both fields and select **Set password** again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess).
 5. Select **Sign in**, and use the new password.
 
-**It worked when** the page says "Your password was changed and every session of this account has ended. Sign in with your new password."
+**It worked when** the page says "Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password."
 
 If you had two-step verification on, it stays on: you still need your authenticator app or a recovery code. If it was off, the page offers it when you sign in. Set it up, or select **Skip for now**.
 
