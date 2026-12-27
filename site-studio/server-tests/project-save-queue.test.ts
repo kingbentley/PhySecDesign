@@ -1215,4 +1215,14 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
     expect(await page.pass()).toEqual([5000]);
     expect([reads, page.sent.length]).toEqual([1, 6]);
   });
+
+  it("one wait for the session at a time: a second refusal's takes the place of the first", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    await page.edit(WALL, { height: 5 });
+    await page.refuse(1, "account_changed");
+    expect(await page.pass()).toEqual([2000, 5000]);
+    expect(await page.pass()).toEqual([15000]);
+  });
 });

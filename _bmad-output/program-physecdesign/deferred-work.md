@@ -2029,6 +2029,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Two browser tests failed once each in `webkit-iphone` on this computer and passed when run again; no fault was found. `session-in-place.spec.mjs` "Read after a change refused: a sign-out-others with no answer": a read of the access tokens, still under way when the test ended the session, opened the dialog before the press. The test should wait for that read. `every-control.spec.mjs`: a press of "Project & layers" did not come through; the cause is not known.
   owner: the next story that changes My account, for the first; the next story that adds a control to the workspace, for the second.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  update (2026-12-26): the first is fixed: the test waits for the read of the access tokens. The second stays open.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
   summary: What story 2.2 built was not tried on a real phone or by touch, with a screen reader, or with real Google Maps. On a phone, two-point alignment needs it most: the scrolling of its guide, the size of the drawing, and a phone held sideways, where the map is lower than 359 px.
@@ -2038,4 +2039,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
   summary: The user manual's pictures are those of 2026-12-21, and some show Undo, Redo or "Saved locally", which a project no longer has. The scripts in `docs/user-manual/tools/` that take them still walk the earlier pages (`docs/user-manual/COVERAGE.md`).
   owner: the next edition of the manual.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.2, third review of the pull request round (2026-12-26)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
+  summary: The save queue learns things of the session that the page is not told. When the page's own read after `two_step_setup_required` fails, no set-up dialog opens, though the queue reads every 30 seconds that set-up is owed. When the other account signs out, the line "another account is signed in in this browser" stays, though it is no longer true. Not a regression; the next edit, or showing the tab, settles the first. Suggested: an answer "owed" or "nobody signed in" has the page read the session itself.
+  owner: version 6 story 2.3.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).

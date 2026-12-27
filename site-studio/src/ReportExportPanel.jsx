@@ -50,7 +50,7 @@ export default function ReportExportPanel({ project, floor, dori, photos = true,
     try {
       const { buildDesignReport } = await import('./designReport.js');
       const floorIds = scope === 'floor' ? [floor.id] : project.floors.map(item => item.id);
-      const result = await buildDesignReport(project, { floorIds, paper, coverage, includePhotos }, {
+      const result = await buildDesignReport(project, { floorIds, paper, coverage, includePhotos: photos && includePhotos }, {
         signal: controller.signal,
         onProgress: count => { if (!controller.signal.aborted) setProgress(count); },
       });

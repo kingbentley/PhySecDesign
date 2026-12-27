@@ -217,6 +217,20 @@ test("the design report names each device by its label, in the plan, the schedul
   assert.deepEqual(texts.filter((text) => UUID.test(text)), []);
 });
 
+test("a report that is too large advises leaving out survey photos only when it holds them", async () => {
+  const context = new Proxy({ measureText: (text) => ({ width: String(text).length * 4 }) }, { get: (target, name) => (name in target ? target[name] : () => {}), set: () => true });
+  const page = { type: "image/jpeg", arrayBuffer: async () => new ArrayBuffer(81 * 1024 * 1024) };
+  const before = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => context, toBlob: (done) => done(page) }) };
+  try {
+    for (const [includePhotos, advice] of [[true, "Export one floor at a time or omit survey photos."], [false, "Export one floor at a time."]]) {
+      await assert.rejects(buildDesignReport(shared(), { floorIds: ["floor-1"], paper: "letter", coverage: "visibility", includePhotos }), { message: "This report is too large. " + advice });
+    }
+  } finally {
+    globalThis.document = before;
+  }
+});
+
 test("a coverage warning names a camera without a name by its label", () => {
   const camera = { id: randomUuid(), label: "C-04", type: "camera", name: "", ...at, height: 3, targetHeight: 0 };
   const around = (dLat, dLng) => ({ lat: at.lat + dLat, lng: at.lng + dLng });

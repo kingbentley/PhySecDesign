@@ -744,7 +744,8 @@ function Start() {
   // since it last opened (typed in a field, submitted a form, or pressed something, such as opening
   // a dialog). Until then a session found signed out shows the full sign-in page: there is nothing
   // to keep. Only what happens while the app is shown counts, not the sign-in page's own fields or
-  // the session-ended dialog; it starts again each time the app opens from the sign-in page.
+  // the session-ended dialog; it starts again each time the app opens from the sign-in page. The
+  // workspace sets it too, when something on it is not saved (`unsaved`, below).
   const deliberate = useRef(false);
   // The set-up-only dialog's code could not be loaded, and whether that dialog is drawn (SCRUM-328).
   const setupUndrawnNow = useRef(false);

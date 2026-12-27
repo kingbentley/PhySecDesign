@@ -14,7 +14,7 @@ const MAX_REPORT_BYTES = 80 * 1024 * 1024;
 const LINE_HEIGHT = 13;
 const metres = value => Number(value).toFixed(1) + ' m';
 
-function reportBook(paper, project, signal, onProgress) {
+function reportBook(paper, project, includePhotos, signal, onProgress) {
   const stamp = new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date());
   const pages = [];
   const warnings = [];
@@ -27,7 +27,7 @@ function reportBook(paper, project, signal, onProgress) {
     signal?.throwIfAborted();
     page = null;
     bytes += encoded.jpeg.byteLength;
-    if (bytes > MAX_REPORT_BYTES) throw new Error('This report is too large. Export one floor at a time or omit survey photos.');
+    if (bytes > MAX_REPORT_BYTES) throw new Error('This report is too large. Export one floor at a time' + (includePhotos ? ' or omit survey photos.' : '.'));
     pages.push(encoded);
     onProgress?.(pages.length);
     // Allow the browser to paint and handle cancellation between pages.
@@ -261,7 +261,7 @@ export async function buildDesignReport(input, options, { signal, onProgress } =
   const floorIds = new Set(options.floorIds);
   const floors = project.floors.filter(floor => floorIds.has(floor.id));
   if (!floors.length) throw new Error('Select at least one floor to export.');
-  const book = reportBook(paper, project, signal, onProgress);
+  const book = reportBook(paper, project, options.includePhotos, signal, onProgress);
   for (const floor of floors) {
     const label = floorTitle(project, floor);
     const page = await book.start('Labeled floor plan', label);

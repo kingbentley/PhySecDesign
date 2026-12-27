@@ -176,7 +176,7 @@ A review of the whole story by a fresh agent, with pull request 53's first revie
 | F1 (medium): an edit made only by a touch drag was lost when the session had ended | Fixed | The workspace tells `main.jsx` when something is not saved (`onUnsaved`), which counts as something done, so the page stays under the session-ended dialog | `project-devices` "A camera moved by a touch drag alone", Chromium, with touches sent through its protocol; seen to fail without the fix |
 | F2 (low): after `two_step_setup_required` or `account_changed` the queue could stay stopped | Fixed | The queue reads the session with the waits of a signed-out refusal and goes on once the page's account is signed in and owes no set-up (`createItemQueue`). The first account signed in again in another tab, before the page has loaded again, is covered for the queue; buildings' and floors' closed forms are story 2.3's | `project-save-queue`, two tests; seen to fail |
 | F3: additions that can arrive late | Recorded | `deferred-work.md`, story 2.4 | read |
-| F4: leftover notes with an owner and no entry | Recorded | `deferred-work.md`, one entry for each owner; story 2.20's file points to the ruling on an imported device's identifier | read |
+| F4: leftover notes with an owner and no entry | Recorded | `deferred-work.md`, one entry for each owner, but two each for stories 2.4 and 3.1; story 2.20's file points to the ruling on an imported device's identifier | read |
 | F5: the root `AGENTS.md` was out of date | Fixed | Story 12.2 is next; 2.2 is built | read |
 | F6 (low): no test of every refusal sentence | Fixed | `tests/refusal-reasons.test.mjs`, every kind and value | `npm test` |
 | F7 (low): "Include survey photos" in a shared project's report window | Fixed | Left out of a shared project; the build with no server keeps it | `every-control` and `view-only`, which fail for a control their lists do not name |
@@ -191,6 +191,18 @@ From the pull request's review: a refusal's field counts the request's own chang
 CI at `4bc7ec6`: two browser tests of `project-data` (Chromium and `webkit-iphone`) failed because the helper signed out in a second tab before the first had sent the typed device name, two seconds after it was typed. The save was then refused, the page read that the other account was signed in and loaded again, as story 1.6 has it, and so showed the full sign-in page instead of the dialog. The helper now waits until the name is saved. `user-detail` "Last administrator" read the reason before the Users read was back; it now waits for it.
 
 Local checks of the round: type check, build, `npm test` (1890) and `test:sites` pass; server files named `project-*`, 362 pass. Browser, both projects, `project-data`, `user-detail`, `project-drawing`, `session-in-place`, `project-devices`, `save-settles`, `every-control` and `view-only`: 374 pass, 6 skip and 2 fail, both in `webkit-iphone`. `every-control` failed once on a press of "Project & layers" that did not come through, once, run alone, on the test's own reading of the server's file while the server wrote it ("database is locked"; the reading now waits for the lock), and then passed. `session-in-place` "Read after a change refused: a sign-out-others with no answer" passed alone: in the failed run a read of the access tokens, still under way when the test ended the session, opened the dialog before the press. That test is older than this story and is unchanged. The two tests that failed in CI passed 5 times each in both projects.
+
+## Third review of the pull request round
+
+A review of `1eee0f3` by a fresh agent found no fault in the application's code and five findings. Four are fixed; one is recorded.
+
+| Finding | Verdict | What was done | Proof |
+| --- | --- | --- | --- |
+| Nothing pinned that only one wait for the session runs at a time | Fixed | A test | `project-save-queue` "one wait for the session at a time"; seen to fail with `mine === turn` taken out |
+| `session-in-place` "a sign-out-others with no answer" could have its dialog opened before the press | Fixed | The test waits for the read of the access tokens | `session-in-place`, Chromium and `webkit-iphone` |
+| A shared project's report could advise leaving out survey photos, which its window does not offer | Fixed | The advice is given only for a report that holds photos | `tests/device-labels.test.mjs` "a report that is too large" |
+| Statements in the README, a comment of `main.jsx` and this file | Fixed | Corrected | read |
+| The queue learns things of the session that the page is not told | Recorded | `deferred-work.md`, story 2.3 | read |
 
 ## Walkthrough
 
