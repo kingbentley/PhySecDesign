@@ -136,9 +136,10 @@ function signedInInfo(result) {
  * False: "Forgot password" shows one line and sends nothing; true or unknown: it opens the view that
  * asks for an email. That request changes no session, so `onInFlight` is never told of it.
  *
- * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether the account has
- * pending input (`has()`): its "Sign out" then shows the warning first, and confirming it removes
- * the input (`remove()`) before the sign-out request is sent.
+ * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether something would be
+ * lost, the account's pending input or what the workspace holds (`has()`; version 6 story 2.3): its
+ * "Sign out" then shows the warning first, and confirming it removes the pending input (`remove()`)
+ * before the sign-out request is sent.
  */
 export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
   const inDialog = variant === 'dialog';

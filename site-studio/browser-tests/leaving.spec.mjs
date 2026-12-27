@@ -528,6 +528,58 @@ for (const [width, size] of Object.entries(WIDTHS)) {
   });
 }
 
+test("A save refused as signed out while the other tab's sign-out is still being looked into: the dialog over the page, never the sign-in page (E03-REQ-05)", async ({ page, playwright, context }, testInfo) => {
+  const { origin, changes } = await withWalls(page, playwright, testInfo, "refusedfirst", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  const release = await heldBack(changes, () => setHeight(page, "4"));
+  const replaced = await watchForReplaced(page);
+  const reads = [];
+  await page.route((url) => new URL(url).pathname === "/api/v1/session", (route) => { reads.push(route); });
+  await signOutElsewhere(context, origin);
+  // The message's read, then the one the refused save brings, which answers first.
+  await expect.poll(() => reads.length).toBe(1);
+  await release();
+  await expect.poll(() => reads.length).toBe(2);
+  await reads[1].continue();
+  await expect(endedDialog(page)).toBeVisible();
+  await expect(heightShown(page)).toHaveValue("4");
+  await reads[0].continue();
+  await expect(endedDialog(page)).toBeVisible();
+  expect(await replaced()).toBe(false);
+});
+
+test("Under the session-ended dialog with an edit unsaved, a sign-out in another tab leaves the page as it is (E03-REQ-05)", async ({ page, playwright, context }, testInfo) => {
+  const { origin, member } = await withWalls(page, playwright, testInfo, "endedthen", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  await context.clearCookies();
+  await setHeight(page, "4");
+  await expect(endedDialog(page)).toBeVisible();
+  const replaced = await watchForReplaced(page);
+  await signInThroughApi(context, origin, member);
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await signOutElsewhere(context, origin);
+  await (await read).finished();
+  await signInInDialog(page, member);
+  await expect(heightShown(page)).toHaveValue("4");
+  await expect(status(page)).toHaveText("Saved");
+  expect(await replaced()).toBe(false);
+});
+
+test("A floor's new name sent without an answer is counted once; another typed over it is unfinished too (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "namesent", [{ name: "North" }]);
+  const name = await floorForm(page);
+  await typed(page, name, "Basement");
+  await page.route((url) => new URL(url).pathname === CHANGE_PATH, (route) => route.abort("connectionreset"));
+  await press(floors(page).getByRole("button", { name: "Save", includeHidden: true }));
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await pressSignOut(page);
+  await expect(lines(page)).toHaveText([ONE]);
+  await warning(page).getByRole("button", { name: "Cancel" }).click();
+  await typed(page, name, "Cellar");
+  await pressSignOut(page);
+  await expect(lines(page)).toHaveText([ONE, BEGUN_TOO]);
+});
+
 for (const answer of [null, 500]) {
   test(`Signed out in another tab with only a note half written${answer ? ", and the session's reading answered 500" : ""}: the dialog, the note still there (E03-REQ-05)`, async ({ page, playwright, context }, testInfo) => {
     const { origin, member } = await withWalls(page, playwright, testInfo, `note${answer ?? "ok"}`, [{ name: "North" }]);

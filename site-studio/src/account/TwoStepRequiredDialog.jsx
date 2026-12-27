@@ -113,7 +113,7 @@ export function TwoStepOfferDialog({ accountId, onWrongAccount, state, onContinu
  * `accountId` is the account the dialog was opened for, and `onWrongAccount` the page's read of the session
  * when a step is refused `account_changed` (SCRUM-298);
  * `onSessionLost`, `onSessionChanging`, `onSignedOut` and `pendingSignOut` are the page's (story
- * 1.6: E1, the sign-out flow and its pending-input warning); `closingDone()` answers whether the
+ * 1.6: E1, the sign-out flow and its warning, of what would be lost since version 6 story 2.3); `closingDone()` answers whether the
  * dialog is closing because set-up is done (focus then goes to the page's heading).
  *
  * Story 1.16 (D-19; spec 4, rulings 1 to 3): the confirm gives this session a new token, so it runs
