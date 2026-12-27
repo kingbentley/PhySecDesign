@@ -28,7 +28,7 @@
 
 ## BMAD planning
 
-- Start new work from `develop`, which every story branch merges into by pull request. `main` has not been updated since 2026-11-20.
+- Start new work from `develop`, which every story branch merges into by pull request. `main` was brought up to `develop` on 2026-12-26, for the first time since 2026-11-20; stories do not go to it.
 - Open items, in order:
   1. Story 12.2 (common passwords) is next, then stories 2.3 to 2.26 in order. Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
   2. Before story 2.13, Kevin decides whether zones use the 2014 image-detail levels, those of 2025, or both.

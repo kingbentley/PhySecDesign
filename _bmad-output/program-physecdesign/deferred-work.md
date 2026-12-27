@@ -2054,3 +2054,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The save queue learns things of the session that the page is not told. When the page's own read after `two_step_setup_required` fails, no set-up dialog opens, though the queue reads every 30 seconds that set-up is owed. When the other account signs out, the line "another account is signed in in this browser" stays, though it is no longer true. Not a regression; the next edit, or showing the tab, settles the first. Suggested: an answer "owed" or "nobody signed in" has the page read the session itself.
   owner: version 6 story 2.3.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+## Deferred from: the README brought up to date (2026-12-26)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/epic-open-a-project-as-a-member.md`
+  summary: The prototype's local reviews (reviewer links, pinned comments, decisions) cannot be reached. Since story 2.1 the development server opens shared projects, which have no revisions or reviews, and the build with no server has no review service.
+  evidence: `site-studio/vite.config.mjs` adds the review service to the Vite development and preview servers, and both also run the Worker. `src/App.jsx` shows the revision and review windows only without `shared`. Tried on 2026-12-26: under `npm run dev`, **Revisions** in a project says "Not available yet in a shared project."; `npm run preview` answers `/api/reviews/` but opens the same installation, at its set-up page; with `dist/client` on a static file server, **Start review** fails with "Failed to fetch".
+  owner: version 6 stories 4.10 and 4.11 (reviewer links).
+  Status: open, accepted until then (2026-12-26; Claude, accepted on the product owner's instruction).
