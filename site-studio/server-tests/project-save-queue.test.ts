@@ -670,7 +670,9 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       agrees();
       if (page.sent.length > 3) { expect([kind, page.change(3).action], what).toEqual(["add, then deleted", "delete"]); await page.save(3); }
       agrees();
-      expect([page.states(), await page.pass(), page.held.size], what).toEqual([[], [], page.barrier(WALL) ? 1 : 0]);
+      // The wait for the session that such a stop began is still to come, and does nothing.
+      const waits = stop === "two_step_setup_required" || stop === "account_changed" ? [2000] : [];
+      expect([page.states(), await page.pass(), page.held.size], what).toEqual([[], waits, page.barrier(WALL) ? 1 : 0]);
     }
   });
 
@@ -1159,5 +1161,58 @@ describe("an edit by the page's rules (editedBarrier)", () => {
 
   it("every item on a floor is found, and a floor without any is no problem", () => {
     expect(itemsIn({ floors: [{ id: FLOOR, barriers: [theirs] }, { id: uuid() }] })).toEqual([{ item: "obstruction", id: WALL, floorId: FLOOR, object: theirs }]);
+  });
+});
+
+describe("after a set-up is owed or another account signed in (E01-REQ-30)", () => {
+  const ready = { kind: "signedIn", accountId: "account-1" };
+  const notYet = [{ kind: "unknown" }, { kind: "signedOut" }, { kind: "signedIn", accountId: "account-2" }, { ...ready, twoStepSetupRequired: true }];
+
+  it("the session is read with the waits of a signed-out refusal, until the page's account is signed in and owes no set-up", async () => {
+    for (const code of ["two_step_setup_required", "account_changed"] as const) {
+      const page = pageWith(wallOf(WALL, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.refuse(0, code);
+      const waits: number[] = [];
+      for (const answer of notYet) {
+        page.session.read = async () => answer;
+        waits.push(...(await page.pass()));
+        expect(page.sent, `${code} ${answer.kind}`).toHaveLength(1);
+      }
+      page.session.read = async () => ready;
+      waits.push(...(await page.pass()));
+      expect([waits, page.sent.length], code).toEqual([[2000, 5000, 15000, 30000, 30000], 2]);
+      await page.save(1);
+      expect([page.header(), await page.pass()], code).toEqual([["saved", 0], []]);
+    }
+  });
+
+  it("refused again before anything was saved, the waits go on; a queue that went on by itself or was closed waits no more", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.session.read = async () => ready;
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    expect(await page.pass()).toEqual([2000]);
+    await page.refuse(1, "account_changed");
+    expect(await page.pass()).toEqual([5000]);
+    await page.refuse(2, "two_step_setup_required");
+    // Gone on by the page's word, before the wait is over.
+    void page.queue.resume();
+    await settled();
+    await page.save(3);
+    let reads = 0;
+    page.session.read = async () => { reads += 1; return ready; };
+    await page.pass();
+    expect([reads, await page.pass(), page.sent.length]).toEqual([0, [], 4]);
+
+    await page.edit(WALL, { height: 5 });
+    await page.refuse(4, "account_changed");
+    page.queue.close();
+    expect([await page.pass(), await page.pass(), reads]).toEqual([[2000], [], 0]);
+    void page.queue.open();
+    await settled();
+    // Opened again, it waits again, and goes on.
+    expect(await page.pass()).toEqual([5000]);
+    expect([reads, page.sent.length]).toEqual([1, 6]);
   });
 });

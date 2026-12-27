@@ -216,6 +216,7 @@ function world(seed: number, initial: [string, Held][] = []) {
         taken.push(...given);
         later((before) => withNumbers(before as never, given as never, taken as never) as unknown as Project);
       },
+      session: async () => (state.session === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: state.session, ...(state.owesSetup ? { twoStepSetupRequired: true } : {}) }),
       later: (run: () => void) => void putOff.push(run),
       ask: (body: Body) => new Promise((resolve) => {
         sentChanges.push(body.changes[0]);

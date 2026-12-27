@@ -1,10 +1,13 @@
 import { DEVICE_PREFIXES, nextDeviceLabel, type DeviceType } from "../../shared/deviceRules";
 import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
 import { planName, type NamedPage } from "../../shared/itemLimits";
-import type { SavedItemChange } from "../../shared/projectItems";
+import type { ItemChange, SavedItemChange } from "../../shared/projectItems";
 import { floorLimitMessage } from "../../shared/refusal";
 import { SAVED_KINDS, savedKind, type SavedItem, type SavedKindName } from "../../shared/savedItems";
 import { OperationRefusal } from "../objects/ObjectBase";
+
+/** Whether a change is of an item kept here: any but a building or a floor. */
+export const isSavedItem = (change: ItemChange): change is SavedItemChange => change.item !== "building" && change.item !== "floor";
 
 // Every item of a project but its buildings and floors (story 2.2; AD-5): one table for all kinds, so that versions,
 // deletion and the log have one path, and a kind or a value added later needs no new column. The database checks no
@@ -199,11 +202,12 @@ export class SavedItems {
   /**
    * Refuses an operation that leaves an item naming a device that is not one of its floor's (E01-REQ-12):
    * `invalid_input`, naming the value. Looked at when every change is made, so that a device may come in the same
-   * operation as what names it.
+   * operation as what names it. It is given all of the operation's changes, so that the field it names counts them as the
+   * request does.
    */
-  checkDevices(changes: readonly SavedItemChange[]): void {
+  checkDevices(changes: readonly ItemChange[]): void {
     changes.forEach((change, index) => {
-      if (change.action === "delete") return;
+      if (!isSavedItem(change) || change.action === "delete") return;
       const { devices } = SAVED_KINDS[change.item] as { devices?: (values: Values) => readonly (readonly [string, string])[] };
       const now = devices && this.item(change.item, change.id);
       if (!devices || !now) return;

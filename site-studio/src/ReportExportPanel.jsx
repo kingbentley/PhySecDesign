@@ -4,7 +4,8 @@ import { REPORT_PAPERS } from './reportPaper.js';
 import { unfinishedNumber } from './deviceLabel.js';
 import './report-export.css';
 
-export default function ReportExportPanel({ project, floor, dori, onDownload, onBackup }) {
+// With `photos` false, as for a shared project, whose notes hold none yet, nothing is asked about survey photos.
+export default function ReportExportPanel({ project, floor, dori, photos = true, onDownload, onBackup }) {
   const [scope, setScope] = useState('floor');
   const [paper, setPaper] = useState('letter');
   const [coverage, setCoverage] = useState(dori ? 'dori' : 'visibility');
@@ -96,8 +97,8 @@ export default function ReportExportPanel({ project, floor, dori, onDownload, on
             <option value="none">No coverage layer</option>
           </select>
         </label>
-        <label className="report-photo-option"><input type="checkbox" checked={includePhotos}
-          onChange={event => update(setIncludePhotos, event.target.checked)}/>Include survey photos</label>
+        {photos && <label className="report-photo-option"><input type="checkbox" checked={includePhotos}
+          onChange={event => update(setIncludePhotos, event.target.checked)}/>Include survey photos</label>}
       </fieldset>
       <div className="report-export-actions">
         {report ? <button type="button" className="button primary" onClick={download}><DownloadSimple size={17}/>Download PDF</button>

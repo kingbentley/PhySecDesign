@@ -101,7 +101,7 @@ export const READING = [
   /^window Equipment \/ (field \/ (Search equipment|Filter equipment type)|button \/ Locate .+)$/,
   /^window Bill of materials \/ button \/ Export materials CSV$/,
   /^window Capacity planning \/ button \/ (Recording|Switches(\d+ over)?|Unassigned \(\d+\)|Locate)$/,
-  /^window Export design \/ field \/ (Floors|Paper size|Plan coverage|Include survey photos)$/,
+  /^window Export design \/ field \/ (Floors|Paper size|Plan coverage)$/,
   /^window Export design \/ button \/ (Preview PDF|Preparing PDF…|Cancel|Download PDF|Previous report page|Next report page)$/,
   /^window Export design \/ field \/ Report page$/,
   /^window Connect Google Maps \/ (field \/ Maps JavaScript API key|link \/ Google Maps setup guide|button \/ (Keep current map|Connect Google Maps))$/,

@@ -29,6 +29,7 @@ Covers: FR-22 (format migration), FR-20 (images from older records), AD-14.
 **Core behaviour**
 - Importing a version 1 or version 2 prototype project file creates a new shared project with its buildings, floors, plans, devices, routes, obstructions, zones, notes, analysis settings and capacity inputs.
 - Each device keeps the identifier and label it had in the file, and its Proposed or Existing status.
+  - Ruled in story 2.2 (2026-12-24): the server gives identifiers, so an imported device keeps its label and not the file's identifier. The refinement of this story says so.
 - An imported project gives new devices numbers above every number used in the file, its saved revisions included.
 - Import is offered wherever Create project is, to the same people, and the importer becomes the project's Editor under the same rule.
 - The import asks for the first work scope's name as story 2.1 does, with "Initial design" as the default.

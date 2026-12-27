@@ -1985,3 +1985,40 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The limit of 200 projects created by one account in an hour counts the stored project rows (`checkCreateLimit` in `site-studio/server/installation/projectStore.ts`). Nothing deletes such a row today. Once projects can be deleted for good, a deleted project would leave the count, and creating and deleting in turn would pass the limit.
   owner: the story that deletes projects for good.
   Status: open, deferred (2026-12-25; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.2, pull request review and whole-story review (2026-12-26)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/epic-save-edits-to-the-shared-project.md`
+  summary: Two exceptions to what the save status says (whole-story review of 2026-12-26, F3). An addition without an answer, or refused as more than the floor or the project holds, whose item is then deleted on the page, may still arrive: the store holds it while the page says Saved, an exception to INV-2. And an addition refused as "full" may arrive later, once there is room, while the page says "not saved".
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-save-without-an-answer-settles-by-itself-result.md`
+  summary: Three leftovers of story 2.2. When "another account is signed in in this browser" stopped the look for a building or a floor whose form was closed, nothing looks again by itself once the first account is back in another tab (since the pull request's first fix round the queue of the other items does). Unsaved edits are still lost when the page reads that another account is signed in and loads again. The page does not hear at once that the network is back; the next try comes within 30 seconds.
+  owner: version 6 story 2.3.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
+  summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
+  summary: A project with very many devices reads every label to number a new one; not measured.
+  owner: version 6 story 2.11.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-the-page-says-whether-an-edit-is-saved-result.md`
+  summary: Older than story 2.2, seen by it (also in the results of tickets 3 and 6). In a window under about 350 px the account button passes the edge of the screen. A Viewer's header without a status is tight between 620 and about 700 px. The short message at the top lies over part of the save status for 4.5 seconds. Choosing an item in the list of unsaved items while a wall, a zone or a route is being drawn ends that drawing. Two switches of floor within a quarter of a second can leave the map at the first floor's zoom.
+  owner: version 6 story 3.1, the project frame.
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/epic-save-edits-to-the-shared-project.md`
+  summary: The workspace's fields, notices and their tests use no shared `ui-` classes yet. The fields that story 2.2 added follow the prototype's look on purpose, so that one screen has one look.
+  owner: the Epic 3 stories that rebuild the workspace (3.1 onward).
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-a-device-s-label-is-no-longer-its-identity-result.md`
+  summary: The design report's references for routes ("R-01") look like the labels of readers. Older than story 2.2. Story 4.15 asks for different label prefixes, so that no two things on a sheet share a label.
+  owner: version 6 story 4.15 (design package: contents drawn from a saved revision).
+  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).

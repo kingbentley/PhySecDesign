@@ -33,7 +33,7 @@ export function pageWith(...items: Wall[]) {
   const held = new Map(items.map((item) => [item.id, structuredClone(item)]));
   const editing = { may: true };
   /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
-  const session: { line: string | null } = { line: null };
+  const session: { line: string | null; read: () => Promise<unknown> } = { line: null, read: async () => ({ kind: "unknown" }) };
   const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME), sets: [] as string[] };
   /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for, and `isShownLater` has `takenIn` told and nothing shown. */
   const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isShownLater: false };
@@ -72,6 +72,7 @@ export function pageWith(...items: Wall[]) {
       return reading.answer();
     },
     lookAtClock: () => clock.read(),
+    session: () => session.read(),
     clock: { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: (time: string) => void clock.sets.push(time) },
     ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
   } as never);

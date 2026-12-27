@@ -25,7 +25,7 @@ Paths are under `site-studio/`. Retention is saved for the project through the p
 | E01-REQ-48, INV-5 | every kind through `src/sync/` | `every` "Every control of an Editor", with a drawing dropped on the map; `capacity`; `project-walls` and `project-drawing` read the browser's storage | Pass, see the notes on the method below |
 | E01-REQ-49 | `src/projects/projectsClient.js`, `sharedProject.js`, `src/sync/SaveStatus.jsx` | `projects`, `shared-project`, `view-only`, `unsaved-list` read the new words; a search of `src/`, `shared/`, `server/`, the README and the manual for the old sentences finds nothing | Pass |
 | E01-REQ-51 | | 20 saves of one reader's position by hand, on the locally run server (below) | 20 of 20 within 2 seconds, the slowest 66 ms |
-| E01-REQ-05, 06 for every kind | | `store` "is changed, and after a restart another member reads every value": one item of every kind, the store evicted, a Viewer reads every item as it was last answered, and reading adds nothing to the log. `capacity` closes the first browser before the second member opens | Pass |
+| E01-REQ-05, 06 for every kind | | `store` "is changed, and after a restart another member reads every value": one item of every kind, the store evicted, a Viewer reads every item as it was last answered, and reading adds nothing to the log. `capacity` closes the first browser before the second member opens. A restart of a server (2026-12-26, the pull request's first fix round): the built Worker under `wrangler dev` on this computer, one device of two, a wall, a route, a zone, a note, a floor's analysis settings and drawing placement, the capacity settings and a renamed building; every process of the server stopped by force and a new one started on the same data folder | Pass: the whole project read after the restart equals the one before, but for the server's time. The self-hosted server was not restarted |
 | E01-REQ-22 for capacity settings | `placeOf` in `src/sync/unsavedList.js`; `goToUnsaved` in `src/App.jsx` | `capacity` "Unsaved capacity settings are listed"; `queue` "the capacity settings are one change for each edit" | Pass |
 | E01-REQ-02, 20, 62 to 64 in the Capacity window | `src/sync/typedValues.js`, unchanged for this | `capacity` "Half typed values count as unsaved": retention, a bitrate and a port count, each with Escape, then an empty one | Pass |
 | INV-1 | `server/project-room/projectItems.ts` | `store` "take the whole days" and "are refused to a Viewer": a refusal changes no table; one log entry for each change | Pass |
@@ -111,7 +111,7 @@ All on this computer, on 2026-12-26.
 
 ## Not verified
 
-- A real restart of a server: the restart test evicts the project's store in the Workers test runtime. The self-hosted server was not started.
+- A restart of a self-hosted or deployed server: the restart was made with `wrangler dev` on this computer (see E01-REQ-05, 06), and the test in the repository evicts the project's store.
 - Real Google Maps: its alignment fit was not changed, and its handles rest on the Leaflet tests.
 - A real phone and a real screen reader.
 - The manual's text was not followed on a fresh installation, and the scripts that take its pictures still walk the earlier pages.
@@ -140,7 +140,7 @@ A separate review of this ticket and of `a964fd1` ran after `6da6586`. It found 
 
 **Ruling (Claude, accepted on the product owner's instruction, 2026-12-26):** the guide of the alignment is made shorter on a phone, which the finding did not ask for. With the drawing's whole width on the map, the guide of 330 px lay over all of it on a map of about 360 px, so no point could be chosen. Its body scrolls. A map of 600 px or more, and every window wider than 850 px, are as before. Cost if wrong: one rule of CSS, and the guide's words take more scrolling.
 
-This changes how a page keeps state (L1), so it is to be reviewed again by a fresh agent.
+This changes how a page keeps state (L1), so it was reviewed again by a fresh agent: see the second and third reviews below.
 
 Checks (2026-12-26): type check and build pass; `npm test` 1769 pass; `typed-values`, `project-data-owner` and `project-storage` 46 pass; the manual's PDF rebuilt (67 pages). Browser, Chromium and `webkit-iphone`, on `every-control`, `view-only`, `project-drawing`, `project-devices`, `project-drawn`, `project-capacity`, `project-walls`, `unsaved-list`, `save-state` and `pending-input`: 227 pass, 13 skip and 2 fail, both `every-control` on a fault of the test as it was being written (the name typed into a new item); with that fixed, `every-control` passes in both.
 
@@ -166,3 +166,28 @@ A third review, of `8997cb8`, found nothing high or medium, and found the change
 | --- | --- | --- | --- |
 | The comment in `fitPlanForAlignment` said that the address search is taken away on a map lower than 360 px | Fixed | It says that the rule goes by width: 850 px or less, at any map height | read |
 | The phone alignment test did not go back to the drawing step or cancel | Fixed | After "Match building" the test goes Back (the search hidden again), then Cancel (the search visible with its text) | `project-drawing`, Chromium and `webkit-iphone` |
+
+## Whole-story review and the pull request's first fix round (2026-12-26)
+
+A review of the whole story by a fresh agent, with pull request 53's first review and its CI run. Paths are under `site-studio/` unless they start otherwise.
+
+| Finding | Verdict | What was done | Proof |
+| --- | --- | --- | --- |
+| F1 (medium): an edit made only by a touch drag was lost when the session had ended | Fixed | The workspace tells `main.jsx` when something is not saved (`onUnsaved`), which counts as something done, so the page stays under the session-ended dialog | `project-devices` "A camera moved by a touch drag alone", Chromium, with touches sent through its protocol; seen to fail without the fix |
+| F2 (low): after `two_step_setup_required` or `account_changed` the queue could stay stopped | Fixed | The queue reads the session with the waits of a signed-out refusal and goes on once the page's account is signed in and owes no set-up (`createItemQueue`). The first account signed in again in another tab, before the page has loaded again, is covered for the queue; buildings' and floors' closed forms are story 2.3's | `project-save-queue`, two tests; seen to fail |
+| F3: additions that can arrive late | Recorded | `deferred-work.md`, story 2.4 | read |
+| F4: leftover notes with an owner and no entry | Recorded | `deferred-work.md`, one entry for each owner; story 2.20's file points to the ruling on an imported device's identifier | read |
+| F5: the root `AGENTS.md` was out of date | Fixed | Story 12.2 is next; 2.2 is built | read |
+| F6 (low): no test of every refusal sentence | Fixed | `tests/refusal-reasons.test.mjs`, every kind and value | `npm test` |
+| F7 (low): "Include survey photos" in a shared project's report window | Fixed | Left out of a shared project; the build with no server keeps it | `every-control` and `view-only`, which fail for a control their lists do not name |
+| F8: two statements of the README were true only with no server | Fixed | They say so | read |
+| F9: two stale lines in results | Fixed | | read |
+| F10: the last fixes of tickets 2, 6 and 7 | Noted | A line in each of their results | read |
+
+Verdicts on leftover notes without an entry: the installed `vite` 6.4.2 (ticket 8) was this computer's checkout alone, and a fresh `npm ci` installs 6.4.6, so nothing is done. That the exported file trims the spaces around a name (ticket 6) is answered by that ticket's ruling of 2026-12-25.
+
+From the pull request's review: a refusal's field counts the request's own changes, also when a building's or a floor's comes first (`project-drawn-items`); one pixel of rounding is taken as one whatever the arithmetic makes of it (`drawing`); the README and the manual say when a typed value is taken and saved, and the manual's PDF is rebuilt; ticket 9's story file says that the window, not the CSV file, says that costs are not available; the restart was made (E01-REQ-05, 06 above).
+
+CI at `4bc7ec6`: two browser tests of `project-data` (Chromium and `webkit-iphone`) failed because the helper signed out in a second tab before the first had sent the typed device name, two seconds after it was typed. The save was then refused, the page read that the other account was signed in and loaded again, as story 1.6 has it, and so showed the full sign-in page instead of the dialog. The helper now waits until the name is saved. `user-detail` "Last administrator" read the reason before the Users read was back; it now waits for it.
+
+Local checks of the round: type check, build, `npm test` (1890) and `test:sites` pass; server files named `project-*`, 362 pass. Browser, both projects, `project-data`, `user-detail`, `project-drawing`, `session-in-place`, `project-devices`, `save-settles`, `every-control` and `view-only`: 374 pass, 6 skip and 2 fail, both in `webkit-iphone`. `every-control` failed once on a press of "Project & layers" that did not come through, once, run alone, on the test's own reading of the server's file while the server wrote it ("database is locked"; the reading now waits for the lock), and then passed. `session-in-place` "Read after a change refused: a sign-out-others with no answer" passed alone: in the failed run a read of the access tokens, still under way when the test ended the session, opened the dialog before the press. That test is older than this story and is unchanged. The two tests that failed in CI passed 5 times each in both projects.

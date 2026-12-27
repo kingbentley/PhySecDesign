@@ -6,7 +6,7 @@ import type { CurrentItem } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
 import type { LoggedChange } from "./changeLog";
-import { SavedItems, type DeviceLabels } from "./savedItems";
+import { SavedItems, isSavedItem, type DeviceLabels } from "./savedItems";
 import { savedKind } from "../../shared/savedItems";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
@@ -75,7 +75,6 @@ export type ProjectContents = Pick<ProjectReply, "scope" | "buildings" | "floors
 type ItemKind = "building" | "floor";
 /** A change to a building or a floor. */
 type PlaceChange = Exclude<ItemChange, SavedItemChange>;
-const isSavedItem = (change: ItemChange): change is SavedItemChange => change.item !== "building" && change.item !== "floor";
 const TABLE_OF = { building: BUILDINGS_TABLE, floor: FLOORS_TABLE } as const satisfies Record<ItemKind, string>;
 
 type ItemRow = { id: string; version: number; name: string; name_source: EnteredTextSource; name_ref: string };
@@ -180,7 +179,7 @@ export class ProjectItems {
     changes.forEach((change, index) => {
       if (!isSavedItem(change)) this.checkNames(change, index);
     });
-    this.saved.checkDevices(changes.filter(isSavedItem));
+    this.saved.checkDevices(changes);
     this.saved.checkLimits(changes.filter(isSavedItem));
     const { buildings, floors } = this.storage.sql
       .exec<{ buildings: number; floors: number }>(`SELECT (SELECT COUNT(*) FROM ${BUILDINGS_TABLE}) AS buildings, (SELECT COUNT(*) FROM ${FLOORS_TABLE}) AS floors`)

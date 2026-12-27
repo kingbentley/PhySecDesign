@@ -21,7 +21,7 @@ The last values that lived only on the page are saved, and the build says truthf
 
 **Capacity.** Retention is saved for the project; the window shows and changes the same device values as the device's own form.
 
-**Materials.** Quantities come from the saved items. Prices, costs, accessories and labour are gone from the window and its CSV file, which say that costs are not available yet.
+**Materials.** Quantities come from the saved items. Prices, costs, accessories and labour are gone from the window and its CSV file. The window says that costs are not available yet.
 
 **Proof.** A test goes through every editing control and finds its value on the server. Saving is timed, and a restart is shown to lose nothing.
 

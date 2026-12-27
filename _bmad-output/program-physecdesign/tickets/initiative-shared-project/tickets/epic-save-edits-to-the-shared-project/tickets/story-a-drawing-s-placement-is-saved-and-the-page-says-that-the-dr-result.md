@@ -79,7 +79,7 @@ All findings were fixed, but for the part of one that a ruling keeps.
 | Low: README had no placement request; the route's summary left kinds out | README, `shared/routes.ts` | read |
 | Nit: two comments out of date | the comments | read |
 
-The separate review's second look is not part of this file.
+The separate review is recorded below, under "Separate review".
 
 ## Leftover notes
 

@@ -151,7 +151,7 @@ function SharedWorkspace({ shared, ...props }){
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
     onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onUnsaved, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -187,6 +187,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const saidInList=useRef(null);
   const formReason=id=>formRows.find(row=>row.id===id)?.reason??lookedFor.get(id);
   const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
+  // What is not saved was done by the person, whatever events it gave: an ended session then keeps the page (main.jsx).
+  useEffect(()=>{if(unsavedItems.size)onUnsaved?.()},[unsavedItems,onUnsaved]);
   const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
   const deviceItem=id=>({item:'device',id,floorId:floor.id});
   const routeItem=id=>({item:'route',id,floorId:floor.id});
@@ -1270,7 +1272,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         onChangeDevice={changeCapacityDevice} onLocate={locateDevice}/>
     </Modal>}
     {modal==='export'&&<Modal title="Export design" onClose={closeModal} wide className="report-export-modal">
-      <ReportExportPanel project={project} floor={floor} dori={dori} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
+      <ReportExportPanel project={project} floor={floor} dori={dori} photos={!shared} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
     </Modal>}
     {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
   </div></TypedValues></NoticeHostContext>

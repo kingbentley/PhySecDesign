@@ -134,3 +134,4 @@ Two tests of `server-tests/route-classes.test.ts` ("have no key that names an ac
 
 **Ruling (Claude, accepted on the product owner's instruction, 2026-12-26):** the field keeps its name. The guard excepts it by its exact place and shape alone: in the input of `projectChange`, `via` in the values of a route change, holding map points. A `via` anywhere else, or of another shape, and every other actor key still fail; a test plants each. Cost if wrong: the field is renamed before release.
 
+After the last fixes above, the state handling was looked at again by the whole-story review of 2026-12-26 (a random test of the real queue against the real store, 115 runs of 70 edits, no disagreement).

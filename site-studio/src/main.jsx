@@ -428,7 +428,7 @@ function wellFormedReviewLink(hash) {
 // over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
 // and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
 // does, since its reads were refused `two_step_setup_required` while it was true.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onUnsaved, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -455,7 +455,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
+            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onUnsaved={onUnsaved}
           />
         </Lazy>
       );
@@ -1164,6 +1164,12 @@ function Start() {
     };
   }
 
+  // The workspace's own word for it (story 2.2): an edit that is committed or not saved, however it was made. A finger
+  // dragging something on the map gives none of the events below.
+  const unsaved = useCallback(() => {
+    if (sessionNow.current?.kind === "signedIn") deliberate.current = true;
+  }, []);
+
   // What counts as deliberate (`deliberate`, above).
   useEffect(() => {
     function acted(event) {
@@ -1821,6 +1827,7 @@ function Start() {
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
       onSessionLost={sessionLost}
+      onUnsaved={unsaved}
       onRetry={retriedFromPage}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.

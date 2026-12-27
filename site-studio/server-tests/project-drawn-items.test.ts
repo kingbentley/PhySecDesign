@@ -36,6 +36,7 @@ import {
   opened,
   read,
   refusal,
+  rename,
   roomClock,
   roomOf,
   saved,
@@ -218,6 +219,9 @@ describe("wrong references (E01-REQ-12)", { timeout: 120_000 }, () => {
     for (const [what, made, code, field] of cases) {
       expect(await refusal(change(editor, p.id, [made])), what).toMatchObject({ code, field });
     }
+    // The field counts the changes as the request does, a building's or a floor's among them.
+    const afterRename = change(editor, p.id, [rename("building", p.building, "Plant"), addRoute(p.floor.id, p.one, uuid())]);
+    expect(await refusal(afterRename)).toMatchObject({ code: "invalid_input", field: "changes.1.values.toDeviceId" });
     expect(await store(p.id)).toBe(before);
     // Devices that come in the same operation as what names them are there.
     const [here, there] = [addReader(p.floor.id), addReader(p.floor.id)];

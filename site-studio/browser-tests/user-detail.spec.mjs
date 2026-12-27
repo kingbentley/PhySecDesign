@@ -558,8 +558,9 @@ test("Last administrator: with the Users read answering activeAdministrators 1, 
     await expect(control).toHaveAttribute("aria-disabled", "true");
     const described = await control.getAttribute("aria-describedby");
     expect(described, "described by its reason").toBeTruthy();
-    const reason = await page.evaluate((ids) => ids.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "), described);
-    expect(reason).toContain(LAST_ADMINISTRATOR);
+    // Until the Users read is back, the reason says that the page is checking.
+    const reason = () => page.evaluate((ids) => ids.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "), described);
+    await expect.poll(reason).toContain(LAST_ADMINISTRATOR);
   }
   await expect(section(page, "Installation role")).toContainText(LAST_ADMINISTRATOR);
   await expect(section(page, "Account")).toContainText(LAST_ADMINISTRATOR);

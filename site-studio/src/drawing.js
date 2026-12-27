@@ -29,8 +29,10 @@ export const isImportedAgain = (plan, drawing) => !plan.url && Boolean(plan.file
  */
 export function importedAgain(plan, url, size) {
   const ratio = plan.height / plan.width;
+  // One pixel, and the roundoff of the arithmetic, which may put a difference of exactly one just over it.
+  const atMost = 1 + Math.max(size.width, size.height) * 1e-9;
   const isAsSaved = size.width >= size.height
-    ? Math.abs(size.width * ratio - size.height) <= 1
-    : Math.abs(size.height / ratio - size.width) <= 1;
+    ? Math.abs(size.width * ratio - size.height) <= atMost
+    : Math.abs(size.height / ratio - size.width) <= atMost;
   return { ...plan, url, ...(isAsSaved ? {} : { height: plan.width * size.height / size.width }) };
 }

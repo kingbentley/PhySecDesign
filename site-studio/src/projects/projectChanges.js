@@ -18,11 +18,12 @@ import { changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey 
 import { operationIdAge } from '../../shared/accessTokens.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, postJson } from '../admin/postJson.js';
+import { readSession } from '../admin/setupState.js';
 import { randomUuid } from '../projectModel.js';
 import { whatBecame } from '../sync/arrived.js';
 import { createSaveQueue, waitAfter } from '../sync/saveQueue.js';
 import { SAVING, UNSAVED } from '../sync/saveState.js';
-import { REASONS } from '../sync/unsavedReasons.js';
+import { REASONS, stopReason } from '../sync/unsavedReasons.js';
 import { readProject, readProjectFor } from './projectsClient.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
@@ -452,10 +453,12 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
  * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, at once the first time, and after a while when it
  * is refused again before anything was saved, or when the session could not be read.
+ * After `two_step_setup_required` or `account_changed` the queue reads the session itself (`session`, `readSession`),
+ * with the same waits, and goes on once the page's account is signed in and owes no set-up.
  * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), clock = serverClock(contents.serverTime) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => readSession(), clock = serverClock(contents.serverTime) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -466,6 +469,10 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   }
   /** How often the queue went on by itself after `not_signed_in` since something was saved. */
   let wentOn = 0;
+  /** How often it waited for the session after another refusal of the session since something was saved. */
+  let waited = 0;
+  /** The wait for the session that counts, so that a later refusal's takes an earlier one's place; and whether the queue is open. */
+  let [turn, isOpen] = [0, false];
   /** Whether a refusal said that the person may not edit, and whether a reading then said once that they may. */
   let [roleLost, roleBack] = [false, false];
 
@@ -503,12 +510,14 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
     send: async (request, { item }) => {
       const outcome = changeOutcome(await ask(request), item);
-      if (outcome.kind === 'saved') { wentOn = 0; roleBack = false; }
+      if (outcome.kind === 'saved') { wentOn = 0; waited = 0; roleBack = false; }
       return outcome;
     },
     async onStopped({ code, signedOut, notEditor, reason }) {
       // A project that is not there for this person any more is one they may not edit.
       if (notEditor || code === 'project_not_found') { roleLost = true; onRole?.(null); }
+      // The page may hear nothing more of these: its own read may fail, or find nothing changed (story 2.2, E01-REQ-30).
+      if (code === 'two_step_setup_required' || code === 'account_changed') { waitForSession(stopReason({ code })); return; }
       if (!signedOut) return;
       const line = await onSignedOut?.(reason);
       // Null: the sign-in dialog is open, or the page is left. The page says when the person is back.
@@ -518,7 +527,35 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
       wentOn += 1;
     },
   });
-  return queue;
+
+  /** Reads the session after a while, until it lets the queue that `reason` stopped go on, or the queue has gone on. */
+  function waitForSession(reason) {
+    const mine = ++turn;
+    const isWanted = () => isOpen && mine === turn && queue.isStopped(reason);
+    // Stopped by something else, a lost role say: there is nothing for the session to let go on.
+    if (!isWanted()) return;
+    later(async () => {
+      if (!isWanted()) return;
+      const now = await session();
+      if (!isWanted()) return;
+      if (now.kind === 'signedIn' && now.accountId === accountId && now.twoStepSetupRequired !== true) void queue.resumeFrom(reason);
+      else waitForSession(reason);
+    }, waitAfter(waited++));
+  }
+
+  return {
+    ...queue,
+    open() {
+      isOpen = true;
+      // One stopped when it was closed waits again.
+      for (const reason of ['twoStep', 'otherAccount']) if (queue.isStopped(reason)) waitForSession(reason);
+      return queue.open();
+    },
+    close() {
+      isOpen = false;
+      queue.close();
+    },
+  };
 }
 
 /** What the workspace is given to save a shared project (App.jsx's `saving`). */

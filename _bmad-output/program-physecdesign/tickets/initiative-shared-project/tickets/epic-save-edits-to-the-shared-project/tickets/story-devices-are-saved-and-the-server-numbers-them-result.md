@@ -149,3 +149,5 @@ Nothing was rejected.
 - The user manual describes a design kept in the browser; only one note on devices was added, and the PDF was not rebuilt (`deferred-work.md`).
 - Routes, zones, notes, analysis settings, placement and retention are not saved: stories 7 to 9; nothing reaches `develop` before story 9.
 - The whole server and browser suites were not run; CI runs them.
+
+After the last fixes above, the state handling was looked at again by the whole-story review of 2026-12-26 (a random test of the real queue against the real store, 115 runs of 70 edits, no disagreement).

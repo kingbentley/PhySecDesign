@@ -164,6 +164,7 @@ function world(seed: number, shared: number) {
         later((before) => withNumbers(before as never, given as never, taken as never) as unknown as Project);
       },
       isInUse: ({ id }: { id: string }) => id === state.inUse,
+      session: async () => (state.session === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: state.session, ...(state.owesSetup ? { twoStepSetupRequired: true } : {}) }),
       later: (run: () => void) => void putOff.push(run),
       ask: (body: Body) => new Promise((resolve) => {
         sentChanges.push(body.changes[0]);

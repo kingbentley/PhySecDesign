@@ -37,6 +37,16 @@ test('imported again it takes the whole saved placement; a difference of roundin
   assert.deepEqual(importedAgain(tall, IMAGE, { width: 61, height: 3000 }), { ...tall, url: IMAGE });
 });
 
+test('a difference of exactly one pixel is one of rounding whatever the arithmetic makes of it, and two pixels are not (E01-REQ-39)', () => {
+  // 3 by 1, saved as 0.3 by 0.1: 3000 pixels wide gives 1000.0000000000001 high.
+  const wide = { ...saved, width: 0.3, height: 0.1 };
+  const tall = { ...saved, width: 0.1, height: 0.3 };
+  assert.deepEqual(importedAgain(wide, IMAGE, { width: 3000, height: 999 }), { ...wide, url: IMAGE });
+  assert.deepEqual(importedAgain(tall, IMAGE, { width: 999, height: 3000 }), { ...tall, url: IMAGE });
+  assert.notEqual(importedAgain(wide, IMAGE, { width: 3000, height: 998 }).height, wide.height);
+  assert.notEqual(importedAgain(tall, IMAGE, { width: 998, height: 3000 }).height, tall.height);
+});
+
 test('other proportions keep the saved position, rotation and width, and take the height of the new image (E01-REQ-39)', () => {
   assert.deepEqual(importedAgain(saved, IMAGE, { width: 3000, height: 2002 }), { ...saved, url: IMAGE, height: 120 * 2002 / 3000 });
   assert.deepEqual(importedAgain(saved, IMAGE, { width: 1000, height: 1000 }), { ...saved, url: IMAGE, height: 120 });

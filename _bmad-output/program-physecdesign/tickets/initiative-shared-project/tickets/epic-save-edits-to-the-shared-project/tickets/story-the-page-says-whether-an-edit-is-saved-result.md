@@ -120,3 +120,5 @@ Runs after these fixes: type check and build pass; `npm test` 1,721 pass; `save-
 - In a window under about 350 px the account button passes the edge of the screen. Older than this story; owner story 3.1, the project frame.
 - A Viewer's header without a status is still tight between 620 and about 700 px. Older than this story; owner story 3.1, the project frame.
 - The short message at the top ("Wall applied") lies over the header for 4.5 seconds, and so over part of the status. The marks on the wall stay in sight. Its place is older than this story; owner story 3.1.
+
+After the last fixes above, the state handling was looked at again by the whole-story review of 2026-12-26 (a random test of the real queue against the real store, 115 runs of 70 edits, no disagreement).

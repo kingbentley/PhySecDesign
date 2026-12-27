@@ -33,7 +33,12 @@ const LOCAL = join(dirname(fileURLToPath(import.meta.url)), ".local");
 /** The change log of the project `id`, read from the test server's own store: each entry's changes, in their order. */
 function logOf(id) {
   let file;
-  const open = (path) => new DatabaseSync(path, { readOnly: true });
+  // The server holds the file and may be writing to it as it is read: a reading waits for the lock.
+  const open = (path) => {
+    const database = new DatabaseSync(path, { readOnly: true });
+    database.exec("PRAGMA busy_timeout = 10000");
+    return database;
+  };
   return () => {
     if (!file) {
       for (const entry of readdirSync(LOCAL, { recursive: true })) {
@@ -641,7 +646,6 @@ test("Every control of an Editor: each that changes the project adds one entry n
       nothing(VIEW, "window Export design / field / Floors", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }, choose("all")),
       nothing(VIEW, "window Export design / field / Paper size", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }, choose("a4")),
       nothing(VIEW, "window Export design / field / Plan coverage", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }, choose("dori")),
-      nothing(VIEW, "window Export design / field / Include survey photos", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }),
       nothing(EXPORTS, "window Export design / button / Download editable project (JSON)", async () => { await reset(); await pressIn(page.locator(".app-header"), "Export"); }),
       ...["Preview PDF", "Download PDF", "Next report page", "Previous report page", "Report page"].map((name) =>
         nothing(EXPORTS, `window Export design / ${name === "Report page" ? "field" : "button"} / ${name}`, async () => {

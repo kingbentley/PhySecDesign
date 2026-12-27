@@ -359,6 +359,37 @@ test("A drag, an aim, the slider by pointer and by keys, a lens, a status and a 
   expect([held.id, held.values.notes.value, held.values.lens]).toEqual([id, "First\nSecond\nThird", 8]);
 });
 
+test.describe("by a finger", () => {
+  test.use({ hasTouch: true });
+  test("A camera moved by a touch drag alone, the session ended, keeps the page under the dialog, and the move is saved after signing in again (story 1.6; E01-REQ-30)", async ({ page, context, playwright }, testInfo) => {
+    test.skip(testInfo.project.name !== "chromium", "touches are sent through Chromium's protocol");
+    const { origin, project, member } = await openedBy(page, playwright, testInfo, "finger", SPEC);
+    const [before] = (await store(playwright, origin, project, addCamera())).filter((item) => item.item === "device");
+    // Opened afresh, and nothing typed or pressed on it: only the drag says that the person did something.
+    await page.reload();
+    const marker = markers(page).first();
+    await expect(marker).toBeVisible();
+    await mapStill(page);
+    await context.clearCookies();
+    const [x, y] = await centreOf(marker);
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, at) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [{ x: at[0], y: at[1] }] : [] });
+    await touch("touchStart", [x, y]);
+    for (let step = 1; step <= 6; step += 1) await touch("touchMove", [x + step * 10, y + step * 7]);
+    await touch("touchEnd");
+    const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel("Email").fill(member.email);
+    await dialog.getByLabel("Password").fill(member.password);
+    await dialog.getByRole("button", { name: "Sign in" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(status(page)).toHaveText("Saved");
+    const [held] = await devicesIn(playwright, origin, project);
+    expect(held.values.lng, "moved east, and saved").toBeGreaterThan(before.values.lng);
+    expect(held.values.lat, "moved south").toBeLessThan(before.values.lat);
+  });
+});
+
 test("The map opens at a floor's devices, also when floors are switched, and a device on another floor is reached from the list (E01-REQ-22, 41)", async ({ page, playwright }, testInfo) => {
   const { origin, project } = await openedBy(page, playwright, testInfo, "far", SPEC);
   const level = crypto.randomUUID();

@@ -454,7 +454,10 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       // The edit had the queue go on, in vain.
       await page.refuse(2, code);
       expect(page.reasons().map(([id, reason]) => [id, reason]), what).toEqual([[WALL, line], [OTHER, other]]);
-      expect([page.restored, page.reading.count, await page.pass()], what).toEqual([[], 0, []]);
+      // Nothing is sent or read; after all but an ended session the session is waited for (the latest wait alone counts).
+      const waits = code === "not_signed_in" ? [] : [2000, 5000];
+      expect([page.restored, page.reading.count, await page.pass()], what).toEqual([[], 0, waits]);
+      expect(page.sent, what).toHaveLength(3);
       void page.queue.resume();
       await settled();
       await page.sent[3]!.answer(result);
@@ -999,6 +1002,7 @@ function world(seed: number, ids: string[]) {
     }),
     look: () => new Promise((resolve) => void readings.push(resolve)),
     lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
+    session: async () => (store.session === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: store.session, ...(store.owesSetup ? { twoStepSetupRequired: true } : {}) }),
     clock: { now: () => (page.clockLost ? null : store.now), guess: () => store.now, set: () => void (page.clockLost = false) },
   } as never);
   queue.open();

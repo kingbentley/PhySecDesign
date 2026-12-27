@@ -645,6 +645,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (isUnsent(entry)) return null;
       return keptValues(entry);
     },
+    /** Whether `reason`, one of the names in `REASONS`, is what stopped it. */
+    isStopped: reason => stopped === reason,
     /** Goes on if it was `reason`, one of the names in `REASONS`, that stopped it. */
     resumeFrom(reason) {
       return stopped === reason ? this.resume() : undefined;
