@@ -970,7 +970,8 @@ export const HANDLERS: RouteHandlers = {
   // email, the attempt, which refuses a spent code before it answers the password's refusal and
   // counts nothing when it refuses, the info; see adminRecoveryMatched); the password hashed through the
   // one queue; the object uses the code in one step with the attempt's ticket, never retried after a
-  // bare reset. It signs nobody in and sets no cookie.
+  // bare reset. It signs nobody in and sets no cookie. The server also refuses a password too easy to
+  // guess (story 12.2): see adminRecoveryMatched.
   async adminRecoveryUse(input, env, context) {
     if (!hashQueue.hasRoom()) return refused("signin_busy");
     const checked = await adminRecoveryMatched(input.code, input.password, env, context);

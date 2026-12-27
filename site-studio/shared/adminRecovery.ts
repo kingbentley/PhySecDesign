@@ -92,7 +92,8 @@ export const adminRecoveryReadReply = z.object({ name: z.string(), email: z.stri
  * typed and NFKC (as the sign-in password's field). No password rule is checked here: story 1.2's
  * length rules and the inequality with the secret's email are checked by the handler, and only after
  * the code matched, so a wrong code answers the same counted refusal for every password this schema
- * accepts (D-8; PR 25 review round 1).
+ * accepts (D-8; PR 25 review round 1). The server also refuses a password too easy to guess (story
+ * 12.2), after those rules.
  */
 export const adminRecoveryUseInput = z.object({ code: setupCodeField, password: signInPasswordField }).strict();
 
