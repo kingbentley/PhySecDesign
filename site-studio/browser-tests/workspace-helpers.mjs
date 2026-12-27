@@ -66,11 +66,16 @@ export async function clickMap(page, ...places) {
     await page.waitForTimeout(350);
   }
 }
+/**
+ * Drags, and holds still before letting go. Leaflet slides a dragged map on by the speed of the last 50 ms, with no limit:
+ * moves sent a few milliseconds apart are a fling that carries it thousands of pixels and lasts longer than `mapStill` waits.
+ */
 export async function drag(page, [x, y], [dx, dy]) {
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 });
   await page.mouse.move(x + dx, y + dy, { steps: 4 });
+  await page.waitForTimeout(100);
   await page.mouse.up();
 }
 export const centreOf = async (locator) => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
