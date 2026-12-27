@@ -73,17 +73,35 @@ export function wrongCode(key) {
 /**
  * Turns two-step verification on through the API for the session `request` holds (a browser
  * context's request shares its cookies). Answers `{ secret, otpauthUri, recoveryCodes, step }`;
- * `step` is the time step of the code that confirmed it.
+ * `step` is the time step of the code that confirmed it. With `confirmPreviousStep`, the set-up is
+ * confirmed with the code of the step before the current one, which the server accepts (D-6), so the
+ * current code is later than `step` at once and `nextCode` does not wait for the next step.
  */
-export async function turnOnThroughApi(request, origin, password) {
+export async function turnOnThroughApi(request, origin, password, { confirmPreviousStep = false } = {}) {
   const headers = { origin, ...APP };
   // The two-step changes are bound to the account the page shows (SCRUM-298).
   const { accountId } = await (await request.get(`${origin}/api/v1/session`)).json();
   const start = await request.post(`${origin}/api/v1/account/two-step/start`, { headers, data: { accountId, password } });
   if (start.status() !== 200) throw new Error(`Starting the set-up through the API answered ${start.status()}.`);
   const { setupId, secret, otpauthUri } = await start.json();
-  const { step, code } = currentCode(secret);
-  const confirm = await request.post(`${origin}/api/v1/account/two-step/confirm`, { headers, data: { accountId, setupId, code } });
+  const confirmWith = (data) => request.post(`${origin}/api/v1/account/two-step/confirm`, { headers, data: { accountId, setupId, ...data } });
+  let step;
+  let confirm;
+  if (confirmPreviousStep) {
+    // The step before stays accepted only until the current one ends: with under 5 seconds left, wait
+    // for the next; and if the step moved on while a refused confirm was on its way, send it once more.
+    const left = STEP_SECONDS * 1000 - (Date.now() % (STEP_SECONDS * 1000));
+    if (left < 5_000) await sleep(left + 100);
+    for (let attempt = 1; ; attempt += 1) {
+      step = stepAt() - 1;
+      confirm = await confirmWith({ code: codeForStep(secret, step) });
+      if (confirm.status() === 200 || attempt === 2 || stepAt() === step + 1) break;
+    }
+  } else {
+    const current = currentCode(secret);
+    step = current.step;
+    confirm = await confirmWith({ code: current.code });
+  }
   if (confirm.status() !== 200) throw new Error(`Confirming the set-up through the API answered ${confirm.status()}.`);
   const { recoveryCodes } = await confirm.json();
   return { secret, otpauthUri, recoveryCodes, step };
@@ -157,10 +175,10 @@ export async function completeSetupThroughApi(request, server) {
 /**
  * Makes a standard account through an invitation, from separate request contexts (the administrator's
  * and the new person's), so the test's browser holds no session or marker for it. With `twoStep`,
- * also turns two-step verification on through the API. Answers `{ email, name, password }` and, with
+ * also turns two-step verification on through the API (`confirmPreviousStep`: see `turnOnThroughApi`). Answers `{ email, name, password }` and, with
  * `twoStep`, `secret`, `recoveryCodes` and `step` (the time step of the code that confirmed it).
  */
-export async function accountThroughApi(playwright, origin, { email, name, password, twoStep = true }) {
+export async function accountThroughApi(playwright, origin, { email, name, password, twoStep = true, confirmPreviousStep = false }) {
   const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   let link;
   try {
@@ -185,7 +203,7 @@ export async function accountThroughApi(playwright, origin, { email, name, passw
     });
     if (accept.status() !== 200) throw new Error(`Accepting through the API answered ${accept.status()}.`);
     if (!twoStep) return { email, name, password };
-    const on = await turnOnThroughApi(person, origin, password);
+    const on = await turnOnThroughApi(person, origin, password, { confirmPreviousStep });
     return { email, name, password, secret: on.secret, recoveryCodes: on.recoveryCodes, step: on.step };
   } finally {
     await person.dispose();

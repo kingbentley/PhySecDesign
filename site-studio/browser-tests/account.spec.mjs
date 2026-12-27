@@ -517,7 +517,7 @@ test("Sign out everywhere else, the read after it failing (orchestrator ruling o
 
 /**
  * Makes the page's fetch of `path` go to the real server and come back with its headers (and so its
- * cookies) at once, while its body is held until `window.__releaseBody()`, as second-step.spec.mjs's
+ * cookies) at once, while its body is held until `window.__releaseBody()`, as second-step-helpers.mjs's
  * `holdSecondStepBody` does. `window.__bodyHeaders` counts the replies whose headers arrived.
  */
 async function holdReplyBody(page, path) {

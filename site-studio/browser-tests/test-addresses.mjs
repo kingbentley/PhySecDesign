@@ -12,8 +12,7 @@
 // IPv6 address by its /64 prefix (server/api/clientAddress.ts), so the first four groups hold
 // everything that makes the address distinct: the spec file, the repeat under `--repeat-each`, and
 // the test's line in its file. The project is left out: each project has its own servers
-// (playwright.config.mjs). `second-step.spec.mjs` keeps its own IPv4 `addressFor` (10.0.0.0/8),
-// which this cannot overlap. The tests that exercise a per-address limit on purpose keep their own
+// (playwright.config.mjs). The tests that exercise a per-address limit on purpose keep their own
 // fixed addresses (192.0.2.0/24); they, and the email lock in signin.spec.mjs's marker test, are
 // not made safe for `--repeat-each`. A file listed below without a failure-producing test today
 // (invitation.spec.mjs) keeps its number, so the scheme does not shift when one is added.
@@ -43,6 +42,11 @@ const FILES = {
   "access-tokens.spec.mjs": 14,
   // Story 1.19, build 12: a person's access tokens in Administration.
   "user-tokens.spec.mjs": 15,
+  // The second step's four files (story 1.5, spec 8; split by subject 2026-12-26): each leaves second steps unfinished.
+  "second-step.spec.mjs": 16,
+  "second-step-back.spec.mjs": 17,
+  "second-step-leave.spec.mjs": 18,
+  "second-step-stale.spec.mjs": 19,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */
