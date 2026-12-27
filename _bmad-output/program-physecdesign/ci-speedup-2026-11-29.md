@@ -187,7 +187,7 @@ One reviewer subagent, `opus` (it reported Claude Opus 5.5 at low effort); no hi
 3. A skipped records-only pull request would have tested the merge commit, base included — not a
    defect: the base was tested on its own push or pull request. Rejected.
 
-## Added 2026-12-26: eight shards, and the second step split into four files
+## Added 2026-12-26: seven shards, the second step split into four files, fewer waits for a code
 
 The facts above are those of 2026-11-29 and are left as written. Plan and result:
 `_bmad-output/backlog/story-ci-browser-shards-plan.md` and `story-ci-browser-shards-result.md`.
@@ -196,33 +196,51 @@ The facts above are those of 2026-11-29 and are left as written. Plan and result
 chromium 100.0 test minutes, webkit-iphone 96.5, over 1,160 tests each. Shard 3 of 5 held about 32
 minutes, the others 14 to 21. `second-step.spec.mjs` alone was 18.5.
 
-**Why it was slow.** Most of its 49 tests took about 30 s. Each account's set-up confirmed the current
-authenticator code, so the sign-in had to wait for the next 30-second step (D-6). The server accepts
-the previous step's code, so these tests now confirm with that one (`confirmPreviousStep`) and sign in
-with the current code at once. The file is now four: `second-step`, `-back`, `-leave` and `-stale`.
+**Why so many tests took about 30 s.** An account's set-up confirmed the current authenticator code, so
+the next sign-in or change had to wait for the next 30-second step (D-6). The server accepts one step
+either side. So set-ups through the API now confirm with the previous step's code where a test goes on
+to use one (`confirmPreviousStep`), and `nextCode` gives the code of the step after the last used one
+without waiting for the clock to reach it. No browser test depended on the wait to show that a used code is
+refused; `server-tests` cover that.
+Changed: the second-step files, `may-have-been-saved`, `two-step`, `two-step-required`,
+`session-in-place` and `reset-page`. `second-step.spec.mjs` is now four files: `second-step`, `-back`,
+`-leave` and `-stale`. One test still waits once, up to 30 s, for its third code (`may-have-been-saved`,
+turning two-step verification on).
+
+**Other tests over 14 s** are left: they sit out the page's own 15-second limit for a reply
+(`project-members`, `projects`, `admin-projects`, `account`, `setup`, `signin`), or are long walks
+(`every-control`, `view-only`).
 
 **Division.** Playwright 1.63 still divides by test count, one whole file per group. The order is not
 plain name order: `trace` is a worker option, so the files that turn it off (`activity-agents`,
 `settings-agent-access`, `style-capture`, `user-tokens`) form a group that comes last, and
-`access-tokens`, with its own set, comes first. Slowest shard in test minutes, estimated from the CI
-times above with each shortened test taken as 4 s:
+`access-tokens`, with its own set, comes first.
+
+**Estimates.** CI times above, except: each shortened second-step test is taken as 4 s, and each other
+shortened test as its time on the workstation divided by the workstation's ratio to CI on unchanged
+tests (1.54 chromium, 1.5 webkit). Totals: chromium 78.1 test minutes, webkit-iphone 75.5. Slowest
+shard:
 
 | Shards | chromium | webkit-iphone | jobs at once, with `site-studio` |
 |---|---:|---:|---:|
-| 5 | 20.8 | 20.7 | 11 |
-| 7 | 17.4 | 18.6 | 15 |
-| 8 (chosen) | 15.4 | 16.5 | 17 |
-| 9 | 15.6 | 16.5 | 19 |
+| 5 | 18.1 | 18.1 | 11 |
+| 6 | 20.6 | 22.0 | 13 |
+| 7 (chosen) | 14.6 | 16.0 | 15 |
+| 8 | 12.6 | 13.9 | 17 |
+| 9 | 12.8 | 13.9 | 19 |
 | 10 | 10.7 | 11.4 | 21, over the free plan's 20 |
 
-At eight, each shard in order: chromium 8.9, 15.4, 11.8, 10.4, 10.1, 8.6, 11.5, 8.0; webkit-iphone
-7.7, 16.5, 11.6, 9.6, 10.4, 8.1, 9.9, 7.5. A job adds about 1 to 2 minutes of set-up, install and
-build. With 1 to 40 tests added to files at random, the slowest of eight stayed at 16.5; of seven it
-reached 19.5. No file was renamed to move it. Shard 2 is the slowest: it holds `every-control` and
-`may-have-been-saved`.
+Seven is the smallest count within about 2 minutes of eight, and leaves five of the 20 jobs for a
+second run, which eight would leave three of. At seven, each shard in order:
 
-**Checks.** `--list --shard=i/8` for both projects: every test once, and the files of each shard as
+| Shard | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| chromium | 9.2 | 14.6 | 12.6 | 13.9 | 6.5 | 13.3 | 8.0 |
+| webkit-iphone | 8.1 | 16.0 | 12.3 | 13.3 | 6.7 | 11.5 | 7.5 |
+
+A job adds about 1 to 2 minutes of set-up, install and build. With 1 to 40 tests added to files at
+random, the slowest of seven was 16.0 in the middle case and 16.9 at worst (eight: 13.9). No file was
+renamed to move it.
+
+**Checks.** `--list --shard=i/7` for both projects: every test once, and the files of each shard as
 modelled. Records only now includes `docs/user-manual/**`.
-
-**Follow-up.** `may-have-been-saved.spec.mjs` and `two-step.spec.mjs` also wait for the next step in
-several tests; shortening them would shorten shard 2 and shard 7. Not done here.

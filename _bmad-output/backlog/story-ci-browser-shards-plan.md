@@ -1,6 +1,6 @@
 ---
 ticket: "story-ci-browser-shards"
-title: 'CI: split the second-step browser tests, eight shards, the user manual as records'
+title: 'CI: split the second-step browser tests, rebalance the shards, the user manual as records'
 type: 'chore'
 created: '2026-12-26'
 status: 'done'
@@ -18,3 +18,10 @@ context: ['_bmad-output/program-physecdesign/ci-speedup-2026-11-29.md', 'site-st
 **Approach:** Split the second-step file by subject into three or four files with shared helpers, no test dropped, weakened or renamed. Shorten only waits that prove nothing by their length. Choose the number of shards from the measured per-file times and Playwright's own division, and update it everywhere it is written. Count `docs/user-manual/**` as records if nothing in the build or the tests reads it. No push, no Jira, no GitHub writes.
 
 </frozen-after-approval>
+
+## Added 2026-12-27
+
+The product owner's side (the orchestrating session) asked for one more step on the same branch: merge
+`develop`, remove the other waits for the next authenticator step where the wait is not tested, choose the
+shard count again (the smallest within about 2 minutes of eight), and correct the backlog line in `AGENTS.md`.
+

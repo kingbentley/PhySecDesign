@@ -26,8 +26,7 @@ import { expectSharedClasses } from "./shared-classes.mjs";
 // distinct per project. Codes are computed by the tests' own RFC 6238 helper from the key the page
 // shows (or the start reply, when turned on through the API). Each test opens one address.
 
-// Serial, as each server holds one installation. Tests run several deliberately slow scrypt hashes,
-// and those that need two codes wait for the next 30-second step.
+// Serial, as each server holds one installation. Tests run several deliberately slow scrypt hashes.
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 // signin.spec.mjs's administrator, so whichever file runs first sets the server up the same way.
@@ -1409,7 +1408,7 @@ async function turnOffInMyAccount(panel) {
 async function openTwoStepAccount(page, context, playwright, testInfo, label, name) {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, context, server.origin, emailFor(label, testInfo), name);
-  const on = await turnOnThroughApi(context.request, server.origin, PASSWORD);
+  const on = await turnOnThroughApi(context.request, server.origin, PASSWORD, { confirmPreviousStep: true });
   await openApp(page, server.origin, account.name);
   await openMyAccount(page);
   return { server, account, on };

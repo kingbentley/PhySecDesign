@@ -121,7 +121,7 @@ async function useThroughApi(playwright, origin, secret, password = NEW_PASSWORD
 
 /** A standard account made through an invitation (with `twoStep`, two-step verification on). */
 function newAccount(playwright, server, testInfo, label, name, { twoStep = false } = {}) {
-  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep });
+  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep, confirmPreviousStep: true });
 }
 
 /** Opens the reset link and waits for the form. */

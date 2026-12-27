@@ -52,12 +52,16 @@ export function currentCode(key) {
 }
 
 /**
- * Waits until the time step is later than `step` (a code accepted at `step` is refused again in
- * the same window, D-6), then answers the current code and its step. At most 30 seconds.
+ * A code the server will take after one of `step` was accepted (a code of that step or an earlier one is
+ * refused, D-6), and its step: the current one when that is later than `step`, or else the one after
+ * `step`, which the server accepts from the start of `step` (it takes one step ahead). So it waits only
+ * when `step` is itself still ahead, after an earlier call answered one, and then at most 30 seconds.
+ * A test about a used or expired code makes that code with `currentCode` or `codeForStep`.
  */
 export async function nextCode(key, step) {
-  while (stepAt() <= step) await sleep(250);
-  return currentCode(key);
+  while (stepAt() < step) await sleep(250);
+  const use = Math.max(step + 1, stepAt());
+  return { step: use, code: codeForStep(key, use) };
 }
 
 /** A code that is never valid around now: the one of a step an hour away, unless it happens to match. */
@@ -75,7 +79,7 @@ export function wrongCode(key) {
  * context's request shares its cookies). Answers `{ secret, otpauthUri, recoveryCodes, step }`;
  * `step` is the time step of the code that confirmed it. With `confirmPreviousStep`, the set-up is
  * confirmed with the code of the step before the current one, which the server accepts (D-6), so the
- * current code is later than `step` at once and `nextCode` does not wait for the next step.
+ * current code is later than `step` too, and `nextCode` can give two codes without a wait.
  */
 export async function turnOnThroughApi(request, origin, password, { confirmPreviousStep = false } = {}) {
   const headers = { origin, ...APP };

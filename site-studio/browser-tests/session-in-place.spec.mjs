@@ -30,8 +30,7 @@ import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./a
 
 // One at a time (the config's single worker), as each server holds one installation; not "serial",
 // since every test makes its own accounts and does not depend on another, so one failure does not
-// skip the rest. Each sign-in runs a slow scrypt hash, and a test with codes may wait for the next
-// time step.
+// skip the rest. Each sign-in runs a slow scrypt hash.
 test.describe.configure({ timeout: 150_000 });
 
 const APP = { "x-site-survey-design": "1" };
@@ -96,7 +95,7 @@ async function endSessionThroughApi(playwright, context, origin) {
 
 /** A standard account made through an invitation (with `twoStep`, two-step verification on). */
 async function newAccount(playwright, server, testInfo, label, name, { twoStep = false } = {}) {
-  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep });
+  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep, confirmPreviousStep: true });
 }
 
 /** Signs `page` in on the full sign-in page with the password and waits for the app. */

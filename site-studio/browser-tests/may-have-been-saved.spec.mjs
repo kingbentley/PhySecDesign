@@ -55,7 +55,7 @@ async function newAccount(playwright, origin, testInfo, label, name, { role = "s
   try {
     const accept = await person.post(`${origin}/api/v1/invitations/accept`, { headers: { origin, ...APP }, data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD } });
     expect(accept.status(), "accepting through the API").toBe(200);
-    if (twoStep) on = await turnOnThroughApi(person, origin, PASSWORD);
+    if (twoStep) on = await turnOnThroughApi(person, origin, PASSWORD, { confirmPreviousStep: true });
     await person.post(`${origin}/api/v1/session/sign-out`, { headers: { origin, ...APP }, data: {} });
   } finally {
     await person.dispose();
@@ -499,7 +499,7 @@ for (const [when, label] of [["the sign-in page shows", "gone"], ["the next pers
     const held = new Promise((resolve) => { release = resolve; });
     await answerInTurn(page, "/api/v1/account/two-step/confirm", [async (route) => { await held; await route.fulfill(NOT_MADE); }]);
     await toCodeStep(page, playwright, origin, testInfo, `${label}a`, "Ava Gone");
-    // Before the code is sent: the page waits 15 seconds for its reply, and a later code may take 30 to come.
+    // Made before the code is sent: the page waits 15 seconds for its reply.
     const { code } = await nextCode(next.secret, next.step);
     const confirmed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/account/two-step/confirm");
     await setupDialog(page).getByRole("button", { name: "Turn on", exact: true }).click();
