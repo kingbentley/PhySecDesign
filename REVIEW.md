@@ -43,3 +43,9 @@ A finger's drag gives neither the click nor the key that a mouse or a keyboard g
 The page rounds, limits or works out what was typed, and the field may take the result for someone else's value, or its own old text for something already sent. Try all of these at once, not one in each round: more decimals than are kept, the last digit taken off again, the shown text typed again, a field left untouched, and someone else's value arriving while the field is in use.
 
 *Found in story 2.2: story 8, separate review, M1; story 9, separate review, L1, and second review.*
+
+## Did a warning in the ticket get an answer, or only a number?
+
+A ticket's Notes may say that something could be a problem from a certain point on, and ask for a figure to be recorded. The figure alone settles nothing: ask what it means against the warning, and who judged it. For data taken in from outside, read its start, middle and end yourself, and ask whether a public repository should hold it: names, addresses and numbers of real people have shapes that a rule can miss.
+
+*Found in story 12.2: whole-story review, the end of the list of common passwords.*

@@ -53,10 +53,10 @@ The list was made again on 2026-12-27, after the reviews of the whole story (see
 
 | Ticket row | Check | Result |
 | --- | --- | --- |
-| E02-REQ-01 to 05, 07 to 09, 13; INV-1; INV-2 (server) | `server-tests/common-password.test.ts` | Pass |
+| E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-13; INV-1; INV-2 (server) | `server-tests/common-password.test.ts` | Pass |
 | E02-REQ-06 (the list) | the same file | Pass |
 | E02-REQ-06 (the script) | `tests/make-common-passwords.test.mjs` | Pass |
-| E02-REQ-14 to 17; no answer, then a refusal | `browser-tests/setup.spec.mjs`, `invitation.spec.mjs`; `server-tests/setup-client.test.ts`, `tests/invitation-client.test.mjs` | Pass, both browser projects |
+| E02-REQ-14, E02-REQ-15, E02-REQ-16, E02-REQ-17; no answer, then a refusal | `browser-tests/setup.spec.mjs`, `invitation.spec.mjs`; `server-tests/setup-client.test.ts`, `tests/invitation-client.test.mjs` | Pass, both browser projects |
 | E02-REQ-19 | Read `THIRD_PARTY_NOTICES.md` | Source, commit, licence, copyright line |
 | INV-2, the list in no browser file; set-up self-hosted | `npm run smoke:selfhost` (`deploy/selfhost/smoke.mjs`) | Pass |
 

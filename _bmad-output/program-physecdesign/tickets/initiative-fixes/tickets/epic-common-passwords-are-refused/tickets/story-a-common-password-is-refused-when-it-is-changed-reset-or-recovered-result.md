@@ -33,7 +33,7 @@ The line at all five places: "This password is too easy to guess. Choose another
 | E02-REQ-12 | `adminRecoveryMatched` | the same file, "using an administrator recovery code" (11 and 129 characters, the email, a wrong code); `browser-tests/recover.spec.mjs` "one real recovery" | Pass |
 | E02-REQ-10 to 12, no hash | the three handlers | the same file: the hash is counted | Pass |
 | E02-REQ-13 | handler order | the same file: ended session, another account, used, expired, cancelled and unknown link, used and expired code, a live code whose account is no administrator | Pass |
-| E02-REQ-14, 15 | `MyAccount.jsx`, `NewPasswordForm.jsx`, the three clients | `account.spec.mjs` "Password, too easy to guess", `reset-page.spec.mjs`, `recover.spec.mjs`; `account-page-text.test.ts`, `tests/reset-link-client.test.mjs`, `tests/admin-recovery-client.test.mjs` | Pass |
+| E02-REQ-14, E02-REQ-15 | `MyAccount.jsx`, `NewPasswordForm.jsx`, the three clients | `account.spec.mjs` "Password, too easy to guess", `reset-page.spec.mjs`, `recover.spec.mjs`; `account-page-text.test.ts`, `tests/reset-link-client.test.mjs`, `tests/admin-recovery-client.test.mjs` | Pass |
 | E02-REQ-16 | `AnnouncedLine` | `expectRefusedByEnter` in `browser-tests/common-password-helpers.mjs`, on each page: two sends with Enter, the region takes the line each time | Pass |
 | E02-REQ-14, after no answer | `ResetPasswordPage.jsx`, `RecoverPage.jsx` | "After a use with no answer, a refused password settles nothing" (reset), "No answer, then a password too easy to guess" (recovery); My account: "Password, no answer and then a refused password" | Pass |
 | E02-REQ-18 | no check of a present password | `common-password-change.test.ts` "a password already in use" | Pass |

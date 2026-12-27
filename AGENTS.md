@@ -24,6 +24,7 @@
 - Every built part of a story gets a separate `bmad-code-review` by a fresh agent, besides the build's own review step, and everything it finds is fixed before the part is done. Never leave it out. Fixes that change how a page or the server keeps state are reviewed again.
 - A story built in several parts also gets one review of the whole by a fresh agent before its pull request is opened, for what lies between the parts.
 - What a result file leaves to a later story goes into `deferred-work.md` with its owner in the same commit. A note in the result file alone is not found again.
+- On the Windows workstation the staging script of `bmad-code-review` fails with "Filename too long". Set `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.longpaths` and `GIT_CONFIG_VALUE_0=true` in the shell for its `stage` and its `cleanup`.
 - `site-studio/TESTING.md` says which tests to run, how to run the browser tests, and how to keep a failure's trace.
 
 ## BMAD planning

@@ -10,6 +10,7 @@ after: []
 invariants: ["INV-1", "INV-2"]
 refined: true
 risk: medium
+status: done
 ---
 
 # Story 12.2: Common passwords are refused
