@@ -116,15 +116,17 @@ jobs:
 
   browser-shard:
     # Playwright with axe (K24, story 1.2): each project (desktop Chromium, WebKit with an iPhone
-    # profile) split by `--shard` across five runners. Each runner starts its own six test servers
+    # profile) split by `--shard` across eight runners. Each runner starts its own six test servers
     # with its own run id and set-up codes, so no installation is shared between runners; tests stay
     # serial inside a runner (`workers: 1`). Playwright shards by test count, one whole file per
-    # group, so second-step.spec.mjs (about 11 of a project's 23 minutes) bounds the time; five is
-    # the smallest count that leaves it with only one small file
-    # (_bmad-output/program-physecdesign/ci-speedup-2026-11-29.md). The shard count is written
-    # twice, in the list below and in the run step.
-    # One shard locally: `npm run test:browser -- --project <name> --shard=<i>/5`.
-    name: browser (${{ matrix.project }}, shard ${{ matrix.shard }} of 5)
+    # group, not by time, in file name order except that files with their own worker options (`trace`)
+    # are grouped apart, so the slowest shard is not simply a project's time over
+    # eight; eight was chosen from the files' measured times, and with the free plan's 20 jobs at once
+    # a run takes 17
+    # (_bmad-output/program-physecdesign/ci-speedup-2026-11-29.md, "Added 2026-12-26"). The shard count
+    # is written in the list below, in the job's name and in the run step (its name and its command).
+    # One shard locally: `npm run test:browser -- --project <name> --shard=<i>/8`.
+    name: browser (${{ matrix.project }}, shard ${{ matrix.shard }} of 8)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -134,7 +136,7 @@ jobs:
       matrix:
         # The project names in browser-tests/playwright.config.mjs, each with the browser it runs in.
         project: [chromium, webkit-iphone]
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
         include:
           - project: chromium
             browser: chromium
@@ -177,8 +179,8 @@ jobs:
             if [ "$try" -lt 3 ]; then sleep $((try * 20)); fi
           done
           exit 1
-      - name: Browser tests (build, then ${{ matrix.project }} shard ${{ matrix.shard }} of 5)
-        run: npm run test:browser -- --project ${{ matrix.project }} --shard=${{ matrix.shard }}/5
+      - name: Browser tests (build, then ${{ matrix.project }} shard ${{ matrix.shard }} of 8)
+        run: npm run test:browser -- --project ${{ matrix.project }} --shard=${{ matrix.shard }}/8
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
