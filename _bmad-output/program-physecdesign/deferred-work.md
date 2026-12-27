@@ -2011,6 +2011,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Three leftovers of story 2.2. When "another account is signed in in this browser" stopped the look for a building or a floor whose form was closed, nothing looks again by itself once the first account is back in another tab (since the pull request's first fix round the queue of the other items does). Unsaved edits are still lost when the page reads that another account is signed in and loads again. The page does not hear at once that the network is back; the next try comes within 30 seconds.
   owner: version 6 story 2.3.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  update (2026-12-27, story 2.3 refined): taken. The closed form and the edits lost to another account by story 2.3, story 5 (E03-REQ-22, 24); the network that is back by its story 2 (E03-REQ-08).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
   summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
@@ -2061,6 +2062,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The save queue learns things of the session that the page is not told. When the page's own read after `two_step_setup_required` fails, no set-up dialog opens, though the queue reads every 30 seconds that set-up is owed. When the other account signs out, the line "another account is signed in in this browser" stays, though it is no longer true. Not a regression; the next edit, or showing the tab, settles the first. Suggested: an answer "owed" or "nobody signed in" has the page read the session itself.
   owner: version 6 story 2.3.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  update (2026-12-27, story 2.3 refined): taken by story 2.3, story 2 (E03-REQ-10).
 
 ## Deferred from: the README brought up to date (2026-12-26)
 
@@ -2084,3 +2086,35 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: See that result file, "The build on Windows". A change for the server bundle alone does not help. A candidate that did not fail in any trial: in `site-studio/vite.config.mjs`, on `win32` and for a build only, make `node_modules/.tmp/` and set `process.env.TEMP` and `TMP` to it before the build. It changes no output. It works around the holder, which is not known.
   owner: the orchestrator of story 12.2.
   Status: done (2026-12-27; Claude, accepted on the product owner's instruction): `site-studio/TESTING.md` says to set `TEMP` and `TMP` for the shell. The configuration is unchanged, because the fault is this computer's and CI, on Linux, does not have it.
+
+## Deferred from: story 2.3, its refinement (2026-12-27)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
+  summary: The check for other people's changes will learn first that a role was taken or given back, that the session ended or that another account is signed in. It must go the ways that story 2.3 builds: edits are kept before the page is replaced; an edit marked "access changed" waits for "Save again"; an answer, or none, counts for the banner. What it takes in changes which kept edits can be put back, so an open offer has to be worked out again.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
+  summary: An edit that someone else's change holds back is only copied until the Conflict state exists, in the list of unsaved edits (E01-REQ-57) and in the offer of kept edits (E03-REQ-33). Both are to become conflicts. A kept edit has the version it was made on and the values not saved, not the values from before; if the comparison needs more, the kept form gets a new number, and what an earlier build kept is still read or its loss is told.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
+  summary: Kept edits name floors. Once floors are loaded one at a time and can be deleted, the offer has to be worked out for a floor that is not loaded, and an edit on a deleted floor stays in it to be copied.
+  owner: version 6 story 2.6.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
+  summary: Each later reason why an edit is not saved (no active scope, scope closed, project archived, project was restored) has its line in the list and is "not retried". Copy, the leave-page warning and keeping for another account work for any reason; each story has to say whether "Save again" may ever send such an edit.
+  owner: version 6 stories 5.25, 6.16 and 8.5.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
+  summary: Kept edits are readable in the browser's storage for up to 7 days by someone who opens its developer tools on a shared computer. Encrypting them with a key that the server gives only to their account was weighed and left out for the proof of concept.
+  owner: none before the first release; to be weighed again then.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
+  summary: Safari on an iPhone or iPad shows no leave-page warning, so an unsaved edit can be lost there by closing the page. Whether real phones behave as the epic says has to be looked at.
+  owner: version 6 story 10.6 for real devices.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).

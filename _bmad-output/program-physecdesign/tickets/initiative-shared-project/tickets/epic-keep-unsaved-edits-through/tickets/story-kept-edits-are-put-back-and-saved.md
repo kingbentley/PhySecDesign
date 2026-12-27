@@ -1,0 +1,91 @@
+---
+tracker_id: ""
+id: 7
+type: story
+title: "Kept edits are put back and saved"
+parent: "epic-keep-unsaved-edits-through"
+covers: ["E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36", "E03-REQ-37", "E03-REQ-38", "E03-REQ-40"]
+invariants: ["INV-1", "INV-2", "INV-3", "INV-5"]
+context: ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+after: [6]
+refined: true
+hitl: false
+risk: high
+---
+
+# Kept edits are put back and saved
+
+## Description
+
+An Editor puts the kept edits back on the page with one press, and they are saved like any other.
+
+**Put back.** Changes, additions and deletions become the page's own unsaved edits again, on the version they were made on. Nothing goes out before the press.
+
+**Changed meanwhile.** An item that someone changed or deleted since is left alone. The edit stays in the offer to be read and copied. Choosing between the two values comes with version 6 story 2.5.
+
+**Already saved.** What the project holds as it was typed leaves the offer, and the page says so.
+
+The user manual tells what the whole of version 6 story 2.3 does.
+
+## Requirements
+
+- **E03-REQ-31 — Put back (parent R18):** WHEN an Editor chooses "Put back", the app shall make the kept edits the page's own unsaved edits, on the versions they were made on, and save them as any other.
+- **E03-REQ-32 — Never by itself (parent R29):** The app shall put no kept edit back, and send none, before the person chooses it.
+- **E03-REQ-33 — Changed meanwhile (parent R29):** IF an item was changed or deleted since the kept edit was made, THEN the app shall not put that edit back, but leave it in the offer with the reason and Copy.
+- **E03-REQ-34 — Saved after all (parent R29):** WHEN the project already holds a kept edit as it was made, the app shall take it out of the offer and say that it was saved.
+- **E03-REQ-35 — Saved once (parent R29):** WHEN the same kept edits are put back in two tabs, each of them shall be saved once.
+- **E03-REQ-36 — View only (parent R26):** WHILE the person may not edit the project, the offer shall have no "Put back".
+- **E03-REQ-37 — What is only copied (parent R29):** The offer shall show a half-typed text, and a name of a building or a floor, to be copied and not put back.
+- **E03-REQ-38 — Manual (parent R29):** The user manual shall say what happens to unsaved edits on leaving, without a network, when access changes and when another account signs in, how long they are kept, and how to remove them.
+- **E03-REQ-40 — One edit of an item (parent R29):** IF the page has an unsaved edit of the item, or a later kept edit of it is put back, THEN the app shall leave the kept edit in the offer with that reason and Copy.
+
+The epic says what "unsaved edit", "unfinished work" and "kept edits" mean, and has the wording in its Notes.
+
+## Invariants & Boundaries
+
+- Binding invariants: INV-1 (its own account only), INV-2 (not lost in silence), INV-3 (nothing overwritten), INV-5 (true words).
+- Must not change: the offer for an account that may only view, but for its missing button; how an edit is sent and refused; the numbers the server gives to devices; the unsaved edits already on the page.
+
+## Verification
+
+| Case / ID | Input / Condition | Expected Observable Output | Check Method |
+| --- | --- | --- | --- |
+| E03-REQ-31, 32 | A changed height, a new wall, a deleted zone, a new analysis area, retention, a placement; the first account opens the project and does nothing for a minute; then Put back | No request in that minute; then each Saved and equal to what was typed, one entry each in the change log under the first account; the offer and its storage gone | Browser test, 1280 and 375 wide |
+| E03-REQ-31 | A new device, and a new route and a new note on it | The device first, then the two; the device's number from the server; no "Waiting" left | Browser test; unit test |
+| E03-REQ-40, INV-2 | Put back while the page has an unsaved edit of another item, and one of the same item | Both saved; the kept edit of the same item stays in the offer with its reason, also once the page's own is saved | Unit test; browser test |
+| E03-REQ-40, INV-2 | Two entries from two tabs, each with another height for one wall | The later one saved, the earlier in the offer with its reason and Copy | Unit test; browser test |
+| E03-REQ-31, INV-3, INV-5 | A height 4 that was sent without an answer and made, then 5 typed and kept; the same with a new wall; the same, and changed by another member since | The 5 saved on the version that the 4 made; the wall once, with the 5; left in the offer, changed since | Unit test for each; browser test for the first |
+| E03-REQ-31 | A deletion that was refused for access before it was kept | In the offer to be read; not deleted by Put back | Unit test |
+| E03-REQ-31, INV-1 | The offer open, another account signs in in another tab, and Put back is pressed | Nothing saved for the other account; the edits are kept for the first again | Browser test |
+| E03-REQ-31, INV-2 | Put back, and the network is gone; then a reload | Unsaved with the banner; the browser's warning | Browser test |
+| E03-REQ-33, INV-3 | Another member changed one wall, deleted a second and left a third; Put back | The third Saved; the first two still offered with their reasons and Copy; the other member's value in the store | Browser test |
+| E03-REQ-33, INV-3 | The item is changed after the project was opened and before Put back is pressed | The store refuses; "someone else changed this" in the list of unsaved edits, their value in the store | Browser test; unit test |
+| E03-REQ-33 | A kept addition whose floor, or whose device, is no longer there | Left in the offer with its reason; nothing sent | Unit test |
+| E03-REQ-34, INV-5 | An edit that was on its way as the page went, and was made; the same, and changed by someone since; a new wall that was made and deleted since | "Saved after all", and gone from the offer; may have been saved and changed since; saved and deleted since. No second wall | Unit test for each; browser test for the first |
+| E03-REQ-35 | Two tabs with the offer; Put back in both, one after the other and at once | One entry for each in the change log; none lost; a tab that came second says that nothing is left | Browser test; unit test |
+| E03-REQ-36 | The first account comes back as a Viewer; and becomes one with the panel open | No Put back; Copy and Discard stay | Browser test |
+| E03-REQ-37 | A half-typed text and a floor's name among the kept edits; Put back | Both stay in the offer with Copy | Browser test |
+| E03-REQ-31 to 35 | Random runs: edits, accounts that change, others at work, lost replies, Put back at any moment | No edit gone without being offered, saved or refused with its reason; no other person's value written over; nothing made twice | Unit test, on the random runs of story 2.2 |
+| E03-REQ-38 | The manual's chapters on designing, on signing in and on troubleshooting, and the README | Each says what the build does; the sentence that a removed role's edits wait for the role is corrected; the PDF is rebuilt | Read |
+
+Verify: Keep edits of two walls, have another member change one, and sign in as the first member: Put back saves the one, and the other stays in the offer as changed since, with the other member's value in the store.
+
+## References
+
+- parent — _bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md, sections Requirements, Boundaries and Notes (the rulings and the wording)
+- design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts
+- architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)
+- constraints — _bmad-output/program-physecdesign/program-physecdesign.md, section Constraints (C1 to C18)
+
+## Notes
+
+- Risk: high. A fault writes over another person's work, makes an item twice, or loses the edits between storage and page.
+- Extra check for a high-risk story: the whole of the epic's "Done when" walked through by hand with two accounts at 1280 and 375 wide, and written into the result file.
+- Take the entry out of storage and put the edits on the page in one step, under the browser's lock for tabs (`navigator.locks`) where there is one, and see first that it is still there. A plain HTTP address has no such lock; the version and the identifier then keep each edit from being saved twice.
+- The queue takes the page's state as opened for what the store holds, and any later state for an edit (`take` in `saveQueue.js`). So edits put back after the opening are found by themselves. What it needs besides is the base version: put back only an item whose version now is the kept one, or the one that the kept sending without an answer made.
+- `whatBecame` in `src/sync/arrived.js` says what a version means. For a kept addition that had no answer, the queue has to know that it may have arrived (`openAdditions`), or a used identifier would be called a plain refusal.
+- `ITEM_KINDS` has `shown`, `values`, `list`, `names` and `write`, from which an item of any kind is put on a floor. `withPutBack` puts deleted ones back.
+- A kept device has a number that was a guess; it is worked out again (`withPlaced`).
+- The page's items are those of its opening; until story 2.4 nobody else's later change is on it. The store's check of the version is what holds.
+- `error.current` of a refusal is still used nowhere (story 2.2).
+- Manual: `docs/user-manual/06-signing-in-and-your-account.md` ("Sign out"), `07-designing.md` ("What is saved"), `09-troubleshooting.md` ("Part of my design is missing", "A change stays Unsaved"). Earlier stories note there what they changed only if this one is not merged with them.

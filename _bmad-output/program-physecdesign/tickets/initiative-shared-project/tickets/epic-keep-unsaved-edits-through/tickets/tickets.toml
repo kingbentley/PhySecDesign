@@ -1,0 +1,106 @@
+# The stories of version 6 story 2.3, in build order. One lane, one pull request: each uses what the one before built.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Leaving never loses an edit unasked"
+description = "Closing, reloading or signing out with something unsaved asks first, and a sign-out in another tab leaves the page and its edits under the session-ended dialog. Stories 5 to 7 use the same check of what is unsaved."
+verify = "With a wall's height unsaved, reload the page: the browser asks first. Stay, and sign out in another tab: the dialog opens, and after signing in again the height is saved."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05"]
+invariants = ["INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "The page says when it is not connected, and goes on at once"
+description = "A banner says that nothing is lost while the server cannot be reached, and saving goes on the moment the network is back. The page also hears from its saving when the session needs the person."
+verify = "Take the network away and change a wall: a banner and Unsaved 1. Give it back: the banner goes and the wall is Saved within a few seconds, with one entry in the change log."
+covers = ["E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10"]
+invariants = ["INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Every unsaved edit can be copied"
+description = "The list of unsaved edits copies one item or all of them as text with every value, on a phone and without a clipboard too. Stories 4 and 6 show the same text."
+verify = "Have the server refuse a wall's height and a note: Copy all puts both on the clipboard with their names, places, reasons and typed values."
+covers = ["E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-19"]
+invariants = ["INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "An edit that lost its access stays, and is never sent by itself"
+description = "When a role, a membership or an account is taken away, the unsaved edits stay listed to be copied, and none goes out unless the person chooses it after access is back. Uses the copying of story 3."
+verify = "With two edits unsaved, make the person a Viewer: both are listed as not saved: access changed. Make them an Editor again and show the page again: Save again appears, and nothing is sent until it is chosen."
+covers = ["E03-REQ-11", "E03-REQ-12", "E03-REQ-13", "E03-REQ-18", "E03-REQ-39"]
+invariants = ["INV-1", "INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Another account neither sees nor sends my unsaved edits"
+description = "When someone else signs in on the page or in another tab, the earlier account's unsaved edits are kept in the browser under that account before the page is replaced. Story 6 offers them back."
+verify = "With an edit unsaved and the session ended, sign in as another member: no trace of the edit on the page, none in the store, and the browser's storage holds it under the first account alone."
+covers = ["E03-REQ-20", "E03-REQ-21", "E03-REQ-22", "E03-REQ-23", "E03-REQ-24", "E03-REQ-28", "E03-REQ-29"]
+invariants = ["INV-1", "INV-2", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [4]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "My kept edits are offered to me again"
+description = "When the earlier account signs in again in the same browser, the project and the projects list say that edits are kept, and the person can read, copy or discard them. Uses what story 5 keeps and the copying of story 3."
+verify = "After story 5's check, sign in as the first member: the project says that one edit may not be saved, shows its values, copies them, and discards it when told to."
+covers = ["E03-REQ-25", "E03-REQ-26", "E03-REQ-27", "E03-REQ-30"]
+invariants = ["INV-1", "INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [5]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 7
+type = "story"
+title = "Kept edits are put back and saved"
+description = "An Editor puts the kept edits back on the page, where they are saved like any other edit, unless someone changed the item meanwhile. Uses the offer of story 5."
+verify = "Keep edits of two walls, have another member change one, and sign in as the first member: Put back saves the one, and the other stays in the offer as changed since, with the other member's value in the store."
+covers = ["E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36", "E03-REQ-37", "E03-REQ-38", "E03-REQ-40"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
+after = [6]
+hitl = false
+risk = "high"
+refine = true
