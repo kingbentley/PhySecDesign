@@ -132,7 +132,8 @@ test.beforeEach(({ page }) => {
  * Waits until My account, just opened, has nothing left on its way: the access-token list, read last, is shown, and no
  * request of the page's is unanswered. A test then changes the browser's session behind the page. A request still on
  * its way at that moment is refused `not_signed_in`, and the page reads the session and moves on by itself, before
- * the step the test is about (the list's read did so in WebKit, E1 and E11).
+ * the step the test is about (the list's read did so in WebKit, E1 and E11). A page the test opened itself has no
+ * count of its requests: there only the list is waited for.
  */
 async function myAccountSettled(page) {
   const tokens = myAccount(page).getByTestId("access-tokens");
@@ -1641,8 +1642,6 @@ test("Read after a change refused: a sign-out-others with no answer, after the s
   await anotherSession(playwright, server.origin, account);
   await signIn(page, server.origin, account);
   await typeNameInMyAccount(page);
-  // The tokens' own read, refused once the session has ended, would open the dialog before the press.
-  await expect(myAccount(page).getByTestId("access-tokens")).not.toHaveAttribute("aria-busy");
   await markDocument(page);
   await page.route(pathIs(SIGN_OUT_OTHERS_PATH), (route) => (route.request().method() === "POST" ? route.abort("failed") : route.fallback()));
   await endSessionThroughApi(playwright, page.context(), server.origin);

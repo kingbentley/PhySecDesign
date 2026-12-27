@@ -248,3 +248,10 @@ modelled. Records only now includes `docs/user-manual/**`.
 **A correction to "Records-only rule" above.** Unit tests do read `.md` files (`third-party-notices` reads
 `THIRD_PARTY_NOTICES.md`, `recover-administrator` reads the app's `README.md`). The rule still holds: it skips
 only the browser shards, and the `site-studio` job, which runs those tests, always runs.
+
+**Measured, run 52073898313** (whole jobs, commit `2fc13fe`, all passed). Before, the slowest job took about 32 minutes.
+
+| Shard | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| chromium | 10:27 | 17:22 | 12:29 | 15:19 | 7:39 | 15:48 | 7:46 |
+| webkit-iphone | 11:53 | 20:55 | 15:14 | 13:20 | 9:09 | 15:16 | 9:55 |
