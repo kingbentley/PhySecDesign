@@ -24,7 +24,7 @@ test("every browser shard the run step divides into is in the matrix, and the na
 test("the matrix runs every project of the Playwright configuration, and excludes no shard", () => {
   const block = /^const PROJECTS = \[\r?\n([\s\S]*?)^\];/m.exec(config);
   assert.ok(block, "the configuration lists its projects");
-  const projects = [...block[1].matchAll(/^ +\{ name: "([^"]+)"/gm)].map((match) => match[1]);
+  const projects = [...block[1].matchAll(/\bname: "([^"]+)"/g)].map((match) => match[1]);
   assert.ok(projects.length > 0, "the configuration's projects have names");
   const list = /^ +project: \[([^\]]+)\]\r?$/m.exec(workflow);
   assert.ok(list, "the matrix lists the projects");

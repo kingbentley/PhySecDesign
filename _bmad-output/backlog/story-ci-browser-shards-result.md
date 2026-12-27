@@ -54,7 +54,7 @@ changed here reaches them, and the unchanged files failed as often. No change to
 
 ## Third step, 2026-12-27: the two flaky tests
 
-The cause was not the app's visibility read, as written above: the traces show My account's access-token list still
+The session read described above was set off by a late request: the traces show My account's access-token list still
 on its way when the test signed the second account in. Its refusal made the page read the session and move on, which
 is what the app should do. `openMyAccount` and `typeNameInMyAccount` in `session-in-place.spec.mjs` now wait until the
 list is shown and no request of the page's is unanswered, so every test with that order has it. No app change, no
