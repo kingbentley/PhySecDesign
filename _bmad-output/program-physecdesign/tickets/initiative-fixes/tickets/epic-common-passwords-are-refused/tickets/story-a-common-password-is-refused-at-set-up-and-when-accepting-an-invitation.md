@@ -1,5 +1,5 @@
 ---
-tracker_id: ""
+tracker_id: "SCRUM-431"
 id: 1
 type: story
 title: "A common password is refused at set-up and when accepting an invitation"
@@ -89,7 +89,7 @@ Verify: On a fresh installation, set-up with the right code refuses passwordpass
 ## Notes
 
 - Risk: medium. A fault here could keep a person from setting any password, or use up a set-up code; no stored data changes.
-- Open question: may the builder download the one file that the epic names (8.6 MB, from GitHub), and the fallback (8.8 MB) only if the first falls short? For the product owner, before the build. No agent downloads a file without that yes. The builder then puts the file outside the repository and checks its size and hash before use.
+- Download: approved by the product owner on 2026-12-27, for the file that the epic names (8.6 MB) and the fallback (8.8 MB). Both were fetched that day into a folder of their own outside the repository, and their sizes and git blob hashes are those the epic gives. The builder checks the hash again before use.
 - Where a password is set, for this story: the handlers `setup` and `acceptInvite` in `site-studio/server/api/handlers.ts`; the pages `SetupPage.jsx` with `setupClient.js`, and `InvitationPage.jsx` with `invitationClient.js` and `invitationRules.js`.
 - `passwordField` in `site-studio/shared/setup.ts` also runs in the browser, so the list must not be reached from `shared/` or `src/`. The browser needs only the refusal's code and message in `shared/refusal.ts`.
 - Git writes text files with Windows line ends on this computer, so whatever reads the list must not leave a carriage return on each entry.

@@ -1,5 +1,5 @@
 ---
-tracker_id: ""
+tracker_id: "SCRUM-432"
 id: 2
 type: story
 title: "A common password is refused when it is changed, reset or recovered"
