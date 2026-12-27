@@ -193,6 +193,9 @@ describe("accept", () => {
     assert.deepEqual(acceptOutcome(503, refusal("signin_busy")), { kind: "busy" });
     assert.deepEqual(acceptOutcome(400, refusal("invalid_input", { field: "password" })), { kind: "field", field: "password" });
     assert.deepEqual(acceptOutcome(400, refusal("invalid_input", { field: "name" })), { kind: "field", field: "name" });
+    // Story 12.2: the refusal of a password too easy to guess, at the password field.
+    assert.deepEqual(acceptOutcome(400, refusal("password_too_common", { field: "password" })), { kind: "field", field: "password", tooCommon: true });
+    assert.deepEqual(acceptOutcome(400, refusal("password_too_common", { field: "password" }), { afterNoAnswer: true }), { kind: "field", field: "password", tooCommon: true });
   });
 
   test("a cancelled invitation is the unusable view with invitation_cancelled's message (story 1.11, D-8)", () => {

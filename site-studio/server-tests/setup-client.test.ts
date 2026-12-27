@@ -76,6 +76,11 @@ describe("submitSetup", () => {
     expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "field", field: "password", message: FIELD_MESSAGES.passwordServer });
   });
 
+  it("puts the refusal of a password too easy to guess on the password field, with the fixed line (story 12.2)", async () => {
+    const { fetcher } = stubFetcher({ status: 400, body: { error: { code: "password_too_common", message: "x", field: "password" } } });
+    expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "field", field: "password", message: "This password is too easy to guess. Choose another." });
+  });
+
   it("explains a replaced code (D-7) on the code field and an HTTP request (D-8) in the alert", async () => {
     const replaced = stubFetcher({ status: 409, body: { error: { code: "setup_code_replaced", message: "x" } } });
     const result = await submitSetup(INPUT, replaced.fetcher);

@@ -19,6 +19,7 @@ import {
 } from '../../shared/setup.ts';
 import { nameMessage } from '../../shared/showableName.ts';
 import { APP_HEADER, APP_HEADER_VALUE } from '../../shared/routes.ts';
+import { REFUSALS } from '../../shared/refusal.ts';
 import { waitWording } from './waitWording.js';
 
 const SETUP_URL = '/api/v1/setup';
@@ -34,13 +35,15 @@ export const FIELD_MESSAGES = {
   password: `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`,
   passwordIsEmail: 'The password must not be the same as your email.',
   passwordServer: `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters, not the same as your email.`,
+  // Story 12.2: only the server holds the list of common passwords.
+  passwordTooCommon: REFUSALS.password_too_common.message,
   passwordAgain: 'The two passwords do not match.',
 };
 
 export const FIELD_HINTS = {
   code: 'Shown once at the end of the Cloudflare deployment. It proves you are the person who installed Site Survey Design.',
   installationName: `Usually your organisation's name. 1 to ${INSTALLATION_NAME_MAX} characters.`,
-  password: `${PASSWORD_MIN} to ${PASSWORD_MAX} characters, and not your email. There are no other rules.`,
+  password: `${PASSWORD_MIN} to ${PASSWORD_MAX} characters, and not your email. A password that is easy to guess is refused.`,
 };
 
 /**
@@ -150,6 +153,8 @@ export async function submitSetup(input, fetcher = fetch) {
         focus: 'code',
       };
     }
+    case 'password_too_common':
+      return { kind: 'field', field: 'password', message: FIELD_MESSAGES.passwordTooCommon };
     case 'invalid_input': {
       const field = error.field;
       if (field === 'password') return { kind: 'field', field, message: FIELD_MESSAGES.passwordServer };

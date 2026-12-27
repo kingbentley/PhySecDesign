@@ -5,6 +5,7 @@ import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { TOO_EASY, expectTooEasyShown, watchLiveLine } from "./common-password-helpers.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
 // installation, so these tests run in order: refusals first, then the set-up that closes it.
@@ -350,6 +351,40 @@ test("when the state cannot be checked, every address says so and offers to try 
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Set up this installation" })).toBeVisible();
   await expect(page).toHaveURL(/\/setup$/);
+});
+
+test("a common password is refused at the password field, every field kept, and announced again when sent again; nothing of the code is spent (story 12.2)", async ({ page }, testInfo) => {
+  await openSetup(page);
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toHaveAccessibleDescription("12 to 128 characters, and not your email. A password that is easy to guess is refused.");
+  const code = setupCode(testInfo);
+  await fill(page, { code, password: "PasswordPassword" });
+  const typed = [
+    ["Set-up code", code], ["Name of this installation", ADMIN.installationName], ["Your name", ADMIN.name], ["Email", ADMIN.email],
+    ["Password", "PasswordPassword"], ["Password again", "PasswordPassword"],
+  ];
+  const taken = await watchLiveLine(page, password);
+  // Sent with Enter from the password field, so the focus does not move, and nothing but the live region tells of it.
+  for (const times of [1, 2]) {
+    const reply = page.waitForResponse("**/api/v1/setup");
+    await password.press("Enter");
+    expect((await reply).status()).toBe(400);
+    await expect.poll(taken).toEqual(Array(times).fill(TOO_EASY));
+    await expectTooEasyShown(page, password, typed);
+  }
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  // The line stays until the person types there.
+  await password.press("End");
+  await password.press("Backspace");
+  await expect(page.getByText(TOO_EASY)).toHaveCount(0);
+  await expect(password).not.toHaveAttribute("aria-invalid", /.*/);
+  // A simple run, sent with the button: the focus comes back to the field.
+  await password.fill("123456789012");
+  await page.getByLabel("Password again").fill("123456789012");
+  await send(page);
+  await expectTooEasyShown(page, password, [["Password", "123456789012"], ["Password again", "123456789012"]]);
 });
 
 test("completes set-up and confirms the installation's name and the administrator's email", async ({ page }, testInfo) => {

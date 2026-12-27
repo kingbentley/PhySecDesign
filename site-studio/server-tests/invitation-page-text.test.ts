@@ -59,6 +59,9 @@ describe("the invitation page's checks", () => {
     const errors = checkAcceptFields({ ...valid, name: "" }, EMAIL);
     expect(Object.keys(errors)).toEqual(["name"]);
     for (const message of Object.values(ACCEPT_FIELD_MESSAGES)) expect(message).not.toContain(valid.password);
+    // Story 12.2: the line of the server's refusal of a password too easy to guess. The page asks no list.
+    expect(ACCEPT_FIELD_MESSAGES.passwordTooCommon).toBe("This password is too easy to guess. Choose another.");
+    expect(checkAcceptFields({ ...valid, password: "passwordpassword", passwordAgain: "passwordpassword" }, EMAIL)).toEqual({});
   });
 
   it("matches Unicode-equivalent confirmations after normalization", () => {

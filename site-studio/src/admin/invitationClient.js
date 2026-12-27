@@ -215,7 +215,8 @@ export function readOutcome(status, body) {
  * `{ kind: 'unusable' }` (with `message` for a cancelled invitation, story 1.11's D-8),
  * `{ kind: 'busy' }`, `{ kind: 'updating' }` (nothing was saved: the form stays; story 12.1,
  * E01-REQ-23), `{ kind: 'wait', message }` (too many attempts: nothing was saved, the form stays;
- * SCRUM-291), `{ kind: 'field', field }` (`name` or `password`), `{ kind: 'mayExist' }`
+ * SCRUM-291), `{ kind: 'field', field }` (`name` or `password`; with `tooCommon: true` for a password too
+ * easy to guess, story 12.2), `{ kind: 'mayExist' }`
  * (`may_have_been_saved`: the account may have been made; E01-REQ-11) or `{ kind: 'failed' }` (no
  * answer, a timeout, `internal_error`, or any other refusal: the password may have been set; review
  * finding 7). With `afterNoAnswer` (an earlier accept of this link ended as one of the last two), a
@@ -241,6 +242,9 @@ export function acceptOutcome(status, body, { afterNoAnswer = false } = {}) {
       return { kind: 'updating' };
     case 'signin_wait':
       return { kind: 'wait', message: INVITATION_MESSAGES.wait(error.retryAfterSeconds) };
+    // Story 12.2: the password is one of those too easy to guess; nothing was saved.
+    case 'password_too_common':
+      return { kind: 'field', field: 'password', tooCommon: true };
     case 'invalid_input':
       if (isRefusedSecret(error)) return { kind: 'unusable' };
       if (error.field === 'password' || error.field === 'name') return { kind: 'field', field: error.field };

@@ -5,6 +5,7 @@
 //
 // Imported only by the lazily loaded panel and page, so the prototype's bundle does not carry the
 // rules; tested in server-tests/invitation-page-text.test.ts (review finding 8).
+import { REFUSALS } from '../../shared/refusal.ts';
 import { inviteInput, passwordRules } from '../../shared/invitation.ts';
 import { EMAIL_MAX, PASSWORD_MAX, PASSWORD_MIN, PERSON_NAME_MAX, normalisePassword, personNameField } from '../../shared/setup.ts';
 import { nameMessage } from '../../shared/showableName.ts';
@@ -21,6 +22,8 @@ export const ACCEPT_FIELD_MESSAGES = {
   passwordIsEmail: 'The password must not be the same as your email.',
   passwordServer: `Use ${PASSWORD_MIN} to ${PASSWORD_MAX} characters, not the same as your email.`,
   passwordAgain: 'The two passwords do not match.',
+  // Story 12.2: only the server holds the list of common passwords.
+  passwordTooCommon: REFUSALS.password_too_common.message,
 };
 
 /** The state of a rule as the list says it in text (standing rule 3: not colour alone). */

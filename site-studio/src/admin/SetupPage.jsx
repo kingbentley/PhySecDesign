@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { FIELD_HINTS, SETUP_FIELDS, checkSetupFields, submitSetup } from './setupClient.js';
+import { FIELD_HINTS, FIELD_MESSAGES, SETUP_FIELDS, checkSetupFields, submitSetup } from './setupClient.js';
 import { readSetupState } from './setupState.js';
 import { CardPage } from '../ui/CardPage.jsx';
 import { Field as SharedField } from '../ui/Field.jsx';
@@ -73,6 +73,10 @@ function SetupForm({ onDone, onClosed }) {
   const generalRef = useRef(null);
   const focusField = (field) => refs.current[field]?.focus();
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
+  // A field the server refused, `{ field }` (a new object each time): focused once its error line is drawn, so
+  // the line its aria-describedby names exists as focus arrives (story 12.2).
+  const [fieldFocus, setFieldFocus] = useState(null);
+  useLayoutEffect(() => { if (fieldFocus) focusField(fieldFocus.field); }, [fieldFocus]);
 
   const change = (field) => (event) => {
     const value = event.target.value;
@@ -106,7 +110,7 @@ function SetupForm({ onDone, onClosed }) {
     if (result.kind === 'closed') return onClosed();
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.message });
-      focusField(result.field);
+      setFieldFocus({ field: result.field });
       return;
     }
     if (result.focus) {
@@ -143,7 +147,8 @@ function SetupForm({ onDone, onClosed }) {
           <div className="setup-grid">
             <Field {...field('name')} type="text" label="Your name" autoComplete="name"/>
             <Field {...field('email')} label="Email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none"/>
-            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"/>
+            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"
+              announceError={errors.password === FIELD_MESSAGES.passwordTooCommon}/>
             <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
           </div>
           <p className="ui-field-hint setup-hint">An administrator manages users, projects, backups and updates. You can add more administrators later.</p>
