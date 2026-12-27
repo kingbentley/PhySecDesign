@@ -23,6 +23,8 @@ import { REFUSALS } from '../../shared/refusal.ts';
 import { waitWording } from './waitWording.js';
 
 const SETUP_URL = '/api/v1/setup';
+/** How long set-up may take before it counts as no answer. It includes a slow hash. */
+export const SETUP_TIMEOUT_MS = 30000;
 
 /** The fields in page order: the order a refusal's focus follows. */
 export const SETUP_FIELDS = ['code', 'installationName', 'name', 'email', 'password', 'passwordAgain'];
@@ -110,9 +112,14 @@ const GENERAL = {
  * Sends the set-up request. Resolves to one of:
  * `{ kind: 'done', installationName, email }`, `{ kind: 'closed' }`,
  * `{ kind: 'field', field, message }` or `{ kind: 'refused', message, focus }`, with `signIn: true`
- * when set-up may have been completed, so the page offers sign-in beside the message.
+ * when set-up may have been completed, so the page offers sign-in beside the message. A request with no reply within
+ * `timeoutMs` is one of those (the server may still be making the account, and the fields, read-only while sending,
+ * must come back), and so is a success whose body does not arrive or cannot be read. A refusal's status is enough to
+ * say that nothing was saved, so it is never told that way for its body.
  */
-export async function submitSetup(input, fetcher = fetch) {
+export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TIMEOUT_MS } = {}) {
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const late = () => ({ kind: 'refused', message: GENERAL.may_have_been_saved, focus: null, signIn: true });
   let response;
   try {
     response = await fetcher(SETUP_URL, {
@@ -120,8 +127,10 @@ export async function submitSetup(input, fetcher = fetch) {
       headers: { 'content-type': 'application/json', accept: 'application/json', [APP_HEADER]: APP_HEADER_VALUE },
       body: JSON.stringify(input),
       credentials: 'same-origin',
+      signal: deadline,
     });
   } catch {
+    if (deadline.aborted) return late();
     return { kind: 'refused', message: GENERAL.network, focus: null };
   }
   let body = null;
@@ -134,7 +143,7 @@ export async function submitSetup(input, fetcher = fetch) {
     if (typeof body?.installationName === 'string' && typeof body?.email === 'string') {
       return { kind: 'done', installationName: body.installationName, email: body.email };
     }
-    return { kind: 'refused', message: GENERAL.other, focus: null };
+    return late();
   }
   const error = body?.error ?? {};
   switch (error.code) {

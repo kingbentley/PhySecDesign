@@ -115,7 +115,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   const refs = useRef({});
   const generalRef = useRef(null);
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
-  // A field the server refused, `{ field }` (a new object each time): focused once its error line is drawn, so
+  // A field to focus for its error line, `{ field }` (a new object each time): focused once the line is drawn, so
   // the line its aria-describedby names exists as focus arrives (story 12.2).
   const [fieldFocus, setFieldFocus] = useState(null);
   useLayoutEffect(() => { if (fieldFocus) refs.current[fieldFocus.field]?.focus(); }, [fieldFocus]);
@@ -139,7 +139,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
     const found = checkAcceptFields(values, invitation.email);
     setErrors(found);
     const first = ACCEPT_FIELDS.find((field) => found[field]);
-    if (first) { refs.current[first]?.focus(); return; }
+    if (first) { setFieldFocus({ field: first }); return; }
     inFlight.current = true;
     setSending(true);
     let result;
@@ -184,6 +184,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   const field = (name) => ({
     id: `invitation-${name}`,
     value: values[name],
+    readOnly: sending,
     onChange: change(name),
     error: errors[name],
     inputRef: (element) => { refs.current[name] = element; },
@@ -240,7 +241,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
             </ul>
           </div>
         </div>
-        <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password" readOnly={sending}/>
+        <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
         <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" aria-disabled={sending ? true : undefined}>
           {sending ? 'Setting password…' : 'Set password and sign in'}
         </button>

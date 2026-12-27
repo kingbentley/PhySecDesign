@@ -5,7 +5,7 @@
 //
 //   node --experimental-strip-types scripts/make-common-passwords.mjs <file> [<fallback file>]
 //
-// It loads two TypeScript files, which the Node versions of 22 that package.json allows do only with that flag.
+// It loads two TypeScript files, which the older Node 22 releases that package.json allows do only with that flag.
 //
 // Source: SecLists (MIT), release 2026.2, commit 145f1f45ba7bc5fd6b3966d3a79bf95654deb20e, folder
 // Passwords/Common-Credentials: xato-net-10-million-passwords-1000000.txt, and, only if that gave

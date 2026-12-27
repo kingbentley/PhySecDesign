@@ -103,9 +103,12 @@ test("a field that breaks a rule is not sent, is explained and is focused", asyn
   await send(page);
   await expect(page.getByLabel("Password", { exact: true })).toHaveAccessibleDescription(/must not be the same as your email/);
   await fill(page, { password: "short-pass" });
-  await send(page);
   const password = page.getByLabel("Password", { exact: true });
+  const described = await watchDescriptionOnFocus(password);
+  await send(page);
   await expect(password).toBeFocused();
+  // The page's own check, too, draws its line before the focus arrives (story 12.2).
+  expect(await described(), "the line is drawn when the focus arrives").toContain("Use 12 to 128 characters.");
   await expect(password).toHaveAttribute("aria-invalid", "true");
   await expect(password).toHaveAccessibleDescription(/Use 12 to 128 characters\./);
   await expect(page.locator("#setup-password-error")).not.toContainText("short-pass");
@@ -190,10 +193,12 @@ test("a wrong code is refused with its message and the code field is focused", a
   await openSetup(page);
   await fill(page, { code: WRONG_CODE });
   const reply = page.waitForResponse("**/api/v1/setup");
+  const code = page.getByLabel("Set-up code");
+  const described = await watchDescriptionOnFocus(code);
   await send(page);
   expect((await reply).status()).toBe(403);
-  const code = page.getByLabel("Set-up code");
   await expect(code).toBeFocused();
+  expect(await described(), "the line is drawn when the focus arrives").toContain("That set-up code is not correct.");
   await expect(code).toHaveAccessibleDescription(/That set-up code is not correct\./);
   await expect(page.locator("main")).not.toContainText(WRONG_CODE);
   await expectAccessible(page);
@@ -373,11 +378,15 @@ test("a common password is refused at the password field, every field kept, and 
     const reply = page.waitForResponse("**/api/v1/setup");
     await password.press("Enter");
     if (times === 1) {
-      for (const field of [password, page.getByLabel("Password again")]) {
+      for (const field of [
+        password, page.getByLabel("Password again"), page.getByLabel("Set-up code"), page.getByLabel("Name of this installation"),
+        page.getByLabel("Your name"), page.getByLabel("Email"),
+      ]) {
         await expect(field).toHaveAttribute("readonly", "");
+        const sent = await field.inputValue();
         await field.press("End");
         await page.keyboard.type("x");
-        expect(await field.evaluate((element) => element.value === "PasswordPassword"), "the field is as it was sent").toBe(true);
+        expect(await field.evaluate((element, value) => element.value === value, sent), "the field is as it was sent").toBe(true);
       }
       await password.focus();
       release();

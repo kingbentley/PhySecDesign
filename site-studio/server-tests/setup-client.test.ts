@@ -81,6 +81,18 @@ describe("submitSetup", () => {
     expect(await submitSetup(INPUT, fetcher)).toEqual({ kind: "field", field: "password", message: "This password is too easy to guess. Choose another." });
   });
 
+  it("treats a set-up with no reply in time as one that may have been completed, with sign-in (story 12.2)", async () => {
+    const silent = ((_url: string, init: RequestInit) =>
+      new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    expect(await submitSetup(INPUT, silent, { timeoutMs: 20 })).toEqual({ kind: "refused", message: "Your password may have been set. Try signing in with it.", focus: null, signIn: true });
+  });
+
+  it("treats a success that cannot be read as a set-up that may have been completed, and a refusal that cannot be read as not (story 12.2)", async () => {
+    const reply = (status: number) => (async () => new Response("not json", { status })) as unknown as typeof fetch;
+    expect(await submitSetup(INPUT, reply(200))).toMatchObject({ message: "Your password may have been set. Try signing in with it.", signIn: true });
+    expect(await submitSetup(INPUT, reply(403))).toEqual({ kind: "refused", message: "Set-up could not be completed. Try again.", focus: null });
+  });
+
   it("explains a replaced code (D-7) on the code field and an HTTP request (D-8) in the alert", async () => {
     const replaced = stubFetcher({ status: 409, body: { error: { code: "setup_code_replaced", message: "x" } } });
     const result = await submitSetup(INPUT, replaced.fetcher);

@@ -443,9 +443,12 @@ test("typing a password turns each rule met only once it is met, and a password 
   await expect(page.locator(".invitation-rule").nth(1).locator("svg circle")).toHaveCount(1);
   // A password breaking a rule is refused on the page.
   await page.getByLabel("Password again").fill(email);
+  const described = await watchDescriptionOnFocus(password);
   await page.getByRole("button", { name: "Set password and sign in" }).click();
   await expect(password).toHaveAttribute("aria-invalid", "true");
   await expect(password).toBeFocused();
+  // The page's own check, too, draws its line before the focus arrives (story 12.2).
+  expect(await described(), "the line is drawn when the focus arrives").toContain("must not be the same as your email");
   // Differing passwords are refused on the page too.
   await password.fill(PASSWORD);
   await page.getByLabel("Password again").fill(`${PASSWORD} but different`);
@@ -793,11 +796,12 @@ test("a common password is refused at the password field, every field kept, and 
     const reply = page.waitForResponse("**/api/v1/invitations/accept");
     await password.press("Enter");
     if (times === 1) {
-      for (const field of [password, again]) {
+      for (const field of [password, again, page.getByLabel("Name", { exact: true })]) {
         await expect(field).toHaveAttribute("readonly", "");
+        const sent = await field.inputValue();
         await field.press("End");
         await page.keyboard.type("x");
-        expect(await field.evaluate((element) => element.value === "PasswordPassword"), "the field is as it was sent").toBe(true);
+        expect(await field.evaluate((element, value) => element.value === value, sent), "the field is as it was sent").toBe(true);
       }
       await password.focus();
       release();

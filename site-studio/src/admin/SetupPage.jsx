@@ -73,7 +73,7 @@ function SetupForm({ onDone, onClosed }) {
   const generalRef = useRef(null);
   const focusField = (field) => refs.current[field]?.focus();
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
-  // A field the server refused, `{ field }` (a new object each time): focused once its error line is drawn, so
+  // A field to focus for its error line, `{ field }` (a new object each time): focused once the line is drawn, so
   // the line its aria-describedby names exists as focus arrives (story 12.2).
   const [fieldFocus, setFieldFocus] = useState(null);
   useLayoutEffect(() => { if (fieldFocus) focusField(fieldFocus.field); }, [fieldFocus]);
@@ -96,7 +96,7 @@ function SetupForm({ onDone, onClosed }) {
     const { errors: found, input } = checkSetupFields(values);
     const first = SETUP_FIELDS.find((field) => found[field]);
     setErrors(found);
-    if (first) { focusField(first); return; }
+    if (first) { setFieldFocus({ field: first }); return; }
     inFlight.current = true;
     setSending(true);
     let result;
@@ -124,6 +124,7 @@ function SetupForm({ onDone, onClosed }) {
   const field = (name) => ({
     id: `setup-${name}`,
     value: values[name],
+    readOnly: sending,
     onChange: change(name),
     error: errors[name],
     inputRef: (element) => { refs.current[name] = element; },
@@ -147,9 +148,9 @@ function SetupForm({ onDone, onClosed }) {
           <div className="setup-grid">
             <Field {...field('name')} type="text" label="Your name" autoComplete="name"/>
             <Field {...field('email')} label="Email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none"/>
-            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password" readOnly={sending}
+            <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"
               announceError={errors.password === FIELD_MESSAGES.passwordTooCommon}/>
-            <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password" readOnly={sending}/>
+            <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
           </div>
           <p className="ui-field-hint setup-hint">An administrator manages users, projects, backups and updates. You can add more administrators later.</p>
         </fieldset>
