@@ -174,7 +174,7 @@ This works only for an installation on Cloudflare. The person who runs the comma
    ![The page for an administrator recovery code](images/recover.png)
 
 6. Type the code in **Administrator recovery code** and select **Continue**.
-7. Check the name and email address the page shows. Type a new password in **New password** and **New password again**, and select **Set password**.
+7. Check the name and email address the page shows. Type a new password in **New password** and **New password again**, and select **Set password**. If the page says "This password is too easy to guess. Choose another.", type another password in both fields and select **Set password** again. The code still works. See [Passwords that are easy to guess](06-signing-in-and-your-account.md#passwords-that-are-easy-to-guess).
 8. Select **Sign in** and sign in with the new password.
 9. Set up two-step verification again when the page offers it.
 
@@ -190,5 +190,6 @@ This works only for an installation on Cloudflare. The person who runs the comma
 | "This installation is still taking up a new administrator recovery code. Try again in a minute." | Wait a minute. If it still says this after a few minutes, the clock of the computer that made the code may be wrong. Correct it and run the command again. |
 | "This administrator recovery code has expired…" or "…has already been used…" | Run the command again for a new code. |
 | "This administrator recovery code names an account that is not an active administrator of this installation…" | Run the command again with the email address of an administrator. |
+| "This password is too easy to guess. Choose another." | The new password is one that attackers try first. Nothing was changed and the code still works. Type another password in both fields and select **Set password** again. See [Passwords that are easy to guess](06-signing-in-and-your-account.md#passwords-that-are-easy-to-guess). |
 | "The installation did not answer, so your password may or may not have been changed. …" | Try to sign in with the new password. If that fails, run the command again for a new code. |
 | "Too many attempts with an administrator recovery code…" | Wait for the time shown, or run the command again for a new code. |

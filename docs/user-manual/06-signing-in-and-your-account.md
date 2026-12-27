@@ -27,6 +27,7 @@ This chapter is for everybody. It works the same on a computer and on a phone.
 | "Too many attempts. Wait … before trying again." | Your network has opened invitation links very often in the last minute. Wait for the time shown, a minute at most, and try the same link again. |
 | "Use 12 to 128 characters." | The password is too short or too long. Choose one of 12 to 128 characters. |
 | "The two passwords do not match." | Type both again. |
+| "This password is too easy to guess. Choose another." | The password is one that attackers try first. Your link still works. Type another password in both fields and select the button again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess). |
 
 ## Sign in
 
@@ -71,7 +72,7 @@ Each recovery code works once. If you have none left either, ask an administrato
 
    ![Setting a new password from a reset link](images/reset-link-phone.png)
 
-4. Type the new password twice, and select **Set password**.
+4. Type the new password twice, and select **Set password**. If the page says "This password is too easy to guess. Choose another.", your link still works: type another password in both fields and select **Set password** again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess).
 5. Select **Sign in**, and use the new password.
 
 **It worked when** the page says "Your password was changed and every session of this account has ended. Sign in with your new password."
@@ -79,6 +80,20 @@ Each recovery code works once. If you have none left either, ask an administrato
 If you had two-step verification on, it stays on: you still need your authenticator app or a recovery code. If it was off, the page offers it when you sign in. Set it up, or select **Skip for now**.
 
 If the page says "This reset link no longer works.", the link was already used or has expired. Ask for a new one. If it says "Too many attempts.", wait for the time shown, a minute at most, and try the same link again.
+
+## Passwords that are easy to guess
+
+Site Survey Design refuses a new password that attackers try first:
+
+- a very common password, such as `passwordpassword`;
+- one character repeated, such as `aaaaaaaaaaaa`;
+- a simple run of digits or letters, such as `123456789012` or `abcdefghijkl`.
+
+Capital and small letters make no difference. This applies wherever a password is set: when the installation is set up, when you accept an invitation, when you change your password, with a reset link, and with an administrator recovery code.
+
+The page then says "This password is too easy to guess. Choose another." below the new password. Nothing is changed, and what you typed stays. Type another password in both fields and select the button again. A few words that do not belong together make a good one.
+
+A password that you already use keeps working, even if it is easy to guess.
 
 ## Turn on two-step verification
 
@@ -130,7 +145,7 @@ To move to a new phone, turn two-step verification off, then on again with the n
    ![My account on a phone](images/my-account-phone.png)
 
 2. To change your name, edit **Name** and select **Save name**. You see "Name saved." If you see "Remove the hidden characters from this name.", delete the name and type it by hand.
-3. To change your password, fill in **Current password**, **New password** and **New password again**. Select **Change password**.
+3. To change your password, fill in **Current password**, **New password** and **New password again**. Select **Change password**. If the page says "This password is too easy to guess. Choose another.", your password has not changed and you stay signed in: type another one in **New password** and **New password again**, and select **Change password** again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess).
 
 **It worked when** you see "Password changed." You stay signed in here, and are signed out on every other device.
 

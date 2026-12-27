@@ -13,7 +13,7 @@ You need the installation's address and the set-up code from the end of the depl
 2. Type the **Set-up code**. Capital letters, spaces and dashes do not matter.
 3. In **Name of this installation**, type the name people will see when they sign in. This is usually your organisation's name.
 4. Under **First administrator**, fill in **Your name** and **Email**. You sign in with this email address.
-5. Choose a password of 12 to 128 characters that is not your email address. Type it in **Password** and again in **Password again**.
+5. Choose a password of 12 to 128 characters that is not your email address. Type it in **Password** and again in **Password again**. A password that is easy to guess is refused: see [Passwords that are easy to guess](06-signing-in-and-your-account.md#passwords-that-are-easy-to-guess).
 6. Select **Create administrator and finish**.
 
 If you see "Remove the hidden characters from this name.", delete the name and type it by hand. Text copied from elsewhere can hold characters you cannot see.
@@ -43,5 +43,6 @@ The set-up page now closes for good. Anyone who opens it again sees "Set-up is a
 | "Set-up cannot be checked" and "The server did not say whether set-up is open. Check the connection and try again." | Straight after a deployment, wait a minute. Then select **Try again**. |
 | "Use 12 to 128 characters." | The password is too short or too long. |
 | "The password must not be the same as your email." | Choose another password. |
+| "This password is too easy to guess. Choose another." | The password is one that attackers try first. The set-up code still works. Type another password in **Password** and **Password again**, and select the button again. See [Passwords that are easy to guess](06-signing-in-and-your-account.md#passwords-that-are-easy-to-guess). |
 | "The two passwords do not match." | Type both again. |
 | "Set-up is already complete" and "This installation already has an administrator, so the set-up page is no longer available." | Someone has already finished set-up. It may have been your own earlier request, one that got no answer: then sign in with the email and password you sent. If it was not you or a colleague, tell the person who installed it at once. |
