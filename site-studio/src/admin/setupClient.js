@@ -112,14 +112,16 @@ const GENERAL = {
  * Sends the set-up request. Resolves to one of:
  * `{ kind: 'done', installationName, email }`, `{ kind: 'closed' }`,
  * `{ kind: 'field', field, message }` or `{ kind: 'refused', message, focus }`, with `signIn: true`
- * when set-up may have been completed, so the page offers sign-in beside the message. A request with no reply within
- * `timeoutMs` is one of those (the server may still be making the account, and the fields, read-only while sending,
- * must come back), and so is a success whose body does not arrive or cannot be read. A refusal's status is enough to
- * say that nothing was saved, so it is never told that way for its body.
+ * when set-up may have been completed, so the page offers sign-in beside the message. These are `may_have_been_saved`;
+ * no reply within `timeoutMs` (the server may still be making the account, and the fields, read-only while sending,
+ * must come back); a success whose body does not arrive or cannot be read; and a 5xx with no readable code, which may
+ * come from something between the page and the server, or be a `may_have_been_saved` cut off. A 4xx is a refusal
+ * whatever its body, so nothing was saved. A connection that drops also carries `noAnswer: true`: set-up may have been
+ * completed, though the message says only that the server could not be reached.
  */
 export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TIMEOUT_MS } = {}) {
   const deadline = AbortSignal.timeout(timeoutMs);
-  const late = () => ({ kind: 'refused', message: GENERAL.may_have_been_saved, focus: null, signIn: true });
+  const maybeSaved = () => ({ kind: 'refused', message: GENERAL.may_have_been_saved, focus: null, signIn: true });
   let response;
   try {
     response = await fetcher(SETUP_URL, {
@@ -130,8 +132,8 @@ export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TI
       signal: deadline,
     });
   } catch {
-    if (deadline.aborted) return late();
-    return { kind: 'refused', message: GENERAL.network, focus: null };
+    if (deadline.aborted) return maybeSaved();
+    return { kind: 'refused', message: GENERAL.network, focus: null, noAnswer: true };
   }
   let body = null;
   try {
@@ -143,9 +145,10 @@ export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TI
     if (typeof body?.installationName === 'string' && typeof body?.email === 'string') {
       return { kind: 'done', installationName: body.installationName, email: body.email };
     }
-    return late();
+    return maybeSaved();
   }
   const error = body?.error ?? {};
+  if (response.status >= 500 && typeof error.code !== 'string') return maybeSaved();
   switch (error.code) {
     case 'setup_closed':
       return { kind: 'closed' };

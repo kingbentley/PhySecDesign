@@ -37,13 +37,17 @@ function Finished({ installationName, email }) {
   );
 }
 
-function AlreadyComplete() {
+// `mayBeTheirs`: an earlier request from this form may be what completed set-up (story 12.2).
+function AlreadyComplete({ mayBeTheirs = false }) {
   const heading = useFocusOnMount();
   return (
     <Frame>
       <h1 ref={heading} tabIndex={-1} className="ui-focus-target">Set-up is already complete</h1>
       <p className="setup-lead">This installation already has an administrator, so the set-up page is no longer available.</p>
-      <a className="ui-button ui-button-primary ui-button-busy-fill setup-button" href="/">Open Site Survey Design</a>
+      {mayBeTheirs && (
+        <p className="setup-lead">An earlier request of yours may have completed set-up. If it did, sign in with the email and password you sent then.</p>
+      )}
+      <a className="ui-button ui-button-primary ui-button-busy-fill setup-button" href="/">{mayBeTheirs ? 'Sign in' : 'Open Site Survey Design'}</a>
     </Frame>
   );
 }
@@ -69,6 +73,9 @@ function SetupForm({ onDone, onClosed }) {
   // Set before the request is sent, so a second submit in the same moment (before the re-render
   // that `sending` causes) sends nothing.
   const inFlight = useRef(false);
+  // A request may have completed set-up without this page being told (story 12.2, the epic's Notes on repeating a
+  // request): a later "already complete" then says so. No later refusal settles it.
+  const mayHaveCompleted = useRef(false);
   const refs = useRef({});
   const generalRef = useRef(null);
   const focusField = (field) => refs.current[field]?.focus();
@@ -107,7 +114,8 @@ function SetupForm({ onDone, onClosed }) {
       setSending(false);
     }
     if (result.kind === 'done') return onDone(result);
-    if (result.kind === 'closed') return onClosed();
+    if (result.kind === 'closed') return onClosed(mayHaveCompleted.current);
+    if (result.signIn || result.noAnswer) mayHaveCompleted.current = true;
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.message });
       setFieldFocus({ field: result.field });
@@ -181,9 +189,9 @@ export default function SetupPage({ initialState, onStateRead }) {
   }
 
   if (view.kind === 'form') {
-    return <SetupForm onDone={(result) => setView({ kind: 'done', ...result })} onClosed={() => setView({ kind: 'closed' })}/>;
+    return <SetupForm onDone={(result) => setView({ kind: 'done', ...result })} onClosed={(mayBeTheirs) => setView({ kind: 'closed', mayBeTheirs })}/>;
   }
   if (view.kind === 'done') return <Finished installationName={view.installationName} email={view.email}/>;
-  if (view.kind === 'closed') return <AlreadyComplete/>;
+  if (view.kind === 'closed') return <AlreadyComplete mayBeTheirs={view.mayBeTheirs}/>;
   return <StateUnknown key={view.attempt ?? 0} onRetry={retry}/>;
 }

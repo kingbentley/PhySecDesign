@@ -19,7 +19,8 @@ Paths are under `site-studio/`. Jira: SCRUM-431.
 - `shared/refusal.ts`: `password_too_common`, status 400, "This password is too easy to guess. Choose another."
 - `server/api/handlers.ts`: set-up asks before the attempt with the code is counted; accepting an invitation asks beside the comparison with the email. `passwordTooCommon(field)` answers the refusal.
 - Set-up and invitation pages: the line at the password field, announced through `AnnouncedLine` (`src/ui/Field.jsx`); every field read-only while sending; focus moved after the line is drawn. Set-up's hint reworded.
-- Set-up: a request with no reply in 30 seconds, or a success that cannot be read, is told as "Your password may have been set" with sign-in.
+- Set-up: a request with no reply in 30 seconds, a success that cannot be read, or a 5xx with no readable code, is told as "Your password may have been set" with sign-in.
+- Set-up remembers a request that may have completed it, a dropped connection included, across later refusals. "Set-up is already complete" then adds "An earlier request of yours may have completed set-up. If it did, sign in with the email and password you sent then." and its link reads "Sign in".
 - `THIRD_PARTY_NOTICES.md`, AD-12 and `cloudflare-limits.md`.
 
 ## The list
@@ -77,14 +78,15 @@ All reviewers were started on `opus` at high effort; each reported Opus 5.6 and 
 
 1. The build's review (two passes, one reviewer): the failing sign-in test, a misplaced comment, two out-of-date comments. Fixed.
 2. A separate `bmad-code-review` (seven subagents): 4 medium and 6 low. All fixed.
-3. Of the fixes: 4 low and 2 notes. Fixed, but `AnnouncedLine` is not added to the list of shared parts in `site-studio/AGENTS.md`.
-4. Of those fixes: 4 low. Fixed; the dropped connection at set-up is in `deferred-work.md`.
+3. Of the fixes: 4 low and 2 notes. Fixed.
+4. Of those fixes: 4 low. Fixed, but for the dropped connection at set-up, fixed after the next review.
+5. A further review of `ae250b3..72d9b24` by a fresh Opus 5.6 agent: 3 low and 1 test gap. All fixed, `AnnouncedLine` added to the shared parts in `site-studio/AGENTS.md` among them. The orchestrator starts the review of these fixes.
 
 ## Not verified
 
 - No screen reader and no real phone. A line may be heard twice when focus also moves to the field.
 - Nothing was deployed: Cloudflare's size and start-up limits are as the epic records them.
-- The changes made after the fourth review had no further review.
+- The fixes of the fifth review are not yet reviewed.
 
 ## For the second story
 

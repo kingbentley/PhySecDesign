@@ -4,7 +4,7 @@ import { setupCodeVariable } from "./playwright.config.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
-import { answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
+import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./answer-in-turn.mjs";
 import { TOO_EASY, expectTooEasyShown, watchDescriptionOnFocus, watchLiveLine } from "./common-password-helpers.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
@@ -22,6 +22,7 @@ const ADMIN = {
   password: "correct horse battery staple",
 };
 const WRONG_CODE = "WRONGCODE7777777777777777";
+const EARLIER = "An earlier request of yours may have completed set-up. If it did, sign in with the email and password you sent then.";
 
 function setupCode(testInfo) {
   const code = process.env[setupCodeVariable(testInfo.project.name)];
@@ -280,7 +281,26 @@ test("a set-up that may have been completed says that the password may have been
   await expectNoSidewaysScroll(page);
   await send(page);
   await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeVisible();
+  await expect(page.getByText(EARLIER)).toBeVisible();
   expect(sent.count()).toBe(2);
+});
+
+test("after a request with no answer, then a refused common password, a completed set-up says that the password sent earlier may be the one set, with sign-in (story 12.2)", async ({ page }) => {
+  const sent = await answerInTurn(page, "/api/v1/setup", [NO_ANSWER, refusalFor("password_too_common", { field: "password" }), refusalFor("setup_closed")]);
+  await openSetup(page);
+  await fill(page, {});
+  await send(page);
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText("The server could not be reached. Check the connection and try again.");
+  await send(page);
+  await expect(page.getByText(TOO_EASY)).toBeVisible();
+  await send(page);
+  await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeFocused();
+  await expect(page.getByText(EARLIER)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/");
+  expect(sent.count()).toBe(3);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
 });
 
 test("a request that reached a copy with the earlier code says a new code was issued, on the code field (D-7)", async ({ page }) => {
@@ -453,6 +473,8 @@ test("a set-up sent after another has finished is refused and the page says set-
   await watchFocusOnAppear(page, "heading", "Set-up is already complete");
   await send(page);
   expect((await reply).status()).toBe(409);
+  // Nothing was sent before that may have completed it (story 12.2).
+  await expect(page.getByText(EARLIER)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeFocused();
   expect(await focusedOnAppear(page, "Set-up is already complete"), "the heading has focus as it appears").toBe(true);
   await expectAccessible(page);

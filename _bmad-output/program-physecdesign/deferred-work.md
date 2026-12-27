@@ -2076,8 +2076,3 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Only set-up and accepting an invitation refuse a password that is too easy to guess. For the other three places: ask `isTooEasyToGuess` and answer with `passwordTooCommon(field)` (`server/api/handlers.ts`); draw the line with `AnnouncedLine` (`src/ui/Field.jsx`) in the new-password forms; keep the fields read-only while sending; and run the fixed passwords of the tests that change, reset or recover a password against the check, as `signin-routes.test.ts` once set one repeated character. The user manual still describes a new password by its length and the email alone (`docs/user-manual/01-quick-start.md`, `03-first-set-up.md`, `06-signing-in-and-your-account.md`), and its picture of set-up shows the earlier hint.
   owner: version 6 story 12.2, second part (SCRUM-432); the pictures, the next edition of the manual.
   Status: open, deferred (2026-12-27; Claude, accepted on the product owner's instruction).
-
-- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-fixes/tickets/epic-common-passwords-are-refused/tickets/story-a-common-password-is-refused-at-set-up-and-when-accepting-an-invitation-result.md`
-  summary: A set-up whose connection drops after the request was sent is told "The server could not be reached", with no sign-in link, although the administrator may exist. Sending again then says that set-up is already complete. Older than this story, which tells a request with no reply in 30 seconds, and an unreadable success, as one that may have been completed.
-  owner: version 6 story 2.21, which next changes set-up.
-  Status: open, deferred (2026-12-27; Claude, accepted on the product owner's instruction).
