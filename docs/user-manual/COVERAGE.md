@@ -26,10 +26,11 @@ Every story marked `done` in `sprint-status.yaml` at that commit. Since 2026-12-
 | 1.16 Two-step verification for everyone | Require it; what people then see | 5, 6 |
 | 1.17 Email and forgotten passwords | Resend and Postmark; email an invitation; Forgot password | 5, 6 |
 | 1.18 Email through your own mail server | SMTP settings and their messages | 5 (2 for self-hosting) |
+| 1.19 Personal access tokens | Turn on agent access; make and revoke a token | 10, a glossary entry only |
 | 1.20 Theme tokens | Nothing to do: it changes how the program is built | None needed |
 | 1.21 Shared classes and components | Nothing to do: it changes how the program is built | None needed |
 
-Story 1.19 (personal access tokens) and Epics 2 to 11 are not finished on `develop`. They appear only in "Coming later" in chapter 10.
+Story 1.19 was finished after that commit, on 23 December 2026. No chapter gives its steps yet: they are in `site-studio/README.md`, under "Access tokens". Stories 2.1, 2.2 and 12.1 were also finished later. What stories 2.1 and 2.2 changed for a reader is in chapters 1 and 5 to 10 (see "Corrected after the walk" below). The rest of Epic 2, story 12.2 and Epics 3 to 11 are not built. Some of what they bring is listed in "Coming later" in chapter 10.
 
 ## Screens
 

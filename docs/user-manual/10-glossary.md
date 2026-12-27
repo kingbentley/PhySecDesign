@@ -2,6 +2,7 @@
 
 | Word | Meaning |
 | --- | --- |
+| **Access token** | A secret that lets an AI assistant or another program use the installation for the person who made it, with no more access than that person has. An administrator first turns this on in **Settings**, under **Agent access**. Then you make a token in **My account**, under **Access tokens**. |
 | **Activity** | The list of sign-ins and changes on an installation. Administrators can read it. Nobody can change it. |
 | **Administrator** | A person who can open every project, manage people, and change settings. |
 | **Administrator recovery code** | A code made by a command on the server side, which lets a locked-out administrator set a new password. |
@@ -48,4 +49,4 @@ These are planned. They are not in the version this manual describes:
 - Links for people outside your organisation to review a design
 - A ready-made package, set-up and recovery for your own server
 - Updates and backups managed from Administration
-- Access tokens and connections for AI assistants
+- A ready-made connection (MCP) for AI assistants. Access tokens for them are already there
