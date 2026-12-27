@@ -2082,5 +2082,5 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-fixes/tickets/epic-common-passwords-are-refused/tickets/story-a-common-password-is-refused-at-set-up-and-when-accepting-an-invitation-result.md`
   summary: On the Windows workstation `npm run build` fails, at times more often than not, in Vite's `vite:esbuild-transpile` step of the client, because a temporary file of esbuild is held by another process.
   evidence: See that result file, "The build on Windows". A change for the server bundle alone does not help. A candidate that did not fail in any trial: in `site-studio/vite.config.mjs`, on `win32` and for a build only, make `node_modules/.tmp/` and set `process.env.TEMP` and `TMP` to it before the build. It changes no output. It works around the holder, which is not known.
-  owner: the orchestrator of story 12.2, for the product owner: a small fix (`bmad-agent-dev`) before the story's pull request or after it.
-  Status: open (2026-12-27).
+  owner: the orchestrator of story 12.2.
+  Status: done (2026-12-27; Claude, accepted on the product owner's instruction): `site-studio/TESTING.md` says to set `TEMP` and `TMP` for the shell. The configuration is unchanged, because the fault is this computer's and CI, on Linux, does not have it.

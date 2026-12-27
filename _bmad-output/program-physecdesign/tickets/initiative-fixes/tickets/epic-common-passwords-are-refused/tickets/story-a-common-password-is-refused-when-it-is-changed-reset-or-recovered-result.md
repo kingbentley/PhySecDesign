@@ -77,6 +77,17 @@ Ruling (Claude, accepted on the product owner's instruction): the manual's gener
 
 Runs after the fixes: type check; `npm test` 1,901 pass; the whole server suite, 3,054 pass and 6 skipped; `npm run smoke:selfhost`; `setup` and `invitation` in Chromium and in WebKit, 61 pass each. The builds were made with the temporary folder set in the shell (first part's result file, "The build on Windows").
 
+## Walkthrough of the running app
+
+By the orchestrator on 2026-12-27, on the built server in Chromium, at 1280 and 375 wide; the UX document's S-25, S-27 and My account.
+
+- Set-up: a common password, a run up and one down, one repeated character, full-width letters and a list entry, each refused; the same with a wrong set-up code; "Use 12 to 128 characters." as before. The real request's answer was then dropped: "The server could not be reached…"; a common password sent after it led to "Set-up is already complete" with the line on an earlier request, and signing in with the password sent first worked.
+- Invitation: refused, then the email as the password (its own line), then joined with the same link.
+- My account, as a standard user: refused; six refusals with a wrong current password brought no wait; after a change with no answer, both lines stand together; then "Password changed."
+- Reset link: refused, the old password still signed in, then changed with the same link.
+- Administrator recovery, with a real code: eight refusals brought no wait and the old session stayed; then changed with the same code.
+- Each time the focus was in the new password's field and in view, everything typed was kept, and nothing scrolled sideways. No fault found.
+
 ## Not verified
 
 - No screen reader and no real phone. A line may be heard twice when focus also moves to the field.
