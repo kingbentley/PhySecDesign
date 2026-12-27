@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CaretDown, Folders, ShieldCheck, SignOut, UserCircle, UserGear } from '@phosphor-icons/react';
 import { USERS_PATH } from './admin/administrationAddress.js';
 import { useFocusOnMount } from './ui/useFocusOnMount.js';
@@ -23,26 +23,42 @@ export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the 
 // The warning before a deliberate sign-out with pending input (story 1.6, spec 8; CA-48, D-14).
 const WARNING_HEADING = 'Sign out and remove your unsaved change?';
 const WARNING_TEXT = 'Your name change on My account has not been saved. Signing out removes it from this browser.';
+// The same warning for what a shared project's page holds (version 6 story 2.3, E03-REQ-04).
+const WORK_HEADING = 'Sign out and lose what is not saved?';
+const editsText = (edits) => (edits === 1
+  ? '1 edit of this project may not be saved. If you sign out, this page forgets it.'
+  : `${edits} edits of this project may not be saved. If you sign out, this page forgets them.`);
+const UNFINISHED_TEXT = 'What you have begun and not finished is lost';
 // The notice offering pending input again (CA-20).
 const NOTICE_TEXT = 'A change to your name was not saved.';
 // A dialog of the app over the page, one of the workspace's native ones included.
 const DIALOG = '[aria-modal="true"], dialog[open]';
 
 /**
- * The warning before a deliberate sign-out while the account has pending input (story 1.6, spec 8;
- * E7, E8), in the account menu and in the session-ended dialog alike: its heading takes focus as it
- * appears. `onConfirm` removes the input and signs out; `onCancel` keeps both.
+ * The warning before a deliberate sign-out while something would be lost: the account's pending input (story 1.6, spec 8;
+ * E7, E8), or what the workspace holds (version 6 story 2.3). In the account menu and in the dialogs that sign out alike:
+ * its heading takes focus as it appears. `pendingSignOut` is the page's: what is held is read from it as it changes, and
+ * the warning is taken back once nothing is left to lose. `onConfirm` removes the input and signs out; `onCancel` keeps
+ * everything.
  */
-export function SignOutWarning({ onConfirm, onCancel, headingLevel = 3 }) {
+export function SignOutWarning({ pendingSignOut, onConfirm, onCancel, headingLevel = 3 }) {
   const headingId = useId();
   const heading = useFocusOnMount();
   const Heading = `h${headingLevel}`;
+  const { edits, unfinished } = useSyncExternalStore(pendingSignOut.subscribe, pendingSignOut.work);
+  const [hasName] = useState(pendingSignOut.hasName);
+  const hasWork = edits > 0 || unfinished;
+  useEffect(() => {
+    if (!hasWork && !hasName) onCancel();
+  }, [hasWork, hasName]);
   return (
     <div className="signout-warning" role="group" aria-labelledby={headingId}>
-      <Heading id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target signout-warning-heading">{WARNING_HEADING}</Heading>
-      <p className="signout-warning-text">{WARNING_TEXT}</p>
+      <Heading id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target signout-warning-heading">{hasWork ? WORK_HEADING : WARNING_HEADING}</Heading>
+      {edits > 0 && <p className="signout-warning-text">{editsText(edits)}</p>}
+      {unfinished && <p className="signout-warning-text">{`${UNFINISHED_TEXT}${edits > 0 || hasName ? ' too' : ''}.`}</p>}
+      {hasName && <p className="signout-warning-text">{WARNING_TEXT}</p>}
       <div className="signout-warning-actions">
-        <button type="button" className="ui-button ui-button-danger ui-button-compact signout-warning-confirm" onClick={onConfirm}>Sign out and remove it</button>
+        <button type="button" className="ui-button ui-button-danger ui-button-compact signout-warning-confirm" onClick={onConfirm}>{hasWork ? 'Sign out' : 'Sign out and remove it'}</button>
         <button type="button" className="ui-button ui-button-quiet ui-button-compact signout-warning-cancel" onClick={onCancel}>Cancel</button>
       </div>
     </div>
@@ -97,8 +113,9 @@ function useRoleItemRef(lostFocus) {
  * "Sign out everywhere else" succeeded, so the other tabs are told (D-11).
  * Story 1.6, spec 8 (D-14): `pendingInput` (the unsaved name held by the page) goes to My account;
  * each change of `myAccountRequest` opens My account (the notice's Review); `pendingSignOut` tells
- * whether the account has pending input in storage (`has()`, the warning is shown first) and removes
- * it with the in-memory value (`remove()`, on confirming, before the sign-out request is sent).
+ * whether something would be lost (`has()`, the warning is shown first; `SignOutWarning` reads the rest
+ * of it) and removes the pending input with its in-memory value (`remove()`, on confirming, before the
+ * sign-out request is sent).
  * `accountId` is the account the page shows; My account shows that account only (pull request 14,
  * review round 1). `projectsCurrent` is true on the projects list, whose link is then the current page;
  * `administrationCurrent` inside Administration, whose link is then the current page (story 1.10, D-1).
@@ -355,7 +372,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
             <UserGear size={18} aria-hidden="true"/>My account
           </button>
           {warning ? (
-            <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>
+            <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut}/>
           ) : (
             <button ref={signOutButton} type="button" className="ui-button account-signout" onClick={signOut} aria-disabled={busy ? true : undefined}>
               <SignOut size={18} aria-hidden="true"/>{busy ? 'Signing out…' : 'Sign out'}

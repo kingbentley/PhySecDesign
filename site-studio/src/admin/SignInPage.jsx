@@ -569,7 +569,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
 
   let dialogSignOut = null;
   if (inDialog && signOutWarning) {
-    dialogSignOut = <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
+    dialogSignOut = <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
   } else if (inDialog) {
     dialogSignOut = <button ref={signOutButton} type="button" className="ui-button ui-button-link signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
   }

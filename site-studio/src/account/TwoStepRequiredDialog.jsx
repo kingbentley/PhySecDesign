@@ -270,7 +270,7 @@ export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onChe
       <div className="two-step-modal-signout">
         {signOutError && <p role="alert" className="two-step-modal-error">{signOutError}</p>}
         {warning ? (
-          <SignOutWarning onConfirm={confirmSignOut} onCancel={() => setWarning(false)}/>
+          <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={() => setWarning(false)}/>
         ) : (
           <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOut} aria-disabled={signingOut ? true : undefined}>
             {signingOut ? 'Signing out…' : 'Sign out'}

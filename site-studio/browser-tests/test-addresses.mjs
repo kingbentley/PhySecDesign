@@ -47,6 +47,8 @@ const FILES = {
   "second-step-back.spec.mjs": 17,
   "second-step-leave.spec.mjs": 18,
   "second-step-stale.spec.mjs": 19,
+  // Version 6 story 2.3, story 1: leaving with work on the page.
+  "leaving.spec.mjs": 20,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

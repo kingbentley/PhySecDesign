@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Buildings, CaretDown, CaretRight, FileImage, Plus, PencilSimple, Trash, Check, WarningCircle, Stack } from '@phosphor-icons/react';
 import { Message } from './ui/Message.jsx';
 import './floors.css';
@@ -21,7 +21,7 @@ const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's
 // Of a save that may have been made (story 2.2): `openReason(id)` is why the change to that item is not known to be saved, or
 // not saved, null once it is there and undefined when nothing more is known; `onRefused(id)` hears whose line this list
 // shows, or null; and `reveal`, `{ buildingId, isInForm }`, is the building to unfold, with the open form's field in focus
-// when `isInForm`.
+// when `isInForm`. `onTyped(typed)` hears whether the open form holds a name typed and not sent (version 6 story 2.3).
 export default function FloorManager({
   project,
   onSelectFloor,
@@ -33,6 +33,7 @@ export default function FloorManager({
   onRenameProject,
   nameRules = OWN_NAME_RULES,
   onEditorClosed,
+  onTyped,
   openReason,
   onRefused,
   missingLine,
@@ -60,6 +61,11 @@ export default function FloorManager({
   const floors = project?.floors ?? [];
   const locked = disabled || pending;
   const activeBuildingId = floors.find((floor) => floor.id === project?.activeFloorId)?.buildingId;
+
+  // A name the form's field holds that is not the one it opened with; while it is being saved the page counts it.
+  const typedName = Boolean(editor) && !pending && nameRules.clean(draft) !== nameRules.clean(editor.name);
+  useLayoutEffect(() => { onTyped?.(typedName); }, [typedName]);
+  useLayoutEffect(() => () => onTyped?.(false), []);
 
   useEffect(() => {
     if (activeBuildingId) setCollapsed((state) => ({ ...state, [activeBuildingId]: false }));
@@ -94,7 +100,7 @@ export default function FloorManager({
 
   function startEditor(kind, id, name = '', buildingId) {
     onEditorClosed?.();
-    setEditor({ kind, id, buildingId });
+    setEditor({ kind, id, buildingId, name });
     setDraft(name);
     setError('');
     setRemoving(null);

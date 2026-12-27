@@ -30,12 +30,12 @@ import './project-page.css';
  * `onRetryClaim` runs it again. `ended` is whether the session-ended dialog is drawn over the page,
  * `confined` whether the session must set up two-step verification first: the set-up-only dialog is
  * drawn, except while the offer's own set-up is held (story 1.11, D-17; story 1.16, D-15).
- * `onUnsaved` hears from the workspace that something on it is not saved (main.jsx, `deliberate`).
+ * `onWork` hears from the workspace what leaving it would lose, each time that changes (main.jsx, `workChanged`).
  * The rest are the props `App` and the account menu are given (main.jsx's `Signed`).
  */
 export default function ProjectPage({
   path, account, claim, onRetryClaim, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost,
-  onDeliberateOpening, onSessionRotated, runSetupConfirm, onUnsaved, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+  onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const canonical = canonicalProjectPath(path, PROJECT_ID_PATTERN);
   const id = canonical === null ? null : canonical.slice(LIST_PATH.length + 1);
@@ -142,7 +142,7 @@ export default function ProjectPage({
       <App
         shared={record.project} readInVain={readInVain} saving={ITEM_SAVING} account={account}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onUnsaved={onUnsaved}
+        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
       />
     );

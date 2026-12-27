@@ -18,6 +18,7 @@ import SaveStatus from './sync/SaveStatus.jsx';
 import { ITEM_KINDS, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
+import { NOTHING_LOST, wouldBeLost } from './sync/unsavedWork.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
 import { TypedValues, createTypedValues, useTypedValue } from './sync/typedValues.js';
@@ -151,7 +152,7 @@ function SharedWorkspace({ shared, ...props }){
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
     onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onUnsaved, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -187,8 +188,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const saidInList=useRef(null);
   const formReason=id=>formRows.find(row=>row.id===id)?.reason??lookedFor.get(id);
   const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
-  // What is not saved was done by the person, whatever events it gave: an ended session then keeps the page (main.jsx).
-  useEffect(()=>{if(unsavedItems.size)onUnsaved?.()},[unsavedItems,onUnsaved]);
+  // Begun and not finished, which the header does not count: what the note's form and a building's or a floor's say.
+  const [noteChanged,setNoteChanged]=useState(false),[nameTyped,setNameTyped]=useState(false);
   const barrierItem=id=>({item:'obstruction',id,floorId:floor.id});
   const deviceItem=id=>({item:'device',id,floorId:floor.id});
   const routeItem=id=>({item:'route',id,floorId:floor.id});
@@ -870,7 +871,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const exportAction=()=>exportProject().catch(cause=>toast(cause.message || 'Export failed. Please try again.'));
   const openExport=()=>setModal('export');
   const openProjectFile=()=>{if(shared)setModal('open-file');else projectInput.current?.click()};
-  const historyLocked = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft || newSurvey || importBusy);
+  // A shape, a path or an area being drawn, or an alignment being made.
+  const drawing = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft);
+  const historyLocked = drawing || Boolean(newSurvey || importBusy);
   useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost,
     // What a drawing or a form on the page has begun to change.
     openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment) && floor.id],
@@ -878,6 +881,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
   // with it, so that no page reads "Saved" beside an edit that is not.
   useLayoutEffect(()=>{queue?.take(project)},[queue,project]);
+  // What leaving a shared project's page would lose (version 6 story 2.3), told as the page is painted with it.
+  const lost=wouldBeLost({unsaved:unsavedItems,drawing,noteChanged,nameTyped});
+  useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
+  useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();saver.open();return()=>{queue.close();saver.close()}},[queue,saver]);
   useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,typedValues,mayEdit]);
   // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
@@ -1080,7 +1087,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} openReason={shared?formReason:undefined} missingLine={shared?missingLine:undefined} onRefused={id=>{saidInList.current=id}} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} onTyped={setNameTyped} openReason={shared?formReason:undefined} missingLine={shared?missingLine:undefined} onRefused={id=>{saidInList.current=id}} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
           {(mayEdit||isPlaced)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{isPlaced?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>
@@ -1181,7 +1188,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <aside className={'inspector'+(alignment?' alignment-inspector':'')}>
         {alignment?<AlignmentGuide alignment={alignment} error={alignmentError} onBack={backAlignment} onNext={()=>{setAlignment(a=>({...a,phase:'target',targetPoints:[]}));setAlignmentError('')}} onRestart={restartAlignment} onCancel={cancelAlignment} onApply={applyAlignment} onOpacity={value=>setAlignment(a=>({...a,previewOpacity:value}))}/>:currentSurvey&&!mayEdit?<SurveyNoteView key={floor.id + ':' + currentSurvey.id} note={currentSurvey} device={surveyDevice} floorName={floor.name} {...savedAs(noteItem(currentSurvey.id))}
           onClose={() => closeSurvey(currentSurvey)} onLocate={() => locateSurvey(currentSurvey)}
-        />:currentSurvey?<SurveyInspector onEdited={id=>{editedNote.current=id}} {...(newSurvey?{}:savedAs(noteItem(currentSurvey.id)))} shared={Boolean(shared)}
+        />:currentSurvey?<SurveyInspector onEdited={id=>{editedNote.current=id}} onChanged={setNoteChanged} {...(newSurvey?{}:savedAs(noteItem(currentSurvey.id)))} shared={Boolean(shared)}
           key={floor.id + ':' + currentSurvey.id + (newSurvey ? ':new' : '')}
           note={currentSurvey} isNew={Boolean(newSurvey)} device={surveyDevice} floorName={floor.name}
           onSave={saveSurvey} onClose={() => closeSurvey(currentSurvey)}

@@ -5,6 +5,7 @@ import { deviceLabel, labelById } from './deviceLabel.js';
 import { MEASUREMENT_UNITS, prepareSurveyPhoto, SURVEY_LIMITS } from './survey.js';
 import ItemValues from './ItemValues.jsx';
 import SaveMark from './sync/SaveMark.jsx';
+import { noteDiffers } from './sync/unsavedWork.js';
 import './survey.css';
 
 /** `markOf(note)` is the mark of how it stands in the project's store, where there is one. */
@@ -82,10 +83,10 @@ const draftOf = note => ({
 /**
  * The form of a survey note. `shared` is a note of a shared project, which takes no photos (E01-REQ-45), and whose
  * `saveState` and `reasons` say how it stands there. `onSave(draft, from)` gets the note that the form began from, too. `onRemove` is left out for a note that may not be removed.
- * `onEdited(id)` hears of the note whose form holds an edit not saved, and of null. Such a form of a shared project takes
+ * `onEdited(id)` hears of the note whose form holds an edit not saved, and of null; `onChanged(changed)` whether its values differ from those it began with, which for a new note with nothing typed they do not. Such a form of a shared project takes
  * the note as the page has it while it holds none, so that it never writes back what another person has changed since.
  */
-export default function SurveyInspector({ note, isNew, device, floorName, shared = false, saveState, reasons, onSave, onClose, onLocate, onRemove, onEdited }) {
+export default function SurveyInspector({ note, isNew, device, floorName, shared = false, saveState, reasons, onSave, onClose, onLocate, onRemove, onEdited, onChanged }) {
   const [draft, setDraft] = useState(() => draftOf(note));
   const [from, setFrom] = useState(note);
   const [dirty, setDirty] = useState(isNew);
@@ -97,6 +98,11 @@ export default function SurveyInspector({ note, isNew, device, floorName, shared
     onEdited?.(dirty ? note.id : null);
     return () => onEdited?.(null);
   }, [dirty, note.id]);
+  const changed = dirty && noteDiffers(draft, from);
+  useLayoutEffect(() => {
+    onChanged?.(changed);
+    return () => onChanged?.(false);
+  }, [changed]);
   const [error, setError] = useState('');
   const [photoError, setPhotoError] = useState('');
   const [busy, setBusy] = useState(false);

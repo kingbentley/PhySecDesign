@@ -19,6 +19,7 @@ import { ModalDialog } from "./ui/ModalDialog.jsx";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
 import { createConfirmHold } from "./confirmHold.js";
+import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
 import {
   pageStorage,
   parseEntry,
@@ -371,10 +372,25 @@ function sessionShownDiffers(previous, next) {
     || previous?.passwordResetByEmail !== next?.passwordResetByEmail;
 }
 
+// What leaving the page would lose, as the workspace last said (version 6 story 2.3; sync/unsavedWork.js).
+const heldWork = createHeldWork(window);
+
 const currentHash = () => location.hash;
+// A reviewer link opened by its hash would replace the page with no warning from the browser (E03-REQ-01). While the page
+// holds work, its own address is put back and the link is loaded by script at another path, so the browser asks, and a
+// person who stays has the page as it was.
 function observeHash(callback) {
-  window.addEventListener("hashchange", callback);
-  return () => window.removeEventListener("hashchange", callback);
+  function changed(event) {
+    if (heldWork.holds() && location.hash.startsWith("#review=")) {
+      const link = location.hash;
+      history.replaceState(history.state, "", event.oldURL);
+      location.assign(`/${link}`);
+      return;
+    }
+    callback();
+  }
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
 }
 
 /**
@@ -428,7 +444,7 @@ function wellFormedReviewLink(hash) {
 // over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
 // and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
 // does, since its reads were refused `two_step_setup_required` while it was true.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onUnsaved, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onWork, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -455,7 +471,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onUnsaved={onUnsaved}
+            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork}
           />
         </Lazy>
       );
@@ -798,18 +814,22 @@ function Start() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dropSignInInfo and keepSignInInfoFor read refs and set state only
   }, [claimFor, forgetClaim, holdPending, holdOffer, offerPending]);
 
+  // The `ended` kind for the account `previous` showed, with what the read `next` says of the installation (nothing, when
+  // it could not be checked: what `previous` had then).
+  const endedAs = useCallback((previous, next) => ({
+    kind: "ended", accountId: previous.accountId, name: previous.name, role: previous.role,
+    installationName: next.installationName ?? previous.installationName ?? installationName.current,
+    // Story 1.17, spec 8 (D-11): the signed-out read's boolean for "Forgot password" in the dialog.
+    passwordResetByEmail: next.passwordResetByEmail ?? previous.passwordResetByEmail,
+  }), []);
+
   // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
   // signed out after something was done in the app; null when the full sign-in page is due (nothing
   // done yet, or at /invite or /reset, story 1.4's D-4, story 1.11's D-7).
   const endedFrom = useCallback((previous, next) => {
     if (previous?.kind !== "signedIn" || next.kind !== "signedOut" || !deliberate.current || isLinkPath(location.pathname)) return null;
-    return {
-      kind: "ended", accountId: previous.accountId, name: previous.name, role: previous.role,
-      installationName: next.installationName ?? previous.installationName ?? installationName.current,
-      // Story 1.17, spec 8 (D-11): the signed-out read's boolean for "Forgot password" in the dialog.
-      passwordResetByEmail: next.passwordResetByEmail,
-    };
-  }, []);
+    return endedAs(previous, next);
+  }, [endedAs]);
 
   // Story 1.6, spec 7b (ruling 1): the `session-changed` messages from other tabs, counted, and the
   // page's time when the last one came, for the confirming read.
@@ -845,6 +865,8 @@ function Start() {
   function reloadAs(accountId) {
     const held = signInInfo.current;
     if (held?.accountId === accountId) writeSignInHandover({ storage: tabStorage(), ...held, now: Date.now() });
+    // The browser must not ask here: a person who stayed would keep one account's page under another's session.
+    heldWork.letGo();
     location.reload();
   }
 
@@ -972,10 +994,11 @@ function Start() {
         // Another tab's deliberate sign-out has a read of its own coming: waiting for this one
         // (`afterRefusalRead`, the round's Edge Case Hunter, 2026-11-29) or already running, started
         // before it (`checkRun`'s source or pending source; review round 4). Then the full sign-in
-        // page, as that read will show, with no dialog and nothing posted (E5).
+        // page, as that read will show, with no dialog and nothing posted (E5); but a page that holds work stays under
+        // the dialog (E03-REQ-05).
         const run = checkRun.current;
         if (afterRefusalRead.current === "signed-out" || run?.source === "signed-out" || run?.pending === "signed-out") {
-          applySession(next);
+          applySession(heldWork.holds() ? endedAs(previous, next) : next);
           return null;
         }
         const ended = endedFrom(previous, next);
@@ -986,7 +1009,7 @@ function Start() {
       return SESSION_UNCHECKED;
     }
     return SESSION_UNCHECKED;
-  }, [applySession, endedFrom, enterEnded, readConfirmed]);
+  }, [applySession, endedAs, endedFrom, enterEnded, readConfirmed]);
 
   const lostRead = useRef(null);
   // The strongest message source whose read waits for the refusal's read to settle (`checkSession`).
@@ -1151,11 +1174,17 @@ function Start() {
   // is sent, and nothing writes them back, whatever the sign-out's answer (ruling 5).
   const signOutPending = useRef(null);
   if (signOutPending.current === null) {
+    const hasName = () => {
+      const accountId = shownAccountId();
+      return accountId !== null && readPendingName({ storage: pageStorage(), accountId, now: Date.now() }) !== null;
+    };
     signOutPending.current = {
-      has: () => {
-        const accountId = shownAccountId();
-        return accountId !== null && readPendingName({ storage: pageStorage(), accountId, now: Date.now() }) !== null;
-      },
+      // Version 6 story 2.3 (E03-REQ-04): the warning names My account's unsaved name and what the workspace holds.
+      has: () => hasName() || heldWork.holds(),
+      hasName,
+      work: heldWork.now,
+      subscribe: heldWork.subscribe,
+      // The name goes before the request (ruling 5); the workspace's edits stay until the server has confirmed it.
       remove: () => {
         const accountId = shownAccountId();
         if (accountId !== null) removePending({ storage: pageStorage(), accountId });
@@ -1166,9 +1195,11 @@ function Start() {
   }
 
   // The workspace's own word for it (story 2.2): an edit that is committed or not saved, however it was made. A finger
-  // dragging something on the map gives none of the events below.
-  const unsaved = useCallback(() => {
-    if (sessionNow.current?.kind === "signedIn") deliberate.current = true;
+  // dragging something on the map gives none of the events below. Version 6 story 2.3: it says what leaving would lose,
+  // each time that changes, nothing included (`heldWork`).
+  const workChanged = useCallback((lost) => {
+    heldWork.report(lost);
+    if (holdsWork(lost) && sessionNow.current?.kind === "signedIn") deliberate.current = true;
   }, []);
 
   // What counts as deliberate (`deliberate`, above).
@@ -1606,7 +1637,7 @@ function Start() {
   // read acts as the visibility read, except that a move into `ended` posts nothing; a `signed-out`
   // message's read shows the full sign-in page when the session is gone, closes the dialog for the
   // same account, reloads for another, and shows "Sign-in cannot be checked" when it cannot be
-  // checked. A visibility read's own move into `ended` tells the other tabs. A page loaded hidden
+  // checked; a page that holds work is kept under the dialog in place of either (version 6 story 2.3). A visibility read's own move into `ended` tells the other tabs. A page loaded hidden
   // sends its page-open ping after its first show's read answers signed in. Messages that come
   // while such a read runs do not start another: once it answers, it is read once more (the
   // confirming read when it answered signed out, ruling 1): however many came, they share that one
@@ -1725,6 +1756,12 @@ function Start() {
     if (next.kind === "signedOut") dropSignInInfo();
     if (source === "signed-out" && (kind === "signedIn" || kind === "ended")) {
       if (next.kind === "signedIn" && !sameAccount && !isLinkPath(location.pathname)) { reloadAs(next.accountId); return; }
+      // Version 6 story 2.3 (E03-REQ-05): signed out elsewhere, or not to be checked after it, a page that holds work
+      // stays as it is under the session-ended dialog. Nothing is posted: the other tab did this.
+      if (next.kind !== "signedIn" && heldWork.holds()) {
+        if (previous?.kind === "signedIn") applySession(endedAs(previous, next));
+        return;
+      }
       if (!unchanged) applySession(next);
       if (firstShow && next.kind === "signedIn") pageOpened();
       return;
@@ -1828,7 +1865,7 @@ function Start() {
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
       onSessionLost={sessionLost}
-      onUnsaved={unsaved}
+      onWork={workChanged}
       onRetry={retriedFromPage}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.
