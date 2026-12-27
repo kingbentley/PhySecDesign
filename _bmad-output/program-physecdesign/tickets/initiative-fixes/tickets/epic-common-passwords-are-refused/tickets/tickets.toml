@@ -1,0 +1,31 @@
+# The stories of version 6 story 12.2, in build order. One lane, one pull request.
+
+[[entry]]
+id = 1
+type = "story"
+title = "A common password is refused at set-up and when accepting an invitation"
+description = "The server holds a list of common passwords and refuses one of them, one repeated character or a simple run at set-up and when an invitation is accepted, and the page says so without using up the code or the link. Story 2 uses the same check for the other places."
+verify = "On a fresh installation, set-up with the right code refuses passwordpassword and 123456789012 with the fixed line, then finishes with another password and the same code; an invited person is refused in the same way and then joins with the same link."
+covers = ["E02-REQ-01", "E02-REQ-02", "E02-REQ-03", "E02-REQ-04", "E02-REQ-05", "E02-REQ-06", "E02-REQ-07", "E02-REQ-08", "E02-REQ-09", "E02-REQ-13", "E02-REQ-14", "E02-REQ-15", "E02-REQ-16", "E02-REQ-17", "E02-REQ-19"]
+invariants = ["INV-1", "INV-2"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-12)", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md (S-25, S-27 and My account)"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A common password is refused when it is changed, reset or recovered"
+description = "My account, reset links and administrator recovery refuse the same passwords with story 1's check, while a password already in use keeps working. The user manual tells of the refusal at all five places."
+verify = "In My account, with a reset link and with an administrator recovery code, PASSWORDPASSWORD is refused with the fixed line, and another password then works with the same session, link or code."
+covers = ["E02-REQ-01", "E02-REQ-10", "E02-REQ-11", "E02-REQ-12", "E02-REQ-13", "E02-REQ-14", "E02-REQ-15", "E02-REQ-16", "E02-REQ-18", "E02-REQ-20"]
+invariants = ["INV-1", "INV-2"]
+context = ["_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md"]
+references = ["architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-12)", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md (S-25, S-27 and My account)"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
