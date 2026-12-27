@@ -244,3 +244,7 @@ renamed to move it.
 
 **Checks.** `--list --shard=i/7` for both projects: every test once, and the files of each shard as
 modelled. Records only now includes `docs/user-manual/**`.
+
+**A correction to "Records-only rule" above.** Unit tests do read `.md` files (`third-party-notices` reads
+`THIRD_PARTY_NOTICES.md`, `recover-administrator` reads the app's `README.md`). The rule still holds: it skips
+only the browser shards, and the `site-studio` job, which runs those tests, always runs.

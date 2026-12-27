@@ -52,6 +52,27 @@ app in between moves the page on first, so the button is gone. Neither account h
 changed here reaches them, and the unchanged files failed as often. No change to the tests; entered in
 `deferred-work.md`. CI passed both in run 52043878383.
 
+## Third step, 2026-12-27: the two flaky tests
+
+The cause was not the app's visibility read, as written above: the traces show My account's access-token list still
+on its way when the test signed the second account in. Its refusal made the page read the session and move on, which
+is what the app should do. `openMyAccount` and `typeNameInMyAccount` in `session-in-place.spec.mjs` now wait until the
+list is shown and no request of the page's is unanswered, so every test with that order has it. No app change, no
+retry, longer timeout or fixed wait.
+
+| Check | Observed result |
+|---|---|
+| The two tests, 20 times each, webkit-iphone | 40 passed (before the change: 3 of 16 failed) |
+| The two tests, 5 times each, chromium | 10 passed |
+| `session-in-place.spec.mjs`, both browsers | 130 passed |
+
+## Review of `0ad0c81`, and its fixes
+
+A separate fresh reviewer, run by the orchestrating session, found no fault in the tests and two low findings,
+both fixed: the shard guard test now also requires the matrix's projects to be the configuration's and no
+`exclude:` (each shown failing on a broken copy of the workflow); and the workflow's comment no longer says that no
+test reads a `.md` file. `npm test` 1,893 passed. The third step's test change is after that review.
+
 ## Review
 
 Level `high`, reviewer target `opus`, asked for at high effort as the product owner's explicit instruction. Four

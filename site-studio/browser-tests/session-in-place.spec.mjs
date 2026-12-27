@@ -117,6 +117,30 @@ async function signInContextWithRecoveryCode(context, origin, account, recoveryC
   expect(second.status(), "the recovery code through the API").toBe(200);
 }
 
+/** The requests to the API the test's page has sent and not yet had the whole reply to. */
+const inFlight = new WeakMap();
+
+test.beforeEach(({ page }) => {
+  const open = new Set();
+  inFlight.set(page, open);
+  page.on("request", (request) => { if (new URL(request.url()).pathname.startsWith("/api/")) open.add(request); });
+  page.on("requestfinished", (request) => open.delete(request));
+  page.on("requestfailed", (request) => open.delete(request));
+});
+
+/**
+ * Waits until My account, just opened, has nothing left on its way: the access-token list, read last, is shown, and no
+ * request of the page's is unanswered. A test then changes the browser's session behind the page. A request still on
+ * its way at that moment is refused `not_signed_in`, and the page reads the session and moves on by itself, before
+ * the step the test is about (the list's read did so in WebKit, E1 and E11).
+ */
+async function myAccountSettled(page) {
+  const tokens = myAccount(page).getByTestId("access-tokens");
+  await expect(tokens).toBeVisible();
+  await expect(tokens).not.toHaveAttribute("aria-busy");
+  await expect.poll(() => inFlight.get(page)?.size ?? 0, "requests of the page still unanswered").toBe(0);
+}
+
 /** Opens My account from the account menu and types a name, which stays unsaved. */
 async function typeNameInMyAccount(page) {
   await page.locator(".account-trigger").click();
@@ -124,6 +148,7 @@ async function typeNameInMyAccount(page) {
   await expect(myAccount(page)).toBeVisible();
   const name = myAccount(page).getByLabel("Name", { exact: true });
   await expect(name).toBeVisible();
+  await myAccountSettled(page);
   await name.fill(TYPED_NAME);
 }
 
@@ -1021,6 +1046,7 @@ async function openMyAccount(page) {
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "My account" }).click();
   await expect(myAccount(page).getByRole("heading", { name: "Profile" })).toBeVisible();
+  await myAccountSettled(page);
 }
 
 const twoStepSection = (page) => myAccount(page).getByTestId("two-step-section");

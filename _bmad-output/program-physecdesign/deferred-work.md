@@ -742,7 +742,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Two tests can fail in webkit-iphone, "Another account, refused … (E1)" and "Wrong account: Save name answered account_changed … (E11)": the second account is signed in before "Save name" is clicked, so a session read by the app in between moves the page on first and the button is gone.
   evidence: On the workstation on 2026-12-27, three of 16 repeats failed with `story-ci-browser-shards` and three of 16 with the files as at `34f023c`. CI run 52043878383 passed both.
   owner: none named.
-  Status: open, deferred.
+  update (2026-12-27, `story-ci-browser-shards`): the cause was the access-token list, which My account reads last: still on its way when the second account was signed in, it was refused `not_signed_in` and the page read the session and moved on by itself, as it should. The tests now wait until the page has no request unanswered. Status: closed (2026-12-27).
 
 - source_spec: `_bmad-output/program-physecdesign/ci-speedup-2026-11-29.md` (`.github/workflows/test.yml`)
   summary: No `concurrency` group: a new commit on a pull request does not cancel the run of the commit before it, so up to 11 jobs per superseded run keep holding runners.

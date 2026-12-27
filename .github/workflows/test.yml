@@ -101,7 +101,8 @@ jobs:
               while IFS= read -r file; do
                 case "$file" in
                   # Records: planning and implementation records, design references and mockups,
-                  # Markdown at any depth (nothing in the build or the tests reads a .md file), the
+                  # Markdown at any depth (neither the build nor a browser test reads a .md file; the
+                  # unit tests that do run in the `site-studio` job, which always runs), the
                   # licence text at the root, and the user manual with its PDF, pictures and tools
                   # (nothing in the build or the tests reads or runs a file under docs/user-manual/).
                   _bmad-output/* | design-references/* | design-mockups/* | docs/user-manual/* | *.md | LICENSE) ;;
