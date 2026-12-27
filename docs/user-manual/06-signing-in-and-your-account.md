@@ -91,7 +91,7 @@ Site Survey Design refuses a new password that attackers try first:
 
 Capital and small letters make no difference. This applies wherever a password is set: when the installation is set up, when you accept an invitation, when you change your password, with a reset link, and with an administrator recovery code.
 
-The page then says "This password is too easy to guess. Choose another." below the new password. Nothing is changed, and what you typed stays. Type another password in both fields and select the button again. A few words that do not belong together make a good one.
+The page then says "This password is too easy to guess. Choose another." below the new password. This attempt changes nothing, and what you typed stays. Type another password in both fields and select the button again. A few words that do not belong together make a good one.
 
 A password that you already use keeps working, even if it is easy to guess.
 
@@ -145,7 +145,7 @@ To move to a new phone, turn two-step verification off, then on again with the n
    ![My account on a phone](images/my-account-phone.png)
 
 2. To change your name, edit **Name** and select **Save name**. You see "Name saved." If you see "Remove the hidden characters from this name.", delete the name and type it by hand.
-3. To change your password, fill in **Current password**, **New password** and **New password again**. Select **Change password**. If the page says "This password is too easy to guess. Choose another.", your password has not changed and you stay signed in: type another one in **New password** and **New password again**, and select **Change password** again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess).
+3. To change your password, fill in **Current password**, **New password** and **New password again**. Select **Change password**. If the page says "This password is too easy to guess. Choose another.", this attempt changed nothing, and you stay signed in: type another one in **New password** and **New password again**, and select **Change password** again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess). If the page also says "The change may have been made. If your current password no longer works, sign in with the new one.", an earlier try got no clear answer and may have changed your password.
 
 **It worked when** you see "Password changed." You stay signed in here, and are signed out on every other device.
 
