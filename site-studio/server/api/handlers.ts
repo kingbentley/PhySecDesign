@@ -8,6 +8,7 @@ import { type AdminRecoverySecret, isWellFormedAdminRecoveryCode, parseAdminReco
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
 import type { AccessTokenEntry, AccessTokensReply } from "../../shared/accessTokens";
 import { accessTokenHash, newAccessToken } from "../auth/accessToken";
+import { isTooEasyToGuess } from "../auth/commonPassword";
 import { markerCookieLine } from "../auth/marker";
 import {
   hashPassword,
@@ -113,6 +114,14 @@ export type RouteHandlers = {
 
 function refused(code: RefusalCode): { ok: false; status: number; body: RefusalBody } {
   return { ok: false, status: REFUSALS[code].status, body: refusalBody(code) };
+}
+
+/**
+ * The refusal of a new password that is too easy to guess (story 12.2; `isTooEasyToGuess`), naming the request's
+ * field of the new password.
+ */
+function passwordTooCommon(field: string): { ok: false; status: number; body: RefusalBody } {
+  return { ok: false, status: REFUSALS.password_too_common.status, body: refusalBody("password_too_common", { field }) };
 }
 
 /**
@@ -525,6 +534,15 @@ export const HANDLERS: RouteHandlers = {
     // A full hash queue is refused as busy before the attempt is counted, as at sign-in (D-5 amended).
     if (!hashQueue.hasRoom()) return refused("signin_busy");
 
+    // A password too easy to guess is refused before the attempt is counted, so that it spends nothing of the
+    // code (story 12.2). The refusal says nothing about the code: the list is public. A completed set-up is
+    // told instead; reading the state counts nothing.
+    if (isTooEasyToGuess(input.password)) {
+      const state = await callObject<{ state: SetupState }>(namespace, id, "setupState");
+      if (!state.ok) return state;
+      return state.value.state === "closed" ? refused("setup_closed") : passwordTooCommon("password");
+    }
+
     // The fingerprint of the CONFIGURED code, never of the entered one (server/auth/setupCode.ts).
     const fingerprint = await setupCodeFingerprint(configured);
     // The request's network address key: counted by the attempt, and recorded on set-up's activity
@@ -804,7 +822,8 @@ export const HANDLERS: RouteHandlers = {
   // Accepting an invitation (story 1.4, CAP-3, CAP-4, D-4). The router has already checked the
   // origin and the app's header, then the input (the password is NFKC-normalised by its schema).
   // Order: a full hash queue is refused as busy before anything else; the invitation is read
-  // (counted and retried as `invitationRead`'s); the password must not equal its email; the password is hashed
+  // (counted and retried as `invitationRead`'s); the password must not equal its email, nor be too easy to
+  // guess (story 12.2); the password is hashed
   // through the one queue; the object creates the account, consumes the invitation and starts the
   // session in one step, never retried after a bare reset. The reply sets the session cookie and the
   // marker, as a sign-in does.
@@ -819,6 +838,7 @@ export const HANDLERS: RouteHandlers = {
     if (passwordEqualsEmail(input.password, info.value.email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
     }
+    if (isTooEasyToGuess(input.password)) return passwordTooCommon("password");
 
     let passwordHash: CurrentPasswordHash;
     try {

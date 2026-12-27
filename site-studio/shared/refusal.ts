@@ -40,6 +40,9 @@ export const REFUSALS = {
     message: "The server stopped before it could answer, so this may have been saved. Check before you try again.",
   },
   internal_error: { status: 500, message: "Something went wrong on the server. Try again." },
+  // A new password that is too easy to guess (story 12.2): a common one, one character repeated or a simple
+  // run. It names the field of the new password and, like every refusal, nothing of what was entered.
+  password_too_common: { status: 400, message: "This password is too easy to guess. Choose another." },
   // Set-up (story 1.2).
   setup_closed: { status: 409, message: "Set-up is already complete: this installation has an administrator." },
   setup_code_wrong: { status: 403, message: "That set-up code is not correct." },

@@ -49,6 +49,8 @@ describe("set-up input: password (CA-03)", () => {
   });
 
   it("has no composition rule: lower-case letters only, digits only and spaces are accepted", () => {
+    // The shared field, which the browser runs too, still takes these. The server refuses them as too easy
+    // to guess (story 12.2; common-password.test.ts).
     for (const password of ["abcdefghijkl", "123456789012", "            "]) {
       expect(check({ password }).ok, JSON.stringify(password)).toBe(true);
     }
