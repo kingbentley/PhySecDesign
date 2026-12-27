@@ -30,8 +30,7 @@ import { NO_ANSWER, answerInTurn, expectNoneSentByItself, refusalFor } from "./a
 
 // One at a time (the config's single worker), as each server holds one installation; not "serial",
 // since every test makes its own accounts and does not depend on another, so one failure does not
-// skip the rest. Each sign-in runs a slow scrypt hash, and a test with codes may wait for the next
-// time step.
+// skip the rest. Each sign-in runs a slow scrypt hash.
 test.describe.configure({ timeout: 150_000 });
 
 const APP = { "x-site-survey-design": "1" };
@@ -96,7 +95,7 @@ async function endSessionThroughApi(playwright, context, origin) {
 
 /** A standard account made through an invitation (with `twoStep`, two-step verification on). */
 async function newAccount(playwright, server, testInfo, label, name, { twoStep = false } = {}) {
-  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep });
+  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep, confirmPreviousStep: true });
 }
 
 /** Signs `page` in on the full sign-in page with the password and waits for the app. */
@@ -118,6 +117,31 @@ async function signInContextWithRecoveryCode(context, origin, account, recoveryC
   expect(second.status(), "the recovery code through the API").toBe(200);
 }
 
+/** The requests to the API the test's page has sent and not yet had the whole reply to. */
+const inFlight = new WeakMap();
+
+test.beforeEach(({ page }) => {
+  const open = new Set();
+  inFlight.set(page, open);
+  page.on("request", (request) => { if (new URL(request.url()).pathname.startsWith("/api/")) open.add(request); });
+  page.on("requestfinished", (request) => open.delete(request));
+  page.on("requestfailed", (request) => open.delete(request));
+});
+
+/**
+ * Waits until My account, just opened, has nothing left on its way: the access-token list, read last, is shown, and no
+ * request of the page's is unanswered. A test then changes the browser's session behind the page. A request still on
+ * its way at that moment is refused `not_signed_in`, and the page reads the session and moves on by itself, before
+ * the step the test is about (the list's read did so in WebKit, E1 and E11). A page the test opened itself has no
+ * count of its requests: there only the list is waited for.
+ */
+async function myAccountSettled(page) {
+  const tokens = myAccount(page).getByTestId("access-tokens");
+  await expect(tokens).toBeVisible();
+  await expect(tokens).not.toHaveAttribute("aria-busy");
+  await expect.poll(() => inFlight.get(page)?.size ?? 0, "requests of the page still unanswered").toBe(0);
+}
+
 /** Opens My account from the account menu and types a name, which stays unsaved. */
 async function typeNameInMyAccount(page) {
   await page.locator(".account-trigger").click();
@@ -125,6 +149,7 @@ async function typeNameInMyAccount(page) {
   await expect(myAccount(page)).toBeVisible();
   const name = myAccount(page).getByLabel("Name", { exact: true });
   await expect(name).toBeVisible();
+  await myAccountSettled(page);
   await name.fill(TYPED_NAME);
 }
 
@@ -1022,6 +1047,7 @@ async function openMyAccount(page) {
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "My account" }).click();
   await expect(myAccount(page).getByRole("heading", { name: "Profile" })).toBeVisible();
+  await myAccountSettled(page);
 }
 
 const twoStepSection = (page) => myAccount(page).getByTestId("two-step-section");
@@ -1616,8 +1642,6 @@ test("Read after a change refused: a sign-out-others with no answer, after the s
   await anotherSession(playwright, server.origin, account);
   await signIn(page, server.origin, account);
   await typeNameInMyAccount(page);
-  // The tokens' own read, refused once the session has ended, would open the dialog before the press.
-  await expect(myAccount(page).getByTestId("access-tokens")).not.toHaveAttribute("aria-busy");
   await markDocument(page);
   await page.route(pathIs(SIGN_OUT_OTHERS_PATH), (route) => (route.request().method() === "POST" ? route.abort("failed") : route.fallback()));
   await endSessionThroughApi(playwright, page.context(), server.origin);

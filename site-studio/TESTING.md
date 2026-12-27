@@ -11,6 +11,7 @@ The commands are in `README.md`, under "Commands". This file says how to use the
 
 ## Browser tests
 
+- **In CI each project runs in 7 shards** (`.github/workflows/test.yml`): `--shard` divides the files by test count, not by time, in name order except that files with their own `trace` setting are grouped apart. `npm run test:browser:built -- --project <name> --shard=<i>/7 --list` shows what a shard holds. Keep a new test from waiting for the next authenticator step: set accounts up with `confirmPreviousStep` (`accountThroughApi`, `turnOnThroughApi`) and take later codes from `nextCode`, passing it the `step` it last answered. Its code may be one step ahead, so do not use `currentCode` for that account afterwards.
 - **One run at a time.** The test servers have fixed ports, so a second run cannot start. Agents that share this folder agree on who runs.
 - **Do not build during a run.** The servers serve `dist/`. Editing source is safe.
 - **Run affected files on the present build** with `npm run test:browser:built -- <file names>`. It uses the project's configuration; `npx playwright test` without `--config` does not. After changing the app, build first.

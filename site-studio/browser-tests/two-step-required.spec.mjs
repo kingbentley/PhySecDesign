@@ -122,7 +122,7 @@ async function newAccount(playwright, origin, testInfo, label, name, { role = "s
     const accept = await person.post(`${origin}/api/v1/invitations/accept`, { headers: { origin, ...APP }, data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD } });
     expect(accept.status(), "accepting through the API").toBe(200);
     if (!twoStep) return { email, name, password: PASSWORD };
-    const on = await turnOnThroughApi(person, origin, PASSWORD);
+    const on = await turnOnThroughApi(person, origin, PASSWORD, { confirmPreviousStep: true });
     return { email, name, password: PASSWORD, secret: on.secret, step: on.step };
   } finally {
     await person.dispose();

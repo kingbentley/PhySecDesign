@@ -57,4 +57,4 @@ All under `_bmad-output/program-physecdesign/`, each document in a folder of its
 - `deferred-work.md` and `accepted-limits.md`: work put off, with its owner, and limits accepted. Epic 12 in Jira (SCRUM-311) also holds the limits accepted until after the proof of concept, which are not stories.
 - `archive-v6/`: version 6 records. Do not edit them or regenerate from them.
 - `planning-history.md`: how the plan came to be, from 2026-11-18 to 2026-12-24. Read it only when you need the reason or date of an earlier decision.
-- Outside this folder: `_bmad-output/backlog/` holds three small fixes that belonged to no story; `experiments/` holds the platform experiments' code and records.
+- Outside this folder: `_bmad-output/backlog/` holds the plans and records of small fixes and chores that belonged to no story; `experiments/` holds the platform experiments' code and records.

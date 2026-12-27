@@ -5,7 +5,7 @@ import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from "../src/admin/se
 // The sign-in page's second-step field check (story 1.5, spec 8, standing rule 6): the code or
 // recovery code is checked with shared/twoStep.ts's normalisers before it is sent, and the
 // normalised value is what goes out. The page module imports shared/, so it is tested here, as
-// invitation-page-text.test.ts does. The flows run in browser-tests/second-step.spec.mjs. Every
+// invitation-page-text.test.ts does. The flows run in browser-tests/second-step*.spec.mjs. Every
 // code here is made up for the test.
 
 describe("the second step's field check", () => {

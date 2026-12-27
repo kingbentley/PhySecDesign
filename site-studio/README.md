@@ -63,7 +63,7 @@ Commands:
 
 `npm run test:server`, `npm run test:browser` and `npm run smoke:selfhost-email` need `openssl`, to make certificates for each run: on the PATH, or on Windows the one that comes with Git.
 
-`npm run test:browser` starts one local server per browser project, each with an empty state folder and a set-up code generated for the run (in the git-ignored `browser-tests/.local/`). Run one project with `npm run test:browser -- --project=chromium`. The trace and screenshot of a failed test are in `test-results/`, in a folder for each run that is kept for a week. The browsers come from `npx playwright install chromium webkit`; the versions are pinned to `@playwright/test` 1.63.0.
+`npm run test:browser` starts one local server per browser project, each with an empty state folder and a set-up code generated for the run (in the git-ignored `browser-tests/.local/`). Run one project with `npm run test:browser -- --project=chromium`. CI runs each project in 7 shards (`--shard=<i>/7`). The trace and screenshot of a failed test are in `test-results/`, in a folder for each run that is kept for a week. The browsers come from `npx playwright install chromium webkit`; the versions are pinned to `@playwright/test` 1.63.0.
 
 Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`). The configuration names the Worker `site-studio`; the test installation uses another name:
 
