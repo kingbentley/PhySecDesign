@@ -473,9 +473,10 @@ test("a set-up sent after another has finished is refused and the page says set-
   await watchFocusOnAppear(page, "heading", "Set-up is already complete");
   await send(page);
   expect((await reply).status()).toBe(409);
-  // Nothing was sent before that may have completed it (story 12.2).
-  await expect(page.getByText(EARLIER)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Set-up is already complete" })).toBeFocused();
+  // Nothing was sent before that may have completed it (story 12.2): looked at once the view is drawn.
+  await expect(page.getByText(EARLIER)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open Site Survey Design" })).toHaveAttribute("href", "/");
   expect(await focusedOnAppear(page, "Set-up is already complete"), "the heading has focus as it appears").toBe(true);
   await expectAccessible(page);
 });

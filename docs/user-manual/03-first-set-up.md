@@ -44,4 +44,4 @@ The set-up page now closes for good. Anyone who opens it again sees "Set-up is a
 | "Use 12 to 128 characters." | The password is too short or too long. |
 | "The password must not be the same as your email." | Choose another password. |
 | "The two passwords do not match." | Type both again. |
-| "Set-up is already complete" and "This installation already has an administrator, so the set-up page is no longer available." | Someone has already finished set-up. If it was not you or a colleague, tell the person who installed it at once. |
+| "Set-up is already complete" and "This installation already has an administrator, so the set-up page is no longer available." | Someone has already finished set-up. It may have been your own earlier request, one that got no answer: then sign in with the email and password you sent. If it was not you or a colleague, tell the person who installed it at once. |

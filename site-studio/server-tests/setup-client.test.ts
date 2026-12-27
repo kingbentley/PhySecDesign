@@ -97,13 +97,15 @@ describe("submitSetup", () => {
   const OTHER = { kind: "refused", message: "Set-up could not be completed. Try again.", focus: null };
   const answering = (status: number, body: BodyInit) => (async () => new Response(body, { status })) as unknown as typeof fetch;
 
-  it("treats a 5xx with no readable code, a proxy's page or a cut-off reply, as a set-up that may have been completed (story 12.2)", async () => {
+  it("treats a 5xx with no code the page knows, a proxy's page, a gateway's own JSON or a cut-off reply, as a set-up that may have been completed (story 12.2)", async () => {
     for (const [status, body] of [
       [502, "<html>Bad gateway</html>"],
       [504, ""],
       [500, '{"error":{"code":"may_have_been_sav'],
       [503, "{}"],
       [500, '{"error":{"code":7}}'],
+      [502, '{"error":{"code":"gateway_error"}}'],
+      [504, '{"error":{"code":"toString"}}'],
     ] as const) {
       expect(await submitSetup(INPUT, answering(status, body)), `${status} ${body}`).toEqual(MAYBE);
     }

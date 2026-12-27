@@ -114,7 +114,7 @@ const GENERAL = {
  * `{ kind: 'field', field, message }` or `{ kind: 'refused', message, focus }`, with `signIn: true`
  * when set-up may have been completed, so the page offers sign-in beside the message. These are `may_have_been_saved`;
  * no reply within `timeoutMs` (the server may still be making the account, and the fields, read-only while sending,
- * must come back); a success whose body does not arrive or cannot be read; and a 5xx with no readable code, which may
+ * must come back); a success whose body does not arrive or cannot be read; and a 5xx with no code the page knows, which may
  * come from something between the page and the server, or be a `may_have_been_saved` cut off. A 4xx is a refusal
  * whatever its body, so nothing was saved. A connection that drops also carries `noAnswer: true`: set-up may have been
  * completed, though the message says only that the server could not be reached.
@@ -148,7 +148,7 @@ export async function submitSetup(input, fetcher = fetch, { timeoutMs = SETUP_TI
     return maybeSaved();
   }
   const error = body?.error ?? {};
-  if (response.status >= 500 && typeof error.code !== 'string') return maybeSaved();
+  if (response.status >= 500 && !Object.hasOwn(REFUSALS, error.code)) return maybeSaved();
   switch (error.code) {
     case 'setup_closed':
       return { kind: 'closed' };
