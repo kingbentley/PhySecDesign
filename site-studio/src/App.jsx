@@ -981,7 +981,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     window.addEventListener('focus',ask);
     return()=>{isLeft=true;wait.drop();leave();window.removeEventListener('focus',ask)};
   },[isAskingWhy,onReadRole]);
-  const accessListHost=useContext(AccessListHost);
+  const {host:accessListHost,isBarred}=useContext(AccessListHost);
+  // What was told of an edit goes from the dialog with the list, as it names the item (INV-1).
+  useEffect(()=>{if(isBarred)setUnsavedNews(null)},[isBarred]);
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
   // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
@@ -1366,7 +1368,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     <div role="status">{!windowNoticeHost&&noticeCard}</div>
     {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
     {shared&&<div role="status" className="sr-only">{unsavedNews?.host===null&&unsavedLine}</div>}
-    {unsavedNews?.host?.isConnected&&createPortal(<span className="sr-only">{unsavedLine}</span>,unsavedNews.host)}
+    {!isBarred&&unsavedNews?.host?.isConnected&&createPortal(<span className="sr-only">{unsavedLine}</span>,unsavedNews.host)}
     {mayEdit&&<input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}

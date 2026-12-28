@@ -189,11 +189,24 @@ export const SIGN_IN_TIMEOUT_MS = 30000;
 export const SIGN_OUT_TIMEOUT_MS = 15000;
 
 /**
+ * Whether the reply to a sign-in, `reply`, leaves open that it made a session: it is neither a completed sign-in, nor
+ * the asking for a second step, nor a refusal of the server's own. `onUnsure()` of `submitSignIn` hears of one.
+ */
+function mayHaveSignedIn(reply) {
+  if (reply === NO_ANSWER) return true;
+  const { status, body } = reply;
+  if (status >= 200 && status < 300) return !isSignedInBody(body) && body?.secondStep !== true;
+  const code = body?.error?.code;
+  return code === 'may_have_been_saved' || code === 'internal_error' || !Object.hasOwn(REFUSALS, code ?? '');
+}
+
+/**
  * Sends the sign-in request; resolves as `signInOutcome` does, or refused with the network message
  * when there is no answer within the deadline (a stalled header load included).
  */
-export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders, onUnsure } = {}) {
   const reply = await postJson(fetcher, SIGN_IN_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
+  if (mayHaveSignedIn(reply)) onUnsure?.();
   if (reply === NO_ANSWER) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
   return signInOutcome(reply.status, reply.body, reply.retryAfter);
 }

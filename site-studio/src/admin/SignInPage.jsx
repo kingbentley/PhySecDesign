@@ -141,7 +141,7 @@ function signedInInfo(result) {
  * "Sign out" then shows the warning first, and confirming it removes the pending input (`remove()`)
  * before the sign-out request is sent.
  */
-export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
+export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, onMaybeSignedIn, variant = 'page' }) {
   const inDialog = variant === 'dialog';
   usePageTitle('Sign in · Site Survey Design', 'signin-open', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
@@ -284,7 +284,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       signInRun.current = newSignInRun();
       // An earlier run put back stays in `unconfirmedRuns` only: left as this page goes, it would reload the app.
       unansweredRun.current = null;
-      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current });
+      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current }, undefined, { onUnsure: onMaybeSignedIn });
     } finally {
       setInFlight(false);
       setSending(false);
@@ -344,6 +344,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     if (request && inFlight.current) {
       request.abandon();
       unansweredRun.current = signInRun.current;
+      onMaybeSignedIn?.();
     }
     leaveUnansweredRun();
     // The abandoned request no longer holds the page: the password form can be sent at once.
@@ -648,7 +649,11 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     // sign-in (`endLeftSession`); nothing more is done here.
     if (!mounted.current) return;
     onSessionChanging?.();
-    if (request.unanswered) unansweredRun.current = signIn;
+    if (request.unanswered) {
+      unansweredRun.current = signIn;
+      // The browser may hold a session by now, which need not be this person's (version 6 story 2.3, INV-1).
+      onMaybeSignedIn?.();
+    }
     if (result.kind === 'signedIn') {
       unansweredRun.current = null;
       // As for the password sign-in: this tab's own sign-in is told to the other tabs (spec 7b).

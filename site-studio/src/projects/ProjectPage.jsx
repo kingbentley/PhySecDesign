@@ -85,14 +85,15 @@ export default function ProjectPage({
    * answered that nobody is signed in has the session read (E03-REQ-10). Answers the outcome, or undefined for a reading
    * that a later one took the place of.
    */
-  const read = useCallback(async ({ keepFound = false } = {}) => {
+  const read = useCallback(async ({ keepFound = false, isBack = false } = {}) => {
     const mine = ++generation.current;
     const outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
     if (!live.current || mine !== generation.current) return undefined;
     if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return outcome; }
     if (keepFound && recordNow.current.state === 'found') {
       // Left as it is for one who is known to have no role: a new object would have the page go on as after any reading.
-      if (outcome.kind === 'notFound') setRecord((kept) => (kept.project.role === null ? kept : { ...kept, project: { ...kept.project, role: null } }));
+      // After a dialog over the page, `isBack`, it goes on all the same: what waited under it is taken up again.
+      if (outcome.kind === 'notFound') setRecord((kept) => (kept.project.role === null && !isBack ? kept : { ...kept, project: { ...kept.project, role: null } }));
       else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, project: { ...kept.project, role: null } }));
       // Under the session-ended dialog nothing goes on, a refused change least of all.
       else if (!endedNow.current) setReadInVain((count) => count + 1);
@@ -131,7 +132,7 @@ export default function ProjectPage({
   const held = ended || confined;
   const wasHeld = useRef(held);
   useEffect(() => {
-    if (wasHeld.current && !held && id !== null && !replacing) read({ keepFound: true });
+    if (wasHeld.current && !held && id !== null && !replacing) read({ keepFound: true, isBack: true });
     wasHeld.current = held;
   }, [held, id, replacing, read]);
   // What a deactivation said of the account goes with the dialog, as the person is back.

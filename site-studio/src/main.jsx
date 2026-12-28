@@ -153,7 +153,7 @@ function strongerSource(a, b) {
  * sign-in) and putting focus back on the element that had it before the dialog opened, when it
  * closes.
  */
-function SessionEndedDialog({ listRef, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+function SessionEndedDialog({ listRef, onMaybeSignedIn, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -192,7 +192,7 @@ function SessionEndedDialog({ listRef, notice = null, installationName, password
     body = (
       <module.default
         variant="dialog" installationName={installationName} passwordResetByEmail={passwordResetByEmail} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
-        onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight} pendingSignOut={pendingSignOut}
+        onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight} pendingSignOut={pendingSignOut} onMaybeSignedIn={onMaybeSignedIn}
       />
     );
   } else if (loadFailed) {
@@ -419,7 +419,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
     }
     return (
       <>
-        <AccessListHost.Provider value={ended?.hasNoList ? null : accessListHost}>{page}</AccessListHost.Provider>
+        <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList) }}>{page}</AccessListHost.Provider>
         {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
@@ -968,6 +968,8 @@ function Start() {
     const unwatch = watchUnanswered(() => sessionUnheard.current);
     const leave = onBack((source) => {
       lostTries.current = 0;
+      // The reading of what another tab said, under the dialog, is made at once too.
+      if (source === "online") endedReread.current?.now();
       if (!lostWait.current.isWaiting()) return;
       if (source === "online") lostWait.current.now();
       else sessionLostAgain.current(waitAfter(lostTries.current++));
@@ -1330,6 +1332,13 @@ function Start() {
     return signedInAgain();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
   }, [signedInAgain]);
+  // Version 6 story 2.3 (INV-1): a sign-in or second step in the dialog that was not answered, or not so that it says it
+  // made no session. The unsaved edits are offered no more until a reading says that nobody is signed in.
+  const maybeSignedIn = useCallback(() => {
+    if (sessionNow.current?.kind !== "ended") return;
+    setListUnread(true);
+    checkSessionNow.current?.("session-changed");
+  }, []);
   const dismissResetNotice = useCallback(() => setResetNotice(null), []);
   const dismissSetupNotice = useCallback(() => setSetupNotice(null), []);
   // `accountId`'s line goes, unless it was said after `since`, when what settles it began. Without a line, or with no
@@ -1716,6 +1725,8 @@ function Start() {
         if (kind === "ended") {
           if (next.kind === "signedOut") {
             setListUnread(false);
+            // Nobody is signed in, whatever a sign-in here made before.
+            setListSignedIn(false);
             endedReread.current.drop();
             endedRereads.current = 0;
           } else if (next.kind !== "signedIn" && run.source !== "visibility") {
@@ -1869,6 +1880,7 @@ function Start() {
         hasNoList: isListSignedIn || isListUnread || endedCheckFailed,
         onRecheck: signedInAgain,
         onSignedIn: signedInAgainFromDialog,
+        onMaybeSignedIn: maybeSignedIn,
         // No path in the dialog reloads, except as another account (D-10, D-13; E10 in `ended`).
         onSessionEnded: sessionEndedFromDialog,
         onSessionChanging: sessionChanging,

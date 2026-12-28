@@ -289,7 +289,7 @@ test("While edits are held, the page reads the project once each time it is show
     await back();
     await reply;
     await page.evaluate(() => fetch("/api/v1/setup/state", { headers: { "x-site-survey-design": "1" } }));
-    expect(readings).toHaveLength(times);
+    expect(readings, `the way back number ${times}`).toHaveLength(times);
   }
   await expect(rows(page).locator(".save-reason")).toHaveText(ACCESS);
   await expect(page.locator(".view-only-mark")).toBeVisible();
@@ -464,6 +464,9 @@ test("A session that only expired, still an Editor, with a change on its way: th
   await go();
   await expect(dialogOf(page)).toBeVisible();
   await reading;
+  // What the answer brings about has been done.
+  expect(await sentBy(page, changes)).toBe(1);
+  await page.waitForTimeout(1000);
   await expect(accessList(page)).toHaveCount(0);
   expect(await sentBy(page, changes)).toBe(1);
   expect(logged(log, before)).toEqual([]);
@@ -494,31 +497,93 @@ test("The list goes while what another tab said of the session cannot be read, a
   await expect(accessList(page).locator("strong")).toHaveCount(2);
 });
 
-test("Another member signs in in the dialog and the session cannot be read after it: the list is gone (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "uncheckable");
-  await go();
-  await expect(accessList(page).locator("strong")).toHaveCount(2);
-  const other = await person(playwright, origin, { email: `accesslost-unchecked-${testInfo.project.name}-${testInfo.repeatEachIndex}@example.test`, name: "Unchecked Member", projects: [{ projectId: project.id, role: "editor" }] });
-  await page.route((url) => url.pathname === "/api/v1/session", (route) => route.abort("connectionreset"));
+const sessionRead = (url) => url.pathname === "/api/v1/session";
+/** The words of the dialog and the names of everything in it. */
+const saidInDialog = (page) => dialogOf(page).evaluate((dialog) => dialog.outerHTML);
+async function otherMember(playwright, testInfo, origin, project, label) {
+  return person(playwright, origin, { email: `accesslost-${label}-${testInfo.project.name}-${testInfo.repeatEachIndex}@example.test`, name: `${label} Member`, projects: [{ projectId: project.id, role: "editor" }] });
+}
+/** Sends the dialog's sign-in form for `member`. */
+async function sendSignIn(page, member) {
   const dialog = dialogOf(page);
-  await dialog.getByLabel("Email").fill(other.email);
-  await dialog.getByLabel("Password").fill(other.password);
+  await dialog.getByLabel("Email").fill(member.email);
+  await dialog.getByLabel("Password").fill(member.password);
   await dialog.getByRole("button", { name: "Sign in" }).click();
-  await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+}
+
+test("Another member signs in in the dialog: the list and every word of the edits go from the dialog while the session is not yet read, and stay gone when it cannot be (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  // One edit: what is told of it to a screen reader, in the dialog too, has its item's name.
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "uncheckable", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
+  await deactivate(playwright, origin, member);
+  await shownAgain(page);
+  await expect(accessList(page).locator("strong")).toHaveText(["North"]);
+  await go();
+  await expect.poll(() => saidInDialog(page)).toContain("North:");
+  const other = await otherMember(playwright, testInfo, origin, project, "Unchecked");
+  let answer;
+  await page.route(sessionRead, (route) => new Promise((resolve) => { answer = async () => { await route.abort("connectionreset"); resolve(); }; }));
+  await sendSignIn(page, other);
+  await expect.poll(() => Boolean(answer), "the reading after the sign-in is held").toBe(true);
   await expect(accessList(page)).toHaveCount(0);
+  expect(await saidInDialog(page)).not.toContain("North");
+  await answer();
+  await expect(dialogOf(page).getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(accessList(page)).toHaveCount(0);
+  expect(await saidInDialog(page)).not.toContain("North");
 });
 
-test("The dialog with the list, and another member signs in in it: the list goes with the page, and nothing of it is on the other's page (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, changes, go } = await deactivatedWithTwo(page, playwright, testInfo, "another");
+test("A sign-in in the dialog whose reply is lost takes the list away until the session is read as signed out (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "lostsignin");
   await go();
   await expect(accessList(page).locator("strong")).toHaveCount(2);
-  const other = await person(playwright, origin, { email: `accesslost-other-${testInfo.project.name}-${testInfo.repeatEachIndex}@example.test`, name: "Another Member", projects: [{ projectId: project.id, role: "editor" }] });
-  await signInAgain(page, other);
-  await expect(page.getByTestId("account-name")).toHaveText(other.name);
-  await expect(page.locator(".access-list")).toHaveCount(0);
-  await expect(status(page)).toHaveText("Saved");
-  await openList(page);
-  await expect(rows(page)).toHaveCount(0);
-  expect(changes.sent).toHaveLength(1);
-  expect(logged(logOf(project.id), 0).filter(([action]) => action === "change"), "nothing of the first person's was saved").toEqual([]);
+  const other = await otherMember(playwright, testInfo, origin, project, "Unheard");
+  await page.route((url) => url.pathname === "/api/v1/session/sign-in", (route) => route.abort("connectionreset"));
+  let answer;
+  await page.route(sessionRead, (route) => new Promise((resolve) => { answer = async () => { await route.continue(); resolve(); }; }));
+  await sendSignIn(page, other);
+  await expect.poll(() => Boolean(answer)).toBe(true);
+  await expect(accessList(page)).toHaveCount(0);
+  expect(await saidInDialog(page)).not.toMatch(/North|South/);
+  await page.unroute(sessionRead);
+  await answer();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+});
+
+test("After a sign-in in the dialog, a later reading that says nobody is signed in brings the list back (E03-REQ-18)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "laterout");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const other = await otherMember(playwright, testInfo, origin, project, "Gone");
+  await page.route(sessionRead, (route) => route.fulfill({ json: { signedIn: false, installationName: "Second", passwordResetByEmail: false } }));
+  const read = page.waitForResponse((response) => sessionRead(new URL(response.url())));
+  await sendSignIn(page, other);
+  await read;
+  await expect(accessList(page)).toHaveCount(0);
+  await shownAgain(page);
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+});
+
+test("A removed member who signs in again in the dialog has the project read for what has no answer, as before the dialog (E03-REQ-39)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedagain", [{ name: "North" }, { name: "South" }]);
+  await heldRepeats(page);
+  await chooseWall(page, "North");
+  const drop = await heldBack(changes, () => setHeight(page, "4"));
+  await drop((route) => route.abort("connectionreset"));
+  await chooseWall(page, "South");
+  const go = await heldBack(changes, () => setHeight(page, "5"));
+  await setRole(playwright, origin, project, member, null);
+  await go();
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  await context.clearCookies();
+  await shownAgain(page);
+  await expect(dialogOf(page)).toBeVisible();
+  await sentBy(page, changes);
+  await page.waitForTimeout(1000);
+  const readings = readingsOf(page);
+  await signInAgain(page, member);
+  // The page's own reading, and the look for the edit without an answer.
+  await expect.poll(() => readings.length).toBeGreaterThanOrEqual(2);
+  expect(changes.sent).toHaveLength(2);
 });

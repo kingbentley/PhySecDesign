@@ -6,7 +6,7 @@ import type { SavedItem } from "../shared/savedItems";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
-import { withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { itemsIn, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
@@ -70,6 +70,13 @@ function world(seed: number, shared: number) {
     /** The version of each device whose values this page last saw, and every change it has sent. */
     const shownAt = new Map<string, number>([...store.items.keys()].map((id) => [id, 1]));
     let marked = new Set<string>();
+    /**
+     * What was not saved when the right to edit was lost, as the run saw it itself, and that the person has not edited or
+     * sent since by "Save again": the page sends nothing of it (version 6 story 2.3, E03-REQ-12).
+     */
+    const heldBack = new Set<string>();
+    let listed: Row[] = [];
+    const holdBack = () => { for (const { item, id } of listed) heldBack.add(`${item} ${id}`); };
     const sentChanges: { id: string; version?: number; values?: Record<string, unknown> }[] = [];
     const isOwnValues = (id: string, now: Held) => sentChanges.some((change) => change.id === id && (change.version ?? 0) + 1 === now.version && Object.entries(change.values ?? {}).every(([key, value]) => JSON.stringify(now.values[key]) === JSON.stringify(value)));
 
@@ -133,6 +140,10 @@ function world(seed: number, shared: number) {
       if (!state.isLate) commit();
     };
     const act = (update: (before: Project) => Project) => {
+      // What the person's own act changes, they may send.
+      const objects = (of: Project) => new Map((itemsIn(of as never) as { item: string; id: string; object: unknown }[]).map(({ item, id, object }) => [`${item} ${id}`, object]));
+      const [was, now] = [objects(project), objects(update(project))];
+      for (const key of [...was.keys(), ...now.keys()]) if (was.get(key) !== now.get(key)) heldBack.delete(key);
       pending.push(update);
       commit();
     };
@@ -150,10 +161,12 @@ function world(seed: number, shared: number) {
         const may = role === "editor";
         if (may === state.may) return;
         state.may = may;
+        if (!may) holdBack();
         void (may ? queue.resume() : queue.mayEditChanged());
       }),
       onStates: (next: Row[]) => {
         // As the queue says it, before the page has drawn it.
+        listed = next;
         marked = new Set(next.filter((row) => (row as { marked?: boolean }).marked).map(({ item, id }) => `${item} ${id}`));
         void ((isTaking ? void (rows = next) : later((before) => (rows = next, before))));
       },
@@ -173,9 +186,14 @@ function world(seed: number, shared: number) {
       later: (run: () => void) => void putOff.push(run),
       ask: (body: Body) => new Promise((resolve) => {
         // Nothing that is marked goes, but by the person's "Save again" or a new edit of theirs (version 6 story 2.3).
-        if (marked.has(`${body.changes[0].item} ${body.changes[0].id}`)) problems.push("a marked edit was sent");
+        const key = `${body.changes[0].item} ${body.changes[0].id}`;
+        if (marked.has(key)) problems.push("a marked edit was sent");
+        if (heldBack.has(key)) problems.push(`a held edit was sent by itself: ${body.changes[0].action} ${body.changes[0].item}`);
         sentChanges.push(body.changes[0]);
-        requests.push({ body, answer: resolve });
+        requests.push({ body, answer: (reply: unknown) => {
+          if ((reply as { body?: { error?: { code?: string } } } | null)?.body?.error?.code === "access_changed") holdBack();
+          resolve(reply);
+        } });
       }),
       look: () => new Promise((resolve) => void readings.push(resolve)),
       lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
@@ -185,6 +203,11 @@ function world(seed: number, shared: number) {
     void queue.take(project);
 
     return {
+      /** The person presses "Save again": what the list offers may go. */
+      saveAgain() {
+        for (const { item, id, again } of listed as (Row & { again?: boolean })[]) if (again) heldBack.delete(`${item} ${id}`);
+        void queue.sendAgain();
+      },
       state, requests, readings, times, late, queue, handle, show, devices, read, found, commit, named,
       isBehind: () => pending.length > 0,
       rows: () => rows,
@@ -266,7 +289,7 @@ async function randomRun(seed: number, shared: number, comesBack = false) {
     Object.assign(member.state, { session: `account-${who + 1}`, owesSetup: false, role: "editor", may: true });
     void member.queue.resume();
     // And presses "Save again" for what was marked when the role went (version 6 story 2.3, E03-REQ-13).
-    void member.queue.sendAgain();
+    member.saveAgain();
     await settled();
   };
   for (const member of members) member.state.isLate = true;
@@ -509,7 +532,7 @@ describe("a device's number, in the page's queue (E01-REQ-36, 59)", () => {
     member.state.role = "editor";
     member.state.may = true;
     void member.queue.resume();
-    void member.queue.sendAgain();
+    member.saveAgain();
     await settled();
   }
   /** Answers every request with what the store does, and returns the changes that were sent. */
