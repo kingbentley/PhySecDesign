@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { refusalFor } from "./answer-in-turn.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, turnOnThroughApi, watchFocusOnAppear } from "./two-step-helpers.mjs";
@@ -52,7 +53,8 @@ const REQUIRED_CHIP = "Required but not set up";
 /** The header chip's visually hidden prefix: the section heading's own text. */
 const HEADER_PREFIX = { prefix: "Two-step verification: " };
 const NOT_SHOWN_AGAIN = "Its address cannot be shown again. If nobody has it, issue a new one, which stops this one.";
-const MADE_NOT_RECEIVED = "A reset link was made, but this page did not receive its address. Issue a new one, which stops that one.";
+const MAY_BE_ISSUED = "The reset link may have been made, but it cannot be shown. Issue a new one.";
+const MADE_NOT_RECEIVED = "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one.";
 const NO_ANSWER = "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.";
 const READ_FIRST = "Not sent: this person was read again first. Check what is shown, then try once more.";
 const RENAME_PATH = "/api/v1/accounts/name";
@@ -659,6 +661,8 @@ test("No answer on Issue, landed: an issue whose answer is lost after it landed 
   await expect(waitingLine(page)).toBeVisible();
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await expect(line).toHaveText(MADE_NOT_RECEIVED);
+  // That line says to issue a new one: the waiting line does not repeat it.
+  await expect(waitingLine(page)).toHaveText(/\. Its address cannot be shown again\.$/);
   await page.unroute(resetLinkMatcher);
   await expect(linkField(page)).toHaveCount(0);
 
@@ -687,7 +691,7 @@ test("Made, not received, then replaced: after a lost reply the line that the li
   const line = passwordSection(page).getByRole("alert");
   await issueButton(page).click();
   await expect(line).toHaveText(MADE_NOT_RECEIVED);
-  await expect(waitingLine(page)).toContainText(NOT_SHOWN_AGAIN);
+  await expect(waitingLine(page)).toHaveText(/\. Its address cannot be shown again\.$/);
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await expectAccessible(page);
   // Another is issued elsewhere, and the administrator's own session ends: the read after signing in
@@ -704,6 +708,48 @@ test("Made, not received, then replaced: after a lost reply the line that the li
   await expect(ended).toHaveCount(0);
   await expect(line).toHaveCount(0);
   await expect(waitingLine(page)).toContainText(NOT_SHOWN_AGAIN);
+});
+
+test("Made, but not by this person, or not found: a lost reply whose read finds another administrator's link, or one answered may_have_been_saved with no new link, never says that a link waits under your name (SCRUM-322)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("otherissuer", testInfo), name: "Oli Own", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("otherissuertarget", testInfo), name: "Ori Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const line = passwordSection(page).getByRole("alert");
+  // Never reaches the server, which says it may have been saved: the read finds no link.
+  await page.route(resetLinkMatcher, (route) => route.fulfill(refusalFor("may_have_been_saved")));
+  await issueButton(page).click();
+  await expect(line).toHaveText(MAY_BE_ISSUED);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toHaveText(MAY_BE_ISSUED);
+  await expect(waitingLine(page)).toHaveCount(0);
+  await page.unroute(resetLinkMatcher);
+  // Ours is lost on the way, and another administrator issues one before the read.
+  await page.reload();
+  await expect(detailHeading(page, person.name)).toBeVisible();
+  await page.route(resetLinkMatcher, async (route) => {
+    await asSecond(playwright, origin, (api) => api.issueLink(person.email));
+    await route.abort("connectionreset");
+  });
+  await issueButton(page).click();
+  await expect(waitingLine(page)).toContainText("If nobody has it, issue a new one");
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toHaveCount(0);
+});
+
+test("Self, emailed link: one's own detail with a link asked for with Forgot password never says to issue a new one (SCRUM-322; D-28)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const self = await accountThroughApi(playwright, origin, { email: emailFor("selfemailed", testInfo), name: "Sel Emailed", role: "administrator" });
+  // The read's reply with an emailed link put in: sending one needs email set up.
+  await page.route(detailReadMatcher, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.resetLink = { linkId: "E".repeat(22), expiresAt: new Date(Date.now() + 3600e3).toISOString(), issuedBy: null };
+    await route.fulfill({ response, json: body });
+  });
+  await openDetail(page, origin, self, self);
+  await expect(waitingLine(page)).toHaveText(/\. It was asked for with Forgot password, so its address cannot be shown here\.$/);
+  await expect(passwordSection(page)).not.toContainText(/issue a new one/i);
 });
 
 test("A Require step closes on a read that finds the person required: after a rename with no answer, Require's Confirm reads first, the step closes and the line shows under Two-step verification with focus there; nothing is sent (D-15; story 1.10's D-18)", async ({ page, playwright }, testInfo) => {

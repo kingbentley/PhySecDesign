@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useMemo } from 'react';
 import { UNUSED_LINKS_MESSAGES as TEXT, cancelLabels, linkExpiryText, unusedLinks } from './usersClient.js';
 
 // Unused links (story 1.11, spec 6; S-30; D-10 to D-12, D-20; criteria 13 and 16): a section under
@@ -21,8 +21,8 @@ import { UNUSED_LINKS_MESSAGES as TEXT, cancelLabels, linkExpiryText, unusedLink
 export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
   const headingId = useId();
   const captionId = useId();
-  const rows = unusedLinks(users.invitations ?? [], users.resetLinks ?? []);
-  const names = cancelLabels(rows);
+  const rows = useMemo(() => unusedLinks(users.invitations ?? [], users.resetLinks ?? []), [users.invitations, users.resetLinks]);
+  const names = useMemo(() => cancelLabels(rows), [rows]);
   return (
     <section className="users-links" aria-labelledby={headingId}>
       <h3 id={headingId}>{TEXT.heading}</h3>

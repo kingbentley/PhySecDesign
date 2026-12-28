@@ -807,7 +807,9 @@ describe("spec 6: Unused links", () => {
     // On one's own account there is no Issue.
     assert.equal(waitingText("10 December", { self: true }), `${start} Its address cannot be shown again.`);
     assert.equal(waitingText("10 December", { self: true, emailed: true }), `${start} It was asked for with Forgot password, so its address cannot be shown here.`);
-    assert.equal(SECURITY_MESSAGES.madeNotReceived, "A reset link was made, but this page did not receive its address. Issue a new one, which stops that one.");
+    // While another line already says to issue a new one, the waiting line does not repeat it.
+    assert.equal(waitingText("10 December", { advise: false }), `${start} Its address cannot be shown again.`);
+    assert.equal(SECURITY_MESSAGES.madeNotReceived, "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one.");
   });
 
   test("both kinds merged into one list, sorted by expiry, the earliest first (D-11)", () => {

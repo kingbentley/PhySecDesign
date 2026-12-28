@@ -77,7 +77,7 @@ With the panel open, a lost connection or a server fault can leave the page not 
 
 ![Unused links below the list of people](images/users-unused-links.png)
 
-One person can have two reset links waiting, for example one you issued and one they asked for with **Forgot password**. The **Issued by** and **Expires** columns tell them apart.
+One person can have two reset links waiting for a short time, or when it is not known whether an email was sent: for example one you issued and one they asked for with **Forgot password**. A link you issue stops all earlier ones. The **Issued by** and **Expires** columns tell them apart.
 
 **It worked when** the page says "Cancelled. The link no longer works." If it says "This link was already used, cancelled or replaced, or it expired. Nothing was changed.", there was nothing left to cancel. If the wrong person may have used it, check the list of people.
 
@@ -133,7 +133,9 @@ The link works once, for 24 hours. Their current password keeps working until th
 
 While a link is waiting, the page says "A reset link is waiting" with its expiry and a **Cancel** button. Its address cannot be shown again: if nobody has it, issue a new one.
 
-If the connection is lost while the link is being made, the page may say "A reset link was made, but this page did not receive its address." or "The reset link may have been made, but it cannot be shown." Issue a new one.
+If the connection is lost while the link is being made, the page says "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more." It then reads the person again. If it finds a new link under your name, it says instead "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one."
+
+If the server itself cannot tell whether it made the link, the page says "The reset link may have been made, but it cannot be shown. Issue a new one."
 
 Changing the person's email, making them an administrator or deactivating them also cancels the link. Make those changes first, then issue the link.
 

@@ -137,10 +137,8 @@ describe("a change that may have been saved, on the pages of a signed-in person"
     });
   }
 
-  it("a confirm that may have turned two-step verification on has the session read again; an issued reset link's line outlasts a read that finds it", async () => {
+  it("a confirm that may have turned two-step verification on has the session read again", async () => {
     expect(await (CHANGES.confirmTwoStep as Row).send(answered)).toMatchObject({ noAnswer: true });
-    expect(await (CHANGES.issueResetLink as Row).send(answered)).toMatchObject({ notShown: true });
-    expect(await (CHANGES.cancelResetLink as Row).send(answered)).not.toHaveProperty("notShown");
   });
 });
 

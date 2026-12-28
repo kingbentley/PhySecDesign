@@ -61,7 +61,7 @@ import { focusStayed } from './focusStayed.js';
 // chip, and two sections sit between Sessions and Account. Password: Issue a reset link (with its
 // hint) acts at once and shows the link panel (`ResetLinkPanel.jsx`), with focus on the link (a waiting
 // link without its panel is said to have an address that cannot be shown again, and after a lost reply
-// whose link a read finds, that the address was never received; SCRUM-322); the
+// whose link a read finds under one's own name, that its address was never received; SCRUM-322); the
 // link is held only in this component, so leaving the page drops it (D-12); while the person read
 // knows a live link, "A reset link is waiting, expires ‹date›." with Cancel, which acts at once; a
 // deactivated person shows only the reactivate line; on one's own account the My account line takes
@@ -130,7 +130,11 @@ function landedCheck(change, person, extra) {
 /**
  * A section's line (`{ message, readAgain, field, notice, noAnswer }`), beside its control; Read again after
  * `user_changed`, after a Revoke without an answer, and kept when that reading fails; `notice` for a
- * line that refuses nothing (the unchanged email), which is a status, not an alert; `noAnswer` for one that goes once a read finds the change landed. `id` lets a field it names be described by it.
+ * line that refuses nothing (the unchanged email), which is a status, not an alert. `noAnswer`: no reply
+ * told whether the change was made; a read that finds it made clears the line, or, for an Issue whose
+ * link is under this administrator's name, puts in its place the line that the link's address never came,
+ * with `madeLink` that link's id: it goes once a read finds another link or none. `id` lets a field a
+ * line names be described by it.
  * `notices` keeps the status in the page, empty and out of the layout, so that a notice put in it is announced.
  */
 function Line({ line, lineRef, id, onReadAgain, notices = false }) {
@@ -310,6 +314,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   sessionLostNow.current = onSessionLost;
   const accountChangedNow = useRef(onAccountChanged);
   accountChangedNow.current = onAccountChanged;
+  // The signed-in name, for a read to compare with: a ref, so that a new name does not read the person afresh.
+  const ownName = useRef(account.name);
+  ownName.current = account.name;
   const countMayChangeNow = useRef(onCountMayChange);
   countMayChangeNow.current = onCountMayChange;
   const usersEntryNow = useRef(usersEntry);
@@ -414,7 +421,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         const focused = Boolean(lineRefs[pending.section].current?.parentElement.contains(document.activeElement));
         // An Issue shown done (SCRUM-322): the line stays, saying that the link was made and that its
         // address never came; `install` takes it away with its link.
-        const made = pending.issued ? { message: SEC.madeNotReceived, madeLink: outcome.person.resetLink.linkId } : null;
+        // Only for a link under this administrator's name: another's says nothing of the press.
+        const made = pending.issued && outcome.person.resetLink.issuedBy === ownName.current
+          ? { message: SEC.madeNotReceived, madeLink: outcome.person.resetLink.linkId } : null;
         setLines((lines) => (lines[pending.section]?.noAnswer ? { ...lines, [pending.section]: made } : lines));
         if (focused && !made) requestFocus(readAgainFocus(pending.section));
       }
@@ -1116,6 +1125,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
             <p id={waitingId} className="user-detail-waiting">
               {waitingText(linkExpiryText(person.resetLink.expiresAt), {
                 shown: linkResult?.linkId === person.resetLink.linkId, self: isSelf, emailed: person.resetLink.issuedBy === null,
+                advise: !lines.password?.madeLink,
               })}
             </p>
             {/* Described by the waiting line, so it is told from a step's Cancel (whole-story review, finding 18). */}

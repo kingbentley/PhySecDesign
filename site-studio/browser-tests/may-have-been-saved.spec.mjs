@@ -770,7 +770,7 @@ test("A reset link, made: once a read finds it waiting, the page says that its a
   await expect(section.getByText(/^A reset link is waiting, expires /)).toBeVisible();
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   // The read found the link: it was made, and its address never came (SCRUM-322).
-  await expect(section.getByRole("alert")).toHaveText("A reset link was made, but this page did not receive its address. Issue a new one, which stops that one.");
+  await expect(section.getByRole("alert")).toHaveText("A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one.");
   await expect(section.getByLabel("Reset link", { exact: true })).toHaveCount(0);
   await expectNoneSentByItself(page, sent, 1);
   await expect(section.getByRole("alert")).toHaveCount(1);
