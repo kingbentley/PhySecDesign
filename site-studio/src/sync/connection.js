@@ -12,8 +12,17 @@ const note = (name) => {
   const target = globalThis.window;
   if (typeof target?.dispatchEvent === 'function') target.dispatchEvent(new Event(name));
 };
+/**
+ * Whether an answer came since the page was loaded, or since the browser last said that the network was gone. A page
+ * that starts to watch then knows better than the browser's word: the server may be on the same computer, or on a network
+ * with no way out of it.
+ */
+let answered = false;
+export const forgetAnswers = () => { answered = false; };
+globalThis.window?.addEventListener?.('offline', forgetAnswers);
+
 /** The server answered a request, whatever it said. */
-export const noteAnswered = () => note(ANSWERED);
+export const noteAnswered = () => { answered = true; note(ANSWERED); };
 /** A request that the page repeats by itself got no answer. */
 export const noteNoAnswer = () => note(NO_ANSWER);
 
@@ -27,7 +36,7 @@ export function watchUnanswered(isUnanswered) {
 /** The connection as the page on `page` (the window) knows it, from `open` to `close`. */
 export function createConnection(page) {
   const saysOffline = () => page.navigator?.onLine === false;
-  let down = saysOffline();
+  let down = saysOffline() && !answered;
   const listeners = new Set();
   const set = (next) => {
     if (next === down) return;
@@ -37,7 +46,7 @@ export function createConnection(page) {
   const heard = {
     [ANSWERED]: () => set(false),
     [NO_ANSWER]: () => set(true),
-    offline: () => set(true),
+    offline: () => { forgetAnswers(); set(true); },
     online: () => set([...unanswered].some((isUnanswered) => isUnanswered())),
   };
   return {
@@ -48,7 +57,7 @@ export function createConnection(page) {
     },
     open() {
       for (const [name, listener] of Object.entries(heard)) page.addEventListener(name, listener);
-      if (saysOffline()) set(true);
+      if (saysOffline() && !answered) set(true);
     },
     close() {
       for (const [name, listener] of Object.entries(heard)) page.removeEventListener(name, listener);

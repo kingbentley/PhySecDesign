@@ -2012,6 +2012,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.3.
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
   update (2026-12-27, story 2.3 refined): taken. The closed form and the edits lost to another account by story 2.3, story 5 (E03-REQ-22, 24); the network that is back by its story 2 (E03-REQ-08).
+  update (2026-12-27, story 2.3, story 2, built): the network that is back is done (E03-REQ-08): what waits is tried at once when the network is back or the page is shown again. The closed form and another account stay with story 5.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
   summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
@@ -2061,7 +2062,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md`
   summary: The save queue learns things of the session that the page is not told. When the page's own read after `two_step_setup_required` fails, no set-up dialog opens, though the queue reads every 30 seconds that set-up is owed. When the other account signs out, the line "another account is signed in in this browser" stays, though it is no longer true. Not a regression; the next edit, or showing the tab, settles the first. Suggested: an answer "owed" or "nobody signed in" has the page read the session itself.
   owner: version 6 story 2.3.
-  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-27): built by story 2.3, story 2 (E03-REQ-10). The queue tells the page of "nobody" and "owed", and the page makes a reading of the session that failed again until the dialog that is due is open or the session is in order. Another account is still not told of (story 5).
   update (2026-12-27, story 2.3 refined): taken by story 2.3, story 2 (E03-REQ-10).
 
 ## Deferred from: the README brought up to date (2026-12-26)
@@ -2135,3 +2136,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: An error while the workspace draws itself (not a failed load, which the PDF window now keeps to itself) is caught by the page's boundary. It replaces the whole project page, and unsaved edits go without a question. No such error is known; the zone analysis in `App.jsx` alone is worked out without a `try`.
   owner: version 6 story 2.3, its story 5, which can write the edits to the browser's storage as the page is replaced.
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+## Deferred from: story 2.3, its second story (2026-12-27)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-the-page-says-when-it-is-not-connected-and-goes-on-at-once.md`
+  summary: A reading of the session that the page makes again and that finds another account leaves a page with unsaved edits as it is (`SESSION_ANOTHER` in `main.jsx`), so that the new tries lose nothing. Once edits are kept first, such a reading replaces the page as any other does (E03-REQ-22, 24), and the branch goes.
+  owner: version 6 story 2.3, its story 5.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-the-page-says-when-it-is-not-connected-and-goes-on-at-once.md`
+  summary: For a person who may no longer edit, the project is read once for each edit without an answer. When that reading fails, neither the network's return nor showing the page makes it again, and no banner counts it: the edit keeps its "may have been saved" line.
+  owner: version 6 story 2.3, its story 4, which reads the project again for marked edits (E03-REQ-39).
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+

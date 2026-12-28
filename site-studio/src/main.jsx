@@ -14,7 +14,7 @@ import { Opening } from "./Opening.jsx";
 import { SIGNED_IN_AGAIN_EVENT } from "./AccountMenu.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
-import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
+import { SETUP_PATH, forgetSessionRead, isSetupPath, joinSessionRead, readSession, readSetupState } from "./admin/setupState.js";
 import { ModalDialog } from "./ui/ModalDialog.jsx";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
@@ -792,7 +792,7 @@ function Start() {
    * `session-changed` message came within the last 2 seconds or while it ran is read once more, so
    * a token rotation in another tab (whose old cookie answers signed out) does not end the page.
    */
-  const readConfirmed = useCallback(async () => {
+  const readConfirmed = useCallback(async (read = readSession) => {
     let confirmed = false;
     for (;;) {
       // Story 1.16, spec 4 (ruling 3): not sent while a set-up's confirm is in flight, and an answer
@@ -804,7 +804,7 @@ function Start() {
       const startedAt = Date.now();
       const sent = confirmHold.current.mark();
       const mine = ++sessionCheck.current;
-      const next = await readSession();
+      const next = await read();
       if (!live.current) return null;
       if (confirmHold.current.crossed(sent)) continue;
       if (mine !== sessionCheck.current) return null;
@@ -830,6 +830,7 @@ function Start() {
   // started before it is not applied (story 1.6, spec 5, ruling 1; review round 5's T14).
   const sessionChanging = useCallback(() => {
     sessionCheck.current += 1;
+    forgetSessionRead();
   }, []);
 
   // The sign-in page ended a session a left sign-in had made (`endAbandonedSession`,
@@ -909,7 +910,8 @@ function Start() {
   const readAfterRefusal = useCallback(async (isAgain = false) => {
     for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
       if (sessionNow.current?.kind !== "signedIn") return null;
-      const next = await readConfirmed();
+      // A reading made again joins one that is under way (E03-REQ-09).
+      const next = await readConfirmed(isAgain ? joinSessionRead : readSession);
       if (!live.current) return null;
       if (next === null) continue;
       const previous = sessionNow.current;
@@ -973,7 +975,8 @@ function Start() {
 
   sessionLostAgain.current = (ms) => lostWait.current.after(ms, () => {
     const now = sessionNow.current;
-    if (now?.kind !== "signedIn" || now.twoStepSetupRequired === true) lostSettled();
+    // A dialog for set-up that is open is not the end of it: the session may have ended under it since.
+    if (now?.kind !== "signedIn") lostSettled();
     // A visibility or message read under way reads the session already (E03-REQ-09): this waits on.
     else if (checkRun.current) sessionLostAgain.current(waitAfter(lostTries.current++));
     else sessionLost(undefined, { isAgain: true });

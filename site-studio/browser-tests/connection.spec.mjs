@@ -8,7 +8,7 @@ import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
   CHANGE_PATH, changesOf, chooseWall, expectAccessible, heightShown, heldBack, openList, open, rows, setHeight, setRole, status, store, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
-import { clickMap, field, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { clickMap, field, fillHidden, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // The connection (version 6 story 2.3, story 2; E03-REQ-06 to 10): the banner while the server cannot be reached, what
 // waits tried at once when the network is back or the page is shown again, and the dialog that is due opened though a
@@ -114,6 +114,16 @@ test("The browser says it is offline and the server answers: the edit is Saved a
   await expect(banner(page)).toHaveCount(0);
 });
 
+test("The browser says it is offline and the server has answered: a project that opens has no banner (E03-REQ-06)", async ({ page, playwright }, testInfo) => {
+  const { origin, project } = await withWalls(page, playwright, testInfo, "lan", [{ name: "North" }]);
+  await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => false }); });
+  await open(page, origin, project);
+  await chooseWall(page, "North");
+  expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  await expect(status(page)).toHaveText("Saved");
+  await expect(banner(page)).toHaveCount(0);
+});
+
 test("A Viewer without a network reads no banner; one who lost the role with an edit unsaved does (E03-REQ-06)", async ({ page, context, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "viewer", [{ name: "North" }]);
   await chooseWall(page, "North");
@@ -182,7 +192,8 @@ for (const [name, comeBack] of Object.entries(AGAIN)) {
 async function renameFloor(page) {
   await press(floors(page).getByRole("button", { name: "Manage", includeHidden: true }));
   await press(floors(page).getByRole("button", { name: "Rename floor Ground floor", includeHidden: true }));
-  await floors(page).getByRole("textbox", { name: "Floor name", includeHidden: true }).fill("Lobby");
+  // On a phone the form lies in a panel that is out of sight.
+  await fillHidden(floors(page).getByRole("textbox", { name: "Floor name", includeHidden: true }), "Lobby");
   await press(floors(page).getByRole("button", { name: "Save", includeHidden: true }));
 }
 
@@ -250,24 +261,86 @@ test("The network is back while the page waits 15 seconds to read the session ag
   await setUpDone(page, state);
 });
 
+/** Holds every read of the session and counts them: `reads` says how many are held. */
+async function sessionReads(page) {
+  const held = [];
+  await page.route(at(SESSION_PATH), (route) => { held.push(route); });
+  return { count: () => held.length, release: () => Promise.all(held.splice(0).map((route) => route.abort("connectionreset"))) };
+}
+
+test("Shown again while a wait for the session and the page's own check are due: the session is read once (E03-REQ-09)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "oneshown", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  const answer = await heldBack(changes, () => setHeight(page, "4"));
+  const reads = await sessionReads(page);
+  await answer(refusalFor("account_changed"));
+  await openList(page);
+  await expect(rows(page)).toContainText("another account is signed in in this browser");
+  await setShown(page, "hidden");
+  await setShown(page, "visible");
+  await expect.poll(reads.count).toBe(1);
+  await page.waitForTimeout(500);
+  expect(reads.count()).toBe(1);
+  await reads.release();
+});
+
+test("The network back while the queue and the page both wait to read the session: it is read once (E03-REQ-09)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "oneonline", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  const state = await owingSetUp(page);
+  await setHeight(page, "4");
+  // The page's own reading has failed, and it and the queue wait.
+  await expect.poll(() => state.reads).toBe(1);
+  await openList(page);
+  await expect(rows(page)).toContainText("two-step verification");
+  const reads = await sessionReads(page);
+  await event(page, "online");
+  await expect.poll(reads.count).toBe(1);
+  await page.waitForTimeout(500);
+  expect(reads.count()).toBe(1);
+  await reads.release();
+});
+
+test("The session ends under the set-up dialog, and the reading of it fails: it is made again, and the session-ended dialog opens by itself (E03-REQ-10)", async ({ page, context, playwright }, testInfo) => {
+  const { member } = await withWalls(page, playwright, testInfo, "underdialog", [{ name: "North" }]);
+  const state = await owingSetUp(page);
+  state.drop = false;
+  await renameFloor(page);
+  const dialog = setupDialog(page);
+  await expect(dialog).toBeVisible();
+  await context.clearCookies();
+  let dropped = 0;
+  await page.route(at(SESSION_PATH), (route) => (dropped++ === 0 ? route.abort("connectionreset") : route.continue()));
+  await dialog.getByLabel("Password", { exact: true }).fill(member.password);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(endedDialog(page)).toBeVisible({ timeout: 10_000 });
+  expect(dropped).toBeGreaterThan(1);
+});
+
 test("A reading of the session made again finds another account while an edit is unsaved: the page is not loaded again, and the edit is there (E03-REQ-10, INV-2)", async ({ page, context, playwright }, testInfo) => {
   const { origin, changes } = await withWalls(page, playwright, testInfo, "kept", [{ name: "North" }]);
   await chooseWall(page, "North");
-  const state = { drop: true, dropped: 0, read: 0 };
+  const state = { drop: false, dropped: 0, read: 0 };
   await page.route(at(SESSION_PATH), (route) => {
     if (state.drop) { state.dropped += 1; return route.abort("connectionreset"); }
     state.read += 1;
     return route.fallback();
   });
+  state.drop = true;
   await page.evaluate(() => { window.stayed = true; });
   const answer = await heldBack(changes, () => setHeight(page, "4"));
+  // The other account is signed in before the refusal comes; the first reading of the session fails, and the next is made
+  // by the page again.
+  await signInThroughApi(context, origin, SECOND);
+  const refused = page.waitForResponse((response) => at(CHANGE_PATH)(response.url()) && response.status() === 409, { timeout: 30_000 });
   await answer(refusalFor("not_signed_in"));
   await expect.poll(() => state.dropped).toBeGreaterThanOrEqual(1);
-  await signInThroughApi(context, origin, SECOND);
   state.drop = false;
-  // The waits of 2 and 5 seconds have run out, and a reading has found the other account.
+  // The request sent again is refused for the account, and by then the reading made again has been answered.
+  await refused;
   await expect.poll(() => state.read).toBeGreaterThanOrEqual(1);
-  await page.waitForTimeout(8000);
+  await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
   expect(await page.evaluate(() => window.stayed)).toBe(true);
   await expect(heightShown(page)).toHaveValue("4");
   await expect(status(page)).toHaveText("Unsaved 1");

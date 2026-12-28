@@ -32,8 +32,8 @@ const CANNOT_CHECK = Symbol('cannot check');
 const NO_REPLY = Symbol('no reply');
 
 /**
- * Fetches a JSON read and returns its body, `NO_SERVER` or `CANNOT_CHECK`. A 404 (whatever its
- * body) or a reply that is not JSON is no server. A failure to answer, a 5xx, a refusal envelope
+ * Fetches a JSON read and returns its body, `NO_SERVER`, `NO_REPLY` or `CANNOT_CHECK`. A 404 (whatever its
+ * body) or a reply that is not JSON is no server. A request that fails with no reply is `NO_REPLY`. A 5xx, a refusal envelope
  * (`{ error: { code } }`), or JSON with any other failure status cannot be checked: something
  * answered in JSON, so the app fails closed.
  */
@@ -123,7 +123,25 @@ export function isSessionReply(body) {
  * JSON or not the declared reply is `unknown` too, never "no server" (fail closed). The session
  * cookie itself is never readable here: it is `HttpOnly`.
  */
-export async function readSession(fetcher = fetch, { timeoutMs = STATE_TIMEOUT_MS } = {}) {
+export function readSession(fetcher = fetch, options = {}) {
+  const read = readSessionNow(fetcher, options);
+  underWay = read;
+  const ended = () => { if (underWay === read) underWay = null; };
+  read.then(ended, ended);
+  return read;
+}
+
+/** The read of the session under way, or null. */
+let underWay = null;
+/**
+ * For a reading that the page makes by itself (a wait run out, the network back, the page shown again): one already under
+ * way is joined, so that no two go at once (version 6 story 2.3, E03-REQ-09).
+ */
+export const joinSessionRead = () => underWay ?? readSession();
+/** The session is being changed: a read made before says nothing of after, and is not joined. */
+export const forgetSessionRead = () => { underWay = null; };
+
+async function readSessionNow(fetcher, { timeoutMs = STATE_TIMEOUT_MS }) {
   let answered = false;
   const body = await withTimeout((signal) => readJson(fetcher, SESSION_URL, signal, () => { answered = true; }), timeoutMs);
   // A reply that began and did not end in time is an answer all the same.

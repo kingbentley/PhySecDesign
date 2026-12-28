@@ -3,15 +3,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readSession } from "../src/admin/setupState.js";
+import { joinSessionRead, readSession } from "../src/admin/setupState.js";
 import { postJson } from "../src/admin/postJson.js";
 import { readProject, readProjectFor } from "../src/projects/projectsClient.js";
-import { createConnection, noteAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
+import { createConnection, forgetAnswers, noteAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
 import { createWait, waitAfter } from "../src/sync/waits.js";
 
 /** A window with a network the test says it has, taking the events that the request layer raises. */
 function page(t, { onLine = true } = {}) {
   const target = Object.assign(new EventTarget(), { navigator: { onLine } });
+  forgetAnswers();
   const before = globalThis.window;
   globalThis.window = target;
   t.after(() => { globalThis.window = before; });
@@ -53,6 +54,42 @@ test("back online: gone with nothing without an answer, and there while somethin
   waiting = false;
   event("online");
   assert.equal(connection.isDown(), false);
+});
+
+test("the browser says offline, but the server has answered since: a page that starts to watch is connected", (t) => {
+  const window = page(t, { onLine: false });
+  noteAnswered();
+  const connection = createConnection(window);
+  connection.open();
+  t.after(() => connection.close());
+  assert.equal(connection.isDown(), false);
+  // The browser says it again: what came before says nothing of now.
+  window.dispatchEvent(new Event("offline"));
+  connection.close();
+  const after = createConnection(window);
+  assert.equal(after.isDown(), true);
+});
+
+test("a read of the session under way is joined, and one that has ended is not", async () => {
+  let reads = 0;
+  let go;
+  const fetcher = () => { reads += 1; return new Promise((resolve) => { go = () => resolve(new Response("{}")); }); };
+  const first = readSession(fetcher);
+  assert.equal(joinSessionRead(), first);
+  go();
+  await first;
+  assert.equal(reads, 1);
+  const before = globalThis.fetch;
+  globalThis.fetch = fetcher;
+  try {
+    const next = joinSessionRead();
+    assert.notEqual(next, first);
+    assert.equal(reads, 2);
+    go();
+    await next;
+  } finally {
+    globalThis.fetch = before;
+  }
 });
 
 test("a closed connection hears nothing", (t) => {

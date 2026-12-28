@@ -72,6 +72,88 @@ describe("a reply that began", () => {
   });
 });
 
+describe("nothing that is not made again brings the banner (E03-REQ-06)", () => {
+  it("a save without an answer of a queue left, or of a person who may no longer edit", async () => {
+    for (const lose of [(page: ReturnType<typeof watched>) => page.queue.close(), (page: ReturnType<typeof watched>) => void (page.editing.may = false)]) {
+      const page = watched(wallOf(WALL, 1));
+      await page.edit(WALL, { height: 4 });
+      lose(page);
+      await page.sent[0]!.answer(NO_ANSWER);
+      expect(connection.isDown()).toBe(false);
+      ends.pop()!();
+    }
+  });
+
+  it("a closed form's look that ends without an answer after the page was left", async () => {
+    let unheard = 0;
+    let go: (read: unknown) => void = () => undefined;
+    const contents = { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }] };
+    const saver = createItemSaver({
+      contents, accountId: "account-1", onSaved: () => undefined, ask: async () => NO_ANSWER,
+      look: () => new Promise((resolve) => void (go = resolve)),
+      later: () => undefined,
+      onNoAnswer: () => { unheard += 1; },
+    } as never);
+    await expect(saver.addFloor(BUILDING, "Level 2")).rejects.toThrow();
+    saver.formClosed();
+    saver.close();
+    go({ kind: "failed", noAnswer: true });
+    await settled();
+    expect([unheard, saver.isUnanswered()]).toEqual([0, false]);
+  });
+
+  it("a reading of the project that is not made again, for a person who may no longer edit", async () => {
+    const page = watched(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    noteAnswered();
+    page.reading.answer = async () => ({ kind: "failed", noAnswer: true });
+    page.editing.may = false;
+    void page.queue.mayEditChanged();
+    await settled();
+    expect([page.reading.count, connection.isDown(), page.queue.isUnanswered()]).toEqual([1, false, false]);
+    // Given back: that one try is no longer counted as without an answer.
+    page.editing.may = true;
+    void page.queue.resume();
+    await settled();
+    expect(page.queue.isUnanswered()).toBe(false);
+  });
+
+  it("a save without an answer behind a refusal that stopped the queue, and after that refusal's answer", async () => {
+    const page = watched(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(OTHER, { height: 5 });
+    expect(page.queue.isUnanswered()).toBe(true);
+    await page.refuse(1, "not_signed_in");
+    expect(page.queue.isUnanswered()).toBe(false);
+  });
+
+  it("a try refused before the store looked is an answer: nothing is without one while it is sent again", async () => {
+    const page = watched(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.pass();
+    await page.refuse(1, "not_signed_in");
+    void page.queue.resume();
+    await settled();
+    expect([page.sent.length, page.queue.isUnanswered()]).toEqual([3, false]);
+  });
+
+  it("a session that could not be read is not counted against a later wait for it", async () => {
+    const page = watched(wallOf(WALL, 1));
+    page.session.read = async () => ({ kind: "unknown", noAnswer: true });
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    await page.pass();
+    expect(page.queue.isUnanswered()).toBe(true);
+    void page.queue.resume();
+    await settled();
+    await page.refuse(1, "account_changed");
+    expect(page.queue.isUnanswered()).toBe(false);
+  });
+});
+
 describe("connected again (E03-REQ-07)", () => {
   it("back online with a save still without an answer the banner stays, until an answer comes; saved or refused, nothing of it is left", async () => {
     for (const code of [null, "item_changed"] as const) {
@@ -182,7 +264,8 @@ describe("at once (E03-REQ-08, 09)", () => {
     await settled();
     expect([connection.isDown(), page.queue.isUnanswered()]).toEqual([true, true]);
     // The waits began again.
-    expect(await page.pass()).toContain(2000);
+    // The session's wait and no other: it began again.
+    expect(await page.pass()).toEqual([2000, 2000]);
   });
 
   it("a wait after a refusal for a session that was only renewed is made at once", async () => {
@@ -194,6 +277,48 @@ describe("at once (E03-REQ-08, 09)", () => {
     void page.queue.tryNow();
     await settled();
     expect(page.sent).toHaveLength(2);
+  });
+
+  it("after several waits for a renewed session, made at once: the next is 2 seconds again, and nothing more goes at once", async () => {
+    const page = watched(wallOf(WALL, 1));
+    page.session.line = "Your session was renewed meanwhile.";
+    await page.edit(WALL, { height: 4 });
+    // Gone on at once, the one time; refused again, it waits.
+    await page.refuse(0, "not_signed_in");
+    expect(page.sent).toHaveLength(2);
+    await page.refuse(1, "not_signed_in");
+    expect(await page.pass()).toEqual([5000]);
+    await page.refuse(2, "not_signed_in");
+    void page.queue.tryNow();
+    await settled();
+    expect(page.sent).toHaveLength(4);
+    await page.refuse(3, "not_signed_in");
+    expect(page.sent).toHaveLength(4);
+    // The wait that was made at once does nothing later; the new one is of 2 seconds.
+    expect(await page.pass()).toEqual([15000, 2000]);
+    expect(page.sent).toHaveLength(5);
+  });
+
+  it("a closed form's waits begin again too", async () => {
+    const waits: { run: () => void; ms: number }[] = [];
+    let looks = 0;
+    const contents = { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }] };
+    const saver = createItemSaver({
+      contents, accountId: "account-1", onSaved: () => undefined, ask: async () => NO_ANSWER,
+      look: async () => { looks += 1; return { kind: "failed" }; },
+      later: (run: () => void, ms: number) => void waits.push({ run, ms }),
+    } as never);
+    await expect(saver.addFloor(BUILDING, "Level 2")).rejects.toThrow();
+    saver.formClosed();
+    await settled();
+    for (let n = 0; n < 3; n += 1) {
+      waits.at(-1)!.run();
+      await settled();
+    }
+    expect(waits.at(-1)!.ms).toBe(30000);
+    saver.tryNow();
+    await settled();
+    expect([looks, waits.at(-1)!.ms]).toEqual([5, 2000]);
   });
 
   it("offline and online ten times: one request at a time, each edit under one identifier, in the order made", async () => {

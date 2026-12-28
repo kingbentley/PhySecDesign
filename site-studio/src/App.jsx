@@ -938,7 +938,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useEffect(()=>{
     if(!queue)return undefined;
     connection.open();
-    const ends=[watchUnanswered(queue.isUnanswered),watchUnanswered(saver.isUnanswered),onBack(()=>{queue.tryNow();saver.tryNow()})];
+    const ends=[watchUnanswered(queue.isUnanswered),watchUnanswered(saver.isUnanswered),onBack(()=>{
+      // In a task of its own, so that the page's own reading of the session, which the same event starts, is under way for
+      // the queue to join (E03-REQ-09).
+      setTimeout(()=>{queue.tryNow();saver.tryNow()});
+    })];
     return()=>{for(const end of ends)end();connection.close()};
   },[queue,saver,connection]);
   useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,typedValues,mayEdit]);
