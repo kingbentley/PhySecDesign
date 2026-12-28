@@ -370,7 +370,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     // The link panel goes once a read no longer finds its link waiting (used, cancelled, replaced,
     // or dropped by a deactivation), so it never offers a link that no longer works.
     setLinkResult((shown) => (shown && next.resetLink?.linkId !== shown.linkId ? null : shown));
-    // So does the line that a link was made and its address never received (SCRUM-322).
+    // So does the line that a link waits under one's name, its address never received (SCRUM-322).
     setLines((current) => (current.password?.madeLink && next.resetLink?.linkId !== current.password.madeLink ? { ...current, password: null } : current));
     const open = stepNow.current;
     const fits = open === null

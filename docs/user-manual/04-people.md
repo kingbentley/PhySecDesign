@@ -135,7 +135,7 @@ While a link is waiting, the page says "A reset link is waiting" with its expiry
 
 If the connection is lost while the link is being made, the page says "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more." It then reads the person again. If it finds a new link under your name, it says instead "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one."
 
-If the server itself cannot tell whether it made the link, the page says "The reset link may have been made, but it cannot be shown. Issue a new one."
+If the server itself cannot tell whether it made the link, the page says "The reset link may have been made, but it cannot be shown. Issue a new one." It then reads the person again. If it finds a new link under your name, this message too changes to "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one."
 
 Changing the person's email, making them an administrator or deactivating them also cancels the link. Make those changes first, then issue the link.
 
