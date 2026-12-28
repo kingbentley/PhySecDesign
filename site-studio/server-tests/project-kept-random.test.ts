@@ -1,0 +1,417 @@
+import { describe, expect, it } from "vitest";
+import { NO_ANSWER } from "../src/admin/postJson.js";
+import { KEPT_PREFIX, parseKept, purgeKept, removeKept, writeKept } from "../src/account/keptEdits.js";
+import { createPageAccount } from "../src/account/pageAccount.js";
+import { createItemQueue } from "../src/projects/projectChanges.js";
+import { sharedProjectModel } from "../src/projects/sharedProject.js";
+import { ITEM_KINDS, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { createTypedValues } from "../src/sync/typedValues.js";
+import { editsToKeep } from "../src/sync/unsavedWork.js";
+import { BUILDING, FLOOR, POINTS, PROJECT, SERVER_TIME, nameOf, refused, settled, wallOf, type Barrier, type Body, type Project } from "./save-queue-helpers";
+
+// Another account at random (version 6 story 2.3, story 5; INV-1, INV-2, INV-3, INV-4): two tabs of one person, "A",
+// with the queue, the typed values, the storage form and the state machine as the page has them; a browser whose session
+// is A's, another person's, "B", or nobody's; sign-outs that the other tab hears of; storage that works, throws, is full
+// or keeps nothing; replies that are lost or come late; readings of the session that are answered out of turn; and a
+// colleague who changes and deletes. The same seed makes the same run.
+//
+// What is checked: a page that has read B's session is covered or gone; every request names A; a page covered by B's
+// session is uncovered only by a reading that found A; every edit is on the page, in an entry of A's or in the store;
+// no entry is written after a sign-out that no later reading has answered; an entry holds only what the form names, its
+// base version one that the person saw, and every sending without an answer.
+
+const RUNS = 1500;
+const STEPS = 90;
+const [A, B] = ["account-a", "account-b"];
+type Who = typeof A | typeof B | null;
+
+const randomFrom = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+interface Stored { version: number; height: number; name: string }
+interface Edit { item: string; id: string; action: string; deletionNotSaved?: boolean; version: number | null; values?: Record<string, unknown>; sent: (Record<string, unknown> | null)[]; typed?: { text: string }[] }
+
+async function run(seed: number, tally: Record<string, number>) {
+  const random = randomFrom(seed);
+  const pick = <T>(of: readonly T[]) => of[Math.floor(random() * of.length)]!;
+  const log: string[] = [];
+  const said = (what: string) => `seed ${seed}: ${what}\n${log.slice(-60).join("\n")}`;
+  const count = (what: string) => { tally[what] = (tally[what] ?? 0) + 1; };
+
+  // The project's store.
+  const store = new Map<string, Stored>();
+  /** Every height that each item has had in the store. */
+  const history = new Set<string>();
+  const used = new Set<string>();
+  const replies = new Map<string, unknown>();
+  let typedNumber = 10;
+  const put = (id: string, value: Stored) => { store.set(id, value); used.add(id); history.add(`${id} ${value.height}`); };
+  for (const [n, id] of ["w1", "w2", "w3"].entries()) put(id, { version: 1, height: 3 + n, name: `Wall ${n}` });
+  const saved = (id: string) => { const { version, height, name } = store.get(id)!; const wall = wallOf(id, version, name); return { ...wall, values: { ...wall.values, height } }; };
+  const items = () => [...store.keys()].map(saved);
+  const contents = () => ({ id: PROJECT, name: "Plant of nobody", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items: items() });
+
+  /** What the store makes of a request that carried the session of `cookie`. */
+  function apply(body: Body, cookie: Who) {
+    if (cookie === null) return refused("not_signed_in");
+    if (body.accountId !== cookie) return refused("account_changed");
+    const before = replies.get(body.operationId);
+    if (before) return before;
+    const [change] = body.changes;
+    const now = store.get(change.id);
+    const values = change.values as { height?: number; name?: string } | undefined;
+    const answer = { status: 200, body: { buildings: [], floors: [], items: [] as unknown[], deleted: [] as unknown[] } };
+    if (change.action === "add") {
+      if (used.has(change.id)) return refused("item_exists");
+      put(change.id, { version: 1, height: values!.height!, name: values!.name! });
+    } else if (!now) return refused("item_not_found");
+    else if (now.version !== change.version) return refused("item_changed");
+    else if (change.action === "delete") {
+      store.delete(change.id);
+      answer.body.deleted.push({ item: change.item, id: change.id });
+    } else put(change.id, { version: now.version + 1, height: values!.height ?? now.height, name: values!.name ?? now.name });
+    if (change.action !== "delete") answer.body.items.push(saved(change.id));
+    replies.set(body.operationId, answer);
+    return answer;
+  }
+
+  // The browser.
+  let cookie: Who = A;
+  const data = new Map<string, string>();
+  let mode = "ok";
+  const storage = {
+    get length() { return data.size; },
+    key: (index: number) => [...data.keys()][index] ?? null,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem(key: string, value: string) {
+      if (mode === "throws") throw new Error("denied");
+      if (mode === "full") { data.set(key, value.slice(0, 20)); throw new Error("full"); }
+      if (mode === "keeps nothing") return;
+      data.set(key, value);
+    },
+    removeItem: (key: string) => void data.delete(key),
+  };
+  /** The entries of A's that have been removed by A's own sign-out. */
+  let signOuts = 0;
+
+  function open(who: string) {
+    /** What the person last made of each item on this page: a height, a text that is no number, or its deletion. */
+    const wanted = new Map<string, number | string>();
+    /** The versions of each item that the person has seen. */
+    const seen = new Set<string>([...store].map(([id, { version }]) => `${id}@${version}`));
+    const requests: { body: Body; sentAs: Who; reply?: unknown; isDone: boolean }[] = [];
+    const lost: { body: Body; sentAs: Who }[] = [];
+    let readings: { answer: Who; mark: number; turn: number; isQueues?: boolean; settle?: (answer: unknown) => void }[] = [];
+    let waits: (() => void)[] = [];
+    let turn = 0;
+    /** What the last reading that was taken found. */
+    let found: Who = A;
+    /** Signed out elsewhere, and no reading sent since has found A. */
+    let isSignedOut = false;
+    let signedOutAt = 0;
+    let sends = 0;
+    let written = 0;
+    let isClosed = false;
+    const fields = new Map<string, { field: object; text: string }>();
+
+    const queue = createItemQueue({
+      contents: contents(),
+      accountId: A,
+      later: (run: () => void) => void waits.push(run),
+      clock: { now: () => Date.parse(SERVER_TIME), guess: () => Date.parse(SERVER_TIME), set: () => {} },
+      ask: (body: Body) => new Promise((resolve) => {
+        expect(body.accountId, said("a request names another account")).toBe(A);
+        const request = { body, sentAs: cookie, isDone: false, reply: undefined as unknown };
+        requests.push(request);
+        Object.defineProperty(request, "resolve", { value: resolve });
+      }),
+      look: async () => (cookie === null ? { kind: "signedOut", message: "Signed out." } : cookie === B ? { kind: "failed", otherAccount: true } : { kind: "found", project: { ...contents(), role: "editor" } }),
+      session: () => new Promise((resolve) => { readings.push({ answer: cookie, mark: machine.mark(), turn: 0, isQueues: true, settle: resolve }); }),
+      onSignedOut: (reason: string) => new Promise((resolve) => { read(resolve as never, reason); }),
+      onStates: () => {},
+      onPutBack: (back: never) => { project = withPutBack(project as never, back) as unknown as Project; void queue.take(project); },
+      onTakeIn: (taken: { id: string }[]) => {
+        for (const { id } of taken) { const now = store.get(id); if (now) seen.add(`${id}@${now.version}`); wanted.delete(id); }
+        project = withTakenIn(project as never, taken as never) as unknown as Project;
+        void queue.take(project);
+      },
+      mayEdit: () => true,
+    } as never);
+    let project = sharedProjectModel(contents()) as unknown as Project;
+    void queue.open();
+    void queue.take(project);
+    const typed = createTypedValues({ mayEdit: () => true, onRows: () => {} });
+    const show = (update: (barriers: Barrier[]) => Barrier[]) => {
+      project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) };
+      void queue.take(project);
+    };
+    const barriers = () => project.floors[0]!.barriers;
+    /** The field's typed text is gone, as when the field is left or its item set another way. */
+    const dropField = (id: string) => {
+      const held = fields.get(id);
+      if (held) typed.drop(held.field);
+      fields.delete(id);
+    };
+    const setHeight = (id: string, height: number) => { wanted.set(id, height); show((all) => all.map((one) => (one.id === id ? { ...one, height } : one))); };
+
+    const machine = createPageAccount({
+      gather() {
+        queue.close();
+        typed.leaveAll();
+        return { projectId: PROJECT, edits: editsToKeep(queue, typed) };
+      },
+      keep(accountId: string, { projectId, edits }: { projectId: string; edits: Edit[] }) {
+        expect(accountId, said("kept under another account")).toBe(A);
+        expect(isSignedOut, said("edits are written after a sign-out")).toBe(false);
+        // Every sending that the queue has no answer to is kept with the edit.
+        for (const { body, isDone } of requests) {
+          const [change] = body.changes;
+          const edit = edits.find(({ id }) => id === change.id);
+          const sent = change.action === "delete" ? null : change.values!;
+          if (!isDone) expect(edit?.sent, said(`${who}: a sending of ${change.id} without an answer is not kept`)).toContainEqual(sent);
+        }
+        for (const edit of edits) {
+          if (edit.action !== "change" && edit.action !== "delete") continue;
+          expect(seen.has(`${edit.id}@${edit.version}`), said(`${who}: ${edit.id} is kept on version ${edit.version}, which the person never saw`)).toBe(true);
+        }
+        const isKept = writeKept({ storage, accountId, entry: { v: 1, projectId, keptAt: Date.parse(SERVER_TIME), edits } });
+        if (isKept) { written += 1; count("kept"); } else count("not kept");
+        expect(isKept, said("kept as the storage says")).toBe(mode === "ok");
+        return isKept;
+      },
+      cover: () => { count("covered"); log.push(`${who} covered`); },
+      uncover: () => { count("uncovered"); log.push(`${who} goes on`); void queue.open(); void queue.resume(); },
+      leave: () => { isClosed = true; queue.close(); log.push(`${who} leaves`); count("left"); },
+    });
+    machine.shows(A);
+
+    /** The page reads its session; `then`, for a refusal's reading, is what the queue waits for. */
+    function read(then?: (line: unknown) => void, reason?: string) {
+      turn += 1;
+      sends += 1;
+      readings.push({ answer: cookie, mark: machine.mark(), turn, settle: then && ((answer: unknown) => then(answer === "renewed" ? "renewed" : answer === "unread" ? reason : null)) });
+    }
+
+    function answerReading(isFailed: boolean) {
+      if (!readings.length) return;
+      const reading = readings.splice(Math.floor(random() * readings.length), 1)[0]!;
+      if (reading.isQueues) {
+        reading.settle!(isFailed ? { kind: "unknown" } : reading.answer === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: reading.answer });
+        return;
+      }
+      // One that a newer reading retired changes nothing.
+      if (isFailed || reading.turn !== turn) return reading.settle?.("unread");
+      const { answer, mark } = reading;
+      log.push(`${who} reads ${answer}`);
+      if (answer === null) return reading.settle?.(null);
+      machine.saw(answer, mark);
+      found = answer;
+      if (answer === A) {
+        if (mark === signedOutAt) isSignedOut = false;
+        machine.shows(A);
+        return reading.settle?.("renewed");
+      }
+      machine.another(answer);
+      reading.settle?.(null);
+    }
+
+    const page = {
+      who,
+      isClosed: () => isClosed,
+      isCovered: () => machine.isCovered(),
+      signedOut() {
+        signedOutAt += 1;
+        isSignedOut = true;
+        machine.signedOutElsewhere();
+        read();
+      },
+      changed: () => read(),
+      answerReading,
+      hasReadings: () => readings.length > 0,
+      edit() {
+        if (isClosed || machine.isCovered() || !barriers().length) return;
+        const { id } = pick(barriers());
+        const how = random();
+        if (how < 0.4) {
+          log.push(`${who} sets ${id} to ${typedNumber + 1}`);
+          dropField(id);
+          setHeight(id, (typedNumber += 1));
+        } else if (how < 0.7) {
+          // Typed, and the field is not left yet: a number, or half of one.
+          let held = fields.get(id);
+          const text = random() < 0.7 ? String((typedNumber += 1)) : `${(typedNumber += 1)}.x`;
+          if (!held) fields.set(id, (held = { field: {}, text }));
+          held.text = text;
+          wanted.set(id, Number.isNaN(Number(text)) ? text : Number(text));
+          const of = { item: "obstruction", id, floorId: FLOOR };
+          const field = held;
+          typed.hold(field.field, of, () => ({ field: "Height above floor", text: field.text }), () => {
+            if (Number.isNaN(Number(field.text))) return;
+            dropField(id);
+            setHeight(id, Number(field.text));
+          });
+          log.push(`${who} types ${text} for ${id}`);
+        } else if (how < 0.85) {
+          const added = `n${(typedNumber += 1)}`;
+          log.push(`${who} adds ${added}`);
+          wanted.set(added, typedNumber);
+          show((all) => [...all, { id: added, name: `Wall ${added}`, kind: "wall", points: POINTS, height: typedNumber, enabled: true }]);
+        } else {
+          log.push(`${who} deletes ${id}`);
+          dropField(id);
+          wanted.set(id, "deleted");
+          show((all) => all.filter((one) => one.id !== id));
+        }
+      },
+      /** The server answers a request, or loses it or its reply. */
+      process(calm = false) {
+        const request = requests.find((one) => one.reply === undefined);
+        if (!request) return;
+        const how = random();
+        if (!calm && how < 0.1) request.reply = refused(pick(["updating", "two_step_setup_required"] as const));
+        else if (!calm && how < 0.2) { request.reply = NO_ANSWER; lost.push(request); }
+        else {
+          const reply = apply(request.body, request.sentAs) as { status: number; body: { items?: { id: string; version: number }[] } };
+          if (reply.status === 200) for (const { id, version } of reply.body.items ?? []) seen.add(`${id}@${version}`);
+          request.reply = !calm && how < 0.35 ? NO_ANSWER : reply;
+        }
+      },
+      async deliver() {
+        const request = requests.find((one) => one.reply !== undefined && !one.isDone);
+        if (!request) return;
+        request.isDone = true;
+        (request as unknown as { resolve: (reply: unknown) => void }).resolve(request.reply);
+        await settled();
+      },
+      arrive() {
+        const request = lost.splice(Math.floor(random() * lost.length), 1)[0];
+        if (!request) return;
+        const reply = apply(request.body, request.sentAs) as { status: number; body: { items?: { id: string; version: number }[] } };
+        if (reply.status === 200) for (const { id, version } of reply.body.items ?? []) seen.add(`${id}@${version}`);
+      },
+      pass() {
+        const now = waits;
+        waits = [];
+        for (const run of now) run();
+      },
+      discard() {
+        if (!machine.isCovered()) return;
+        log.push(`${who} discards`);
+        count("discarded");
+        machine.discard();
+        wanted.clear();
+      },
+      /** The person's own sign-out in this tab, confirmed: its edits are given up. */
+      signOutHere() {
+        isClosed = true;
+        queue.close();
+        wanted.clear();
+      },
+      written: () => written,
+      forgetWanted() { if (isClosed) wanted.clear(); },
+      /** Covered or going, the person at the page is not A; and A's edits are somewhere. */
+      check() {
+        if (!isClosed && found === B) expect(machine.isCovered(), said(`${who}: shown after B's session was read`)).toBe(true);
+        const entries = [...data.values()].map((text) => parseKept(text)!.edits as Edit[]).flat();
+        const here = isClosed ? [] : (editsToKeep(queue, typed) as Edit[]);
+        for (const [id, value] of wanted) {
+          const isIn = (edit: Edit) => edit.id === id && (value === "deleted" ? edit.action === "delete" || Boolean(edit.deletionNotSaved)
+            : typeof value === "string" ? Boolean(edit.typed?.some(({ text }) => text === value)) : edit.values?.height === value || Boolean(edit.typed?.some(({ text }) => text === String(value))));
+          const isStored = value === "deleted" ? !store.has(id) : history.has(`${id} ${value}`);
+          expect(isStored || here.some(isIn) || entries.some(isIn), said(`${who}: ${value} of ${id} is nowhere${isClosed ? ", the page gone" : ""} ${JSON.stringify([here, entries, store.get(id), barriers().find((one) => one.id === id)])}`)).toBe(true);
+        }
+      },
+      isQuiet: () => requests.every((one) => one.isDone) && !readings.length && !waits.length,
+    };
+    return page;
+  }
+
+  const tabs = [open("one"), open("two")];
+  const live = () => tabs.filter((tab) => !tab.isClosed());
+  const changeSession = (who: Who) => { cookie = who; for (const tab of live()) tab.changed(); };
+  const check = async () => {
+    await settled();
+    for (const [key, text] of data) {
+      expect(key.startsWith(`${KEPT_PREFIX}${A}:`), said("an entry under another key")).toBe(true);
+      const entry = parseKept(text);
+      expect(entry, said(`an entry that is not of the form: ${text}`)).not.toBeNull();
+      expect(text, said("a project's or an account's name in an entry")).not.toMatch(/Plant of nobody|account-b|account-a/);
+      for (const edit of entry!.edits as Edit[]) {
+        for (const values of [edit.values ?? {}, ...edit.sent.filter(Boolean)]) {
+          for (const name of Object.keys(values!)) expect(Object.keys(ITEM_KINDS[edit.item as "device"].fields), said(`an entry holds ${name}`)).toContain(name);
+        }
+      }
+    }
+    for (const tab of tabs) tab.check();
+  };
+
+  const acts = [
+    ["edit", 24], ["process", 14], ["deliver", 14], ["arrive", 3], ["answer", 14], ["pass", 5], ["shown", 4],
+    ["ends", 2], ["b", 4], ["a", 5], ["signOut", 2], ["storage", 5], ["discard", 1], ["colleague", 4],
+  ] as const;
+  const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
+  for (let step = 0; step < STEPS && live().length; step += 1) {
+    let at = random() * total;
+    const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
+    const tab = pick(live());
+    if (act === "edit") tab.edit();
+    else if (act === "process") tab.process();
+    else if (act === "deliver") await tab.deliver();
+    else if (act === "arrive") tab.arrive();
+    else if (act === "answer") tab.answerReading(random() < 0.15);
+    else if (act === "pass") tab.pass();
+    else if (act === "shown") tab.changed();
+    else if (act === "ends") { log.push("the session ends"); cookie = null; }
+    else if (act === "b") { log.push("B signs in"); changeSession(B); }
+    else if (act === "a") { log.push("A signs in"); changeSession(A); }
+    else if (act === "signOut" && cookie !== null) {
+      // From this tab, which the other hears of. A's own removes what is kept for A (E03-REQ-29).
+      log.push(`${cookie} signs out in ${tab.who}`);
+      if (cookie === A) {
+        if (!tab.isCovered()) tab.signOutHere();
+        removeKept({ storage, accountId: A });
+        signOuts += 1;
+        for (const one of tabs) one.forgetWanted();
+      }
+      cookie = null;
+      for (const one of live()) if (one !== tab) one.signedOut();
+    } else if (act === "storage") {
+      mode = pick(["ok", "ok", "ok", "throws", "full", "keeps nothing"]);
+      log.push(`storage ${mode}`);
+    } else if (act === "discard") tab.discard();
+    else if (act === "colleague" && store.size) {
+      const id = pick([...store.keys()]);
+      if (random() < 0.25) { log.push(`a colleague deletes ${id}`); store.delete(id); }
+      else { const now = store.get(id)!; log.push(`a colleague sets ${id} to ${typedNumber + 1}`); put(id, { ...now, version: now.version + 1, height: (typedNumber += 1) }); }
+    }
+    await check();
+  }
+  // A comes back, and everything answers from here on.
+  cookie = A;
+  mode = "ok";
+  for (const tab of live()) tab.changed();
+  for (let turn = 0; turn < 60 && live().some((tab) => !tab.isQuiet()); turn += 1) {
+    for (const tab of live()) {
+      tab.answerReading(false);
+      tab.process(true);
+      await tab.deliver();
+      tab.pass();
+    }
+    await check();
+  }
+  for (const tab of live()) expect(tab.isCovered(), said(`${tab.who}: still covered with A back`)).toBe(false);
+  purgeKept({ storage, now: () => Date.parse(SERVER_TIME) });
+}
+
+describe("Another account, in random orders", () => {
+  it(`keeps every edit for its own account alone, in ${RUNS} runs`, { timeout: 600_000 }, async () => {
+    const tally: Record<string, number> = {};
+    for (let seed = 1; seed <= RUNS; seed += 1) await run(seed, tally);
+    // The run reaches what it is for.
+    for (const what of ["kept", "not kept", "covered", "uncovered", "left", "discarded"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 30);
+  });
+});
