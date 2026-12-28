@@ -233,10 +233,12 @@ test("A floor's name refused for two-step set-up, and the readings of the sessio
   await withWalls(page, playwright, testInfo, "owedform", [{ name: "North" }]);
   const state = await owingSetUp(page);
   await renameFloor(page);
-  await expect.poll(() => state.reads).toBeGreaterThanOrEqual(2);
+  // At once and after 2 seconds: the next is 5 seconds away, and is the one that is answered.
+  await expect.poll(() => state.reads).toBe(2);
   await expect(setupDialog(page)).toHaveCount(0);
   state.drop = false;
-  await expect(setupDialog(page)).toBeVisible({ timeout: 20_000 });
+  await expect(setupDialog(page)).toBeVisible({ timeout: 15_000 });
+  expect(state.reads).toBe(3);
   await setUpDone(page, state);
 });
 

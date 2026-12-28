@@ -201,7 +201,11 @@ export default function FloorManager({
     </form>;
   }
 
-  return <section ref={section} className="floor-manager" aria-label="Project buildings and floors">
+  // A held Enter goes on to whatever has just taken the focus: it would save the form that the press opened, open one on
+  // the button that the focus went to, or both in turn. One press does one thing.
+  const ignoreHeldEnter = (event) => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); };
+
+  return <section ref={section} className="floor-manager" aria-label="Project buildings and floors" onKeyDown={ignoreHeldEnter}>
     <div className="floor-heading"><h2>Project</h2>{mayEdit && <button className={'floor-manage-button' + (managing ? ' is-active' : '')} disabled={locked} aria-expanded={managing} onClick={() => {
       setManaging((value) => !value); closeEditor(); setRemoving(null);
     }}>{managing ? <><Check size={12} />Done</> : 'Manage'}</button>}</div>

@@ -97,7 +97,7 @@ type Queue = {
 const PLAN = { url: "", name: "No plan imported", filename: "", visible: false, lat: 0, lng: 0, width: 80, height: 50, rotation: 0, opacity: 0.7, locked: false };
 
 /** A page on the project that `store` holds as it is opened. Each request waits in `sent`, each reading in `readings`. */
-export function namesPage(store: Store, { heard = () => {} }: { heard?: (change: NameChange, operationId: string) => void } = {}) {
+export function namesPage(store: Store, { heard = () => {}, serverClock }: { heard?: (change: NameChange, operationId: string) => void; serverClock?: object } = {}) {
   const contents = { id: uuid(), name: "Plant", serverTime: SERVER_TIME, items: [], ...store.read() };
   const sent: { body: Body; change: NameChange; reply?: unknown; answer: (reply: unknown) => Promise<void> }[] = [];
   const readings: ((read: unknown) => void)[] = [];
@@ -105,6 +105,8 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
   /** `lost` has the page ask the server for the time, which `read` then answers. */
   const clock = { now: Date.parse(SERVER_TIME), lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }) };
   const roles: unknown[] = [];
+  /** What the page was told as its session had ended. */
+  const signedOut: string[] = [];
   let rows: Row[] = [];
   let putOff: (() => void)[] = [];
   /** The results of the operations this page had made, as the server keeps them. */
@@ -118,7 +120,7 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
     contents,
     accountId: "account-1",
     mayEdit: () => editing.may,
-    onSignedOut: async () => null,
+    onSignedOut: async (reason: string) => (signedOut.push(reason), null),
     onRole: (role: unknown) => void roles.push(role),
     onStates: (states: Row[]) => void (rows = states),
     onPutBack: () => { throw new Error("A name was put back."); },
@@ -127,7 +129,7 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
     look: () => new Promise((resolve) => void readings.push(resolve)),
     lookAtClock: () => clock.read(),
     session: async () => ({ kind: "unknown" }),
-    clock: { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: () => {} },
+    clock: serverClock ?? { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: () => {} },
     ask: (body: Body) => new Promise((resolve) => {
       const [asked] = body.changes;
       heard(asked, body.operationId);
@@ -154,6 +156,7 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
     editing,
     clock,
     roles,
+    signedOut,
     contents,
     serve,
     project: () => project,

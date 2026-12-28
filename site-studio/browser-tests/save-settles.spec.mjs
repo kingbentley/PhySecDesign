@@ -176,14 +176,21 @@ test("A floor without an answer that was not made, as the person becomes a Viewe
   const lose = await heldBack(changes, () => addFloor(page, "Roof"));
   await lose(NO_ANSWER);
   await expect(status(page)).toHaveText("Unsaved 1");
+  // Every line that a screen reader is told from here on.
+  await page.evaluate(() => {
+    window.said = [];
+    new MutationObserver((records) => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.textContent && node.parentElement?.closest("[role=status]")) window.said.push(node.textContent); }).observe(document.body, { childList: true, subtree: true });
+  });
   await setRole(playwright, origin, project, member, "viewer");
   await readAgain(page, member);
   await expect(viewOnly(page)).toBeVisible();
   await openList(page);
   await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.access]]);
+  await expect(told(page)).toHaveText(`Unsaved 1. Roof: ${LINE.access}`);
   await expect(floors(page).filter({ hasText: "Roof" })).toHaveCount(1);
   await sentBy(page, changes);
   for (const again of changes.sent) expect(again).toEqual(changes.sent[0]);
+  expect((await page.evaluate(() => window.said)).filter((line) => line.includes("Roof")), "told once").toEqual([`Unsaved 1. Roof: ${LINE.access}`]);
 });
 
 for (const what of ["ends", "asks for two-step set-up"]) {

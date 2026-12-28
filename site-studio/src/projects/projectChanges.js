@@ -13,19 +13,17 @@ import { randomUuid } from '../projectModel.js';
 import { noteNoAnswer } from '../sync/connection.js';
 import { ITEM_KINDS, everyItemIn } from '../sync/itemKinds.js';
 import { createSaveQueue } from '../sync/saveQueue.js';
-import { SAVING, UNSAVED } from '../sync/saveState.js';
 import { stopReason } from '../sync/unsavedReasons.js';
 import { createWait, waitAfter } from '../sync/waits.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 import { readProject, readProjectFor } from './projectsClient.js';
+import { FIRST_FLOOR_NAME } from './sharedProject.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
 /** How long a save may take before it counts as no answer. */
 export const CHANGE_TIMEOUT_MS = 15000;
 /** How far the computer's two clocks may drift apart before the server's is asked for again. */
 const CLOCK_DRIFT_MS = 60000;
-/** The first floor of a new building. */
-const FIRST_FLOOR_NAME = 'Ground floor';
 
 export const NOT_SAVED = 'not saved:';
 export const CHANGE_MESSAGES = {
@@ -34,10 +32,6 @@ export const CHANGE_MESSAGES = {
   hidden: 'Remove the hidden characters from this name.',
   buildingTaken: 'A building already uses this name.',
   floorTaken: 'A floor in this building already uses this name.',
-  changed: 'someone else changed this. Reload the page to see the latest.',
-  access: 'access changed',
-  otherAccount: 'another account is signed in in this browser',
-  noAnswer: 'the server did not answer, so this may have been saved.',
 };
 
 const AGAIN = { updating: 'updating', data_newer_than_build: 'data', update_not_completed: 'data' };
@@ -70,7 +64,8 @@ function formProblem({ kind, id, buildingId, opened }, draft, { buildings, floor
   const list = kind === 'building' ? buildings : floors.filter((floor) => floor.buildingId === buildingId);
   const now = id && list.find((one) => one.id === id)?.name;
   const same = (other) => typeof other === 'string' && itemNameKey(other) === itemNameKey(name);
-  if (id && now !== opened && !same(now)) return CHANGED_SINCE_OPENED;
+  // In other letters it is another spelling, which would be written over theirs.
+  if (id && now !== opened && now !== name) return CHANGED_SINCE_OPENED;
   const others = list.filter((one) => one.id !== id);
   if (others.some((one) => same(one.name))) return kind === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken;
   if (others.some((one) => mayHold(kind, one.id).some((values) => same(values.name)))) return STILL_SAVED[kind];
@@ -81,8 +76,6 @@ function formProblem({ kind, id, buildingId, opened }, draft, { buildings, floor
 /** The form's rules for a name in a shared project, as FloorManager.jsx takes them: the server's. */
 export const SHARED_NAME_RULES = {
   clean: cleanItemName,
-  same: (a, b) => itemNameKey(a) === itemNameKey(b),
-  problem: nameProblem,
   refused: (reason) => `${NOT_SAVED} ${reason}`,
   form: formProblem,
   changed: CHANGED_SINCE_OPENED,
@@ -95,13 +88,13 @@ export const SHARED_NAME_RULES = {
  *   `notEditor: true` for a person who may no longer edit, `settled: true` when the project's store refused, so that an
  *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
  *   which says nothing of an earlier one.
- * - `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer, a 5xx, or a reply that is
- *   not the declared one. It has `noAnswer: true` when there was no answer at all, `again` when the server asks for the same request again: 'updating' while it updates, 'data'
+ * - `{ kind: 'unanswered' }` for anything after which it may have been saved: no answer, a 5xx, or a reply that is
+ *   not the declared one, with the server's `reason` where it gave one. It has `noAnswer: true` when there was no answer at all, `again` when the server asks for the same request again: 'updating' while it updates, 'data'
  *   while it cannot open the project's data (standing rule 11). That does not say that nothing was saved. It has
  *   `isUnreadable: true` for a whole reply, not a 5xx, that this build cannot read: sending again may bring the same.
  */
-export function changeOutcome(reply, item) {
-  const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
+export function changeOutcome(reply) {
+  const unanswered = { kind: 'unanswered' };
   if (reply === NO_ANSWER) return { ...unanswered, noAnswer: true };
   const unreadable = reply.bodyUnreadable ? unanswered : { ...unanswered, isUnreadable: true };
   if (reply.status >= 200 && reply.status < 300) {
@@ -116,12 +109,8 @@ export function changeOutcome(reply, item) {
   if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
-  if (code === 'item_changed') return { kind: 'refused', code, settled, reason: CHANGE_MESSAGES.changed };
   // The gate's answer to a Viewer, and to a person who is no member any more.
-  if (code === 'access_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access, notEditor: true };
-  if (code === 'project_not_found') return { kind: 'refused', code, reason: CHANGE_MESSAGES.access };
-  if (code === 'account_changed') return { kind: 'refused', code, reason: CHANGE_MESSAGES.otherAccount };
-  if (code === 'item_name_taken') return { kind: 'refused', code, settled, reason: item === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken };
+  if (code === 'access_changed') return { kind: 'refused', code, reason: known, notEditor: true };
   // The server's own words name which limit was met.
   const reason = code === 'item_limit' && typeof reply.body.error.message === 'string' ? reply.body.error.message : known;
   const { field } = reply.body.error;
@@ -236,7 +225,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     if (read.kind === 'notFound') { onRole?.(null); return { isGone: true }; }
     if (read.kind === 'signedOut') return { refusal: { kind: 'refused', code: 'not_signed_in', signedOut: true, reason: read.message } };
     if (read.setupRequired) return { refusal: { kind: 'refused', code: 'two_step_setup_required', reason: REFUSALS.two_step_setup_required.message } };
-    if (read.otherAccount) return { refusal: { kind: 'refused', code: 'account_changed', reason: CHANGE_MESSAGES.otherAccount } };
+    if (read.otherAccount) return { refusal: { kind: 'refused', code: 'account_changed', reason: REFUSALS.account_changed.message } };
     if (!read.noAnswer) return {};
     if (repeats()) onNoAnswer();
     return { noAnswer: true };
@@ -255,8 +244,8 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     look: lookFor,
     isTooOld: ({ operationId }) => operationIdAge(operationId, clock.now() ?? clock.guess()) === 'operation_expired',
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [asRouteChange(change)] }),
-    send: async (request, { item }) => {
-      const outcome = changeOutcome(await ask(request), item);
+    send: async (request) => {
+      const outcome = changeOutcome(await ask(request));
       if (outcome.kind === 'saved') {
         outcome.items = { ...outcome.items, items: asItems(outcome.items) };
         [wentOn, waited, wentAtOnce, roleBack] = [0, 0, false, false];

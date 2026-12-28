@@ -24,6 +24,7 @@
 // - `isRemovable`: the page may offer to remove one that the store has nothing of.
 // - `brings(change)`: an addition makes this item too, which has no addition of its own.
 import { CAMERA_VALUES, CAPACITY_LIMITS, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
+import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { isSameFile } from '../drawing.js';
@@ -119,7 +120,7 @@ function nameOf(id, name, buildingId) {
   return names.get(key);
 }
 const NAME_FIELD = { name: { called: 'the name' } };
-const FULL = 'not saved: a project holds at most 100 buildings and 250 floors.';
+const FULL = `not saved: a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`;
 
 export const ITEM_KINDS = {
   building: {

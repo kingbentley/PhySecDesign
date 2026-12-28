@@ -1,6 +1,7 @@
 // Why an item is not saved, in the words the list of the save status shows (story 2.2, E01-REQ-21; the wording is the
 // epic's). "not saved:" is said only of what is known not to be in the project's store; of an edit that got no answer the
-// line says that it may be. No line repeats what was typed, but for the name of a device that another item waits for.
+// line says that it may be. No line repeats what was typed, but for the name of what another item waits for, a
+// device or a building.
 import { ITEM_KINDS } from './itemKinds.js';
 
 export const REASONS = {

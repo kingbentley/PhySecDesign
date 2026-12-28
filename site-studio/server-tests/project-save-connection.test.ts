@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHANGE_MESSAGES, changeOutcome, sendChange } from "../src/projects/projectChanges.js";
+import { changeOutcome, sendChange } from "../src/projects/projectChanges.js";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createConnection, noteAnswered, watchUnanswered } from "../src/sync/connection.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
@@ -66,9 +66,9 @@ describe("a reply that began", () => {
     const stalled = async () => ({ status: 200, headers: new Headers(), text: () => new Promise(() => {}) });
     const limits = { timeoutMs: 20, loadHeaders: async () => ({}) };
     const reply = await sendChange({}, { fetcher: stalled as never, ...limits });
-    expect(changeOutcome(reply as never, "floor")).toEqual({ kind: "unanswered", reason: CHANGE_MESSAGES.noAnswer });
+    expect(changeOutcome(reply as never)).toEqual({ kind: "unanswered" });
     const none = await sendChange({}, { fetcher: (async () => { throw new TypeError("network"); }) as never, ...limits });
-    expect(changeOutcome(none as never, "floor")).toMatchObject({ noAnswer: true });
+    expect(changeOutcome(none as never)).toMatchObject({ noAnswer: true });
   });
 });
 

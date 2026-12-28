@@ -354,24 +354,27 @@ test("A row is chosen while a height is typed: the press opens it, though the ro
 });
 
 test("The role goes while a height alone is half typed: that is told too, once", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "typedalone", [{ name: "North" }]);
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "typedalone", [{ name: "North" }]);
   await chooseWall(page, "North");
-  // It is a floor's new name that is refused: no wall has an edit but the typed one.
-  await showBuildings(page);
-  await pressIn(buildings(page), "Manage");
-  await pressIn(buildings(page), "Rename floor Level 2");
-  const refuse = await heldBack(changes, async () => { await buildings(page).getByLabel("Floor name").fill("Level 3"); await buildings(page).getByLabel("Floor name").press("Enter"); });
-  // A phone shows one of the two panels at a time.
+  // It is a half-typed value and nothing else: no edit has been refused.
+  await holdTimers(page, 2000);
   if (!(await heightShown(page).isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
   await heightShown(page).fill("0");
   await expect(status(page)).toHaveText("Unsaved 1");
   await expect(told(page)).toHaveText("");
-  await refuse(refusalFor("access_changed"));
+  const said = await toldFromNow(page);
+  await setRole(playwright, origin, project, member, "viewer");
+  await readAgain(page, member);
   await expect(page.locator(".view-only-mark")).toBeVisible();
+  // The role is read under the sign-in dialog, which leaves the field: what was in it is taken, and held with the rest.
   await openList(page);
-  // The refused name is in the list too, and is told like any other edit (version 6 story 2.3, story 8).
-  await expect(rows(page)).toContainText(["Level 3", "Height above floor: “0”"]);
-  await expect(told(page)).toHaveText(new RegExp(`^Unsaved [12]\\. Level 3: ${LINE.access}$`));
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).locator(".save-reason")).toHaveText(LINE.access);
+  await expect(told(page)).toHaveText(`Unsaved 1. North: ${LINE.access}`);
+  expect((await said()).filter((line) => line.includes("North"))).toEqual([`Unsaved 1. North: ${LINE.access}`]);
+  // Taken as the field was left, sent once into the ended session, and not sent again.
+  expect(await sentBy(page, changes)).toBe(1);
+  expect((await store(playwright, origin, project)).filter(({ item }) => item === "obstruction").map(({ version }) => version)).toEqual([1]);
 });
 
 test("Focus: the list comes after the status in the Tab order; when the row with the focus goes, the next one has it, then the one before, then the status (E01-REQ-21)", async ({ page, playwright }, testInfo) => {

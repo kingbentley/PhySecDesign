@@ -91,11 +91,11 @@ describe("what a reply means", () => {
   });
 
   it("no answer, a 5xx, an unknown code or another reply than the declared one: it may have been saved", () => {
-    const unanswered = { kind: "unanswered", reason: CHANGE_MESSAGES.noAnswer };
-    for (const reply of [NO_ANSWER, refused("internal_error"), { status: 502, body: null }, { status: 200, body: null, bodyUnreadable: true }]) expect(changeOutcome(reply as never, "floor")).toEqual(reply === NO_ANSWER ? { ...unanswered, noAnswer: true } : unanswered);
+    const unanswered = { kind: "unanswered" };
+    for (const reply of [NO_ANSWER, refused("internal_error"), { status: 502, body: null }, { status: 200, body: null, bodyUnreadable: true }]) expect(changeOutcome(reply as never)).toEqual(reply === NO_ANSWER ? { ...unanswered, noAnswer: true } : unanswered);
     // An answer, but none that this build can read.
-    for (const reply of [{ status: 200, body: {} }, { status: 200, body: null }, { status: 400, body: { error: { code: "made_up" } } }]) expect(changeOutcome(reply as never, "floor")).toEqual({ ...unanswered, isUnreadable: true });
-    expect(changeOutcome(refused("updating") as never, "floor")).toEqual({ kind: "unanswered", reason: REFUSALS.updating.message, again: "updating" });
+    for (const reply of [{ status: 200, body: {} }, { status: 200, body: null }, { status: 400, body: { error: { code: "made_up" } } }]) expect(changeOutcome(reply as never)).toEqual({ ...unanswered, isUnreadable: true });
+    expect(changeOutcome(refused("updating") as never)).toEqual({ kind: "unanswered", reason: REFUSALS.updating.message, again: "updating" });
   });
 });
 
@@ -190,7 +190,10 @@ describe("someone else's name", () => {
     page.clock.now += 25 * 60 * MINUTE;
     await page.pass();
     await page.read();
-    expect([page.named(id), page.form({ kind: "floor", id, buildingId: building, opened: "AAA" }, "Mine")]).toEqual(["Theirs", "someone else changed this."]);
+    const early = { kind: "floor" as const, id, buildingId: building, opened: "AAA" };
+    expect([page.named(id), page.form(early, "Mine")]).toEqual(["Theirs", "someone else changed this."]);
+    // Their name in other letters is another spelling, which would be written over theirs: only theirs itself is not.
+    expect([page.form(early, "THEIRS"), page.form(early, "theirs"), page.form(early, "Theirs")]).toEqual(["someone else changed this.", "someone else changed this.", ""]);
     expect(page.sent).toHaveLength(1);
   });
 });
@@ -267,14 +270,30 @@ describe("the server's clock (E01-REQ-35)", () => {
       expect(clock.now()).toBeNull();
       expect(clock.guess()).toBe(Date.parse(SERVER_TIME) + Math.max(dateBy, elapsedBy));
     }
-    for (const readTime of [null, "2026-12-30T08:00:00.000Z"]) {
-      const { page, ground } = opened();
-      page.clock.lost = true;
+    for (const [readTime, expected] of [[null, "2026-12-28T13:00:00"], ["2026-12-30T08:00:00.000Z", "2026-12-30T08:00:00"]] as const) {
+      // The computer's date is set an hour ahead while the page is open.
+      const { at, clock } = clockAt(Date.parse(SERVER_TIME));
+      const world = seeded();
+      const page = namesPage(world.store, { serverClock: clock });
+      at.date += 60 * MINUTE;
       page.clock.read = async () => (readTime ? { kind: "found", project: { serverTime: readTime } } : { kind: "failed" });
-      page.rename("floor", ground, "Lobby");
+      page.rename("floor", world.ground, "Lobby");
       await settled();
-      expect(page.sent[0]!.body.operationId.slice(0, 19)).toBe(SERVER_TIME.slice(0, 19));
+      expect(page.sent[0]!.body.operationId.slice(0, 19)).toBe(expected);
     }
+  });
+
+  it("the server is asked and the session has ended: the request goes by the best time there is, is refused, and the page is told", async () => {
+    const { at, clock } = clockAt(Date.parse(SERVER_TIME));
+    const world = seeded();
+    const page = namesPage(world.store, { serverClock: clock });
+    at.date += 60 * MINUTE;
+    page.clock.read = async () => ({ kind: "signedOut", message: "Sign in to do this." });
+    page.addFloor(world.building, "Level 2");
+    await settled();
+    expect(page.sent[0]!.body.operationId.slice(0, 19)).toBe("2026-12-28T13:00:00");
+    await page.refuse(0, "not_signed_in");
+    expect([page.reasons(), page.signedOut, page.sent.length]).toEqual([[REASONS.signedOut], [REFUSALS.not_signed_in.message], 1]);
   });
 
   it("an identifier has the shared form", () => {
@@ -296,13 +315,16 @@ describe("the most a project holds", () => {
 
 describe("a name in the form", () => {
   it("is cleaned, measured and compared by the server's rules, each reason after 'not saved:'", () => {
-    const { clean, problem, same, refused: said } = SHARED_NAME_RULES;
+    const { clean, form, refused: said } = SHARED_NAME_RULES as unknown as { clean(name: string): string; refused(reason: string): string; form(editor: object, name: string, project: object, mayHold: () => unknown[]): string };
+    const project = { buildings: [{ id: "b", name: "A" }], floors: [{ id: "f", buildingId: "b", name: "Level 2" }] };
+    const problem = (name: string) => form({ kind: "floor", id: "f", buildingId: "b", opened: "Level 2" }, name, project, () => []);
     expect(clean(" Level \t 2 ")).toBe("Level 2");
     expect([problem("Level 2"), problem(""), problem("\u200b"), problem("x".repeat(80)), problem("x".repeat(81)), problem("\u{1F3E2}".repeat(80))]).toEqual(["", CHANGE_MESSAGES.empty, CHANGE_MESSAGES.empty, "", CHANGE_MESSAGES.tooLong, ""]);
     const { hidden } = CHANGE_MESSAGES;
     expect(hidden).toBe("Remove the hidden characters from this name.");
     expect([problem("Level\u00002"), problem("Level \ud800"), problem("\u0007"), problem("\u0007".repeat(81))]).toEqual([hidden, hidden, CHANGE_MESSAGES.empty, CHANGE_MESSAGES.tooLong]);
-    expect([same("Level 2", "LEVEL\u200b 2"), same("Level 2", "Level 3")]).toEqual([true, false]);
+    const added = (name: string) => form({ kind: "floor", buildingId: "b" }, name, project, () => []);
+    expect([added("LEVEL\u200b 2"), added("Level 3")]).toEqual([CHANGE_MESSAGES.floorTaken, ""]);
     expect(said(CHANGE_MESSAGES.tooLong)).toBe("not saved: Use 80 characters or fewer.");
   });
 });

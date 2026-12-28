@@ -5,7 +5,7 @@ import { signInServers } from "./playwright.config.mjs";
 import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
-import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
+import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 import { heldRepeats, openList, rows, status, statusButton, told } from "./wall-helpers.mjs";
 import { addSecondFloor, buildings, chooseDevice, chooseFloor, closeWindow, drawDesign, drawingFile, nav, openWindow, visitAll, visitEditing } from "./design-walk.mjs";
 import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
@@ -64,7 +64,7 @@ async function openAs(page, playwright, testInfo, label, role) {
 // these elements and no others, so what the story added is judged by every rule.
 const OLDER_FAULTS = {
   "color-contrast": [
-    ".floor-manager *", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
+    ".floor-manager *:not(.save-state, .save-state *, .floor-waiting-line, .floor-saved-name)", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
     ".leaflet-control-attribution", ".plan-select small", ".plan-opacity", ".combined-sidebar-button small", ".workspace-label small",
     ".eyebrow", ".combined-eyebrow", ".inspector-header > p:not(.save-reason, .drawing-line)", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
@@ -441,6 +441,10 @@ test("Refused save: a Viewer's save from a page still open as an Editor's is ref
   await expect(rows(page).locator(".save-reason")).toHaveText("not saved: access changed");
   await statusButton(page).click();
   expect(editingAmong(await controlsOn(page))).toEqual([]);
+  // The floor's row carries its mark, which is read with every rule.
+  await showBuildings(page);
+  await expect(list.locator(".floor-row-copy .save-state")).toHaveText(["Unsaved"]);
+  await expectAccessible(page, ".floor-row-copy .save-state");
   await expectAccessiblePage(page, "a name refused for access");
   await page.screenshot({ path: testInfo.outputPath("refused.png") });
   await becomeEditor();
@@ -466,15 +470,22 @@ test("Lost reply, then a Viewer: a name that had been saved is found and shown a
   await expect(status(page)).toHaveCount(0);
   await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
   await becomeEditor();
-  await addAndLose("Level 3", false);
-  // The reading that asks what became of it fails: the one for the role goes through.
-  let reads = 0;
-  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads === 2 ? route.abort() : route.fallback(); });
+  await addAndLose("Level 3", true);
+  // The page learns of the role, and then cannot read the project for what was lost. The first reading is the one that
+  // asks, under the dialog, why the session ended (version 6 story 2.3, E03-REQ-18); the second tells the role.
+  let [reads, isLost] = [0, true];
+  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads > 2 && isLost ? route.abort() : route.fallback(); });
   await becomeViewer();
   await expect(status(page)).toHaveText("Unsaved 1");
   await openList(page);
   await expect(rows(page).locator(".save-reason")).toHaveText("This may have been saved. Your access has changed.");
   await expectAccessiblePage(page, "a save without an answer");
+  // The next reading of the project can be made, as the page has the focus again: it is found, and the line goes.
+  isLost = false;
+  await statusButton(page).click();
+  await page.evaluate(() => { window.dispatchEvent(new Event("focus")); });
+  await expect(status(page)).toHaveCount(0);
+  await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2", "Level 3"]);
 });
 
 test("Removed: a person taken out of the project keeps what is on the open page, which becomes view-only at its next reading (E01-REQ-27)", async ({ page, playwright }, testInfo) => {

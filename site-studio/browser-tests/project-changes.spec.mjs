@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { drawingFile } from "./design-walk.mjs";
 import { SECOND, buildings, person, placeNamedDevice, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 import { logOf } from "./change-log.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { refusalFor } from "./answer-in-turn.mjs";
-import { changesOf, drawWall, list, openList, rows, sentBy, setRole, status, store, told } from "./wall-helpers.mjs";
-import { readAgain } from "./workspace-helpers.mjs";
+import { changesOf, drawWall, heldRepeats, list, openList, rows, sentBy, setRole, status, store, told } from "./wall-helpers.mjs";
+import { centreOf, drag, field as labelled, fillHidden, inspector, readAgain } from "./workspace-helpers.mjs";
 
 // Buildings and floors saved for everyone (Story 2.1, story 3; E01-REQ-13, 14, 23, 29 to 31, 35), their names saved like
 // every other edit (version 6 story 2.3, story 8; E03-REQ-41 to 53) in the workspace, against the real built Worker. Real projects, accounts and memberships are made on each browser project's second
@@ -202,9 +203,11 @@ test("Names refused in the form: 81 characters, only unseen characters, a name a
   await field(page).press("Enter");
   await expectNotSaved(page, " BUILDING  a", "A building already uses this name.");
   await button(page, "Cancel").click();
+  await expect(button(page, "Add building"), "the focus is on the button the form belongs to").toBeFocused();
   await submit(page, "Add floor", "ground\u200b floor");
   await expectNotSaved(page, "ground\u200b floor", "A floor in this building already uses this name.");
   await button(page, "Cancel").click();
+  await expect(button(page, "Add floor")).toBeFocused();
   expect(changes.sent).toEqual([]);
   // The saved name of a floor whose rename is not saved yet.
   changes.hold = true;
@@ -213,6 +216,7 @@ test("Names refused in the form: 81 characters, only unseen characters, a name a
   await expectNotSaved(page, "Ground floor", "another floor in this building is still saved under this name. Use it once that floor’s new name is saved.");
   expect(await sentBy(page, changes)).toBe(1);
   changes.hold = false;
+  await expect.poll(() => changes.held.length).toBe(1);
   await changes.held[0]();
   await expect(status(page)).toHaveText("Saved");
   await field(page).press("Enter");
@@ -221,12 +225,31 @@ test("Names refused in the form: 81 characters, only unseen characters, a name a
   // 80 characters of any kind are saved; and a wall drawn on that floor is no edit of its name.
   const emoji = "\u{1F3E2}".repeat(80);
   await submit(page, "Add floor", emoji);
-  await expect(page.locator(".toast")).toContainText("added.");
+  // By its name: the floor before it was also "added.", and a wall begun then is dropped as this one opens.
+  await expectShown(page, "Building A", emoji);
   await clearMap(page);
   await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
   await expect(status(page)).toHaveText("Saved");
+  // Nor is a drawing placed on it and changed, or a camera placed there and moved.
+  await page.locator('input[type=file][accept*="application/pdf"]').setInputFiles(await drawingFile(page, "Upper.png"));
+  await expect(page.locator(".physec-plan-image")).toHaveCount(1);
+  await fillHidden(labelled(inspector(page), "Width"), "50");
+  await expect(status(page)).toHaveText("Saved");
+  await clearMap(page);
+  await placeNamedDevice(page, "Door camera", clearPlace(page));
+  await expect(status(page)).toHaveText("Saved");
+  await clearMap(page);
+  const camera = page.locator('.leaflet-marker-icon[title$="Door camera"]');
+  const before = changes.sent.length;
+  await drag(page, await centreOf(camera), [40, 30]);
+  await expect.poll(() => changes.sent.length).toBeGreaterThan(before);
+  await expect(status(page)).toHaveText("Saved");
   expect(await storedFloors(playwright, origin, project)).toEqual(["Lobby", "Ground floor", emoji]);
-  expect(logOf(project.id)().flat().filter(({ before, after }) => before && after && after.name), "no floor was renamed but the one").toHaveLength(1);
+  const logged = logOf(project.id)().flat();
+  const changed = (item) => logged.filter((entry) => entry.item === item && entry.before && entry.after);
+  expect(changed("placement").length, "the drawing's placement was changed").toBeGreaterThan(0);
+  expect(changed("device").some(({ before: was, after }) => was.values.lat !== after.values.lat), "the camera was moved").toBe(true);
+  expect([changed("floor").map(({ after }) => after.name.value), changed("building")], "no floor was renamed but the one").toEqual([["Lobby"], []]);
 });
 
 for (const viewport of WIDTHS) {
@@ -291,8 +314,14 @@ for (const viewport of WIDTHS) {
     await page.setViewportSize(viewport);
     const { origin, project, changes } = await freshProject(page, playwright, testInfo, `Taken ${viewport.width}`);
     await colleagueAdds(playwright, origin, project, "Level 3");
+    changes.hold = true;
     await submit(page, "Add floor", "Level 3");
+    await button(page, "Done").focus();
+    await expect.poll(() => changes.held.length).toBe(1);
+    await changes.held[0]();
+    changes.hold = false;
     await expect(status(page)).toHaveText("Unsaved 1");
+    await expect(button(page, "Done"), "a refusal that comes later does not move the focus").toBeFocused();
     await expect(told(page)).toHaveText(`Unsaved 1. Level 3: ${TAKEN}`);
     await expect(field(page)).toHaveCount(0);
     await expect(buildings(page).locator(".floor-row-copy .save-state")).toHaveText(["Unsaved"]);
@@ -386,6 +415,7 @@ test("An added floor corrected is announced by its last name, two added one afte
   changes.hold = true;
   await submit(page, "Add floor", "A1");
   await submit(page, "Add floor", "B1");
+  await expect.poll(() => changes.held.length).toBe(1);
   await changes.held.at(-1)();
   await expect(page.locator(".toast")).toContainText("A1 added.");
   await expect.poll(() => changes.held.length).toBe(2);
@@ -416,19 +446,79 @@ test("An added floor corrected is announced by its last name, two added one afte
   await expect(field(page)).toBeFocused();
 });
 
+/** Enter held down: the keyboard repeats it, with `repeat` set on each keydown after the first. */
+async function holdEnter(page) {
+  for (let n = 0; n < 4; n += 1) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+}
+
+test("A held Enter does nothing more than one press: on a rename button the form stays open, Add opens no empty form, and a row of the unsaved list sends nothing (E03-REQ-12, 45, 53)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Held Enter");
+  await button(page, "Rename Building A").focus();
+  await holdEnter(page);
+  await expect(field(page)).toHaveValue("Building A");
+  await expect(field(page)).toBeFocused();
+  await button(page, "Cancel").click();
+  await button(page, "Add floor").click();
+  await field(page).fill("C1");
+  await holdEnter(page);
+  await expect(button(page, "Add floor")).toBeFocused();
+  await expect(status(page)).toHaveText("Saved");
+  await expect(field(page)).toHaveCount(0);
+  await colleagueAdds(playwright, origin, project, "Level 3");
+  await submit(page, "Add floor", "Level 3");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  // The press begins on the row and is still down when the form has the focus.
+  await openList(page);
+  await rowNamed(page, "Level 3").locator(".save-list-item").focus();
+  await holdEnter(page);
+  await expect(field(page)).toHaveValue("Level 3");
+  await expect(field(page)).toBeFocused();
+  expect(await sentBy(page, changes), "choosing the row sent nothing").toBe(2);
+});
+
+test("A reload with one name Saving and one Unsaved asks first, and staying keeps both (INV-2)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Reload asks");
+  await colleagueAdds(playwright, origin, project, "Level 3");
+  await submit(page, "Add floor", "Level 3");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  changes.hold = true;
+  await submit(page, "Rename floor Ground floor", "Lobby");
+  await expect(buildings(page).locator(".floor-row-copy .save-state")).toHaveText(["Saving", "Unsaved"]);
+  await page.evaluate(() => { window.stayed = true; });
+  const asked = page.waitForEvent("dialog");
+  await page.evaluate(() => { setTimeout(() => location.reload()); });
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  expect(await page.evaluate(() => window.stayed)).toBe(true);
+  await expect(floorNames(page)).toHaveText(["Lobby", "Level 3"]);
+  changes.hold = false;
+  await expect.poll(() => changes.held.length).toBe(1);
+  await changes.held.at(-1)();
+  await expect(buildings(page).locator(".floor-row-copy .save-state")).toHaveText(["Unsaved"]);
+});
+
 test("A new building without a reply yet takes a floor, which waits for it: the building goes first, then the floor, once each (E03-REQ-48, 49)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Waiting");
   changes.hold = true;
   await submit(page, "Add building", "Annex");
+  await expect(button(page, "Add building"), "the focus is on the button the form belongs to").toBeFocused();
   await manage(page);
   await buildings(page).getByRole("button", { name: "Add floor" }).last().click();
   await field(page).fill("Level 2");
   await field(page).press("Enter");
   await expect(status(page)).toHaveText("Unsaved 1");
+  // Held until its building is saved, and not to be opened.
+  await expect(floorButton(page, "Level 2")).toHaveAttribute("aria-disabled", "true");
+  await expect(floorButton(page, "Level 2")).toHaveAccessibleDescription(WAITS);
+  await floorButton(page, "Level 2").click({ force: true });
+  await expect(floorButton(page, "Level 2")).not.toHaveAttribute("aria-current", "page");
   await openList(page);
   await expect(rowNamed(page, "Level 2").locator(".save-reason")).toHaveText("Waiting for Annex to be saved.");
   expect(await sentBy(page, changes)).toBe(1);
   changes.hold = false;
+  await expect.poll(() => changes.held.length).toBe(1);
   await changes.held[0]();
   await expect(status(page)).toHaveText("Saved");
   expect(changes.sent.map(({ changes: [{ item, name }] }) => [item, name])).toEqual([["building", "Annex"], ["floor", "Level 2"]]);
@@ -440,15 +530,21 @@ test("Lost reply to a new floor, and a second name while it has no answer: sent 
   // Answered here, before what records the page's requests.
   const lost = [];
   await loseNext(page, lost);
+  const repeats = await heldRepeats(page);
   await submit(page, "Add floor", "Level 2");
   await expect(status(page)).toHaveText("Unsaved 1");
+  // Without an answer it is not to be opened.
+  await expect(floorButton(page, "Level 2")).toHaveAttribute("aria-disabled", "true");
+  await floorButton(page, "Level 2").click({ force: true });
+  await expect(floorButton(page, "Ground floor")).toHaveAttribute("aria-current", "page");
   await openList(page);
   await expect(rows(page).locator(".save-reason")).toHaveText(NOT_CONFIRMED);
   await list(page).getByRole("button", { name: "Close the list" }).click();
   await submit(page, "Rename floor Level 2", "Roof");
   await openList(page);
   await expect(rows(page)).toHaveCount(1);
-  await expect(status(page)).toHaveText("Saved", { timeout: 30_000 });
+  await repeats.run();
+  await expect(status(page)).toHaveText("Saved");
   expect(changes.sent[0], "the very same request").toEqual(lost[0]);
   expect(changes.sent.map(({ changes: [{ action, name }] }) => [action, name])).toEqual([["add", "Level 2"], ["rename", "Roof"]]);
   expect(await storedFloors(playwright, origin, project)).toEqual(["Ground floor", "Roof"]);
@@ -625,6 +721,7 @@ for (const what of ["a form begun in the list of floors", "nothing else"]) {
     changes.hold = true;
     await submit(page, "Add floor", "Level 2");
     if (what !== "nothing else") await button(page, "Rename Building A").click();
+    await expect.poll(() => changes.held.length).toBe(1);
     await changes.held[0]();
     changes.hold = false;
     await expect(page.locator(".toast")).toContainText("Level 2 added.");

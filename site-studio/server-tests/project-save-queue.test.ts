@@ -1163,7 +1163,7 @@ describe("what later kinds rely on", () => {
 
   it("a floor that is full is told in the server's words, which name that limit", () => {
     const message = "A floor holds at most 100 walls and obstructions. Nothing was changed.";
-    expect(changeOutcome(refused("item_limit", { message }) as never, "obstruction")).toMatchObject({ code: "item_limit", settled: true, reason: message });
+    expect(changeOutcome(refused("item_limit", { message }) as never)).toMatchObject({ code: "item_limit", settled: true, reason: message });
   });
 });
 

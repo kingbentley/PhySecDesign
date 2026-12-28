@@ -6,6 +6,9 @@ import { createBlankPlan, normalizeBarrier, normalizeProject } from '../projectM
 import { withItems } from '../sync/itemKinds.js';
 import { PROJECTS_MESSAGES } from './projectsClient.js';
 
+/** The name of a new building's first floor, as the page shows it and as it is sent. */
+export const FIRST_FLOOR_NAME = 'Ground floor';
+
 export const SHARED_PROJECT_MESSAGES = {
   noticeLabel: PROJECTS_MESSAGES.noticeLabel,
   notice: PROJECTS_MESSAGES.notice,
@@ -95,7 +98,7 @@ export function withName(project, item, id, name) {
  * nothing on it.
  */
 export function withAdded(project, { item, id, buildingId, floorId = id, name }, plan) {
-  const floor = { id: floorId, buildingId: item === 'building' ? id : buildingId, name: item === 'building' ? 'Ground floor' : name, plan, devices: [], routes: [], barriers: [] };
+  const floor = { id: floorId, buildingId: item === 'building' ? id : buildingId, name: item === 'building' ? FIRST_FLOOR_NAME : name, plan, devices: [], routes: [], barriers: [] };
   return { ...project, buildings: item === 'building' ? [...project.buildings, { id, name }] : project.buildings, floors: [...project.floors, floor] };
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { BUILDINGS_MAX, FLOORS_MAX } from "./projectLimits";
 import { itemVersion } from "./fields";
 import { projectIdField, projectItem, projectFloor, isShowableName } from "./projects";
 import {
@@ -32,9 +33,7 @@ import { normaliseName, trimmedText } from "./setup";
 
 /** The most characters a building's or a floor's name has. */
 export const ITEM_NAME_MAX = 80;
-/** The most buildings and floors a project holds: what the workspace opens (`normalizeProject` in src/projectModel.js). */
-export const BUILDINGS_MAX = 100;
-export const FLOORS_MAX = 250;
+export { BUILDINGS_MAX, FLOORS_MAX };
 /** The most changes one operation carries. */
 export const CHANGES_MAX = 100;
 

@@ -314,6 +314,28 @@ describe("refused afterwards, and saved again in its form (E03-REQ-44 to 46)", (
     expect([page.sent.length, page.header()]).toEqual([1, [SAVED, 0]]);
   });
 
+  it("a sending refused for a name that is then freed may still arrive: once it has, the person's next name goes on it, and nobody is said to have changed the item", async () => {
+    const { page, store, ground, first } = opened();
+    page.rename("floor", ground, "Lobby");
+    await settled();
+    await page.lose(0, false);
+    page.colleague("floor", first, "Lobby");
+    await page.pass();
+    await page.save(1);
+    const line = "not saved: another floor in this building already uses this name.";
+    expect(page.reasons()).toEqual([line]);
+    // The name is freed, and the first sending arrives after all.
+    page.colleague("floor", first, "Attic");
+    page.serve(0);
+    expect(nameInStore(store, ground)).toBe("Lobby");
+    page.rename("floor", ground, "Hall");
+    await settled();
+    await page.save(2);
+    await page.read();
+    await page.save(3);
+    expect([nameInStore(store, ground), page.header(), page.sent.length]).toEqual(["Hall", [SAVED, 0], 4]);
+  });
+
   it("saved unchanged in its form, a refused name goes again, but not one of an item that someone else changed", async () => {
     const { page, ground } = opened();
     page.rename("floor", ground, "Lobby");
