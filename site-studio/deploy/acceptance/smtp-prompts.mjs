@@ -4,8 +4,9 @@
 // - Nothing typed at a prompt is shown, not even its length, and no refusal repeats it. While no prompt is open
 //   the terminal itself echoes what is typed or pasted, and this drops it: the run says at its start to wait.
 // - In raw mode Ctrl+C arrives as the character 3, not as a signal: `onInterrupt` must do what SIGINT does.
+//   Ctrl+D arrives as the character 4 and ends a prompt as a closed terminal does: what was typed is dropped.
 // - Raw mode is put back however a prompt ends.
-import { StringDecoder } from "node:string_decoder";
+import { createCharacters } from "./typed-characters.mjs";
 import { AcceptanceError } from "./two-step.mjs";
 
 /** How long the input must be quiet before a prompt, and after a line break, for what is left of a paste to be dropped. */
@@ -17,42 +18,8 @@ export function isTerminal(input, output) {
 }
 
 /**
- * Reads the characters typed, leaving out escape sequences (arrow keys, the marks around a paste, a title).
- * A sequence may be split between chunks; an Escape pressed alone takes nothing with it.
- */
-function createCharacters() {
-  const decoder = new StringDecoder("utf8");
-  /** "" outside a sequence; "escape" after ESC; "control" in ESC [; "one" before ESC O's last; "text" in one ended by BEL or ESC \. */
-  let inside = "";
-  return (chunk) => {
-    const characters = [];
-    for (const character of decoder.write(Buffer.from(chunk))) {
-      // Ctrl+C is never part of a sequence.
-      if (character === "\x03") inside = "";
-      else if (inside === "escape") {
-        inside = { "[": "control", O: "one", "]": "text", P: "text", _: "text", "^": "text" }[character] ?? "";
-        if (inside !== "" || character === "\\") continue;
-      } else if (inside === "control") {
-        if (character >= "@" && character <= "~") inside = "";
-        continue;
-      } else if (inside === "one") {
-        inside = "";
-        continue;
-      } else if (inside === "text") {
-        if (character === "\x07") inside = "";
-        else if (character === "\x1b") inside = "escape";
-        continue;
-      }
-      if (character === "\x1b") inside = "escape";
-      else characters.push(character);
-    }
-    return characters;
-  };
-}
-
-/**
  * The run's terminal: `readHidden(question)` answers a line, `readKey(question, keys)` one of `keys`. Both
- * reject when the run's `signal` aborts, on Ctrl+C (after `onInterrupt`) and when the input is closed.
+ * reject when the run's `signal` aborts, on Ctrl+C (after `onInterrupt`), on Ctrl+D and when the input is closed.
  */
 export function createTerminal({ input, output, onInterrupt, signal, settleMs = SETTLE_MS }) {
   /** Shows `question` once the input is quiet, then gives `take` each character until it answers `{ value }`. */
@@ -104,7 +71,11 @@ export function createTerminal({ input, output, onInterrupt, signal, settleMs = 
             onInterrupt();
             return;
           }
-          if (asked && !answer) answer = take(character);
+          if (asked && !answer) {
+            // Ctrl+D is the end of input. Before the question or after the line break it is dropped with the rest.
+            if (character === "\x04") return onClosed();
+            answer = take(character);
+          }
         }
         if (!asked || answer) quiet();
       };

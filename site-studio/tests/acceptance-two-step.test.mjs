@@ -73,6 +73,18 @@ const SUB = "acceptance-sub";
 const addressOf = (name) => `https://${name}.${SUB}.workers.dev`;
 const randomHex = (bytes) => randomBytes(bytes).toString("hex");
 
+
+/** A raw terminal input stand-in: the modes it was put in are kept in `rawModes`. */
+function fakeRawInput() {
+  const input = new EventEmitter();
+  input.isRaw = false;
+  input.rawModes = [];
+  input.setRawMode = (value) => input.rawModes.push(value);
+  input.resume = () => {};
+  input.pause = () => {};
+  return input;
+}
+
 /** What `promise` settles to within `ms` (real time), or "still pending": a hung prompt fails an assertion, not the run. */
 async function settledWithin(promise, ms = 500) {
   let timer;
@@ -1635,6 +1647,49 @@ describe("real effects with a fake spawn", () => {
     second.emit("data", Buffer.from("xy\u0003z"));
     assert.equal(await cancelled, "");
     assert.equal(interrupts, 1);
+  });
+
+  it("the hidden question ends on Ctrl-D with an empty answer, never with what was typed (SCRUM-292)", async () => {
+    let interrupts = 0;
+    for (const chunks of [["\x04"], ["half-a-sec\x04"], ["half-a-sec", "\x04ret\r"], ["ab\x1b\x04"], ["ab\x1b[", "\x04"]]) {
+      const input = fakeRawInput();
+      const written = [];
+      const answer = createAskHidden({ input, output: { write: (text) => written.push(text) }, onInterrupt: () => (interrupts += 1) })("Password: ");
+      for (const chunk of chunks) input.emit("data", Buffer.from(chunk));
+      assert.equal(await settledWithin(answer), "", JSON.stringify(chunks));
+      assert.deepEqual(input.rawModes, [true, false], JSON.stringify(chunks));
+      assert.deepEqual(written, ["Password: ", "\n"]);
+      assert.equal(input.listenerCount("data"), 0);
+    }
+    assert.equal(interrupts, 0, "Ctrl-D is not an interrupt");
+  });
+
+  it("the hidden question leaves out escape sequences, also split between chunks, and keeps a split character (SCRUM-292)", async () => {
+    const bytes = Buffer.from("é😀");
+    for (const [chunks, expected] of [
+      [["a\x1b[Ab\x1b[1;5Cc\x1bOPd\r"], "abcd"],
+      [["\x1b[200~ef\x1b[201~\x1b]0;title\x07g\r"], "efg"],
+      [["a\x1b", "[", "Ab\x1b", "O", "Bc\r"], "abc"],
+      [["a\x1b", "b\r"], "ab"],
+      [[bytes.subarray(0, 1), bytes.subarray(1, 4), bytes.subarray(4), "\r"], "é😀"],
+    ]) {
+      const input = fakeRawInput();
+      const written = [];
+      const answer = createAskHidden({ input, output: { write: (text) => written.push(text) } })("Password: ");
+      for (const chunk of chunks) input.emit("data", Buffer.from(chunk));
+      assert.equal(await settledWithin(answer), expected, JSON.stringify(chunks));
+      assert.deepEqual(written, ["Password: ", "\n"]);
+    }
+  });
+
+  it("the hidden question gives the terminal back when the input fails (SCRUM-292)", async () => {
+    const input = fakeRawInput();
+    const answer = createAskHidden({ input, output: { write: () => {} } })("Password: ");
+    input.emit("data", Buffer.from("ab"));
+    input.emit("error", new Error("read"));
+    assert.equal(await settledWithin(answer), "");
+    assert.deepEqual(input.rawModes, [true, false]);
+    assert.equal(input.listenerCount("error"), 0);
   });
 
   it("the visible question answers what is typed, and Ctrl-C signals the interrupt and answers empty", async () => {
