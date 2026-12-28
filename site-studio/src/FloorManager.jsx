@@ -63,8 +63,9 @@ export default function FloorManager({
   const locked = disabled || pending;
   const activeBuildingId = floors.find((floor) => floor.id === project?.activeFloorId)?.buildingId;
 
-  // While it is being saved the page counts it as an edit.
-  const typed = editor && !pending && nameRules.clean(draft) !== nameRules.clean(editor.name) ? nameRules.clean(draft) : null;
+  // While it is being saved too: the page counts it as an edit then, not twice (`wouldBeLost`), and a refusal takes
+  // that edit away before this form is told, with the name still here to be lost.
+  const typed = editor && nameRules.clean(draft) !== nameRules.clean(editor.name) ? nameRules.clean(draft) : null;
   const typedKind = editor?.kind === 'building' || editor?.kind === 'newBuilding' ? 'Building' : 'Floor';
   const typedIn = editor?.kind === 'building' ? editor.id : editor?.buildingId;
   useLayoutEffect(() => { onTyped?.(typed === null ? null : { kind: typedKind, name: typed, buildingId: typedIn }); }, [typed, typedKind, typedIn]);

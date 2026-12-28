@@ -220,7 +220,7 @@ export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onChe
     focusSignOut.current = false;
     signOutButton.current?.focus();
   }, [warning]);
-  const [sayAllSaved, signOutStatus] = useSignOutStatus(pendingSignOut);
+  const [sayNothingWaiting, signOutStatus] = useSignOutStatus(pendingSignOut);
 
   function cancelSignOut() {
     focusSignOut.current = true;
@@ -228,16 +228,16 @@ export default function TwoStepRequiredDialog({ accountId, onWrongAccount, onChe
   }
 
   // Focus that was in the warning goes to the dialog's heading; a field being typed in keeps it.
-  function takeBackWarning({ hadFocus, allSaved }) {
+  function takeBackWarning({ hadFocus }) {
     setWarning(false);
-    sayAllSaved(allSaved);
+    sayNothingWaiting(true);
     if (hadFocus) heading.current?.focus();
   }
 
   function signOut() {
     if (signOutRunning.current) return;
     setSignOutError('');
-    sayAllSaved(false);
+    sayNothingWaiting(false);
     if (pendingSignOut?.has()) {
       setWarning(true);
       return;

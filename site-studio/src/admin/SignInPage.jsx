@@ -174,7 +174,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   // The dialog's sign-out warning while it is shown (spec 8), and where focus goes once it has gone.
   const [signOutWarning, setSignOutWarning] = useState(false);
   const signOutButton = useRef(null);
-  const [sayAllSaved, signOutStatus] = useSignOutStatus(pendingSignOut);
+  const [sayNothingWaiting, signOutStatus] = useSignOutStatus(pendingSignOut);
   const focusSignOut = useRef(false);
   useLayoutEffect(() => {
     if (!focusSignOut.current || signOutWarning) return;
@@ -444,7 +444,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
    */
   function askSignOut() {
     if (inFlight.current || signOutRunning.current) return;
-    sayAllSaved(false);
+    sayNothingWaiting(false);
     if (pendingSignOut?.has()) {
       setGeneral({ message: '' });
       setSignOutWarning(true);
@@ -469,9 +469,9 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   }
 
   // Focus that was in the warning goes to the dialog's heading; a field being typed in keeps it.
-  function takeBackWarning({ hadFocus, allSaved }) {
+  function takeBackWarning({ hadFocus }) {
     setSignOutWarning(false);
-    sayAllSaved(allSaved);
+    sayNothingWaiting(true);
     if (hadFocus) document.getElementById('session-ended-heading')?.focus();
   }
 

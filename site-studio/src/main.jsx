@@ -831,17 +831,17 @@ function Start() {
   // `endLeftSession`): a visibility read started before it may have found that session and must not
   // open the app with it; reads started afterwards apply as usual. If one already applied it and the
   // app is opening or open, the page reloads so it shows the truth (pull request 13, review round 5),
-  // or, holding work, goes under the session-ended dialog (version 6 story 2.3).
+  // or, holding work, reads the session and stays (version 6 story 2.3).
   // This is the only reload after such an ending: after any other change of page (a reviewer link
   // arriving by a hash change, for example) nothing reloads (story 1.6, D-13).
   const sessionEnded = useCallback(() => {
     sessionChanging();
-    const previous = sessionNow.current;
-    if (previous?.kind !== "signedIn") return;
-    // Version 6 story 2.3 (E03-REQ-05): a page that holds work goes under the session-ended dialog, not away.
-    if (heldWork.holds()) enterEnded(endedAs(previous, {}));
+    if (sessionNow.current?.kind !== "signedIn") return;
+    // Version 6 story 2.3 (E03-REQ-05): a page that holds work is not loaded again. What ended was the left sign-in's
+    // session, which need not be this page's: the session is read, and one found ended opens the dialog.
+    if (heldWork.holds()) checkSessionNow.current?.("session-changed");
     else location.reload();
-  }, [endedAs, enterEnded, sessionChanging]);
+  }, [sessionChanging]);
 
   // My account saved a change to the account (story 1.6, spec 6: the name): the session is read
   // again and applied, so the account menu shows the new name without a reload or a remount (the

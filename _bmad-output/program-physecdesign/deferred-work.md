@@ -2130,3 +2130,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A building's or floor's name whose save was refused as the person lost the right to edit is kept as a line of text in the list of floors. The header does not count it, so leaving or signing out does not ask about it.
   owner: version 6 story 2.3, its story 4 (an edit that lost its access).
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
+  summary: An error while the workspace draws itself (not a failed load, which the PDF window now keeps to itself) is caught by the page's boundary. It replaces the whole project page, and unsaved edits go without a question. No such error is known; the zone analysis in `App.jsx` alone is worked out without a `try`.
+  owner: version 6 story 2.3, its story 5, which can write the edits to the browser's storage as the page is replaced.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).

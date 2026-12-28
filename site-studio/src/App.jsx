@@ -58,17 +58,29 @@ import './projects/shared-project.css';
 // The PDF window's code is the one part of the workspace loaded when first needed. A failure of it stays in that window
 // (version 6 story 2.3): past here it would take the whole page, and with it every unsaved edit.
 const importPdfPicker=()=>import('./PdfPagePicker.jsx');
-const lazyPdfPicker=()=>lazy(()=>loadPage(importPdfPicker,'PdfPagePicker'));
+class PdfPickerNotLoaded extends Error {}
+// `lazy` keeps a failed load, so another one is made as it fails, whether or not its window is still open.
+const lazyPdfPicker=()=>lazy(()=>loadPage(importPdfPicker,'PdfPagePicker').catch(error=>{
+  PdfPagePicker=lazyPdfPicker();
+  throw new PdfPickerNotLoaded('',{cause:error});
+}));
 let PdfPagePicker=lazyPdfPicker();
 const PDF_PICKER_NOT_LOADED='The PDF importer could not be loaded. Check the connection and try again.';
+const PDF_PICKER_FAILED='The PDF importer stopped working. Try again, or close this window and choose the file again.';
 class PdfPickerBoundary extends React.Component {
-  constructor(props){super(props);this.state={failed:false}}
-  static getDerivedStateFromError(){return {failed:true}}
-  // `lazy` keeps a failed load: the next try, in this window or the next, asks with a new one.
-  componentDidCatch(){PdfPagePicker=lazyPdfPicker()}
+  // The one of this window, kept while it loads: a newer one would be asked for again and again by each render.
+  constructor(props){super(props);this.state={failed:'',Picker:PdfPagePicker};this.box=React.createRef()}
+  static getDerivedStateFromError(error){return {failed:error instanceof PdfPickerNotLoaded?PDF_PICKER_NOT_LOADED:PDF_PICKER_FAILED}}
+  // The button goes with the line: the focus goes to the window's heading first.
+  tryAgain(){
+    const heading=this.box.current?.closest('dialog')?.querySelector('h2');
+    if(heading){heading.tabIndex=-1;heading.classList.add('ui-focus-target');heading.focus()}
+    this.setState({failed:'',Picker:PdfPagePicker});
+  }
   render(){
-    if(!this.state.failed)return this.props.children();
-    return <div className="pdf-opening"><p role="alert">{PDF_PICKER_NOT_LOADED}</p><button type="button" className="button secondary" onClick={()=>this.setState({failed:false})}>Try again</button></div>;
+    const {failed,Picker}=this.state;
+    if(!failed)return this.props.children(Picker);
+    return <div ref={this.box} className="pdf-opening"><p role="alert">{failed}</p><button type="button" className="button secondary" onClick={()=>this.tryAgain()}>Try again</button></div>;
   }
 }
 
@@ -1287,7 +1299,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     {mayEdit&&<input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
-    {mayEdit&&modal==='pdf'&&pdfFile&&<Modal wide className="pdf-modal" title="Choose a PDF page" description={pdfFile.name} onClose={closeModal}><PdfPickerBoundary key={pdfImportToken}>{()=><Suspense fallback={<div className="pdf-opening" role="status">Opening PDF importer…</div>}><PdfPagePicker key={pdfImportToken} file={pdfFile} onImport={image=>importPdfPage(image,pdfImportToken)} onChooseAnother={()=>{cancelImport();setModal('import')}} onCancel={closeModal}/></Suspense>}</PdfPickerBoundary></Modal>}
+    {mayEdit&&modal==='pdf'&&pdfFile&&<Modal wide className="pdf-modal" title="Choose a PDF page" description={pdfFile.name} onClose={closeModal}><PdfPickerBoundary key={pdfImportToken}>{Picker=><Suspense fallback={<div className="pdf-opening" role="status">Opening PDF importer…</div>}><Picker key={pdfImportToken} file={pdfFile} onImport={image=>importPdfPage(image,pdfImportToken)} onChooseAnother={()=>{cancelImport();setModal('import')}} onCancel={closeModal}/></Suspense>}</PdfPickerBoundary></Modal>}
     {modal==='google'&&<Modal title="Connect Google Maps" description="Use Google's street and satellite imagery beneath your site plan." onClose={closeModal}><div className="note teal"><MapTrifold size={22}/><span>OpenStreetMap works right now without a key. Your plan and device positions are shared across map sources.</span></div><form onSubmit={e=>{e.preventDefault();if(keyDraft.trim().length<10){toast('Enter a valid Maps JavaScript API key.');return}setGoogleKey(keyDraft.trim());setProvider('google');setMapStyle('satellite');setMapError('');closeModal();toast('Connecting to Google Maps…')}}><label className="text-field"><span>Maps JavaScript API key</span><input autoComplete="off" type="password" placeholder="Paste your browser-restricted key" value={keyDraft} onChange={e=>setKeyDraft(e.target.value)} required/></label><p className="modal-note">The key is not saved or exported: it is used until you reload or leave this project. Enable the Maps JavaScript API and allow this localhost address in its website restrictions.</p><a className="external-link" href="https://developers.google.com/maps/documentation/javascript/get-api-key" target="_blank" rel="noreferrer">Google Maps setup guide<ArrowSquareOut size={15}/></a><div className="modal-actions"><button type="button" className="button secondary" onClick={closeModal}>Keep current map</button><button className="button primary" type="submit">Connect Google Maps</button></div></form></Modal>}
     {modal==='overview'&&<Modal title={project.name} description="A property-wide physical security concept." onClose={closeModal}><div className="project-overview"><Buildings size={40} weight="duotone"/><div><strong>{project.buildings.length} buildings · {project.floors.length} floors</strong><p>{allDevices.length} devices · {allRoutes.length} cable routes</p></div></div><div className="detail-list"><div><span>Active floor</span><strong>{building?.name} / {floor.name}</strong></div>{!shared&&<div><span>Local save</span><strong>{saveStatus==='saved'?'Saved on this device':saveStatus}</strong></div>}<div><span>Basemap</span><strong>{basemapLabel}</strong></div></div><div className="note"><Info size={20}/><span>Each floor keeps its own drawing, alignment, equipment and routes.{!shared&&' Export a project file to transfer or back up your work.'}</span></div><div className="modal-actions">{mayEdit&&<button className="button secondary" onClick={openProjectFile}><UploadSimple size={18}/>Open project</button>}<button className="button primary" onClick={closeModal}>{mayEdit?'Continue designing':'Close'}</button></div></Modal>}
     {modal==='equipment'&&<Modal wide className="workflow-modal" title="Equipment" description={mayEdit?'Choose a generic device or review equipment across the property.':'Review equipment across the property.'} onClose={closeModal}><EquipmentPanel mayEdit={mayEdit} project={project} saved={!shared} onPlace={chooseCatalog} onLocate={locateDevice} onClose={closeModal}/></Modal>}

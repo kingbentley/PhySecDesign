@@ -6,7 +6,7 @@ import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "
 import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import { completeSetupThroughApi, emailFor, nextCode, turnOnThroughApi } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, status, store, withWalls as withWallsFor,
+  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, sentBy, status, store, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
 import { clickMap, field, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
@@ -26,6 +26,7 @@ const TWO = "2 edits of this project may not be saved. If you sign out, this pag
 const BEGUN = "What you have begun and not finished is lost.";
 const BEGUN_TOO = "What you have begun and not finished is lost too.";
 const NOT_CONFIRMED = "You may still be signed in. Sign out again.";
+const NOTHING_WAITING = "Nothing on this page is waiting to be saved.";
 const SIGN_OUT_PATH = "/api/v1/session/sign-out";
 const WIDTHS = { 1280: { width: 1280, height: 800 }, 375: { width: 375, height: 812 } };
 const APP = { "x-site-survey-design": "1" };
@@ -635,13 +636,19 @@ test("The PDF window's code that cannot be loaded leaves the workspace and its e
   const { changes } = await withWalls(page, playwright, testInfo, "nopicker", [{ name: "North" }, { name: "South" }]);
   await twoRefused(page, changes);
   const picker = (url) => url.pathname.includes("PdfPagePicker");
+  // The pages' one more try asks at an address of its own, which shows that the chunk's address was found. Which address a
+  // later "Try again" asks at differs between engines: WebKit asks at the first one again, Chromium keeps that as failed.
+  const asked = [];
+  page.on("request", (request) => { if (picker(new URL(request.url()))) asked.push(request.url()); });
   await page.route(picker, (route) => route.abort("connectionreset"));
   await page.locator('input[type="file"][accept*="pdf"]').setInputFiles(pdf("plan.pdf", 2));
   await expect(pickerAlert(page)).toContainText("The PDF importer could not be loaded. Check the connection and try again.");
   await expect(status(page)).toHaveText("Unsaved 2");
   await expect(page.locator("main.workspace")).toBeAttached();
+  expect(asked.some((url) => url.includes("retry=")), "one more try").toBe(true);
   await page.unroute(picker);
   await page.locator(".pdf-modal").getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".pdf-modal").getByRole("heading", { name: "Choose a PDF page" })).toBeFocused();
   await expect(pickerAlert(page)).toHaveCount(0);
   await expect(page.locator(".pdf-modal").getByRole("img", { name: "Preview of PDF page 1" })).toBeAttached();
   await expect(status(page)).toHaveText("Unsaved 2");
@@ -667,7 +674,7 @@ async function answerLater(page) {
 }
 const said = (page) => page.locator(".signout-status");
 
-test("A warning that takes itself back in the account menu: focus goes from it to the menu's button, never to Sign out, and it says that everything is saved (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
+test("A warning that takes itself back in the account menu: focus goes from it to the menu's button, never to Sign out, and it says that nothing is waiting (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
   await withWalls(page, playwright, testInfo, "backmenu", [{ name: "North" }]);
   const release = await answerLater(page);
   await pressSignOut(page);
@@ -675,7 +682,7 @@ test("A warning that takes itself back in the account menu: focus goes from it t
   release();
   await expect(warning(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Account:/ })).toBeFocused();
-  await expect(said(page)).toHaveText("Everything is saved.");
+  await expect(said(page)).toHaveText(NOTHING_WAITING);
   await expect(page.getByTestId("account-name")).toBeVisible();
 });
 
@@ -693,7 +700,7 @@ for (const where of ["in the password field", "on Cancel"]) {
     release();
     await expect(warning(page)).toHaveCount(0);
     await expect(where === "on Cancel" ? dialog.getByRole("heading", { name: "Your session has ended" }) : password).toBeFocused();
-    await expect(said(page)).toHaveText("Everything is saved.");
+    await expect(said(page)).toHaveText(NOTHING_WAITING);
   });
 }
 
@@ -712,7 +719,7 @@ test("In the dialog that asks for two-step set-up, Cancel gives focus back to Si
   release();
   await expect(warning(page)).toHaveCount(0);
   await expect(dialog.getByRole("heading", { name: "Set up two-step verification" })).toBeFocused();
-  await expect(said(page)).toHaveText("Everything is saved.");
+  await expect(said(page)).toHaveText(NOTHING_WAITING);
 });
 
 /** Another tab of this browser removes the unsaved name, as the account's sign-out or Discard there does. */
@@ -724,7 +731,7 @@ async function removeNameElsewhere(context, origin) {
 }
 
 for (const begun of [false, true]) {
-  test(`The unsaved name goes while the warning is open${begun ? ", with work begun: its line goes" : ": the warning is taken back, and nothing is said of saving"} (E03-REQ-04, INV-5)`, async ({ page, playwright, context }, testInfo) => {
+  test(`The unsaved name goes while the warning is open${begun ? ", with work begun: its line goes" : ": the warning is taken back, and it says that nothing is waiting"} (E03-REQ-04, INV-5)`, async ({ page, playwright, context }, testInfo) => {
     const { origin } = await withWalls(page, playwright, testInfo, `namegone${begun}`, [{ name: "North" }]);
     if (begun) { await pressTool(page, "Wall"); await clickMap(page, [0.3, 0.3]); }
     await openMenu(page);
@@ -739,7 +746,7 @@ for (const begun of [false, true]) {
       await expect(lines(page)).toHaveText([BEGUN]);
     } else {
       await expect(warning(page)).toHaveCount(0);
-      await expect(said(page)).toHaveText("");
+      await expect(said(page)).toHaveText(NOTHING_WAITING);
     }
   });
 }
@@ -790,9 +797,10 @@ test("While a sign-out is on its way the workspace takes nothing, and takes it a
   await expect.poll(() => warns(page)).toBe(true);
 });
 
-test("A left sign-in's session ended while the page holds an edit: the session-ended dialog over the page, not a reload (E03-REQ-05, INV-2)", async ({ page, playwright, context }, testInfo) => {
-  const { origin, project, member } = await withWalls(page, playwright, testInfo, "leftrun", [{ name: "North" }]);
-  const leaver = await person(playwright, origin, { email: emailFor("leftrunleaver", testInfo, "leaving"), name: "Leaving Leaver", projects: [{ projectId: project.id, role: "editor" }] });
+for (const own of [false, true]) {
+test(`A left sign-in's session ended while the page holds an edit${own ? " and is that session: the session-ended dialog over the page" : ", another account's session being the page's: no dialog"}, and no reload (E03-REQ-05, INV-2)`, async ({ page, playwright, context }, testInfo) => {
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, `leftrun${own}`, [{ name: "North" }]);
+  const leaver = await person(playwright, origin, { email: emailFor(`leftrunleaver${own}`, testInfo, "leaving"), name: "Leaving Leaver", projects: [{ projectId: project.id, role: "editor" }] });
   const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   await signInThroughApi({ request: api }, origin, leaver);
   const { secret, step } = await turnOnThroughApi(api, origin, leaver.password, { confirmPreviousStep: true });
@@ -800,12 +808,14 @@ test("A left sign-in's session ended while the page holds an edit: the session-e
   await context.clearCookies();
   await page.goto(`${origin}/projects/${project.id}`);
   // The server takes the code, and the page never hears of it: the sign-in is left unanswered.
+  let theirs = [];
   await page.route((url) => new URL(url).pathname === "/api/v1/session/second-step", async (route) => {
     const other = await playwright.request.newContext({ storageState: { cookies: (await context.storageState()).cookies, origins: [] } });
     try {
       const url = route.request().url();
       const headers = { origin, "content-type": "application/json", ...APP, "CF-Connecting-IP": addressFor(testInfo) };
       expect((await other.post(url, { headers, data: route.request().postData() })).status()).toBe(200);
+      theirs = (await other.storageState()).cookies;
     } finally {
       await other.dispose();
     }
@@ -819,8 +829,10 @@ test("A left sign-in's session ended while the page holds an edit: the session-e
   await page.route((url) => new URL(url).pathname === "/api/v1/session/leave-sign-in", (route) => { leave = route; });
   await page.getByRole("button", { name: "Verify and sign in" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  // Someone signs in in another tab: the app opens here, and the sign-in page leaves its run as it goes.
-  await signInThroughApi(context, origin, member);
+  // The app opens here, and the sign-in page leaves its run as it goes: with the session that run made, or with another
+  // account's, signed in in another tab.
+  if (own) await context.addCookies(theirs);
+  else await signInThroughApi(context, origin, member);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(page.locator("main.workspace")).toBeVisible();
   await expect.poll(() => leave !== null).toBe(true);
@@ -830,9 +842,96 @@ test("A left sign-in's session ended while the page holds an edit: the session-e
   await page.evaluate(() => { window.stayed = true; });
   const asks = [];
   page.on("dialog", (dialog) => { asks.push(dialog.type()); dialog.dismiss(); });
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
   await leave.continue();
-  await expect(endedDialog(page)).toBeVisible();
+  await (await read).finished();
+  if (own) await expect(endedDialog(page)).toBeVisible();
+  else {
+    await sentBy(page, changes);
+    await expect(endedDialog(page)).toHaveCount(0);
+    await expect(status(page)).toHaveText("Saving 1");
+  }
   await expect(heightShown(page)).toHaveValue("4");
   expect(await page.evaluate(() => window.stayed)).toBe(true);
   expect(asks).toEqual([]);
+});
+}
+
+// The review of the fixes.
+
+/** A floor's rename sent from its form, its answer held: the function that answers it. */
+async function renameHeld(page, changes) {
+  const name = await floorForm(page);
+  await typed(page, name, "Basement");
+  const release = await heldBack(changes, () => press(floors(page).getByRole("button", { name: "Save", includeHidden: true })));
+  await pressSignOut(page);
+  await expect(lines(page)).toHaveText([ONE]);
+  return release;
+}
+
+test("A floor's name refused while the warning is open: it stays, for the name still in its form, and says nothing of saving (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "refusedname", [{ name: "North" }]);
+  const release = await renameHeld(page, changes);
+  await release(refusalFor("invalid_input", { field: "changes.0.name" }));
+  await expect(floors(page).getByRole("alert", { includeHidden: true })).toBeAttached();
+  await expect(said(page)).toHaveText("");
+  await expect(lines(page)).toHaveText([BEGUN]);
+});
+
+test("A floor's name refused as access changed while the warning is open: taken back, and it says that nothing is waiting, not that it was saved (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "noaccessname", [{ name: "North" }]);
+  const release = await renameHeld(page, changes);
+  await release(refusalFor("access_changed"));
+  await expect(warning(page)).toHaveCount(0);
+  await expect(said(page)).toHaveText(NOTHING_WAITING);
+});
+
+test("A closed form's rename found not made while the warning is open: taken back, and it says that nothing is waiting, not that it was saved (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "notmade", [{ name: "North" }]);
+  const name = await floorForm(page);
+  await typed(page, name, "Basement");
+  await page.route((url) => new URL(url).pathname === CHANGE_PATH, (route) => route.abort("connectionreset"));
+  await press(floors(page).getByRole("button", { name: "Save", includeHidden: true }));
+  await expect(status(page)).toHaveText("Unsaved 1");
+  let read = null;
+  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { read = route; });
+  await press(floors(page).getByRole("button", { name: "Cancel", includeHidden: true }));
+  await expect.poll(() => read !== null).toBe(true);
+  await pressSignOut(page);
+  await expect(lines(page)).toHaveText([ONE]);
+  await read.continue();
+  await expect(warning(page)).toHaveCount(0);
+  await expect(said(page)).toHaveText(NOTHING_WAITING);
+});
+
+const pickerCode = (url) => url.pathname.includes("PdfPagePicker");
+const preview = (page) => page.locator(".pdf-modal").getByRole("img", { name: "Preview of PDF page 1" });
+const choosePdf = (page) => page.locator('input[type="file"][accept*="pdf"]').setInputFiles(pdf("plan.pdf", 2));
+
+test("A PDF window closed before its code fails to load: the next one asks for the code again and opens (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "closedpicker", [{ name: "North" }]);
+  let held = null;
+  await page.route(pickerCode, (route) => { held = route; });
+  await choosePdf(page);
+  await expect.poll(() => held !== null).toBe(true);
+  await page.locator(".pdf-modal").getByRole("button", { name: "Close dialog" }).click();
+  // The first request and the one more that every load makes.
+  await page.unroute(pickerCode);
+  await page.route(pickerCode, (route) => route.abort("connectionreset"));
+  const again = page.waitForEvent("requestfailed", (request) => pickerCode(new URL(request.url())) && request.url().includes("retry="));
+  await held.abort("connectionreset");
+  await again;
+  await page.unroute(pickerCode);
+  await choosePdf(page);
+  await expect(preview(page)).toBeAttached();
+  await expect(pickerAlert(page)).toHaveCount(0);
+});
+
+test("The PDF window's code that fails as it draws says that it stopped working, not that it could not be loaded; Try again leaves the focus on the window's heading (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+  await withWalls(page, playwright, testInfo, "brokenpicker", [{ name: "North" }]);
+  await page.route(pickerCode, (route) => route.fulfill({ contentType: "text/javascript", body: 'export default function Broken() { throw new Error("made to fail by the test"); }' }));
+  await choosePdf(page);
+  await expect(pickerAlert(page)).toHaveText("The PDF importer stopped working. Try again, or close this window and choose the file again.");
+  await page.locator(".pdf-modal").getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".pdf-modal").getByRole("heading", { name: "Choose a PDF page" })).toBeFocused();
 });
