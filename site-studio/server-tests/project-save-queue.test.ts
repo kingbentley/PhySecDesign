@@ -656,6 +656,8 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       if (kind === "add, then deleted") await page.remove(WALL);
       agrees();
       await page.pass();
+      // Of another account the page is told first; here its own reading could not be made, so the queue waits for one.
+      if (stop === "account_changed") page.session.line = REFUSALS.account_changed.message;
       await page.refuse(1, stop);
       expect(page.reasons()[0]![1], what).toBe(MAY_BE[stop]);
       agrees();
@@ -1201,6 +1203,8 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
   it("the session is read with the waits of a signed-out refusal, until the page's account is signed in and owes no set-up", async () => {
     for (const code of ["two_step_setup_required", "account_changed"] as const) {
       const page = pageWith(wallOf(WALL, 1));
+      // The page's own reading could not be made, also when a wait finds another account and tells it.
+      page.session.line = REFUSALS.account_changed.message;
       await page.edit(WALL, { height: 4 });
       await page.refuse(0, code);
       const waits: number[] = [];
@@ -1220,6 +1224,7 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
   it("refused again before anything was saved, the waits go on; a queue that went on by itself or was closed waits no more", async () => {
     const page = pageWith(wallOf(WALL, 1));
     page.session.read = async () => ready;
+    page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "account_changed");
     expect(await page.pass()).toEqual([2000]);
@@ -1246,8 +1251,37 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
     expect([reads, page.sent.length]).toEqual([1, 6]);
   });
 
+  it("another account's refusal is told to the page, and the queue goes on at once when the account is back (version 6 story 2.3, E03-REQ-24)", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.session.line = "Your session was renewed meanwhile.";
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    expect([page.told, page.sent.length]).toEqual([[REFUSALS.account_changed.message], 2]);
+    await page.save(1);
+    expect(page.header()).toEqual(["saved", 0]);
+  });
+
+  it("the page gone for another account, or covered: nothing is sent and nothing waits", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    expect([page.told, await page.pass(), page.sent.length]).toEqual([[REFUSALS.account_changed.message], [], 1]);
+  });
+
+  it("a reading for an edit without an answer, answered as another account's: the page is told, and it is looked for once the account is back", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    let answers = 0;
+    page.reading.answer = async () => (answers++ === 0 ? { kind: "failed", otherAccount: true } : page.found());
+    page.session.line = "Your session was renewed meanwhile.";
+    await page.edit(WALL, { height: 4 });
+    page.make(0);
+    await page.refuse(0, "operation_expired");
+    expect([page.told, page.reading.count, page.sent.length, page.states()]).toEqual([[REFUSALS.account_changed.message], 2, 1, []]);
+  });
+
   it("one wait for the session at a time: a second refusal's takes the place of the first", async () => {
     const page = pageWith(wallOf(WALL, 1));
+    page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "account_changed");
     await page.edit(WALL, { height: 5 });

@@ -136,6 +136,8 @@ describe("nothing that is not made again brings the banner (E03-REQ-06)", () => 
   it("a session that could not be read is not counted against a later wait for it", async () => {
     const page = watched(wallOf(WALL, 1));
     page.session.read = async () => ({ kind: "unknown", noAnswer: true });
+    // The page's own reading of the session could not be made either, so the queue waits for one.
+    page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "account_changed");
     await page.pass();
@@ -248,6 +250,7 @@ describe("at once (E03-REQ-08, 09)", () => {
     let reads = 0;
     let go: (read: unknown) => void = () => undefined;
     page.session.read = () => { reads += 1; return new Promise((resolve) => void (go = resolve)); };
+    page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "account_changed");
     for (let n = 0; n < 4; n += 1) void page.queue.tryNow();
@@ -326,8 +329,12 @@ describe("at once (E03-REQ-08, 09)", () => {
 describe("the page hears of the session (E03-REQ-10)", () => {
   const stopped = async (code: "account_changed" | "two_step_setup_required") => {
     const page = watched(wallOf(WALL, 1));
+    // For another account the page is asked first; its own reading could not be made.
+    if (code === "account_changed") page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, code);
+    page.session.line = null;
+    page.told.length = 0;
     return page;
   };
 
@@ -346,28 +353,31 @@ describe("the page hears of the session (E03-REQ-10)", () => {
     }
   });
 
-  it("after set-up was owed, another account changes the line and tells the page nothing", async () => {
+  it("after set-up was owed, another account changes the line and tells the page (version 6 story 2.3, E03-REQ-24)", async () => {
     const page = await stopped("two_step_setup_required");
     page.session.read = async () => ({ kind: "unknown" });
     await page.pass();
     expect(page.reasons()).toEqual([[WALL, REASONS.twoStep]]);
     page.session.read = async () => ({ kind: "signedIn", accountId: "account-2" });
     await page.pass();
-    expect([page.told, page.reasons()]).toEqual([[], [[WALL, REASONS.otherAccount]]]);
-    page.session.read = async () => ({ kind: "signedIn", accountId: "account-1" });
-    await page.pass();
+    // The page goes for it, or is covered: it answers nothing, and the queue waits for no more.
+    expect([page.told, page.reasons()]).toEqual([[REFUSALS.account_changed.message], [[WALL, REASONS.otherAccount]]]);
+    expect(await page.pass()).toEqual([]);
+    void page.queue.resume();
+    await settled();
     await page.save(1);
     expect(page.header()).toEqual(["saved", 0]);
   });
 
-  it("a wait that finds set-up owed tells the page; another account is told of to nobody", async () => {
+  it("a wait that finds another account tells the page, and one that finds set-up owed tells it of that", async () => {
     const page = await stopped("account_changed");
-    page.session.read = async () => ({ kind: "signedIn", accountId: "account-2" });
-    await page.pass();
-    expect([page.told, owed, page.reasons()]).toEqual([[], 0, [[WALL, REASONS.otherAccount]]]);
     page.session.read = async () => ({ kind: "signedIn", accountId: "account-1", twoStepSetupRequired: true });
     await page.pass();
     expect([page.told, owed, page.reasons()]).toEqual([[], 1, [[WALL, REASONS.twoStep]]]);
+    page.session.read = async () => ({ kind: "signedIn", accountId: "account-2" });
+    page.session.line = REFUSALS.account_changed.message;
+    await page.pass();
+    expect([page.told, page.reasons()]).toEqual([[REFUSALS.account_changed.message], [[WALL, REASONS.otherAccount]]]);
     page.session.read = async () => ({ kind: "signedIn", accountId: "account-1" });
     await page.pass();
     await page.save(1);

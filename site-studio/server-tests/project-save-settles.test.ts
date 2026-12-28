@@ -414,7 +414,9 @@ describe("whose reading it is (E01-REQ-61)", () => {
       await page.edit(WALL, { height: 4 });
       page.make(0);
       await page.refuse(0, "operation_expired");
-      expect([page.reasons(), page.told, page.sent.length, page.reading.count], line).toEqual([[[WALL, line]], [], 1, 1]);
+      // Of another account the page is told, which goes for it or is covered (version 6 story 2.3, E03-REQ-24).
+      const told = line === REASONS.unanswered ? [] : [REFUSALS.account_changed.message];
+      expect([page.reasons(), page.told, page.sent.length, page.reading.count], line).toEqual([[[WALL, line]], told, 1, 1]);
       // The page's account is back, and the page may go on.
       page.reading.answer = async () => page.found();
       if (line === REASONS.unanswered) await page.pass();
@@ -449,6 +451,8 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       const result = page.make(0);
       await page.sent[0]!.answer(NO_ANSWER);
       await page.pass();
+      // Of another account the page is told first; here its own reading could not be made, so the queue waits for one.
+      if (code === "account_changed") page.session.line = REFUSALS.account_changed.message;
       await page.refuse(1, code);
       await page.edit(OTHER, { height: 7 });
       // The edit had the queue go on, in vain.
@@ -517,7 +521,7 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       await settled();
       expect(line).not.toContain("not saved:");
       expect(line).not.toContain("Reload");
-      expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, [], 2]);
+      expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null || role === REFUSALS.account_changed.message), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, [], 2]);
       page.editing.may = true;
       page.reading.answer = async () => page.found();
       void page.queue.resume();
@@ -977,7 +981,9 @@ function world(seed: number, ids: string[]) {
     contents,
     accountId: "account-1",
     mayEdit: () => page.may,
-    onSignedOut: async () => null,
+    // Of another account the page is told (version 6 story 2.3, E03-REQ-24); here it cannot read the session, so the queue
+    // waits for one. Otherwise its dialog opens, and it says nothing.
+    onSignedOut: async (reason: string) => (reason === REFUSALS.account_changed.message ? reason : null),
     // As the page does, a moment later.
     onRole: (role: string | null) => void Promise.resolve().then(() => {
       const may = role === "editor";

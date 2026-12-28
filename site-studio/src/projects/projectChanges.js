@@ -174,10 +174,13 @@ function asRouteChange(change) {
  * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, at once the first time, and after a while when it
  * is refused again before anything was saved, or when the session could not be read.
- * After `two_step_setup_required` or `account_changed` the queue reads the session itself (`session`, `readSession`),
- * with the same waits, and goes on once the page's account is signed in and owes no set-up. A reading that finds nobody
- * signed in is told to `onSignedOut`, and one that finds set-up owed to `onSetupOwed` (E03-REQ-10); of another account the
- * page is not told. `onNoAnswer` hears of a save or a reading that got no answer.
+ * After `two_step_setup_required` the queue reads the session itself (`session`, `readSession`), with the same waits,
+ * and goes on once the page's account is signed in and owes no set-up. A reading that finds nobody signed in is told to
+ * `onSignedOut`, and one that finds set-up owed to `onSetupOwed` (E03-REQ-10).
+ * A save or a reading answered `account_changed` is told to `onSignedOut` too, which has the page read its session and go
+ * for another account (version 6 story 2.3, E03-REQ-24); one that finds the page's account after all has the queue go on
+ * by itself. When that reading could not be made, the queue waits for one as above, and tells the page of another account.
+ * `onNoAnswer` hears of a save or a reading that got no answer.
  * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
  */
@@ -257,18 +260,24 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
       // A project that is not there for this person any more is one they may not edit.
       if (notEditor || code === 'project_not_found') { roleLost = true; onRole?.(null); }
       // The page may hear nothing more of these: its own read may fail, or find nothing changed (story 2.2, E01-REQ-30).
-      if (code === 'two_step_setup_required' || code === 'account_changed') { sessionUnheard = false; waitForSession(stopReason({ code })); return; }
-      if (signedOut) await nobody(reason);
+      if (code === 'two_step_setup_required') { sessionUnheard = false; waitForSession(stopReason({ code })); return; }
+      if (code === 'account_changed') { sessionUnheard = false; await askPage(reason, 'otherAccount'); return; }
+      if (signedOut) await askPage(reason, 'signedOut');
     },
   });
 
-  /** A refusal or a reading says that nobody is signed in: the page reads the session, and the queue goes on if it may. */
-  async function nobody(reason) {
+  /**
+   * A refusal or a reading says that the session is not the page's, the queue being stopped for `from`: the page reads the
+   * session, and the queue goes on if it may.
+   */
+  async function askPage(reason, from) {
     const line = await onSignedOut?.(reason);
-    // Null: the sign-in dialog is open, or the page is left. The page says when the person is back.
+    // Null: the sign-in dialog is open, or the page is left or covered. The page says when the person is back.
     if (typeof line !== 'string') return;
-    if (line !== reason && !wentAtOnce) { [wentOn, wentAtOnce] = [1, true]; void queue.resumeFrom('signedOut'); return; }
-    renewedWait.after(waitAfter(wentOn), () => void queue.resumeFrom('signedOut'));
+    // The page could not read it. Another account's refusal is not followed by a sending until it is read.
+    if (line === reason && from === 'otherAccount') { waitForSession(from); return; }
+    if (line !== reason && !wentAtOnce) { [wentOn, wentAtOnce] = [1, true]; void queue.resumeFrom(from); return; }
+    renewedWait.after(waitAfter(wentOn), () => void queue.resumeFrom(from));
     wentOn += 1;
   }
 
@@ -286,17 +295,22 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
       if (sessionUnheard) onNoAnswer();
       if (now.kind === 'signedOut') {
         queue.stopAs('signedOut');
-        void nobody(REFUSALS.not_signed_in.message).catch(() => {});
+        void askPage(REFUSALS.not_signed_in.message, 'signedOut').catch(() => {});
         return;
       }
       const isOwn = now.kind === 'signedIn' && now.accountId === accountId;
       if (isOwn && now.twoStepSetupRequired !== true) { void queue.resumeFrom(reason); return; }
       // Nobody can be told of: a reading that could not say leaves the line, another account's changes it.
       if (now.kind !== 'signedIn') { waitForSession(reason); return; }
-      const next = isOwn ? 'twoStep' : 'otherAccount';
-      if (isOwn) onSetupOwed();
-      queue.stopAs(next);
-      waitForSession(next);
+      if (isOwn) {
+        onSetupOwed();
+        queue.stopAs('twoStep');
+        waitForSession('twoStep');
+        return;
+      }
+      // Another account's: the page is told, and goes for it.
+      queue.stopAs('otherAccount');
+      void askPage(REFUSALS.account_changed.message, 'otherAccount').catch(() => {});
     });
   }
 
