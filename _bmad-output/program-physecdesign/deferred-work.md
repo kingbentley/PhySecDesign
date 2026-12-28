@@ -2130,7 +2130,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
   summary: A building's or floor's name whose save was refused as the person lost the right to edit is kept as a line of text in the list of floors. The header does not count it, so leaving or signing out does not ask about it.
   owner: version 6 story 2.3, its story 4 (an edit that lost its access).
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2026-12-28): built by story 2.3, story 4. The name is counted, listed with "not saved: access changed", copied, and sent by "Save again".
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
   summary: An error while the workspace draws itself (not a failed load, which the PDF window now keeps to itself) is caught by the page's boundary. It replaces the whole project page, and unsaved edits go without a question. No such error is known; the zone analysis in `App.jsx` alone is worked out without a `try`.
@@ -2147,7 +2147,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-the-page-says-when-it-is-not-connected-and-goes-on-at-once.md`
   summary: For a person who may no longer edit, the project is read once for each edit without an answer. When that reading fails, neither the network's return nor showing the page makes it again, and no banner counts it: the edit keeps its "may have been saved" line.
   owner: version 6 story 2.3, its story 4, which reads the project again for marked edits (E03-REQ-39).
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2026-12-28): built by story 2.3, story 4. Each reading of the person's role looks once more for what could not be looked for. No banner counts it, as the page does not repeat that look by itself.
 
 
 ## Deferred from: story 2.3, its third story (2026-12-27)
@@ -2155,7 +2155,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-every-unsaved-edit-can-be-copied.md`
   summary: A number field that holds something the browser gives no text for, kept without its field, is shown in the list of unsaved edits as "left empty". The copied text says "not a number". Story 3 was not to change what the list shows.
   owner: version 6 story 2.3, its story 4, which changes what the list shows of kept texts.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2026-12-28): built by story 2.3, story 4: the list says "not a number".
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-every-unsaved-edit-can-be-copied.md`
   summary: Copy was not tried on a real iPhone or iPad: that a tap on it leaves the focus and the keyboard in a field being typed in, that the clipboard takes the text, and that the field shown where copying is refused can be selected and copied by hand.
@@ -2174,3 +2174,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Both are shown by server tests, and HEAD also by the self-hosted smoke test. No deployment was made in the round.
   owner: the next deployed acceptance run (version 6 Epic 9).
   Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.3, its fourth story (2026-12-28)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
+  summary: The user manual does not yet say that an edit refused for access waits for "Save again", that a deactivated person copies the edits in the session-ended dialog, or that the text shown without a clipboard is a picture of the moment Copy was pressed.
+  owner: version 6 story 2.3, its story 7 (E03-REQ-38).
+  Status: open, deferred (2026-12-28; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
+  summary: Edits and names held for lost access, one of them refused by the store for another reason on "Save again" included, are unsaved edits of the page. Keeping them for another account (E03-REQ-22) has to take the marks along or treat each as not to be sent by itself, and a building's or floor's name is only copied (E03-REQ-37).
+  owner: version 6 story 2.3, its stories 5 to 7.
+  Status: open, deferred (2026-12-28; Claude, on the product owner's instruction).
+

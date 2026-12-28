@@ -622,6 +622,10 @@ Entered on 2026-12-23 with story 3 of its epic ("Editors save buildings and floo
 | 2 | After a reply was lost, closing the form with Cancel leaves the page without a building or floor that may have been saved. A request still on its way when that form is next used can be saved after all | Cancel never writes: the cancelled request is not sent again. The next save from the same form first reads the project, shows the item if it is there, and otherwise forgets it. A request that lands after that read is saved, and a reload shows it. | Rulings | The same | Claude/K | Version 6 story 2.4 shows others' changes without a reload | Not tracked | high |
 | 3 | Two names that differ only in how an emoji is joined count as one name | Characters that show nothing are left out of the comparison, and the joiner is one of them. | Rulings | The same | Claude/K | None | Not tracked | high |
 
+## Story 2.3: Keep unsaved edits
+
+- The session-ended dialog offers a deactivated person's unsaved edits when a reading of the project answers `access_changed`, which the browser's cookie decides. In a browser without a tab channel, if another account signed in in a hidden tab and was then deactivated, the page shown again would offer the first person's edits to whoever sits there (2026-12-28; Claude, on the product owner's instruction).
+
 ## Story 12.2: Common passwords are refused
 
 The limit is from the second review of the first part (SCRUM-431), entered here on 2026-12-27. Its ruling is the orchestrator's (Claude, accepted on the product owner's instruction).

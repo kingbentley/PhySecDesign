@@ -6,7 +6,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  chooseWall, drawWall, expectAccessible, heading, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, signInAgain, status, store, walls, withWalls as withWallsFor,
+  chooseWall, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
 import { field, inspector, pressIn } from "./workspace-helpers.mjs";
 
@@ -21,6 +21,7 @@ test.use({ actionTimeout: 20_000 });
 
 const ACCESS = "not saved: access changed";
 const MAY_BE = "This may have been saved. Your access has changed.";
+const NO_MEMBER = "This may have been saved. Ask someone who can open the project to check.";
 const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
 const DIALOG_NOT_SAVED = "Your access has changed, so these edits were not saved. You can still copy them.";
 const DIALOG_MAY_BE = "Your access has changed. You can still copy these edits.";
@@ -131,27 +132,37 @@ for (const [what, take] of [["made a Viewer", "viewer"], ["removed", null], ["de
   }
 }
 
-test("A reply lost, then the role: that edit may have been saved, by the one reading, and the other was not (E03-REQ-11; INV-5)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "lostreply", [{ name: "North" }, { name: "South" }]);
-  const log = logOf(project.id);
-  const before = log().length;
-  await heldRepeats(page);
-  await chooseWall(page, "North");
-  const drop = await heldBack(changes, () => setHeight(page, "4"));
-  await drop((route) => route.abort("connectionreset"));
-  await chooseWall(page, "South");
-  const go = await heldBack(changes, () => setHeight(page, "5"));
-  await setRole(playwright, origin, project, member, "viewer");
-  const readings = readingsOf(page);
-  await go();
-  await expect(page.locator(".view-only-mark")).toBeVisible();
-  await openList(page);
-  await expect(rowNamed(page, "North").locator(".save-reason")).toHaveText(MAY_BE);
-  await expect(rowNamed(page, "South").locator(".save-reason")).toHaveText(ACCESS);
-  expect(readings).toHaveLength(1);
-  expect(changes.sent).toHaveLength(2);
-  expect(logged(log, before)).toEqual([]);
-});
+for (const [what, take] of [["made a Viewer", "viewer"], ["removed", null], ["deactivated", "deactivated"]]) {
+  test(`A reply lost, then the person ${what}: that edit may have been saved, by the one reading, and the other was not (E03-REQ-11; INV-5)`, async ({ page, playwright }, testInfo) => {
+    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `lost${take}`, [{ name: "North" }, { name: "South" }]);
+    const log = logOf(project.id);
+    const before = log().length;
+    await heldRepeats(page);
+    await chooseWall(page, "North");
+    const drop = await heldBack(changes, () => setHeight(page, "4"));
+    await drop((route) => route.abort("connectionreset"));
+    await chooseWall(page, "South");
+    const go = await heldBack(changes, () => setHeight(page, "5"));
+    if (take === "deactivated") await deactivate(playwright, origin, member);
+    else await setRole(playwright, origin, project, member, take);
+    const readings = readingsOf(page);
+    await go();
+    await expect(page.locator(".view-only-mark")).toBeVisible();
+    if (take === "deactivated") {
+      // The one look for the edit is refused, so the page reads its session and the dialog lies over it.
+      await expect(accessList(page).locator(".save-reason")).toHaveText([MAY_BE, ACCESS]);
+      await expect(accessList(page)).toContainText(DIALOG_MAY_BE);
+    } else {
+      await openList(page);
+      // A person who cannot open the project any more is told to have someone else look.
+      await expect(rowNamed(page, "North").locator(".save-reason")).toHaveText(take === null ? NO_MEMBER : MAY_BE);
+      await expect(rowNamed(page, "South").locator(".save-reason")).toHaveText(ACCESS);
+      expect(readings).toHaveLength(1);
+    }
+    expect(changes.sent).toHaveLength(2);
+    expect(logged(log, before)).toEqual([]);
+  });
+}
 
 test("The role given back: Save again appears when the page is shown again, nothing is sent until it is chosen, and then each edit is saved on the version it was made on, without a sign-in (E03-REQ-39, 12, 13; axe)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes, ids, byName } = await withWalls(page, playwright, testInfo, "back", [{ name: "North" }, { name: "South" }], { clock: true });
@@ -249,6 +260,7 @@ test("Save again with a deletion, an edit of a marked wall and a wall that someo
   await expect(rowNamed(page, "South").locator(".save-reason")).toHaveText(CHANGED);
   await expect(walls(page).filter({ hasText: "East" }), "its item stays").toHaveCount(1);
   await expect(saveAgain(page)).toHaveCount(0);
+  await expect(rowNamed(page, "East")).toHaveCount(0);
   expect(changes.sent.map(({ changes: [change] }) => change.id)).toEqual([ids.North, ids.North, ids.South]);
   expect(await byName()).toMatchObject({ Northern: 4, South: 9, East: 3 });
   expect(logged(log, before)).toEqual([["change", ids.North]]);
@@ -282,6 +294,40 @@ test("While edits are held, the page reads the project once each time it is show
   await expect(rows(page).locator(".save-reason")).toHaveText(ACCESS);
   await expect(page.locator(".view-only-mark")).toBeVisible();
   expect(changes.sent).toHaveLength(1);
+  expect(logged(logOf(project.id), 0).filter(([action]) => action !== "add"), "nothing was changed").toEqual([]);
+});
+
+test("A removed member with an edit without an answer: each return reads the project once, and its line stays as it is (E03-REQ-39)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedreads", [{ name: "North" }]);
+  await heldRepeats(page);
+  await chooseWall(page, "North");
+  const drop = await heldBack(changes, () => setHeight(page, "4"));
+  await setRole(playwright, origin, project, member, null);
+  await drop((route) => route.abort("connectionreset"));
+  await openList(page);
+  // The page hears of the removal as it is shown: the edit is without an answer, and the queue looks once.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const readings = readingsOf(page);
+  const focused = async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.evaluate(() => fetch("/api/v1/setup/state", { headers: { "x-site-survey-design": "1" } }));
+  };
+  for (let n = 0; n < 2; n += 1) await focused();
+  expect(readings.length).toBeLessThanOrEqual(2);
+  expect(changes.sent).toHaveLength(1);
+});
+
+test("The focus on View only goes to the save status as the role comes back (E03-REQ-13)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "viewfocus", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
+  await setRole(playwright, origin, project, member, "viewer");
+  await go();
+  await page.locator(".view-only-mark").focus();
+  await setRole(playwright, origin, project, member, "editor");
+  await shownAgain(page);
+  await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await expect(statusButton(page)).toBeFocused();
 });
 
 test("A floor's name refused as the role goes is counted and listed, and is added by Save again once the role is back (E03-REQ-11, 13)", async ({ page, playwright }, testInfo) => {
@@ -303,7 +349,7 @@ test("A floor's name refused as the role goes is counted and listed, and is adde
   await setRole(playwright, origin, project, member, "editor");
   await shownAgain(page);
   await expect(saveAgain(page)).toBeVisible();
-  expect(changes.sent).toHaveLength(1);
+  expect(await sentBy(page, changes)).toBe(1);
   await saveAgain(page).click();
   await expect(status(page)).toHaveText("Saved");
   expect(logged(log, before).map(([action]) => action)).toEqual(["add"]);
@@ -365,6 +411,12 @@ for (const width of [1280, 375]) {
     await expect(accessList(page).getByRole("textbox")).toHaveValue([textOf("North", 4), textOf("South", 5)].join("\n\n"));
     await accessList(page).getByRole("button", { name: "Close the text" }).click();
     await expect(accessList(page).getByRole("textbox")).toHaveCount(0);
+    await accessList(page).getByRole("button", { name: "Copy all", exact: true }).click();
+    await expect(accessList(page).getByRole("textbox")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(accessList(page).getByRole("textbox")).toHaveCount(0);
+    await expect(accessList(page).getByRole("button", { name: "Copy all", exact: true })).toBeFocused();
+    await expect(dialogOf(page)).toBeVisible();
     expect(changes.sent).toHaveLength(1);
     expect(logged(log, before)).toEqual([]);
   });
@@ -386,6 +438,62 @@ test("A session that only expired, with an edit unsaved, the person made a Viewe
   await expect(dialogOf(page).getByLabel("Email")).toBeVisible();
   await expect(accessList(page)).toHaveCount(0);
   await expect(dialogOf(page)).not.toContainText("access has changed");
+  expect(logged(logOf(project.id), 0).filter(([action]) => action === "change"), "nothing was changed").toEqual([]);
+});
+
+test("A session that only expired, still an Editor, with a change on its way: the dialog without the list, and the change is not sent again under it (E03-REQ-18; INV-1)", async ({ page, playwright, context }, testInfo) => {
+  const { project, changes } = await withWalls(page, playwright, testInfo, "expirededitor", [{ name: "North" }]);
+  const log = logOf(project.id);
+  const before = log().length;
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
+  await context.clearCookies();
+  const reading = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH && response.status() === 401);
+  await go();
+  await expect(dialogOf(page)).toBeVisible();
+  await reading;
+  await expect(accessList(page)).toHaveCount(0);
+  expect(await sentBy(page, changes)).toBe(1);
+  expect(logged(log, before)).toEqual([]);
+});
+
+test("A deactivated person who stays on the page gets the list also when the first reading of why fails (E03-REQ-18)", async ({ page, playwright }, testInfo) => {
+  const { origin, member, changes } = await withWalls(page, playwright, testInfo, "whyfails", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  await heldBack(changes, () => setHeight(page, "4"));
+  let dropped = 0;
+  await page.route((url) => url.pathname === PROJECT_PATH, (route) => (dropped++ === 0 ? route.abort("connectionreset") : route.continue()));
+  await deactivate(playwright, origin, member);
+  await shownAgain(page);
+  await expect(accessList(page).locator("strong")).toHaveText(["North"]);
+  expect(dropped).toBeGreaterThan(1);
+});
+
+test("The list goes while what another tab said of the session cannot be read, and comes back once it is (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { go } = await deactivatedWithTwo(page, playwright, testInfo, "unread");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const sessionRead = (url) => url.pathname === "/api/v1/session";
+  await page.route(sessionRead, (route) => route.abort("connectionreset"));
+  await page.evaluate(() => new BroadcastChannel("site-survey-design-session").postMessage({ kind: "session-changed" }));
+  await expect(accessList(page)).toHaveCount(0);
+  await expect(dialogOf(page)).toBeVisible();
+  await page.unroute(sessionRead);
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+});
+
+test("Another member signs in in the dialog and the session cannot be read after it: the list is gone (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "uncheckable");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const other = await person(playwright, origin, { email: `accesslost-unchecked-${testInfo.project.name}-${testInfo.repeatEachIndex}@example.test`, name: "Unchecked Member", projects: [{ projectId: project.id, role: "editor" }] });
+  await page.route((url) => url.pathname === "/api/v1/session", (route) => route.abort("connectionreset"));
+  const dialog = dialogOf(page);
+  await dialog.getByLabel("Email").fill(other.email);
+  await dialog.getByLabel("Password").fill(other.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(accessList(page)).toHaveCount(0);
 });
 
 test("The dialog with the list, and another member signs in in it: the list goes with the page, and nothing of it is on the other's page (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
@@ -400,4 +508,5 @@ test("The dialog with the list, and another member signs in in it: the list goes
   await openList(page);
   await expect(rows(page)).toHaveCount(0);
   expect(changes.sent).toHaveLength(1);
+  expect(logged(logOf(project.id), 0).filter(([action]) => action === "change"), "nothing of the first person's was saved").toEqual([]);
 });

@@ -73,7 +73,7 @@ A typed text that the browser gives no text for (a half-typed number) is "not a 
 | E03-REQ-14 | `SaveStatus.jsx`, `CopyText.jsx` | B "A wall and a note refused"; "A half-typed height" | Pass |
 | E03-REQ-15 | `SaveStatus.jsx`, `allText` | B "A wall and a note refused"; "then the role lost"; U "several texts" | Pass |
 | E03-REQ-16 | `unsavedText.js`, `saveQueue.js` `unsaved`, `typedValues.js` `texts` | U (all); S (all); `tests/typed-values.test.mjs`; B "A deletion without an answer" | Pass |
-| E03-REQ-17 | `CopyRefused` | B "No clipboard, and one that refuses" (1280, 375); "Without a clipboard, a half-typed height"; "A text shown to be copied by hand goes" (two); "From the shown text back into the height"; "A second Copy"; `tests/typed-values.test.mjs` | Pass |
+| E03-REQ-17 | `CopyRefused` | B "No clipboard, and one that refuses" (1280, 375); "With a clipboard that refuses, … half-typed height" (three); "A second press"; "A refusal that comes after"; "A shown text stays as it was" | Pass (after the change below, "After part 3: the shown text") |
 | E03-REQ-19 | The list as built | B "then the role lost" | Pass |
 | INV-5 | Reasons as the list has them | B "A wall and a note refused" (the text of an edit without an answer holds no "not saved") | Pass |
 | Layout at 1280, 375, 320, a name of 100 letters | `save-state.css` | B "A name of 100 letters" (44 px under 850 px, nothing cut off, axe, shared classes) | Pass |
@@ -127,7 +127,6 @@ Its tests are in `browser-tests/copying.spec.mjs`; those of the removed behaviou
 
 ## Left over
 
-- The list itself (not the copied text) still says "left empty" of a kept half-typed number. The ticket leaves what the list shows as it is. In `deferred-work.md`.
 - Deleting `forgetSessionRead()` on a `session-changed` message fails no test (recorded in part 2's result file).
 - A half-typed value is left as the shown text takes the focus: a number out of range is brought to the nearest limit and saved.
 
