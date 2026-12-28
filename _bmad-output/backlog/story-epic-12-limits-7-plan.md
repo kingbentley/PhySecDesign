@@ -3,9 +3,9 @@ ticket: "story-epic-12-limits-7"
 title: 'Epic 12 limits, round 7: SCRUM-271, 273, 274, 289, 290, 294 and 300'
 type: 'bugfix'
 created: '2026-12-28'
-status: 'in-progress'
+status: 'done'
 route: 'orchestrated'
-review_loop_iteration: 0
+review_loop_iteration: 5
 baseline_revision: 'b1402ae'
 context: []
 ---
@@ -41,7 +41,7 @@ context: []
 | Separate review of the whole round, by an agent that wrote none of it | `bmad-code-review`, high depth, all passes by one agent | Opus 5.6, high |
 | Fixes of the sweep and the separate review, one writer | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
 | Review of those fixes | `bmad-code-review`, medium depth, the fixes alone | Opus 5.6, high |
-| Fixes of that review, and a second look by the same reviewer | `bmad-agent-dev`, BUILD; `bmad-code-review` | Sonnet 5.6, medium; Opus 5.6, high |
+| Fixes of that review, and two more looks by the same reviewer, with their fixes | `bmad-agent-dev`, BUILD; `bmad-code-review` | Sonnet 5.6, medium; Opus 5.6, high |
 
 The builds touch different files, so each has its own git worktree and writer.
 
@@ -95,3 +95,23 @@ No high finding. All real, all fixed together:
 - Activity: an older page refused late ended without a word; focus was lost from two Try again buttons on the return; a read in place was not made up after a second loss.
 - Members: a read begun before a change could put the old row back under the line that says it was changed.
 - Ruling 10 said less than the page does, and a comment in a test was wrong.
+
+### The second and third look, 2026-12-28
+
+The same reviewer, `bmad-code-review`, on the fixes of its own findings. The seven hold. Four new ones, all low, all fixed, three seen in the running page:
+
+- A late refusal of an older Activity page took focus from someone typing in the filters.
+- On the role's return, a line about an earlier Cancel in Users, or about a created project, went before it could be read.
+- Show older entries, pressed while a read in place was out, dropped that read. The button is held meanwhile.
+- Two comments.
+
+The third look closed those four and found one more, low, fixed: the line about an unanswered Cancel stayed in Users although a later read showed that the link was gone.
+
+## Checks
+
+- Type check; `npm test` (1,950 passed); the whole server suite (137 files, 3,097 passed, 7 skipped as before, run on the three builds merged; no server code changed after it); `npm run build`; `npm run smoke:selfhost`.
+- Browser, Chromium only: every browser file this round adds or changes, and the files of the pages it touches. WebKit is not on the machine that built this; CI runs it.
+- `two-step-required.spec.mjs`, "Dialogs not loaded", fails on this kind of machine with and without this round (round 6 records the same); the file's other 41 tests pass. `pending-input.spec.mjs`, "another tab signed in as another account", failed here without this round's change too.
+- Looked at in the running app at 1280 and 375 wide: Users, a person's page, Projects, Settings, Activity and the invite panel with the role lost; the offer with its failure line, after a sign-in and on the invitation page.
+- Not checked: a deployed installation, a real phone, a screen reader, a real lost connection.
+- Due: the PDF of the user manual (`deferred-work.md`).
