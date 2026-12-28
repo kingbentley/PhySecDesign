@@ -151,6 +151,10 @@ describe("held when the right to edit is lost (E03-REQ-11 to 13)", () => {
     await page.refuse(0, "updating");
     await lose(page);
     await giveBack(page);
+    expect(rows(page), "no line promises that it is sent again").toEqual([[WALL, [REASONS.unanswered], false]]);
+    // Nor does Save again send what may have been saved: it is looked for.
+    void page.queue.sendAgain();
+    await settled();
     await page.pass();
     await page.pass();
     expect([page.sent.length, rows(page)]).toEqual([1, [[WALL, [REASONS.unanswered], false]]]);
@@ -253,6 +257,22 @@ describe("a name of a building or a floor refused for access", () => {
     await settled();
     await page.saved(1);
     expect([await adding !== "", page.rows()]).toEqual([true, []]);
+  });
+
+  it("sends one name at a time, however often Save again is pressed", async () => {
+    const page = saverWith();
+    page.role.may = false;
+    await page.failed(page.saver.addFloor(page.building, "Basement"));
+    await page.failed(page.saver.addFloor(page.building, "Attic"));
+    page.role.may = true;
+    void page.saver.sendAgain();
+    void page.saver.sendAgain();
+    await settled();
+    expect(page.sent).toHaveLength(1);
+    await page.saved(0);
+    expect(page.sent).toHaveLength(2);
+    await page.saved(1);
+    expect([page.sent.map(({ body: { changes: [change] } }) => change.name), page.rows()]).toEqual([["Basement", "Attic"], []]);
   });
 
   it("answered nothing after Save again may have been saved, and is looked for like a closed form's", async () => {

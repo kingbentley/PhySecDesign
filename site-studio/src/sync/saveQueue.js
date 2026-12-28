@@ -518,13 +518,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   /** The keys of the items to look for in the project now: once each when the person may no longer edit. */
   function toLookFor() {
     if (isBarred()) return [...unsettled].filter(key => entries.get(key).asked && !entries.get(key).asked.looked);
-    if (!maySend() || (lookFor.size === 0 && ![...unsettled].some(key => entries.get(key).isMarked && entries.get(key).asked))) return [];
+    if (!maySend() || lookFor.size === 0) return [];
     // One reading does for every request that is too old by now.
-    // A marked one that waits for nothing, as its reading failed while the person could not edit, is looked for too.
-    return [...unsettled].filter(key => {
-      const { asked, isMarked, wait } = entries.get(key);
-      return asked && (lookFor.has(key) || isTooOld(asked.request) || (isMarked && !wait?.isWaiting()));
-    });
+    return [...unsettled].filter(key => { const { asked } = entries.get(key); return asked && (lookFor.has(key) || isTooOld(asked.request)); });
   }
 
   /** Reads the project once for the open requests of the items `keys`, and returns a refusal that the page is to hear of. */
