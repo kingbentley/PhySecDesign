@@ -23,6 +23,7 @@ import { createConfirmHold } from "./confirmHold.js";
 import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
 import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
 import { createWait, waitAfter } from "./sync/waits.js";
+import { AccessListHost } from "./sync/accessListHost.js";
 import { chunkAddress, loadPage } from "./pageCode.js";
 import {
   pageStorage,
@@ -152,7 +153,7 @@ function strongerSource(a, b) {
  * sign-in) and putting focus back on the element that had it before the dialog opened, when it
  * closes.
  */
-function SessionEndedDialog({ notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+function SessionEndedDialog({ listRef, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -222,6 +223,8 @@ function SessionEndedDialog({ notice = null, installationName, passwordResetByEm
       <h2 id="session-ended-heading" ref={heading} tabIndex={-1} className="ui-focus-target">{SESSION_ENDED_HEADING}</h2>
       <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
       {notice && <p className="ui-notice signin-status">{notice}</p>}
+      {/* The workspace's own place in the dialog: the unsaved edits of a deactivated person (version 6 story 2.3). */}
+      <div ref={listRef} className="access-list-host"/>
       {body}
     </ModalDialog>
   );
@@ -361,6 +364,7 @@ function wellFormedReviewLink(hash) {
 function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onWork, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
+  const [accessListHost, setAccessListHost] = useState(null);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
     const withAccount = session.kind !== "none";
@@ -415,8 +419,8 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
     }
     return (
       <>
-        {page}
-        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
+        <AccessListHost.Provider value={accessListHost}>{page}</AccessListHost.Provider>
+        {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
   }

@@ -33,7 +33,7 @@ describe("recordOutcome", () => {
   test("not_signed_in is signed out; anything else a failure", () => {
     assert.deepEqual(recordOutcome(401, refusal("not_signed_in"), RECORD, ID), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
     // Story 1.9's D-10: a read answers a live account project_not_found, so access_changed here is a deactivation.
-    assert.deepEqual(recordOutcome(403, refusal("access_changed"), RECORD, ID), { kind: "signedOut", message: REFUSALS.access_changed.message });
+    assert.deepEqual(recordOutcome(403, refusal("access_changed"), RECORD, ID), { kind: "signedOut", message: REFUSALS.access_changed.message, deactivated: true });
     for (const [status, body] of [[500, refusal("internal_error")], [503, refusal("updating")], [400, refusal("invalid_input", { field: "id" })], [500, null], [404, {}]]) {
       assert.deepEqual(recordOutcome(status, body, RECORD, ID), { kind: "failed" }, `${status} ${JSON.stringify(body)}`);
     }

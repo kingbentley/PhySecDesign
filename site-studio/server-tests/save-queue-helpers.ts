@@ -20,7 +20,7 @@ export const wallOf = (id: string, version: number, name = "Wall 1"): Wall => ({
 export interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
 export interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
 export interface Body { projectId: string; accountId: string; operationId: string; changes: [Change] }
-export interface Row { item: string; id: string; floorId: string; state: string; reason?: string; deleted?: { kind: string; name: string } }
+export interface Row { item: string; id: string; floorId: string; state: string; reason?: string; marked?: boolean; again?: boolean; deleted?: { kind: string; name: string } }
 export type Project = { buildings: { id: string; name: string }[]; floors: { id: string; buildingId: string; name: string; barriers: Barrier[] }[] };
 
 export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });

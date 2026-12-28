@@ -19,8 +19,16 @@ export const NO_SERVER_ONLY = [
   /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
 ];
 
+/**
+ * The list of the save status offers this to an Editor who holds edits since the right to edit was lost (version 6 story
+ * 2.3, story 4): it sends them. every-control.spec.mjs's walk loses no role; access-lost.spec.mjs shows it, with what it
+ * saves.
+ */
+export const EDITING_WITH_UNSAVED = [/^header \/ button \/ Save again$/];
+
 export const EDITING = [
   ...NO_SERVER_ONLY,
+  ...EDITING_WITH_UNSAVED,
   // The save status, which opens the list of what is not saved: a Viewer has nothing to save
   /^header \/ button \/ (Saved|Close the list)$/,
   // Toolbar and the narrow page's bar
@@ -194,7 +202,7 @@ export function listProblems(controls) {
 export const editingAmong = (controls) => controls.filter((control) => inList(EDITING, control));
 
 /** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
-export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern)), controls);
+export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern) && !EDITING_WITH_UNSAVED.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
 export const unseenReading = (controls) => unseen(READING.filter((pattern) => !WITH_UNSAVED.includes(pattern)), controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

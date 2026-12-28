@@ -33,13 +33,14 @@ function control() {
 }
 const act = (run) => React.act(async () => run());
 
-async function field({ read = (text) => text, show } = {}) {
-  const sent = [];
-  const role = { mayEdit: true };
+/** With `after`, a field drawn later on the same page as that one: of the same item and name. */
+async function field({ read = (text) => text, show, after, value: first = "" } = {}) {
+  const sent = after?.sent ?? [];
+  const role = after?.role ?? { mayEdit: true };
   let rows = [];
-  const typed = createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
+  const typed = after?.typed ?? createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
   let api;
-  let value = "";
+  let value = first;
   function Field() {
     api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value, show, read, onCommit: (next) => sent.push(next) });
     return null;
@@ -52,7 +53,7 @@ async function field({ read = (text) => text, show } = {}) {
   };
   await draw();
   return {
-    typed, sent, role, draw, rows: () => rows,
+    typed, sent, role, draw, rows: after?.rows ?? (() => rows),
     api: () => api,
     type: (value) => act(() => api.onChange({ target: { value } })),
     leaveTo: (next) => act(() => api.onBlur({ relatedTarget: next })),
@@ -301,16 +302,62 @@ describe("a value that the field's own commit brought about", () => {
   });
 });
 
-describe("a text kept from a field that went away as the person became view-only", () => {
-  test("is committed once they may edit again", async () => {
-    const page = await field();
+describe("a text kept from a field that went away as the person became view-only (version 6 story 2.3, E03-REQ-12, 13)", () => {
+  /** A field with "Kept" typed in it, gone as the role went. */
+  async function keptField(options) {
+    const page = await field(options);
     await page.type("Kept");
     page.role.mayEdit = false;
     await page.remove();
-    assert.deepEqual([page.sent, page.rows().map(({ typed }) => typed)], [[], [{ field: "Notes", text: "Kept" }]]);
+    return page;
+  }
+
+  test("is marked and stays when the person may edit again, and is committed when they choose it", async () => {
+    const page = await keptField();
+    assert.deepEqual([page.sent, page.rows().map(({ typed, marked, again }) => [typed, marked, again])], [[], [[{ field: "Notes", text: "Kept" }, true, true]]]);
+    page.role.mayEdit = true;
+    const again = await field({ after: page });
+    assert.deepEqual([page.sent, page.rows().length], [[], 1], "drawing its field again sends nothing");
+    await act(() => page.typed.takeUp());
+    assert.deepEqual([page.sent, page.rows()], [["Kept"], []]);
+    await again.remove();
+    assert.deepEqual(page.sent, ["Kept"]);
+  });
+
+  test("is committed when chosen with its field not drawn again", async () => {
+    const page = await keptField();
     page.role.mayEdit = true;
     await act(() => page.typed.takeUp());
     assert.deepEqual([page.sent, page.rows()], [["Kept"], []]);
+  });
+
+  test("goes when the value is typed anew, so that it is not written over what was typed since", async () => {
+    const page = await keptField();
+    page.role.mayEdit = true;
+    const again = await field({ after: page });
+    await again.type("New");
+    await act(() => again.api().onBlur({}));
+    await act(() => page.typed.takeUp());
+    assert.deepEqual([page.sent, page.rows()], [["New"], []]);
+  });
+
+  test("goes when the field shows another value than the one it was typed over, as the value was set since", async () => {
+    const page = await keptField({ value: "Before" });
+    page.role.mayEdit = true;
+    const again = await field({ after: page, value: "Before" });
+    assert.equal(page.rows().length, 1);
+    await again.draw("Set by the map");
+    assert.deepEqual(page.rows(), []);
+    await act(() => page.typed.takeUp());
+    assert.deepEqual(page.sent, []);
+  });
+
+  test("goes with its item", async () => {
+    const page = await keptField();
+    await act(() => page.typed.prune(({ id }) => id !== "d"));
+    assert.equal(page.rows().length, 1);
+    await act(() => page.typed.prune(({ id }) => id === "d"));
+    assert.deepEqual(page.rows(), []);
   });
 });
 

@@ -214,7 +214,11 @@ describe("refused before the store looked", () => {
       await settled();
       expect(page.sent, "not while the person may not edit").toHaveLength(1);
       page.editing.may = true;
+      // Found a Viewer meanwhile, so what waits is held: it goes at the person's word (version 6 story 2.3, E03-REQ-12, 13).
       void page.queue.resume();
+      await settled();
+      expect(page.sent, code).toHaveLength(1);
+      void page.queue.sendAgain();
       await settled();
       await page.save(1);
       expect([page.change(1), page.change(2)]).toMatchObject([{ id: WALL, version: 1, values: { height: 4 } }, { id: OTHER, values: { height: 5 } }]);
@@ -360,7 +364,7 @@ describe("when something fails that should not", () => {
     page.queue.mayEditChanged();
     expect(page.reasons()).toEqual([REASONS.access]);
     may = true;
-    await page.queue.resume();
+    await page.queue.sendAgain();
     expect(page.states()).toEqual([]);
   });
 
@@ -461,7 +465,8 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
       await page.edit(OTHER, { height: 5 });
       await page.refuse(0, code);
       expect([page.states(), page.header()], code).toEqual([[[WALL, UNSAVED], [OTHER, UNSAVED]], [UNSAVED, 2]]);
-      void page.queue.resume();
+      // Lost access waits for "Save again" (version 6 story 2.3); for every other stop that is as going on.
+      void page.queue.sendAgain();
       await settled();
       expect(page.states(), code).toEqual([[WALL, SAVING], [OTHER, SAVING]]);
       await page.save(1);
@@ -605,7 +610,7 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
     expect([page.change(7).id, page.states()]).toEqual([OTHER, [[WALL, UNSAVED]]]);
   });
 
-  it("a reply lost while it is sent again: it may have been saved, says so, and still goes again as the same request, whatever comes then", async () => {
+  it("a reply lost while it is sent again: it may have been saved and says so; once the role is back after that it is looked for, not sent again", async () => {
     for (const code of Object.keys(LINES) as (keyof typeof LINES)[]) {
       const page = pageWith(wallOf(WALL, 1));
       await page.edit(WALL, { height: 4 });
@@ -624,15 +629,15 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       await page.pass();
       expect(page.sent, code).toHaveLength(3);
       page.editing.may = true;
+      page.reading.answer = async () => page.found();
       void page.queue.resume();
       await settled();
-      expect(new Set(page.sent.map(({ body }) => JSON.stringify(body))).size, `${code}: one request, four times`).toBe(1);
-      await page.sent[3]!.answer({ status: 200, body: { buildings: [], floors: [], items: [page.held.get(WALL)], deleted: [] } });
-      expect([page.sent.length, page.states()], code).toEqual([4, []]);
+      expect(new Set(page.sent.map(({ body }) => JSON.stringify(body))).size, `${code}: one request, three times`).toBe(1);
+      expect([page.sent.length, page.states()], code).toEqual([3, []]);
     }
   });
 
-  it("made though the answer was that the server is updating, then stopped for each reason, and resumed: it may have been saved, the same request goes again, and there is one item; never Saved while the page and the store differ", async () => {
+  it("made though the answer was that the server is updating, then stopped for each reason, and resumed: it may have been saved, the same request goes again, or after lost access is looked for, and there is one item; never Saved while the page and the store differ", async () => {
     // The server sends an identified operation twice by itself: the first may be made and cut off, the second refused so.
     const STOPS = ["not_signed_in", "two_step_setup_required", "access_changed", "project_not_found", "account_changed", "origin_refused"] as const;
     const MAY_BE = { not_signed_in: REASONS.mayBeSignedOut, two_step_setup_required: REASONS.mayBeTwoStep, access_changed: REASONS.mayBeAccess, project_not_found: REASONS.mayBeAccess, account_changed: REASONS.mayBeOtherAccount, origin_refused: REASONS.unanswered };
@@ -662,13 +667,23 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
         agrees();
         page.editing.may = true;
       }
+      // After lost access nothing is sent again by itself (version 6 story 2.3, E03-REQ-12): the project is read.
+      const isAccess = stop === "access_changed" || stop === "project_not_found";
+      if (isAccess) page.reading.answer = async () => page.found();
       void page.queue.resume();
       await settled();
       agrees();
-      expect(page.sent.map(({ body }) => body), what).toEqual([page.sent[0]!.body, page.sent[0]!.body, page.sent[0]!.body]);
-      await page.sent[2]!.answer(result);
-      agrees();
-      if (page.sent.length > 3) { expect([kind, page.change(3).action], what).toEqual(["add, then deleted", "delete"]); await page.save(3); }
+      if (isAccess) {
+        // The line of a deletion that was taken back goes, and nothing is sent for it.
+        void page.queue.sendAgain();
+        await settled();
+        expect(page.sent.map(({ body }) => body), what).toEqual([page.sent[0]!.body, page.sent[0]!.body]);
+      } else {
+        expect(page.sent.map(({ body }) => body), what).toEqual([page.sent[0]!.body, page.sent[0]!.body, page.sent[0]!.body]);
+        await page.sent[2]!.answer(result);
+        agrees();
+        if (page.sent.length > 3) { expect([kind, page.change(3).action], what).toEqual(["add, then deleted", "delete"]); await page.save(3); }
+      }
       agrees();
       // The wait for the session that such a stop began is still to come, and does nothing.
       const waits = stop === "two_step_setup_required" || stop === "account_changed" ? [2000] : [];
@@ -804,6 +819,10 @@ describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
       expect(page.reasons(), `${code}, then a Viewer`).toEqual([[WALL, REASONS.access], [OTHER, REASONS.access]]);
       page.editing.may = true;
       void page.queue.resume();
+      await settled();
+      // Back, and still marked (version 6 story 2.3): "Save again" sends them.
+      expect(page.reasons(), code).toEqual([[WALL, REASONS.access], [OTHER, REASONS.access]]);
+      void page.queue.sendAgain();
       await settled();
       expect(page.reasons(), code).toEqual([[WALL, undefined], [OTHER, undefined]]);
     }
@@ -941,7 +960,8 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     page.queue.mayEditChanged();
     expect(page.reasons()).toEqual([[OTHER, undefined], [WALL, REASONS.access]]);
     page.editing.may = true;
-    void page.queue.resume();
+    void page.queue.sendAgain();
+    await settled();
     await page.save(0);
     await page.save(1);
     expect([page.held.get(WALL)!.values.height, page.barrier(WALL)!.height, page.states()]).toEqual([4, 4, []]);
@@ -955,7 +975,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     stoppedAgain.queue.mayEditChanged();
     expect([stoppedAgain.restored, stoppedAgain.reasons()]).toEqual([[WALL], [[WALL, REASONS.access]]]);
     stoppedAgain.editing.may = true;
-    void stoppedAgain.queue.resume();
+    void stoppedAgain.queue.sendAgain();
     await settled();
     expect(stoppedAgain.states(), "its edit is on its way").toEqual([[WALL, SAVING]]);
     await stoppedAgain.refuse(1, "not_signed_in");
@@ -971,7 +991,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     other.queue.mayEditChanged();
     expect([other.restored, other.reasons()]).toEqual([[WALL], [[WALL, line]]]);
     other.editing.may = true;
-    void other.queue.resume();
+    void other.queue.sendAgain();
     await settled();
     expect([other.sent.length, other.reasons()]).toEqual([2, [[WALL, line]]]);
   });
@@ -1093,7 +1113,7 @@ describe("the list (E01-REQ-21, 22; src/sync/unsavedList.js)", () => {
 
   it("one row for each item the header counts, with its kind, name, place, state, every reason once and what is typed", () => {
     const of = { item: "obstruction", id: WALL, floorId: FLOOR };
-    const typing = typedRows((typed) => typed.hold({}, of));
+    const typing = typedRows((typed) => typed.hold({}, of, () => ({ field: "Height above floor", text: null })));
     const kept = typedRows((typed) => { typed.keep({}, of, { field: "Name", text: "Lob" }, () => undefined); typed.keep({}, of, { field: "Height above floor", text: "4." }, () => undefined); });
     const queued = [row(WALL, UNSAVED, { reason: REASONS.access }), row(OTHER, SAVING), row("gone", UNSAVED, { reason: REASONS.signedOut, deleted: { kind: "Wall", name: "Old" } })];
     const shown = (...lists: never[][]) => listed(notSaved(...lists), project).map(({ kind, name, place, state, reasons, typed }) => ({ kind, name, place, state, reasons, typed }));

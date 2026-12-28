@@ -283,7 +283,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
     expect(await rows(installed, `SELECT account_id FROM ${TWO_STEP_SETUPS_TABLE}`)).toEqual([]);
   });
 
-  it("signs an old cookie out with success, ending nothing; the session read answers signed out and clears the cookie", async () => {
+  it("signs an old cookie out with success, ending nothing; the session read answers signed out and keeps the cookie, so a later reading still says access_changed, until the session would have ended by itself", async () => {
     const { admin, eve, old } = await scene("signout-read");
     const { installed } = admin;
     expect((await deactivate(admin, eve.accountId, 1)).status).toBe(200);
@@ -297,9 +297,15 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
     const identifier = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.identifier());
     const read = await readSession(installed.env, { cookies: old[0]!.cookies });
     expect(read.status).toBe(200);
-    const cleared = setCookiesOf(read).find((cookie) => cookie.name === sessionCookieName(identifier));
-    expect(cleared).toMatchObject({ value: "", attributes: { "max-age": "0" } });
+    expect(setCookiesOf(read).find((cookie) => cookie.name === sessionCookieName(identifier))).toBeUndefined();
     expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
+    // The open page's reading of a project, after its reading of the session (version 6 story 2.3, E03-REQ-18).
+    const project = await get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies: old[0]!.cookies });
+    expect((await refusalOf(project, [])).code).toBe("access_changed");
+    // Past its own end the kept hash says nothing more: signed out, and cleared.
+    await runInDurableObject(installed.stub, (_instance: Installation, state) => void state.storage.sql.exec(`UPDATE ${SESSIONS_DEACTIVATED_TABLE} SET until = 0 WHERE user_id = ?`, eve.accountId));
+    const later = await readSession(installed.env, { cookies: old[0]!.cookies });
+    expect(setCookiesOf(later).find((cookie) => cookie.name === sessionCookieName(identifier))).toMatchObject({ value: "", attributes: { "max-age": "0" } });
   });
 
   it("refuses the cancelled invitation's read and accept invitation_cancelled (story 1.11, D-8, D-9), before and after the sender's reactivation", async () => {

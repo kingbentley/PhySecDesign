@@ -270,7 +270,10 @@ export function recordOutcome(status, body, schema, id) {
   }
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
-  return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
+  const signedOut = signedOutOutcome(error);
+  // Only a deactivation: the page's dialog then offers the unsaved edits to be copied (version 6 story 2.3, E03-REQ-18).
+  if (signedOut) return error.code === 'access_changed' ? { ...signedOut, deactivated: true } : signedOut;
+  return error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' };
 }
 
 /**

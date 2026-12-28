@@ -15,8 +15,10 @@ import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../s
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
+import AccessList from './sync/AccessList.jsx';
+import { AccessListHost } from './sync/accessListHost.js';
 import { unsavedText } from './sync/unsavedText.js';
-import { ITEM_KINDS, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
+import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { NOTHING_LOST, wouldBeLost } from './sync/unsavedWork.js';
@@ -186,7 +188,7 @@ function SharedWorkspace({ shared, ...props }){
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
     onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -946,7 +948,36 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     })];
     return()=>{for(const end of ends)end();connection.close()};
   },[queue,saver,connection]);
-  useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,typedValues,mayEdit]);
+  // What was not saved when the role went stays as it is when the role is back: it waits for "Save again" (version 6 story
+  // 2.3, E03-REQ-12, 13).
+  useEffect(()=>{if(!queue)return;if(mayEdit){queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,mayEdit]);
+  // The typed values first: the queue then sends each item once, with them.
+  function saveAgain(){typedValues.takeUp();queue.sendAgain();saver.sendAgain()}
+  // While edits are held so, nothing tells the page that the role is back: it reads it when it is shown, gets the focus or
+  // has its network back (E03-REQ-39). Under a dialog over the page its reads are refused.
+  const holdsMarked=[...unsavedItems.values()].some(row=>row.marked),isCovered=ended||confined;
+  useEffect(()=>{
+    if(!holdsMarked||isCovered||!onReadRole)return undefined;
+    const ask=()=>{onReadRole()};
+    const leave=onBack(ask);
+    window.addEventListener('focus',ask);
+    return()=>{leave();window.removeEventListener('focus',ask)};
+  },[holdsMarked,isCovered,onReadRole]);
+  // A session found ended with edits unsaved: a reading of the project says whether a deactivation ended it, and then the
+  // dialog offers them (E03-REQ-18). One that could not say is made again when the page is back.
+  const isAskingWhy=ended&&!deactivated&&unsavedItems.size>0;
+  useEffect(()=>{
+    if(!isAskingWhy||!onReadRole)return undefined;
+    let isTold=false;
+    const ask=()=>{if(!isTold)onReadRole({anew:true}).then(outcome=>{isTold||=outcome?.kind==='signedOut'})};
+    ask();
+    const leave=onBack(ask);
+    window.addEventListener('focus',ask);
+    return()=>{leave();window.removeEventListener('focus',ask)};
+  },[isAskingWhy,onReadRole]);
+  const accessListHost=useContext(AccessListHost);
+  // A text kept of an item that has since been removed has nowhere to go.
+  useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
   // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
   useEffect(()=>{queue?.resume();saver?.resume()},[queue,saver,shared,readInVain]);
   // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
@@ -1131,7 +1162,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <div className="breadcrumb"><span>Projects</span><span className="slash">/</span><strong>{project.name}</strong><CaretDown size={13}/></div>
       <span className="stage-badge">Concept design</span>
       {!mayEdit&&<span ref={viewOnlyMark} tabIndex={-1} className="ui-chip ui-focus-target view-only-mark">{SHARED_PROJECT_MESSAGES.viewOnly}</span>}
-      {shared&&<SaveStatus shown={saveStatusShown} status={projectState(unsavedItems)} list={()=>listed(unsavedItems,project)} textOf={textOfUnsaved} onGo={goToUnsaved} onGone={()=>viewOnlyMark.current?.focus()}/>}
+      {shared&&<SaveStatus shown={saveStatusShown} status={projectState(unsavedItems)} list={()=>listed(unsavedItems,project)} textOf={textOfUnsaved} onGo={goToUnsaved} onGone={()=>viewOnlyMark.current?.focus()} onSaveAgain={mayEdit?saveAgain:null}/>}
+      {shared&&ended&&deactivated&&accessListHost&&unsavedItems.size>0&&createPortal(<AccessList rows={listed(unsavedItems,project)} textOf={textOfUnsaved}/>,accessListHost)}
       {!shared&&<span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>}
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>

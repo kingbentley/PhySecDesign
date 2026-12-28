@@ -65,6 +65,16 @@
 .copy-text-refused{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:10px}
 .copy-text-refused textarea{align-self:stretch;padding:8px;resize:vertical;font:inherit;overflow-wrap:anywhere}
 .barrier-inspector-header .save-reason,.device-inspector-header .save-reason,.drawing-inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
+/* "Save again" stands above the rows, apart from "Copy all". */
+.save-again{justify-content:center;min-height:var(--target-desktop);margin:0 8px 8px 0;padding:0 14px}
+/* The edits of a deactivated person, in the session-ended dialog. */
+.access-list-host:empty{display:none}
+.access-list{display:flex;flex-direction:column;gap:8px;min-width:0;text-align:left;font-size:var(--text-sm);line-height:1.45}
+.access-list p{margin:0}
+.access-list>.copy-text{align-items:flex-start}
+.access-list ul{display:flex;flex-direction:column;gap:8px;max-height:40dvh;overflow-y:auto;margin:0;padding:0;list-style:none}
+.access-list li{display:flex;align-items:flex-start;gap:8px}
+.access-list-item{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;padding:10px 12px;border:1px solid var(--color-border);overflow-wrap:anywhere}
 /* Where the status has a line of its own, the list begins at the header's edge and is as wide as fits. */
 @media(max-width:900px){
  .shared-project .app-header:has(.project-save-state){position:relative}
@@ -80,7 +90,7 @@
  .save-status,.save-list-close{min-height:var(--target-field)}
  .save-list-close{width:var(--target-field)}
  .save-list-item{padding:12px}
- .copy-text-button{min-height:var(--target-field);min-width:var(--target-field)}
+ .copy-text-button,.save-again{min-height:var(--target-field);min-width:var(--target-field)}
 }
 /* A label that is not final is longer: it is shown whole, with the badge and the mark beside it. */
 .device-inspector-header .title-row { flex-wrap: wrap; }

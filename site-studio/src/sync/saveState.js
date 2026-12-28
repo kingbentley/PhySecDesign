@@ -6,7 +6,7 @@
 //
 // The header's count, the list and the marks all read the one answer of `notSaved`, so that none can disagree with
 // another. A row may also hold `reason`, a line of unsavedReasons.js, `deleted`, the kind and name of an item that the
-// page has deleted, `named`, the kind, name and place of a building or a floor as its form has them, and `typed`, `{ field, text }` for a text that is kept without its field.
+// page has deleted, `named`, the kind, name and place of a building or a floor as its form has them, `typed`, `{ field, text }` for a text that is kept without its field, and `marked` and `again` (saveQueue.js) for one held since the right to edit was lost.
 import { REASONS } from './unsavedReasons.js';
 
 export const SAVED = 'saved';
@@ -17,18 +17,20 @@ export const UNSAVED = 'unsaved';
 export const itemKey = ({ item, id }) => `${item} ${id}`;
 
 /**
- * The items not saved, one row for each by its key: Unsaved when any of its rows is, with `reasons`, each line once, and
- * `typed`, every text kept.
+ * The items not saved, one row for each by its key: Unsaved when any of its rows is, with `reasons`, each line once,
+ * `typed`, every text kept, and `marked` and `again` when any of its rows has them.
  */
 export function notSaved(...lists) {
   const rows = new Map();
-  for (const { reason, typed, ...row } of lists.flat()) {
+  for (const { reason, typed, marked, again, ...row } of lists.flat()) {
     const before = rows.get(itemKey(row)) ?? { ...row, reasons: [], typed: [] };
     rows.set(itemKey(row), {
       ...before,
       state: before.state === UNSAVED ? UNSAVED : row.state,
       reasons: reason && !before.reasons.includes(reason) ? [...before.reasons, reason] : before.reasons,
       typed: typed ? [...before.typed, typed] : before.typed,
+      ...(marked ? { marked: true } : {}),
+      ...(again ? { again: true } : {}),
     });
   }
   return rows;

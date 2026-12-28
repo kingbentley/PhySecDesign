@@ -429,6 +429,8 @@ async function randomRun(seed: number, initial: [string, Held][] = []) {
     const member = members[who]!;
     Object.assign(member.state, { session: `account-${who + 1}`, owesSetup: false, role: "editor", may: true });
     void member.queue.resume();
+    // And presses "Save again" for what was marked when the role went (version 6 story 2.3, E03-REQ-13).
+    void member.queue.sendAgain();
     await settled();
   };
   for (const member of members) member.state.isLate = true;
@@ -493,7 +495,7 @@ async function randomRun(seed: number, initial: [string, Held][] = []) {
         await recover(who);
         if (row.item === "route" || row.item === "zone") member.delete(row.item === "route" ? "routes" : "zones", row.id);
         moved = true;
-      } else if (member.rows().some(({ reason }) => reason === REASONS.access || reason === REASONS.mayBeAccess)) { await recover(who); moved = true; }
+      } else if (member.rows().some(({ again, reason }) => again || reason === REASONS.access || reason === REASONS.mayBeAccess)) { await recover(who); moved = true; }
       else {
         // The person puts right what the store refused: a device that stands astray is moved back or removed, a name typed anew.
         const astray = member.floor().devices.find(({ lng }) => lng! < -180);

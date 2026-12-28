@@ -258,6 +258,8 @@ async function randomRun(seed: number, shared: number, comesBack = false) {
     const member = members[who]!;
     Object.assign(member.state, { session: `account-${who + 1}`, owesSetup: false, role: "editor", may: true });
     void member.queue.resume();
+    // And presses "Save again" for what was marked when the role went (version 6 story 2.3, E03-REQ-13).
+    void member.queue.sendAgain();
     await settled();
   };
   for (const member of members) member.state.isLate = true;
@@ -331,7 +333,7 @@ async function randomRun(seed: number, shared: number, comesBack = false) {
       else if (member.waits() > 0) { await member.pass(); moved = true; }
       // A reading asked for while the role was gone, and answered after, is believed once (projectChanges.js): the queue
       // goes on at the project's next reading, or the next edit.
-      else if (member.rows().some(({ reason }) => reason === REASONS.access || reason === REASONS.mayBeAccess)) { await recover(who); moved = true; }
+      else if (member.rows().some(({ again, reason }) => again || reason === REASONS.access || reason === REASONS.mayBeAccess)) { await recover(who); moved = true; }
       else {
         // Of the devices the full floor has no room for, the person removes each.
         const full = member.rows().find(({ reason }) => reason?.startsWith("not saved: this floor already has"));
@@ -476,7 +478,7 @@ describe("a device's number, in the page's queue (E01-REQ-36, 59)", () => {
     }
   });
 
-  /** A member whose one addition got no answer: a reading that did not find it has it sent anew, as the person may edit again. */
+  /** A member whose one addition got no answer: a reading that did not find it has it sent anew, as the person may edit again and chooses so. */
   async function notFound(edit?: (member: World["members"][number], id: string) => void) {
     const { run, member, id, first } = await placed();
     first.answer(NO_ANSWER);
@@ -500,6 +502,7 @@ describe("a device's number, in the page's queue (E01-REQ-36, 59)", () => {
     member.state.role = "editor";
     member.state.may = true;
     void member.queue.resume();
+    void member.queue.sendAgain();
     await settled();
   }
   /** Answers every request with what the store does, and returns the changes that were sent. */

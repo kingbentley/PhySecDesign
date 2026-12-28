@@ -62,6 +62,10 @@ export default function ProjectPage({
   const wasOpen = useRef(false);
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
+  const endedNow = useRef(ended);
+  endedNow.current = ended;
+  /** The reading of the person's role that is under way, or null. */
+  const roleReading = useRef(null);
 
   useEffect(() => {
     live.current = true;
@@ -76,17 +80,22 @@ export default function ProjectPage({
    * Reads the record. With `keepFound`, a reply that is not the record leaves a record already read
    * as it is, so an open project is never taken away by a later read. "Not found" says that the person has no role in
    * it any more, so the open project can then only be viewed (story 2.1, story 4). Such a later read counts only when it
-   * is this account's (story 2.2, E01-REQ-61).
+   * is this account's (story 2.2, E01-REQ-61). One answered `access_changed` says that the account was deactivated: the
+   * project can then only be viewed, and the session-ended dialog offers the unsaved edits (version 6 story 2.3). One
+   * answered that nobody is signed in has the session read (E03-REQ-10). Answers the outcome, or undefined for a reading
+   * that a later one took the place of.
    */
   const read = useCallback(async ({ keepFound = false } = {}) => {
     const mine = ++generation.current;
     const outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
-    if (!live.current || mine !== generation.current) return;
-    if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return; }
+    if (!live.current || mine !== generation.current) return undefined;
+    if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return outcome; }
     if (keepFound && recordNow.current.state === 'found') {
       if (outcome.kind === 'notFound') setRecord((kept) => ({ ...kept, project: { ...kept.project, role: null } }));
+      else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, project: { ...kept.project, role: null } }));
       else setReadInVain((count) => count + 1);
-      return;
+      if (outcome.kind === 'signedOut' && !endedNow.current) sessionLostNow.current?.(outcome.message);
+      return outcome;
     }
     if (outcome.kind === 'notFound') { setRecord({ state: 'notFound', message: outcome.message }); return; }
     let message = TEXT.loadFailed;
@@ -104,6 +113,16 @@ export default function ProjectPage({
     if (id !== null && !replacing) read();
   }, [id, replacing, read]);
 
+  /**
+   * The reading for the person's role that the workspace asks for (version 6 story 2.3, E03-REQ-39, 18): one at a time.
+   * With `anew`, one that began earlier is waited for and not taken for the answer.
+   */
+  const readRole = useCallback(async ({ anew = false } = {}) => {
+    if (anew) await roleReading.current;
+    roleReading.current ??= read({ keepFound: true }).finally(() => { roleReading.current = null; });
+    return roleReading.current;
+  }, [read]);
+
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the record is read again, as the list and My account read theirs again (D-8, review finding E11).
   // So it is when the set-up-only dialog closes (story 1.11; whole-story review, finding 1).
@@ -113,6 +132,12 @@ export default function ProjectPage({
     if (wasHeld.current && !held && id !== null && !replacing) read({ keepFound: true });
     wasHeld.current = held;
   }, [held, id, replacing, read]);
+  // What a deactivation said of the account goes with the dialog, as the person is back.
+  const wasEnded = useRef(ended);
+  useEffect(() => {
+    if (wasEnded.current && !ended) setRecord((kept) => (kept.deactivated ? { ...kept, deactivated: false } : kept));
+    wasEnded.current = ended;
+  }, [ended]);
 
   const open = record.state === 'found' && (claim === 'done' || wasOpen.current);
   // Recorded once the render is committed, so a render React discards never counts as mounted.
@@ -141,6 +166,7 @@ export default function ProjectPage({
     return (
       <App
         shared={record.project} readInVain={readInVain} saving={ITEM_SAVING} account={account}
+        ended={ended} confined={confined} deactivated={record.deactivated === true} onReadRole={readRole}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}

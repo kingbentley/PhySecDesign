@@ -502,7 +502,7 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
     }
   });
 
-  it("the role, and no reading: no member any more, someone else to ask; not readable or another account's, access changed; read once, no deleted wall comes back, and the same request goes once the role is back", async () => {
+  it("the role, and no reading: no member any more, someone else to ask; not readable or another account's, access changed; read once, no deleted wall comes back, and once the role is back it is looked for, not sent", async () => {
     const readings = [[{ kind: "notFound", message: "" }, REASONS.mayBeNoMember], [{ kind: "failed" }, REASONS.mayBeAccess], [{ kind: "failed", otherAccount: true }, REASONS.mayBeAccess]] as const;
     for (const [answer, line] of readings) for (const kind of ["change", "delete"]) {
       const page = pageWith(wallOf(WALL, 1));
@@ -519,11 +519,10 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       expect(line).not.toContain("Reload");
       expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, [], 2]);
       page.editing.may = true;
+      page.reading.answer = async () => page.found();
       void page.queue.resume();
       await settled();
-      expect(page.sent[2]!.body).toEqual(page.sent[0]!.body);
-      await page.sent[2]!.answer(result);
-      expect(page.states(), kind).toEqual([]);
+      expect([page.sent.length, page.states()], kind).toEqual([2, []]);
     }
   });
 
@@ -561,7 +560,11 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
     await page.sent[0]!.answer(NO_ANSWER);
     await page.pass();
     await page.refuse(1, "access_changed");
-    expect([page.told, page.sent.length]).toEqual([[null, "editor"], 3]);
+    // Taken and given back between two answers: marked all the same, and sent when the person says (version 6 story 2.3).
+    expect([page.told, page.sent.length, page.reasons()]).toEqual([[null, "editor"], 2, [[WALL, REASONS.mayBeAccess]]]);
+    void page.queue.sendAgain();
+    await settled();
+    expect(page.sent.length).toBe(3);
     await page.sent[2]!.answer(NO_ANSWER);
     await page.pass();
     await page.refuse(3, "access_changed");
@@ -587,7 +590,7 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
 describe("what a sending, and a reading, leave behind", () => {
   const empty = { status: 200, body: { buildings: [], floors: [], items: [], deleted: [] } };
 
-  it("an edit that went in place of a deletion, sent once the role is back and then found made: the deletion's line goes with the sending", async () => {
+  it("an edit that went in place of a deletion, sent with Save again and then found made: the deletion's line goes with the sending", async () => {
     const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
     page.reading.answer = async () => page.found();
     await page.edit(OTHER, { height: 5 });
@@ -595,7 +598,7 @@ describe("what a sending, and a reading, leave behind", () => {
     await page.remove(WALL);
     await page.refuse(0, "access_changed");
     expect([page.restored, page.reasons().find(([id]) => id === WALL)![1]]).toEqual([[WALL], REASONS.access]);
-    void page.queue.resume();
+    void page.queue.sendAgain();
     await settled();
     await page.save(1);
     page.make(2);
@@ -817,6 +820,8 @@ describe("what a sending, and a reading, leave behind", () => {
       await page.sent[n]!.answer(NO_ANSWER);
       await page.pass();
       await page.refuse(n + 1, "access_changed");
+      void page.queue.sendAgain();
+      await settled();
       await page.save(n + 2);
     }
     expect([page.told, page.states()]).toEqual([[null, "editor", null, "editor"], []]);
@@ -908,6 +913,12 @@ function world(seed: number, ids: string[]) {
   const problems: string[] = [];
   /** The walls whose addition stored the values that were typed last, with no edit since: of one, "not saved" is false. */
   const storedLast = new Set<string>();
+  /**
+   * The walls that were not saved when the right to edit was lost, and that the person has not edited or sent since, by
+   * "Save again" or an edit: the page sends nothing of them (version 6 story 2.3, E03-REQ-12).
+   */
+  const heldBack = new Set<string>();
+  const holdBack = () => { for (const { id } of page.rows) heldBack.add(id); };
 
   /** The store's answer to a request that reaches it now. */
   function handle(body: Body) {
@@ -972,6 +983,7 @@ function world(seed: number, ids: string[]) {
       const may = role === "editor";
       if (may === page.may) return;
       page.may = may;
+      if (!may) holdBack();
       void (may ? queue.resume() : queue.mayEditChanged());
     }),
     onStates: (rows: Row[]) => void (page.rows = rows),
@@ -997,8 +1009,12 @@ function world(seed: number, ids: string[]) {
     later: (run: () => void) => void putOff.push(run),
     ask: (body: Body) => new Promise((resolve) => {
       asked.push(body.changes[0]);
+      if (heldBack.has(body.changes[0].id)) problems.push(`${body.changes[0].action} sent by itself after the right to edit was lost`);
       unnoticed.delete(body.changes[0].id);
-      requests.push({ body, answer: resolve });
+      requests.push({ body, answer: (reply: unknown) => {
+        if ((reply as { body?: { error?: { code?: string } } } | null)?.body?.error?.code === "access_changed") holdBack();
+        resolve(reply);
+      } });
     }),
     look: () => new Promise((resolve) => void readings.push(resolve)),
     lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
@@ -1032,6 +1048,8 @@ function world(seed: number, ids: string[]) {
       unnoticed.add(id);
     },
     read, found, barriers, show,
+    /** The person edits the wall `id`, or with none presses "Save again": it may be sent. */
+    chosen: (id?: string) => (id === undefined ? heldBack.clear() : void heldBack.delete(id)),
     sameAsStore: (id: string) => {
       const [on, held] = [barriers().find((wall) => wall.id === id), store.items.get(id)];
       return on && held ? on.height === held.values.height && on.name === held.values.name && on.enabled === held.values.blocksViews : !on && !held;
@@ -1067,6 +1085,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
   const back = randomFrom(seed + 5_000);
   const ids = [uuid(), uuid(), uuid()];
   const run = world(seed, ids);
+  const press = randomFrom(seed + 7_000);
   // Every fourth run is one where most replies cannot be read, as behind a network's own sign-in page.
   const isGarbled = seed % 4 === 0;
   const { random, pick, store, page, queue, requests, readings, times, late } = run;
@@ -1076,6 +1095,12 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     Object.assign(store, { session: "account-1", owesSetup: false, role: "editor" });
     page.may = true;
     void queue.resume();
+    await settled();
+    if (press() < 0.5) await saveAgain();
+  };
+  const saveAgain = async () => {
+    run.chosen();
+    void queue.sendAgain();
     await settled();
   };
   const OPEN = ["updating", "data_newer_than_build", "update_not_completed", "may_have_been_saved"] as const satisfies readonly RefusalCode[];
@@ -1128,6 +1153,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
       else run.show((list) => list.map((other) => (other === wall ? { ...wall, ...pick([{ height: 2 + Math.floor(random() * 4) }, { name: `Wall ${Math.floor(random() * 4)}` }, { enabled: !wall.enabled }]) } : other)));
       page.restored.delete(wall?.id ?? "");
       run.storedLast.delete(wall?.id ?? "");
+      if (wall) run.chosen(wall.id);
       await settled();
     }
     if (comesBack && back() < 0.25) {
@@ -1146,6 +1172,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     else if (readings.length > 0) readings.shift()!(run.read());
     else if (times.length > 0) { times.shift()!(run.found()); page.clockLost = false; }
     else if (run.waits() > 0) await run.pass();
+    else if (page.rows.some(({ again }) => again)) await saveAgain();
     else {
       // A wall that came back when the role went: the person deletes it again. Of those refused as more than the floor
       // holds, the person makes room for the last two, and deletes the others, as each freed place has them all sent again.
@@ -1155,6 +1182,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
       const gone = back?.id ?? (full.length > 2 || !saved ? full[0]?.id : full.length > 0 ? saved.id : undefined);
       if (!gone) break;
       run.storedLast.delete(gone);
+      run.chosen(gone);
       run.show((list) => list.filter(({ id }) => id !== gone));
     }
     await settled();
@@ -1264,13 +1292,13 @@ describe("what a reading did not find may still arrive (the second separate revi
         if (isAddition) await page.draw(id);
         else await page.edit(WALL, { height: 4 });
         await page.sent[0]!.answer(NO_ANSWER);
-        // The role is lost, a reading does not find the request, and the role returns.
+        // The role is lost, a reading does not find the request, the role returns and the person presses "Save again".
         page.reading.answer = async () => page.found("viewer");
         page.editing.may = false;
         void page.queue.mayEditChanged();
         await settled();
         page.editing.may = true;
-        void page.queue.resume();
+        void page.queue.sendAgain();
         await settled();
         // Sent anew, it is refused before the store looks.
         await page.refuse(1, code);

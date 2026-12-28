@@ -2,6 +2,10 @@
 // field is left, on Enter, or once it was valid and unchanged for two seconds; until then the item counts as unsaved. A
 // field keeps the text itself and says here that it holds one.
 //
+// A text kept from a field that went away as the person became view-only stays until they choose to send it (version 6
+// story 2.3, E03-REQ-12, 13: `takeUp`, the list's "Save again"), or set that value again: by typing in a field of the same
+// name of the item, or by changing the value the field shows.
+//
 // A field takes part with `useTypedValue`. It works only inside `TypedValues`, which a page with no server does not
 // give: there the fields pass their values on as they always did.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -21,7 +25,8 @@ export const TypedValues = createContext(null);
 /**
  * The page's fields that hold a typed value. `onRows(rows)` hears of `{ item, id, floorId, state, reason }`, one row for
  * each such field, when one begins or ends, not at each key. The row of a field that went away with its text because the
- * person may no longer edit has that too, in `typed`. `mayEdit()` is whether the person may edit now.
+ * person may no longer edit has that too, in `typed`, with `marked` and `again` (saveQueue.js). `mayEdit()` is whether the
+ * person may edit now.
  */
 export function createTypedValues({ mayEdit, onRows }) {
   const fields = new Map();
@@ -43,7 +48,11 @@ export function createTypedValues({ mayEdit, onRows }) {
       for (const run of runs) run();
     }, AFTER_PRESS_MS);
   };
-  const tell = () => onRows([...fields.values()].map(({ of, typed }) => ({ ...of, state: UNSAVED, ...(typed ? { reason: REASONS.access, typed } : { reason: REASONS.typing }) })));
+  const tell = () => onRows([...fields.values()].map(({ of, typed }) => ({ ...of, state: UNSAVED, ...(typed ? { reason: REASONS.access, typed, marked: true, again: true } : { reason: REASONS.typing }) })));
+  /** The fields whose text is kept, of the item and the field's name. */
+  const keptAs = (of, name) => [...fields].filter(([, { of: its, typed }]) => typed && its.item === of.item && its.id === of.id && typed.field === name);
+  /** Takes away the texts kept of the item's field called `name`, and answers whether there was one. */
+  const dropKept = (of, name) => keptAs(of, name).filter(([field]) => fields.delete(field)).length > 0;
   return {
     mayEdit,
     /** Runs `run`, the timer of `field`, now, or once a press is let go (`press`). */
@@ -65,6 +74,8 @@ export function createTypedValues({ mayEdit, onRows }) {
     /** `field` (any object that stands for it) holds a typed value of the item `of`; `read()` answers it, `{ field, text }`. */
     hold(field, of, read) {
       if (fields.has(field)) return;
+      // Typed anew: the text kept earlier of this value is not wanted any more.
+      dropKept(of, read().field);
       fields.set(field, { of, read });
       tell();
     },
@@ -78,18 +89,38 @@ export function createTypedValues({ mayEdit, onRows }) {
     },
     /**
      * `field` went away because the person may no longer edit: its item stays unsaved with what was `typed`,
-     * `{ field, text }`, and `commit` waits until they may.
+     * `{ field, text }`, and `commit` waits until they choose it. `value` is what the field's item had then.
      */
-    keep(field, of, typed, commit) {
-      fields.set(field, { of, typed, commit });
+    keep(field, of, typed, commit, value) {
+      dropKept(of, typed.field);
+      fields.set(field, { of, typed, commit, value });
       tell();
     },
-    /** The person may edit again: what was kept is committed. */
+    /**
+     * A field called `name` of the item is on the page, for a person who may edit, and shows `value`. Another value than
+     * the kept text was typed over says that it was set since, and the text goes. Else `commit` is what the field would
+     * do with the kept text, as it knows the item as it is now.
+     */
+    seen(of, name, value, commit) {
+      let isGone = false;
+      for (const [field, kept] of keptAs(of, name)) {
+        if (Object.is(kept.value, value)) kept.commit = commit(kept.commit);
+        else isGone = fields.delete(field);
+      }
+      if (isGone) tell();
+    },
+    /** Takes away the texts kept of the items that `isGone(item)` says are not there any more. */
+    prune(isGone) {
+      const gone = [...fields].filter(([, { of, typed }]) => typed && isGone(of));
+      for (const [field] of gone) fields.delete(field);
+      if (gone.length) tell();
+    },
+    /** The person chooses to send what is not saved (the list's "Save again"): what was kept is committed. */
     takeUp() {
-      for (const [field, { commit }] of [...fields]) {
-        if (!commit) continue;
+      for (const [field, { typed, commit }] of [...fields]) {
+        if (!typed) continue;
         this.drop(field);
-        commit();
+        commit.run();
       }
     },
   };
@@ -174,6 +205,14 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     setCommits(count => count + 1);
     now.current.onCommit(next);
   }
+  /**
+   * What "Save again" does with `text` kept without its field, as if the field had been left: it is saved when `read` takes
+   * it. A field of the same name that is on the page later does it in this one's place (`seen`).
+   */
+  const taking = (text, isPassedOn, read) => ({ text, isPassedOn, run: () => { commit((read ?? now.current.read)(text, isPassedOn)); sent.current = null; } });
+  useEffect(() => {
+    if (typed?.mayEdit()) typed.seen(of, name, value, before => taking(before.text, before.isPassedOn));
+  });
   // An effect of its own kind on purpose: when it runs, the page knows already whether the person may still edit.
   useEffect(() => () => {
     stopWaiting();
@@ -183,7 +222,7 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     const isPassedOn = sent.current !== null;
     if (typed.mayEdit()) { commit(valid(text, isPassedOn)); return; }
     clearTimeout(timer.current);
-    typed.keep(field.current, now.current.of, typedNow(), () => commit(valid(text, isPassedOn)));
+    typed.keep(field.current, now.current.of, typedNow(), taking(text, isPassedOn, valid), now.current.value);
   }, []);
 
   return {
