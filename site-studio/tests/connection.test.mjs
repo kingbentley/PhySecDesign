@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { joinSessionRead, readSession } from "../src/admin/setupState.js";
+import { forgetSessionRead, joinSessionRead, readSession } from "../src/admin/setupState.js";
 import { postJson } from "../src/admin/postJson.js";
 import { readProject, readProjectFor } from "../src/projects/projectsClient.js";
 import { createConnection, forgetAnswers, noteAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
@@ -90,6 +90,41 @@ test("a read of the session under way is joined, and one that has ended is not",
   } finally {
     globalThis.fetch = before;
   }
+});
+
+/** Every read of the session in this test waits until the test lets it go: `reads` are those sent. */
+function held(t) {
+  const reads = [];
+  const fetcher = () => new Promise((resolve) => void reads.push(() => resolve(new Response("{}"))));
+  const before = globalThis.fetch;
+  globalThis.fetch = fetcher;
+  t.after(() => { globalThis.fetch = before; });
+  return { reads, fetcher };
+}
+
+test("a read made before the session changed is not joined", async (t) => {
+  const { reads } = held(t);
+  const first = readSession();
+  forgetSessionRead();
+  const next = joinSessionRead();
+  assert.notEqual(next, first);
+  for (const go of reads) go();
+  await Promise.all([first, next]);
+  assert.equal(reads.length, 2);
+});
+
+test("of two reads under way, the end of the older one leaves the newer to be joined", async (t) => {
+  const { reads } = held(t);
+  const older = readSession();
+  const newer = readSession();
+  // The requests are made a turn later.
+  while (reads.length < 2) await new Promise((resolve) => setImmediate(resolve));
+  reads[0]();
+  await older;
+  assert.equal(joinSessionRead(), newer);
+  reads[1]();
+  await newer;
+  assert.equal(reads.length, 2);
 });
 
 test("a closed connection hears nothing", (t) => {

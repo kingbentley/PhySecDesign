@@ -273,6 +273,12 @@ test("Shown again while a wait for the session and the page's own check are due:
   await chooseWall(page, "North");
   const answer = await heldBack(changes, () => setHeight(page, "4"));
   const reads = await sessionReads(page);
+  // Each wait for the session runs only when the page makes it at once: by itself one would run out after 2 seconds,
+  // which a busy computer may let pass before the page is shown.
+  await page.evaluate(() => {
+    const later = window.setTimeout;
+    window.setTimeout = (run, delay, ...rest) => (run?.waitFor === "session" ? 0 : later(run, delay, ...rest));
+  });
   await answer(refusalFor("account_changed"));
   await openList(page);
   await expect(rows(page)).toContainText("another account is signed in in this browser");

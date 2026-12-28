@@ -14,6 +14,7 @@ import { Opening } from "./Opening.jsx";
 import { SIGNED_IN_AGAIN_EVENT } from "./AccountMenu.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
+import { confirmedRead } from "./sessionRead.js";
 import { SETUP_PATH, forgetSessionRead, isSetupPath, joinSessionRead, readSession, readSetupState } from "./admin/setupState.js";
 import { ModalDialog } from "./ui/ModalDialog.jsx";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
@@ -786,37 +787,12 @@ function Start() {
     location.reload();
   }
 
-  /**
-   * A session read under the generation rule (it takes the next `sessionCheck`; null when a newer
-   * one retired it). Ruling 1's confirming read: signed in, a read answered signed out while a
-   * `session-changed` message came within the last 2 seconds or while it ran is read once more, so
-   * a token rotation in another tab (whose old cookie answers signed out) does not end the page.
-   */
-  const readConfirmed = useCallback(async (read = readSession) => {
-    let confirmed = false;
-    for (;;) {
-      // Story 1.16, spec 4 (ruling 3): not sent while a set-up's confirm is in flight, and an answer
-      // that crossed one is read again, not counted as the confirming read. The crossing is checked
-      // before the generation: a confirm always moves the generation, so a read it retired would
-      // otherwise return null and be dropped by its caller.
-      while (confirmHold.current.inFlight()) await confirmHold.current.settled();
-      const seen = changedMessages.current;
-      const startedAt = Date.now();
-      const sent = confirmHold.current.mark();
-      const mine = ++sessionCheck.current;
-      const next = await read();
-      if (!live.current) return null;
-      if (confirmHold.current.crossed(sent)) continue;
-      if (mine !== sessionCheck.current) return null;
-      if (!confirmed && sessionNow.current?.kind === "signedIn" && needsConfirmingRead({
-        answer: next.kind, messagesBefore: seen, messagesNow: changedMessages.current, lastMessageAt: lastChangedAt.current, now: startedAt,
-      })) {
-        confirmed = true;
-        continue;
-      }
-      return next;
-    }
-  }, []);
+  /** A session read under the generation rule (`confirmedRead`, sessionRead.js). `first` may join a read under way. */
+  const readConfirmed = useCallback((first = readSession) => confirmedRead({
+    first, again: readSession, hold: confirmHold.current, generation: sessionCheck,
+    messages: () => ({ count: changedMessages.current, lastAt: lastChangedAt.current }),
+    isLive: () => live.current, isSignedIn: () => sessionNow.current?.kind === "signedIn",
+  }), []);
 
   // This tab's own first move into `ended` (a read it started itself, not one a message started):
   // the other tabs are told, so each runs one read (D-11).
@@ -910,8 +886,8 @@ function Start() {
   const readAfterRefusal = useCallback(async (isAgain = false) => {
     for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
       if (sessionNow.current?.kind !== "signedIn") return null;
-      // A reading made again joins one that is under way (E03-REQ-09).
-      const next = await readConfirmed(isAgain ? joinSessionRead : readSession);
+      // A reading made again joins one that is under way (E03-REQ-09). One made after it was retired is sent anew.
+      const next = await readConfirmed(isAgain && attempt === 0 ? joinSessionRead : readSession);
       if (!live.current) return null;
       if (next === null) continue;
       const previous = sessionNow.current;

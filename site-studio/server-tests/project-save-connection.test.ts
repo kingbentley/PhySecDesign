@@ -129,6 +129,17 @@ describe("nothing that is not made again brings the banner (E03-REQ-06)", () => 
     expect(page.queue.isUnanswered()).toBe(false);
   });
 
+  it("a reading with no answer after a save was refused as no longer the person's to make, before the page has heard so", async () => {
+    const page = watched(wallOf(WALL, 1), wallOf(OTHER, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    noteAnswered();
+    page.reading.answer = async () => ({ kind: "failed", noAnswer: true });
+    await page.edit(OTHER, { height: 5 });
+    await page.refuse(1, "access_changed");
+    expect([page.editing.may, page.reading.count, connection.isDown()]).toEqual([true, 1, false]);
+  });
+
   it("a try refused before the store looked is an answer: nothing is without one while it is sent again", async () => {
     const page = watched(wallOf(WALL, 1));
     await page.edit(WALL, { height: 4 });

@@ -97,6 +97,14 @@ Of `503dcc5..e30a8a7`, by a fresh agent on Opus 5.6 with two review subagents, s
 
 The check of these fixes is started by the agent that runs the story.
 
+## Review of those fixes
+
+Of `fa9cf35`, by a fresh agent on Opus 5.6 at low depth, started by the agent that runs the story: 3 low. All fixed in one commit, with story 3.
+
+- The confirming read after a `session-changed` message could join a read sent before it, and open the session-ended dialog over a live session. Only the first read may join now; every later one, and one made again after it was retired, is a read of its own. The loop is `confirmedRead` in `src/sessionRead.js`, moved from `main.jsx` so that it can be tested (`tests/session-read.test.mjs`, seen to fail with the fault in). The read made again after a retired one (`readAfterRefusal`) has no test of its own.
+- Three guards had no unit test: `forgetSessionRead`, the end of an older read leaving the newer joinable (`tests/connection.test.mjs`), and `!queue.isStopped('access')` in `repeats` (`project-save-connection.test.ts`). Each new test seen to fail with its guard out.
+- The browser test "Shown again while a wait for the session" depended on the machine's speed: the waits for the session are held until the page is shown.
+
 ## Not verified
 
 - A real iPhone or iPad, a real network that drops, and a computer that wakes from sleep.
