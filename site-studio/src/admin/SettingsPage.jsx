@@ -555,6 +555,8 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   // A dialog over the page closed as the same account, or the role was given back: the settings are
   // read again, entered values kept. In place of the standard user's text they are read afresh.
   const shownRefresh = useRef(refresh);
+  const refreshNow = useRef(refresh);
+  refreshNow.current = refresh;
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
@@ -870,6 +872,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     patchGroup(group, { busy: true });
     const savedAtStart = savedCount.current[group];
     const addressChangesAtStart = addressChanges.current;
+    const startedRefresh = refreshNow.current;
     let outcome;
     try {
       outcome = await readSettings();
@@ -890,7 +893,8 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       return;
     }
     if (outcome.kind === 'adminOnly') {
-      if (!holdsEntries(groupsNow.current)) setLoad({ state: 'adminOnly' });
+      // A refusal from before a read made again since (the role given back) is not the last word.
+      if (startedRefresh === refreshNow.current && !holdsEntries(groupsNow.current)) setLoad({ state: 'adminOnly' });
       accountChangedNow.current?.();
       return;
     }

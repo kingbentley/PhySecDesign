@@ -20,8 +20,8 @@ import {
 // project's members address (D-5, spec 3a). It runs as the table mounts, again when the
 // session-ended or set-up-only dialog closes over it as the same account (`refresh`, raised by the
 // page) or the role is given back (the same count), on Try again, and after a create (D-1). A read
-// answered `administrator_only` shows the standard user's text in place of the section's content and
-// brings the session read, as the Users table does (story 1.10's D-18); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
+// answered `administrator_only` brings the session read and shows the standard user's text in place
+// of the section's content, unless something is typed in the open form (SCRUM-274); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
 // read not be checked; any other outcome is the failure line with Try again.
 //
 // Create project (D-4): story 1.7's form, shared with the projects list (CreateProjectForm.jsx), opened
@@ -46,24 +46,36 @@ function HeldCreateForm({ formRef, children }) {
   const reasonId = held.button()['aria-describedby'];
   useLayoutEffect(() => {
     if (!held.lost) return undefined;
-    const fields = [...formRef.current.querySelectorAll('input')];
-    const described = fields.map((field) => field.getAttribute('aria-describedby'));
-    const send = formRef.current.querySelector('button[type="submit"]');
-    const marks = { 'aria-disabled': 'true', 'aria-describedby': reasonId, 'data-role-held': 'true' };
-    fields.forEach((field, index) => {
+    const area = formRef.current;
+    const fields = [...area.querySelectorAll('input')];
+    const send = area.querySelector('button[type="submit"]');
+    const describedBy = (element) => (element.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    const describe = () => {
+      for (const element of [...fields, send]) {
+        const ids = describedBy(element);
+        if (!ids.includes(reasonId)) element.setAttribute('aria-describedby', [...ids, reasonId].join(' '));
+      }
+    };
+    fields.forEach((field) => {
       field.readOnly = true;
       field.setAttribute('data-role-held', 'true');
-      field.setAttribute('aria-describedby', [described[index], reasonId].filter(Boolean).join(' '));
     });
-    for (const [name, value] of Object.entries(marks)) send.setAttribute(name, value);
+    send.setAttribute('aria-disabled', 'true');
+    send.setAttribute('data-role-held', 'true');
+    describe();
+    // The form writes a field's description anew as its error comes or goes: the reason is put back.
+    const observer = new MutationObserver(describe);
+    observer.observe(area, { subtree: true, attributeFilter: ['aria-describedby'] });
     return () => {
-      fields.forEach((field, index) => {
-        field.readOnly = false;
-        field.removeAttribute('data-role-held');
-        if (described[index] === null) field.removeAttribute('aria-describedby');
-        else field.setAttribute('aria-describedby', described[index]);
-      });
-      for (const name of Object.keys(marks)) send.removeAttribute(name);
+      observer.disconnect();
+      fields.forEach((field) => { field.readOnly = false; });
+      for (const element of [...fields, send]) {
+        element.removeAttribute('data-role-held');
+        const ids = describedBy(element).filter((id) => id !== reasonId);
+        if (ids.length > 0) element.setAttribute('aria-describedby', ids.join(' '));
+        else element.removeAttribute('aria-describedby');
+      }
+      send.removeAttribute('aria-disabled');
     };
   }, [held.lost, reasonId, formRef]);
   function stop(event) {

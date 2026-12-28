@@ -37,11 +37,12 @@ import './activity.css';
 //
 // The reads (D-8, D-9): 100 entries, then Show older entries reads the next 100 with the cursor. Every
 // read takes the next sequence number, and an answer that is not the latest is dropped, so a stale
-// answer never replaces or extends the table. A read answered `administrator_only` shows the standard
-// user's text and brings the session read; a lost session goes to story 1.6's dialog; `invalid_input`
+// answer never replaces or extends the table. A read answered `administrator_only` brings the session
+// read, and the standard user's text shows unless something is entered in the filters; a lost session goes to story 1.6's dialog; `invalid_input`
 // shows its line; anything else is the failure line with Try again. The section reads again when a
-// dialog over the page closes as the same account or the role is given back (`refresh`), as the
-// Projects section does.
+// dialog over the page closes as the same account (`refresh`). The role given back (`returned`,
+// SCRUM-274) reads only what is not shown: a loaded table stays, with its older rows. A people list
+// that has not loaded is read again on either.
 //
 // Focus after a read the person started (Apply, Clear, Try again, Show older entries) moves in a
 // layout effect, as the element appears, never behind an open dialog: to the status line when it
@@ -94,9 +95,10 @@ const isFiltered = (filters) => Object.keys(filters).length > 0;
 
 /**
  * `account` is `{ name, role, accountId }` as the session shows it; `refresh` a count the page raises
- * when a dialog over it closes as the same account; `standardOnly` the standard user's text and link.
+ * when a dialog over it closes as the same account, also one that closed while the role was lost;
+ * `returned` one it raises when the role is given back; `standardOnly` the standard user's text and link.
  */
-export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost, onAccountChanged }) {
+export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly, onSessionLost, onAccountChanged }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'invalid' } | { state: 'adminOnly' }
   // | { state: 'loaded', entries, next, filtered }
   const [table, setTable] = useState({ state: 'loading' });
@@ -127,7 +129,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   // The filters the shown rows were read with; Show older entries reads with them.
   const applied = useRef({});
   const generation = useRef(0);
+  const peopleGeneration = useRef(0);
   const live = useRef(true);
+  // Both of the page's counts, for a refusal to tell whether it started before the latest of them.
+  const readsDue = useRef('');
+  readsDue.current = `${refresh}.${returned}`;
   const headingId = useId();
   const fieldIds = {
     person: useId(), group: useId(), agents: useId(), from: useId(), to: useId(), hint: useId(), error: useId(), people: useId(), capped: useId(),
@@ -160,14 +166,16 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   /**
    * Reads the log with `filters` from the cursor `before` (null for the newest). Without `before`
    * the rows and the cursor are reset first; with it, the answer is added below the rows shown.
-   * Answers the outcome, or null when a newer read replaced this one.
+   * `inPlace` leaves the rows shown until the answer. Answers the outcome, or null when a newer read
+   * replaced this one.
    */
-  const read = useCallback(async (filters, before = null) => {
+  const read = useCallback(async (filters, before = null, inPlace = false) => {
     const mine = ++generation.current;
     const older = before !== null;
+    const startedAt = readsDue.current;
     if (older) setMore('loading');
     else {
-      setTable({ state: 'loading' });
+      if (!inPlace) setTable({ state: 'loading' });
       setMore('idle');
     }
     const outcome = await readActivity(filters, before);
@@ -183,7 +191,9 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     }
     if (outcome.kind === 'adminOnly') {
       // The standard user's text in place of the section, and the session read (story 1.10's D-18).
-      if (!enteredNow.current) setTable({ state: 'adminOnly' });
+      // A refusal from before the role was given back is not the last word.
+      if (startedAt !== readsDue.current) setMore('idle');
+      else if (!enteredNow.current) setTable({ state: 'adminOnly' });
       else if (older) setMore('idle');
       else setTable({ state: 'failed', message: REFUSALS.administrator_only.message });
       accountChangedNow.current?.();
@@ -214,26 +224,36 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     read(applied.current);
   }, [read]);
 
-  useEffect(() => {
-    let current = true;
-    readUsers().then((outcome) => {
-      if (!current || !live.current) return;
-      if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
-      else setPeople({ state: 'failed' });
-    });
-    return () => { current = false; };
+  const readPeople = useCallback(async () => {
+    const mine = ++peopleGeneration.current;
+    const outcome = await readUsers();
+    if (!live.current || mine !== peopleGeneration.current) return;
+    if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
+    else setPeople({ state: 'failed' });
   }, []);
 
-  // A dialog over the page closed as the same account, or the role was given back: the log is read
-  // again with the applied filters. A read sent before is replaced, whatever it answers.
-  const shownRefresh = useRef(refresh);
-  const refreshNow = useRef(refresh);
-  refreshNow.current = refresh;
   useEffect(() => {
-    if (shownRefresh.current === refresh) return;
-    shownRefresh.current = refresh;
-    read(applied.current);
-  }, [refresh, read]);
+    readPeople();
+  }, [readPeople]);
+
+  // A dialog over the page closed as the same account, or the role was given back: the log is read
+  // again with the applied filters, and a read sent before is replaced, whatever it answers. A loaded
+  // table is left alone when only the role came back, and read in place when a dialog closed too.
+  const shown = useRef({ refresh, returned });
+  const loadedNow = useRef(false);
+  loadedNow.current = table.state === 'loaded';
+  const peopleLoaded = useRef(false);
+  peopleLoaded.current = people.state === 'loaded';
+  useEffect(() => {
+    const closed = shown.current.refresh !== refresh;
+    const back = shown.current.returned !== returned;
+    if (!closed && !back) return;
+    shown.current = { refresh, returned };
+    if (!peopleLoaded.current) readPeople();
+    const keep = back && loadedNow.current;
+    if (keep && !closed) return;
+    read(applied.current, null, keep);
+  }, [refresh, returned, read, readPeople]);
 
   // The standard user's text replaces the section, Export CSV with it: a running export stops, as on
   // leaving the section.
@@ -350,7 +370,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     const controller = new AbortController();
     exportRun.current = controller;
     const mine = ++exportCount.current;
-    const startedRefresh = refreshNow.current;
+    const startedAt = readsDue.current;
     const filters = { ...applied.current };
     setExported({ state: 'running', count: 0 });
     requestFocus('exportCancel');
@@ -384,7 +404,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       // A table read still pending is dropped first, so its rows never come back over the text (pull
       // request 26, review round 1).
       // A refusal from before a read made again since (the role given back) is not the last word.
-      if (outcome.kind === 'adminOnly' && !enteredNow.current && startedRefresh === refreshNow.current) {
+      if (outcome.kind === 'adminOnly' && !enteredNow.current && startedAt === readsDue.current) {
         generation.current += 1;
         setTable({ state: 'adminOnly' });
       }

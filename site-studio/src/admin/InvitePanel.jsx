@@ -130,6 +130,13 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     });
   }, [loadProjects]);
   useEffect(() => { readProjectList(); }, [readProjectList]);
+  // A list read while the role was lost is a standard user's own: it is read again once the role is
+  // given back, the choices kept (SCRUM-274).
+  const wasLost = useRef(held.lost);
+  useEffect(() => {
+    if (wasLost.current && !held.lost) readProjectList();
+    wasLost.current = held.lost;
+  }, [held.lost, readProjectList]);
 
   function choose(projectId, role) {
     setChoices((current) => {

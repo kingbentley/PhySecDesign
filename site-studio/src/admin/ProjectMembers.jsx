@@ -21,9 +21,10 @@ import { REFUSALS } from '../../shared/refusal.ts';
 // administrator passes as Editor), its members (story 1.8's `projectMembers`) and the people (story
 // 1.10's Users read). Each shows its loading line while out and its failure line with Try again.
 // `project_not_found` shows "Project not found", unless the members read answered
-// `administrator_only` (a demoted non-member also gets `project_not_found` from the project read):
-// then, as for any read answered `administrator_only`, the standard user's text shows in place of the
-// page and the session is read. The add form is held until the members read has answered, so members
+// `administrator_only` (a demoted non-member also gets `project_not_found` from the project read).
+// Any read answered `administrator_only` brings the session read, and shows the standard user's text
+// in place of the page unless a choice is made in the add form, which the page then keeps (SCRUM-274).
+// The add form is held until the members read has answered, so members
 // can be left out of the person list (D-6). A read that fails while a request is refused for two-step
 // set-up shows no failure if set-up is due, or the session ended or changed: a failed part goes back
 // to its loading line, and one already read keeps what it had, until `refresh`. The members after a
@@ -58,8 +59,8 @@ import { REFUSALS } from '../../shared/refusal.ts';
 // kept. If that read does not answer, or a newer read replaced it (whole-story review, finding 5),
 // the second no-answer line shows with Read again.
 //
-// A dialog over the page that closes as the same account raises `refresh` (AdministrationPage's
-// `detailRefresh`, D-1): the project, the members and the people are read again.
+// A dialog over the page that closes as the same account, or the role given back, raises `refresh`
+// (AdministrationPage, D-1): the project, the members and the people are read again.
 //
 // One status line (`role="status"`, class `project-members-status`), always rendered; it takes focus
 // after a reply, except a field check ("Choose a person."), which focuses Person. Focus moves in a
@@ -74,7 +75,6 @@ const ANNOUNCE_DELAY_MS = 100;
 
 /** A read held for set-up: a failure gives way to the loading line; what was read stays. */
 const heldPart = (part) => (part.state === 'failed' ? { state: 'loading' } : part);
-
 
 /**
  * `projectId` is the project's identifier from the address; `account` is `{ name, role, accountId }`
@@ -250,9 +250,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
    * not that list (SCRUM-328).
    */
   const readMembersPart = useCallback(async ({ onMembers, changed = false } = {}) => {
-    if (lostNow.current) return null;
-    const mine = ++membersGeneration.current;
     if (changed) listOutOfDate.current = true;
+    if (lostNow.current) {
+      if (!changed) return null;
+      // It would be refused (SCRUM-274): the rows from before the change give way to the refusal's line.
+      closeStep();
+      setMembers({ state: 'failed', message: REFUSALS.administrator_only.message });
+      return 'kept';
+    }
+    const mine = ++membersGeneration.current;
     const before = setupRefusals.current;
     const isCurrent = () => mine === membersGeneration.current;
     setMembersOut((count) => count + 1);
