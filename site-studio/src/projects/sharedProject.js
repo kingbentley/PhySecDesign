@@ -11,6 +11,8 @@ export const SHARED_PROJECT_MESSAGES = {
   notice: PROJECTS_MESSAGES.notice,
   // For a Viewer, who makes no changes: why the project may show so little.
   noticeViewOnly: 'This build does not save drawings. Do not use it for real project data.',
+  // Version 6 story 2.3 (E03-REQ-06): while there is no connection.
+  notConnected: 'Not connected. Your entries are kept on this page until you are back online. Keep this page open.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',

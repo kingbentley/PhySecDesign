@@ -49,6 +49,8 @@ const FILES = {
   "second-step-stale.spec.mjs": 19,
   // Version 6 story 2.3, story 1: leaving with work on the page.
   "leaving.spec.mjs": 20,
+  // Version 6 story 2.3, story 2: the connection, with its sign-ins and reads of the session.
+  "connection.spec.mjs": 21,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

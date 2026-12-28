@@ -449,14 +449,14 @@ describe("start-up reads", () => {
     assert.deepEqual(await readSession(reply(403, { message: "Forbidden" })), { kind: "unknown" });
     assert.deepEqual(await readSession(reply(500, "")), { kind: "unknown" });
     assert.deepEqual(await readSession(reply(503, refusal("updating"))), { kind: "unknown" });
-    assert.deepEqual(await readSession(async () => { throw new TypeError("network"); }), { kind: "unknown" });
+    assert.deepEqual(await readSession(async () => { throw new TypeError("network"); }), { kind: "unknown", noAnswer: true });
     // A connection dropped while the body is read is a failure to answer, not "no server".
     const dropped = async () => new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("dropped")); } }),
       { status: 200, headers: { "content-type": "application/json" } });
     assert.deepEqual(await readSession(dropped), { kind: "unknown" });
     assert.equal(await readSetupState(dropped), "unknown");
     const never = (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
-    assert.deepEqual(await readSession(never, { timeoutMs: 20 }), { kind: "unknown" });
+    assert.deepEqual(await readSession(never, { timeoutMs: 20 }), { kind: "unknown", noAnswer: true });
   });
 
   test("the declared session reply is accepted, with any extra field ignored", () => {

@@ -50,17 +50,17 @@ describe("readProject", () => {
     assert.equal(asked.init.credentials, "same-origin");
   });
   test("a failure to send, a body that cannot be read, or no answer in time is a failure", async () => {
-    assert.deepEqual(await readProject(ID, { loadRules, fetcher: async () => { throw new TypeError("offline"); } }), { kind: "failed" });
+    assert.deepEqual(await readProject(ID, { loadRules, fetcher: async () => { throw new TypeError("offline"); } }), { kind: "failed", noAnswer: true });
     assert.deepEqual(await readProject(ID, { loadRules, fetcher: async () => ({ status: 200, text: async () => { throw new Error("cut"); } }) }), { kind: "failed" });
     let signal;
-    assert.deepEqual(await readProject(ID, { loadRules, timeoutMs: 20, fetcher: (url, init) => { signal = init.signal; return new Promise(() => {}); } }), { kind: "failed" });
+    assert.deepEqual(await readProject(ID, { loadRules, timeoutMs: 20, fetcher: (url, init) => { signal = init.signal; return new Promise(() => {}); } }), { kind: "failed", noAnswer: true });
     assert.equal(signal.aborted, true, "the request is aborted at the deadline");
   });
   test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
     let signal;
     const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
     const outcome = await readProject(ID, { fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
-    assert.deepEqual(outcome, { kind: "failed" });
+    assert.deepEqual(outcome, { kind: "failed", noAnswer: true });
     assert.equal(signal.aborted, true);
   });
 });

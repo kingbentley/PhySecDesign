@@ -12,6 +12,7 @@ import { REFUSALS } from '../../shared/refusal.ts';
 import { SIGNIN_PASSWORD_MAX_UNITS } from '../../shared/signin.ts';
 import { RECOVERY_CODE_COUNT, formatRecoveryCode, normaliseRecoveryCode } from '../../shared/twoStep.ts';
 import { NO_ANSWER, appHeaders, postJson } from '../admin/postJson.js';
+import { noteAnswered } from '../sync/connection.js';
 import { SIGN_IN_MESSAGES, waitMessage } from '../admin/signInClient.js';
 import { expiryWording } from '../admin/invitationRules.js';
 
@@ -280,6 +281,7 @@ async function getJson(fetcher, url, timeoutMs) {
       cache: 'no-store',
       signal: controller.signal,
     });
+    noteAnswered();
     let body = null;
     try { body = await response.json(); } catch { body = null; }
     return { status: response.status, body };

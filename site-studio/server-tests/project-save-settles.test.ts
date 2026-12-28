@@ -1062,7 +1062,9 @@ function checkPage(run: ReturnType<typeof world>, where: string, others: boolean
   if (unsaved) expect(projectState(notSaved(page.rows)), where).toEqual({ state: UNSAVED, count: unsaved });
 }
 
-async function randomRun(seed: number, others: boolean, seen: Set<string>) {
+/** With `comesBack` the network comes back, or the page is shown again, after some of the steps, once or twice over. */
+async function randomRun(seed: number, others: boolean, seen: Set<string>, comesBack = false) {
+  const back = randomFrom(seed + 5_000);
   const ids = [uuid(), uuid(), uuid()];
   const run = world(seed, ids);
   // Every fourth run is one where most replies cannot be read, as behind a network's own sign-in page.
@@ -1128,6 +1130,11 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
       run.storedLast.delete(wall?.id ?? "");
       await settled();
     }
+    if (comesBack && back() < 0.25) {
+      void queue.tryNow();
+      if (back() < 0.5) void queue.tryNow();
+      await settled();
+    }
     for (const { reason } of page.rows) if (reason) seen.add(reason);
     checkPage(run, where, others);
   }
@@ -1177,6 +1184,23 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
       for (const id of run.cameLate) if (!run.unnoticed.has(id) && !run.page.rows.some((row) => row.id === id)) expect(run.sameAsStore(id), `seed ${seed}: came late`).toBe(true);
     }
     for (const line of [REASONS.mayBeReload, REASONS.unanswered, REASONS.unansweredAgain, REASONS.updating, REASONS.data, REASONS.signedOut, REASONS.twoStep, REASONS.otherAccount, REASONS.access, REASONS.mayBeSignedOut, REASONS.mayBeTwoStep, REASONS.mayBeOtherAccount, REASONS.mayBeAccess, REASONS.mayBeNoMember]) expect(seen, line).toContain(line);
+  }, 120_000);
+
+  it("the same with the network coming back and the page shown again between them (version 6 story 2.3; E03-REQ-08, 09): 160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
+    const seen = new Set<string>();
+    for (let seed = 2001; seed <= 2000 + RUNS; seed += 1) {
+      const run = await randomRun(seed, false, seen, true);
+      // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
+      // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
+      // it arrived, which the page cannot see (the accepted limit in the epic).
+      const isExempt = (id: string) => run.cameLateAltered.has(id) || (run.cameLate.has(id) && !run.barriers().some((wall) => wall.id === id));
+      const settledIds = (ids: Iterable<string>) => [...ids].filter((id) => !isExempt(id)).sort();
+      for (const { id, reason } of run.page.rows) expect([isExempt(id), conflicts.has(reason!)], `seed ${seed}: ${reason}`).toEqual([true, true]);
+      expect(settledIds(run.barriers().map(({ id }) => id)), `seed ${seed}`).toEqual(settledIds(run.store.items.keys()));
+      for (const id of settledIds(run.store.items.keys())) expect(run.sameAsStore(id), `seed ${seed}`).toBe(true);
+      // One that came late is as the store has it too, where the page has no line for it and has sent for it since.
+      for (const id of run.cameLate) if (!run.unnoticed.has(id) && !run.page.rows.some((row) => row.id === id)) expect(run.sameAsStore(id), `seed ${seed}: came late`).toBe(true);
+    }
   }, 120_000);
 
   it("the same with someone else at work: their value is never written over unseen, and what is not saved in the end says that they changed or deleted the wall", async () => {

@@ -44,9 +44,9 @@ import { whatBecame } from './arrived.js';
 import { ITEM_KINDS, isOnlyOne, itemsIn } from './itemKinds.js';
 import { SAVING, UNSAVED, itemKey } from './saveState.js';
 import { MAY_BE, REASONS, refusalReason, stopReason, waitingFor } from './unsavedReasons.js';
+import { createWait, waitAfter } from './waits.js';
 
-/** How long after the `n`th try that settled nothing, from 0, the next one is made: a request, or a reading of the project. */
-export const waitAfter = n => [2000, 5000, 15000][n] ?? 30000;
+export { waitAfter };
 /** After how many answers in a row that the page cannot read it looks in the project instead of sending again. */
 const UNREADABLE_MAX = 4;
 
@@ -80,7 +80,7 @@ function changeOf({ item, id, floorId, wanted, held, sentBefore }) {
 const GONE = ['deleted', 'deletedSince', 'used'];
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: [], openAdditions: [], kept: null, comingBack: false, coming: null, sending: null });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: [], openAdditions: [], kept: null, comingBack: false, coming: null, sending: null, wait: null, isRestarted: false });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -124,8 +124,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    *   or 'data'. `asked` is then the request that is open, which may have been made whatever the answer was:
    *   `{ request, change, sent, tries }`, `tries` being how often it was tried again, with `unreadable`, how many answers in a
    *   row could not be read, `byLooking` when the project is read in place of sending it, `isUsed` when the store said that
-   *   the identifier of the item is used, `isUnread` when the project could not be read for it, and `looked` once it was looked for while the person may not edit: 'failed', or
+   *   the identifier of the item is used, `isUnread` when the project could not be read for it, `noAnswer` when the last try
+   *   got no answer at all, and `looked` once it was looked for while the person may not edit: 'failed', or
    *   'gone' when they have no such project;
+   * - `wait`, the wait before its next try (waits.js), and `isRestarted`, that the waits began again since a reading;
    * - `triesBefore`, how often it was tried before a reading had it sent as a new request, and 0 once the store answered, and
    *   `wasUnreadable`, whether that was for want of an answer the page can read;
    * - `sentBefore`, the values of each change that a reading did not find, as any of them may still arrive until the store
@@ -317,15 +319,16 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
 
   /** Has the open request `asked` of the item tried again after a while: sent, or looked for in the project. */
   function tryLater(key, asked) {
+    const entry = entries.get(key);
     const ms = waitAfter(asked.tries);
     asked.tries += 1;
     // One at a time: a reading made for another item may have come before.
-    const turn = asked.turn = (asked.turn ?? 0) + 1;
-    later(() => {
-      if (entries.get(key).asked !== asked || asked.turn !== turn) return;
+    entry.wait ??= createWait(later, 'repeat');
+    entry.wait.after(ms, () => {
+      if (entry.asked !== asked) return;
       (asked.byLooking ? lookFor : due).add(key);
       void run();
-    }, ms);
+    });
   }
 
   /**
@@ -333,10 +336,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    * again, and `isUnreadable` when there was an answer that the page cannot read. One that is `byLooking` is looked for
    * now, or after a while when that has settled nothing before.
    */
-  function leftOpen(entry, { request, change, sent }, { again, isUnreadable = false, byLooking = false, isUsed = false } = {}) {
+  function leftOpen(entry, { request, change, sent }, { again, isUnreadable = false, byLooking = false, isUsed = false, noAnswer = false } = {}) {
     const key = itemKey(entry);
     const unreadable = isUnreadable ? (entry.asked?.unreadable ?? 0) + 1 : 0;
-    const asked = { request, change, sent, unreadable, isUsed, byLooking: byLooking || unreadable >= UNREADABLE_MAX, tries: entry.asked?.tries ?? entry.triesBefore };
+    const asked = { request, change, sent, unreadable, isUsed, noAnswer, byLooking: byLooking || unreadable >= UNREADABLE_MAX, tries: entry.asked?.tries ?? (entry.isRestarted ? 0 : entry.triesBefore) };
     Object.assign(entry, { stuck: again ?? 'unanswered', asked });
     // One refused because its identifier is used was itself not made.
     if (change.action === 'add' && !isUsed && !entry.openAdditions.some(values => sameValue(values, change.values))) entry.openAdditions.push(change.values);
@@ -381,6 +384,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (!saved && !outcome.settled && entry.asked) {
       // It says nothing of the sendings before. The same request goes again once it may.
       entry.stuck = 'unanswered';
+      entry.asked.noAnswer = false;
       due.add(itemKey(entry));
       stopped = stopReason(outcome);
       return true;
@@ -447,7 +451,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (isUsed) { entry.stuck = 'used'; return; }
       // Tried anew before, and the server still answered each time what the page cannot read: it does not take this.
       if (isUnreadable && wasUnreadable) { Object.assign(entry, { refused: { values: sent, reason: REASONS.refused, isFull: false }, sentBefore: mayArrive }); return; }
-      Object.assign(entry, { triesBefore: Math.max(tries, 1), wasUnreadable: isUnreadable, sentBefore: mayArrive });
+      Object.assign(entry, { triesBefore: Math.max(tries, 1), isRestarted: false, wasUnreadable: isUnreadable, sentBefore: mayArrive });
       waiting.add(key);
       return;
     }
@@ -499,12 +503,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     for (const key of keys) {
       const { asked } = entries.get(key);
       if (read.items) { lookFor.delete(key); due.delete(key); decide(key, read.items); }
-      else if (barred) asked.looked = read.isGone ? 'gone' : 'failed';
+      else if (barred) Object.assign(asked, { looked: read.isGone ? 'gone' : 'failed', noAnswer: false });
       // It is looked for again once the queue goes on.
       else if (!read.refusal) {
         lookFor.delete(key);
         due.delete(key);
-        Object.assign(asked, { isUnread: true, byLooking: true });
+        Object.assign(asked, { isUnread: true, byLooking: true, noAnswer: Boolean(read.noAnswer) });
         tryLater(key, asked);
       }
     }
@@ -633,6 +637,21 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       goOn();
       return start();
     },
+    /**
+     * The network is back, or the page is shown again (E03-REQ-08, 09): what waits for its next try is tried at once, and
+     * the waits begin again. A request on its way is left as it is, and nothing is sent that was not to be.
+     */
+    tryNow() {
+      const open = [...unsettled].map(key => entries.get(key));
+      for (const entry of open) {
+        if (entry.triesBefore) entry.isRestarted = true;
+        if (entry.asked) entry.asked.tries = 0;
+      }
+      for (const entry of open) entry.wait?.now();
+      return start();
+    },
+    /** Whether a request that it repeats by itself is without an answer. */
+    isUnanswered: () => isOpen && !stopped && mayEdit() && [...unsettled].some(key => entries.get(key).asked?.noAnswer),
     open() {
       isOpen = true;
       return start();
@@ -647,6 +666,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     },
     /** Whether `reason`, one of the names in `REASONS`, is what stopped it. */
     isStopped: reason => stopped === reason,
+    /** It stays stopped, now for `reason`, one of the names in `REASONS`, as the page has found out since. */
+    stopAs(reason) {
+      if (!stopped) return;
+      stopped = reason;
+      tell();
+    },
     /** Goes on if it was `reason`, one of the names in `REASONS`, that stopped it. */
     resumeFrom(reason) {
       return stopped === reason ? this.resume() : undefined;

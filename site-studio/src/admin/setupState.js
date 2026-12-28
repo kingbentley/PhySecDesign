@@ -1,6 +1,6 @@
 // The set-up state and session reads the app makes when it starts (stories 1.2 and 1.3). Kept apart
-// from the set-up and sign-in pages' code, with no imports, so that the prototype's bundle does not
-// carry the pages or their rules.
+// from the set-up and sign-in pages' code, importing only a module with no imports, so that the prototype's
+// bundle does not carry the pages or their rules.
 //
 // Each read tells "no server" apart from "cannot be checked" (story 1.3, D-7 amended and amended
 // again). Only the set-up state read, the first one, can find no server: a 404 (whatever its body)
@@ -11,6 +11,8 @@
 // read is made only once the set-up state has answered, so a server is known to be there: any reply
 // to it that is not the declared one cannot be checked (fail closed, story 1.3 code review).
 // Extra fields in a reply are ignored, so a later field does not hide the sign-in page.
+
+import { noteAnswered } from '../sync/connection.js';
 
 /** The set-up page's address. */
 export const SETUP_PATH = '/setup';
@@ -26,6 +28,8 @@ export function isSetupPath(pathname) {
 
 const NO_SERVER = Symbol('no server');
 const CANNOT_CHECK = Symbol('cannot check');
+/** Cannot be checked for want of any answer. */
+const NO_REPLY = Symbol('no reply');
 
 /**
  * Fetches a JSON read and returns its body, `NO_SERVER` or `CANNOT_CHECK`. A 404 (whatever its
@@ -33,13 +37,15 @@ const CANNOT_CHECK = Symbol('cannot check');
  * (`{ error: { code } }`), or JSON with any other failure status cannot be checked: something
  * answered in JSON, so the app fails closed.
  */
-async function readJson(fetcher, url, signal) {
+async function readJson(fetcher, url, signal, onResponse) {
   let response;
   try {
     response = await fetcher(url, { headers: { accept: 'application/json' }, cache: 'no-store', credentials: 'same-origin', signal });
   } catch {
-    return CANNOT_CHECK;
+    return NO_REPLY;
   }
+  noteAnswered();
+  onResponse?.();
   if (response.status >= 500) return CANNOT_CHECK;
   if (response.status === 404) return NO_SERVER;
   let body;
@@ -57,14 +63,14 @@ async function readJson(fetcher, url, signal) {
   return body;
 }
 
-/** Runs `read` with an abort signal, resolving to `CANNOT_CHECK` if it has not answered in time. */
+/** Runs `read` with an abort signal, resolving to `NO_REPLY` if it has not ended in time. */
 function withTimeout(read, timeoutMs) {
   const controller = new AbortController();
   let timer;
   const timedOut = new Promise((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
-      resolve(CANNOT_CHECK);
+      resolve(NO_REPLY);
     }, timeoutMs);
   });
   return Promise.race([read(controller.signal), timedOut]).finally(() => clearTimeout(timer));
@@ -78,7 +84,7 @@ function withTimeout(read, timeoutMs) {
  */
 export async function readSetupState(fetcher = fetch, { timeoutMs = STATE_TIMEOUT_MS } = {}) {
   const body = await withTimeout((signal) => readJson(fetcher, STATE_URL, signal), timeoutMs);
-  if (body === CANNOT_CHECK) return 'unknown';
+  if (body === CANNOT_CHECK || body === NO_REPLY) return 'unknown';
   if (body === NO_SERVER) return 'none';
   if (body && typeof body === 'object' && !Array.isArray(body) && (body.state === 'open' || body.state === 'closed')) return body.state;
   // JSON that is not the declared reply still comes from a server: fail closed.
@@ -111,14 +117,18 @@ export function isSessionReply(body) {
  * `{ kind: 'signedIn', name, accountId, role, installationName, twoStepSetupRequired? }` (`true` only,
  * story 1.11, spec 7), `{ kind: 'signedOut', installationName, passwordResetByEmail? }` (a boolean, or
  * left out when the reply has none; story 1.17, spec 8), or
- * `{ kind: 'unknown' }` when the server could not say (the "Sign-in cannot be checked" page). It is
+ * `{ kind: 'unknown' }` when the server could not say (the "Sign-in cannot be checked" page), with `noAnswer: true` when
+ * there was no answer at all. It is
  * read only after the set-up state has answered, so a server is there: a 404, a reply that is not
  * JSON or not the declared reply is `unknown` too, never "no server" (fail closed). The session
  * cookie itself is never readable here: it is `HttpOnly`.
  */
 export async function readSession(fetcher = fetch, { timeoutMs = STATE_TIMEOUT_MS } = {}) {
-  const body = await withTimeout((signal) => readJson(fetcher, SESSION_URL, signal), timeoutMs);
-  if (body === CANNOT_CHECK || body === NO_SERVER || !isSessionReply(body)) return { kind: 'unknown' };
+  let answered = false;
+  const body = await withTimeout((signal) => readJson(fetcher, SESSION_URL, signal, () => { answered = true; }), timeoutMs);
+  // A reply that began and did not end in time is an answer all the same.
+  if (body === NO_REPLY && !answered) return { kind: 'unknown', noAnswer: true };
+  if (body === CANNOT_CHECK || body === NO_REPLY || body === NO_SERVER || !isSessionReply(body)) return { kind: 'unknown' };
   if (!body.signedIn) {
     // Story 1.17, spec 8 (D-11): whether a password reset can be sent by email, which the sign-in page's
     // "Forgot password" follows. Carried only when it is a boolean; absent, the page treats it as unknown.

@@ -1166,7 +1166,7 @@ describe("an edit by the page's rules (editedBarrier)", () => {
 
 describe("after a set-up is owed or another account signed in (E01-REQ-30)", () => {
   const ready = { kind: "signedIn", accountId: "account-1" };
-  const notYet = [{ kind: "unknown" }, { kind: "signedOut" }, { kind: "signedIn", accountId: "account-2" }, { ...ready, twoStepSetupRequired: true }];
+  const notYet = [{ kind: "unknown" }, { kind: "signedIn", accountId: "account-2" }, { ...ready, twoStepSetupRequired: true }];
 
   it("the session is read with the waits of a signed-out refusal, until the page's account is signed in and owes no set-up", async () => {
     for (const code of ["two_step_setup_required", "account_changed"] as const) {
@@ -1181,7 +1181,7 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
       }
       page.session.read = async () => ready;
       waits.push(...(await page.pass()));
-      expect([waits, page.sent.length], code).toEqual([[2000, 5000, 15000, 30000, 30000], 2]);
+      expect([waits, page.sent.length], code).toEqual([[2000, 5000, 15000, 30000], 2]);
       await page.save(1);
       expect([page.header(), await page.pass()], code).toEqual([["saved", 0], []]);
     }

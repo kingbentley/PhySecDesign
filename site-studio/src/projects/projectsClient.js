@@ -12,6 +12,7 @@ import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
 import { readSession } from '../admin/setupState.js';
 import { waitWording } from '../admin/waitWording.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
+import { noteAnswered } from '../sync/connection.js';
 import { dateTimeText } from '../dateTimeText.js';
 
 export const PROJECTS_URL = '/api/v1/projects';
@@ -177,6 +178,7 @@ export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_M
       loadRules(),
       fetcher(PROJECTS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
     ]);
+    noteAnswered();
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
     // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.
@@ -254,7 +256,8 @@ export const PROJECT_MESSAGES = {
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
  * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else, with
- * `setupRequired: true` when the refusal was `two_step_setup_required`.
+ * `setupRequired: true` when the refusal was `two_step_setup_required`. `readProject` adds `noAnswer: true` to `failed`
+ * when there was no answer at all.
  *
  * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
  * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
@@ -283,11 +286,14 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
       resolve(NO_ANSWER);
     }, timeoutMs);
   });
+  let answered = false;
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
       fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
     ]);
+    answered = true;
+    noteAnswered();
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
     noteTwoStepSetupRequired(body);
@@ -295,7 +301,7 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
   })().catch(() => NO_ANSWER);
   try {
     const outcome = await Promise.race([attempt, deadline]);
-    return outcome === NO_ANSWER ? { kind: 'failed' } : outcome;
+    return outcome === NO_ANSWER ? { kind: 'failed', ...(answered ? {} : { noAnswer: true }) } : outcome;
   } finally {
     clearTimeout(timer);
     // A request still out (its rules could not be loaded first) is abandoned, so none is left
@@ -315,6 +321,6 @@ export async function readProjectFor(id, accountId, { read = readProject, sessio
   if (outcome.kind !== 'found' && outcome.kind !== 'notFound') return outcome;
   const now = await session();
   if (now.kind === 'signedOut') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
-  if (now.kind !== 'signedIn') return { kind: 'failed' };
+  if (now.kind !== 'signedIn') return { kind: 'failed', ...(now.noAnswer ? { noAnswer: true } : {}) };
   return now.accountId === accountId ? outcome : { kind: 'failed', otherAccount: true };
 }

@@ -21,9 +21,12 @@ import { NO_ANSWER, postJson } from '../admin/postJson.js';
 import { readSession } from '../admin/setupState.js';
 import { randomUuid } from '../projectModel.js';
 import { whatBecame } from '../sync/arrived.js';
-import { createSaveQueue, waitAfter } from '../sync/saveQueue.js';
+import { noteNoAnswer } from '../sync/connection.js';
+import { createSaveQueue } from '../sync/saveQueue.js';
 import { SAVING, UNSAVED } from '../sync/saveState.js';
 import { REASONS, stopReason } from '../sync/unsavedReasons.js';
+import { createWait, waitAfter } from '../sync/waits.js';
+import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 import { readProject, readProjectFor } from './projectsClient.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
@@ -92,13 +95,13 @@ export const SHARED_NAME_RULES = {
  *   earlier sending of the same request was not saved, and `expired: true` when its identifier's time is out of bounds,
  *   which says nothing of an earlier one.
  * - `{ kind: 'unanswered', reason }` for anything after which it may have been saved: no answer, a 5xx, or a reply that is
- *   not the declared one. It has `again` when the server asks for the same request again: 'updating' while it updates, 'data'
+ *   not the declared one. It has `noAnswer: true` when there was no answer at all, `again` when the server asks for the same request again: 'updating' while it updates, 'data'
  *   while it cannot open the project's data (standing rule 11). That does not say that nothing was saved. It has
  *   `isUnreadable: true` for a whole reply, not a 5xx, that this build cannot read: sending again may bring the same.
  */
 export function changeOutcome(reply, item) {
   const unanswered = { kind: 'unanswered', reason: CHANGE_MESSAGES.noAnswer };
-  if (reply === NO_ANSWER) return unanswered;
+  if (reply === NO_ANSWER) return { ...unanswered, noAnswer: true };
   const unreadable = reply.bodyUnreadable ? unanswered : { ...unanswered, isUnreadable: true };
   if (reply.status >= 200 && reply.status < 300) {
     const parsed = changedItems.safeParse(reply.body);
@@ -145,7 +148,12 @@ export function serverClock(serverTime, { date = () => Date.now(), elapsed = () 
 /** An operation's identifier: the second it was made, by the server's clock, and a random part (shared/accessTokens.ts). */
 export const operationIdFor = (time, random = randomUuid()) => `${new Date(time).toISOString().slice(0, 19)}Z.${random}`;
 
-const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeoutMs: CHANGE_TIMEOUT_MS });
+/** Sends a change. A reply whose body did not arrive in time is an answer all the same, one that cannot be read. */
+export async function sendChange(body, { fetcher = fetch, timeoutMs = CHANGE_TIMEOUT_MS, loadHeaders } = {}) {
+  let answered = null;
+  const reply = await postJson(fetcher, CHANGE_URL, JSON.stringify(body), { timeoutMs, loadHeaders, onResponse: ({ status }) => { answered = { status, body: null, bodyUnreadable: true }; } });
+  return reply === NO_ANSWER && answered ? answered : reply;
+}
 
 /**
  * Saves the buildings and floors of the project `contents` (the project read's reply) for the account the page shows.
@@ -157,16 +165,17 @@ const send = (body) => postJson(fetch, CHANGE_URL, JSON.stringify(body), { timeo
  * `onStates(rows)` hears of every addition and rename that is being saved or may have been saved, each time that changes: rows
  * as `createSaveQueue` has them, with `named`, `{ kind, name, place, buildingId }`, as the name is not on the page.
  * `onLooked(id, reason)` hears what became of a closed form's change to the item `id`: null when it is there as sent, or why
- * it is not. `later` is the clock of what looks for one again.
+ * it is not. `later` is the clock of what looks for one again, and `onNoAnswer` hears of such a look that got no answer.
  */
-export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, onStates, onLooked, mayEdit = () => true, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), clock = serverClock(contents.serverTime) }) {
+export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onRole, onStates, onLooked, mayEdit = () => true, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer }) {
   /** Each item as the server last answered it. */
   const held = new Map([...contents.buildings, ...contents.floors].map((item) => [item.id, item]));
   /**
    * What each form left open: `request`, sent and not known to be saved or not, with `closed` once its form was; and
    * `added`, the addition that turned out to be saved while the form asks for another name, which is then its rename.
    * A closed one has `looking`, what `arrived` will answer, while the project is read for it, `tries`, how often that failed,
-   * and `line`, why it is still not known, `REASONS.mayBeReload` for a project that could not be read.
+   * and `line`, why it is still not known, `REASONS.mayBeReload` for a project that could not be read; `wait`, before the
+   * next reading (waits.js), and `noAnswer` when the last one, which is made again, got no answer.
    */
   const open = new Map();
   /** The requests on their way for the first time. */
@@ -283,10 +292,12 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const waits = { signedOut: REASONS.mayBeSignedOut, notFound: REASONS.mayBeNoMember }[read.kind] ?? (read.otherAccount ? REASONS.mayBeOtherAccount : null);
     // A session that must set up two-step verification is told so, and the reading is made again all the same.
     left.line = waits ?? (read.setupRequired ? REASONS.mayBeTwoStep : REASONS.mayBeReload);
-    left.turn = (left.turn ?? 0) + 1;
-    const { turn } = left;
+    left.wait ??= createWait(later, 'repeat');
+    left.wait.drop();
+    left.noAnswer = !waits && Boolean(read.noAnswer);
+    if (left.noAnswer) onNoAnswer();
     const again = () => {
-      later(() => { if (left.turn === turn) void lookForClosed(form, left); }, waitAfter(left.tries ?? 0));
+      left.wait.after(waitAfter(left.tries ?? 0), () => void lookForClosed(form, left));
       left.tries = (left.tries ?? 0) + 1;
     };
     if (!waits) again();
@@ -440,6 +451,15 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     open() {
       isLive = true;
     },
+    /** The network is back, or the page is shown again: what waits to be looked for is looked for at once (E03-REQ-08). */
+    tryNow() {
+      for (const left of [...open.values()].filter(({ closed }) => closed)) {
+        left.tries = 0;
+        left.wait?.now();
+      }
+    },
+    /** Whether a reading that it repeats by itself is without an answer. */
+    isUnanswered: () => isLive && [...open.values()].some(({ closed, noAnswer }) => closed && noAnswer),
     /** Looks for nothing more by itself, and tells the page nothing more. */
     close() {
       isLive = false;
@@ -454,11 +474,13 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, at once the first time, and after a while when it
  * is refused again before anything was saved, or when the session could not be read.
  * After `two_step_setup_required` or `account_changed` the queue reads the session itself (`session`, `readSession`),
- * with the same waits, and goes on once the page's account is signed in and owes no set-up.
+ * with the same waits, and goes on once the page's account is signed in and owes no set-up. A reading that finds nobody
+ * signed in is told to `onSignedOut`, and one that finds set-up owed to `onSetupOwed` (E03-REQ-10); of another account the
+ * page is not told. `onNoAnswer` hears of a save or a reading that got no answer.
  * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = send, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => readSession(), clock = serverClock(contents.serverTime) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => readSession(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -473,6 +495,9 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   let waited = 0;
   /** The wait for the session that counts, so that a later refusal's takes an earlier one's place; and whether the queue is open. */
   let [turn, isOpen] = [0, false];
+  const [sessionWait, renewedWait] = [createWait(later), createWait(later)];
+  /** Whether the last reading of the session got no answer. */
+  let sessionUnheard = false;
   /** Whether a refusal said that the person may not edit, and whether a reading then said once that they may. */
   let [roleLost, roleBack] = [false, false];
 
@@ -493,7 +518,11 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     if (read.kind === 'notFound') { onRole?.(null); return { isGone: true }; }
     if (read.kind === 'signedOut') return { refusal: { kind: 'refused', code: 'not_signed_in', signedOut: true, reason: read.message } };
     if (read.setupRequired) return { refusal: { kind: 'refused', code: 'two_step_setup_required', reason: REFUSALS.two_step_setup_required.message } };
-    return read.otherAccount ? { refusal: { kind: 'refused', code: 'account_changed', reason: CHANGE_MESSAGES.otherAccount } } : {};
+    if (read.otherAccount) return { refusal: { kind: 'refused', code: 'account_changed', reason: CHANGE_MESSAGES.otherAccount } };
+    if (!read.noAnswer) return {};
+    // Not a reading that is made again, for a person who may no longer edit.
+    if (mayEdit?.() !== false && !roleLost) onNoAnswer();
+    return { noAnswer: true };
   }
 
   const queue = createSaveQueue({
@@ -511,6 +540,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     send: async (request, { item }) => {
       const outcome = changeOutcome(await ask(request), item);
       if (outcome.kind === 'saved') { wentOn = 0; waited = 0; roleBack = false; }
+      if (outcome.noAnswer) onNoAnswer();
       return outcome;
     },
     async onStopped({ code, signedOut, notEditor, reason }) {
@@ -518,15 +548,19 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
       if (notEditor || code === 'project_not_found') { roleLost = true; onRole?.(null); }
       // The page may hear nothing more of these: its own read may fail, or find nothing changed (story 2.2, E01-REQ-30).
       if (code === 'two_step_setup_required' || code === 'account_changed') { waitForSession(stopReason({ code })); return; }
-      if (!signedOut) return;
-      const line = await onSignedOut?.(reason);
-      // Null: the sign-in dialog is open, or the page is left. The page says when the person is back.
-      if (typeof line !== 'string') return;
-      if (line !== reason && wentOn === 0) { wentOn = 1; void queue.resumeFrom('signedOut'); return; }
-      later(() => void queue.resumeFrom('signedOut'), waitAfter(wentOn));
-      wentOn += 1;
+      if (signedOut) await nobody(reason);
     },
   });
+
+  /** A refusal or a reading says that nobody is signed in: the page reads the session, and the queue goes on if it may. */
+  async function nobody(reason) {
+    const line = await onSignedOut?.(reason);
+    // Null: the sign-in dialog is open, or the page is left. The page says when the person is back.
+    if (typeof line !== 'string') return;
+    if (line !== reason && wentOn === 0) { wentOn = 1; void queue.resumeFrom('signedOut'); return; }
+    renewedWait.after(waitAfter(wentOn), () => void queue.resumeFrom('signedOut'));
+    wentOn += 1;
+  }
 
   /** Reads the session after a while, until it lets the queue that `reason` stopped go on, or the queue has gone on. */
   function waitForSession(reason) {
@@ -534,17 +568,37 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     const isWanted = () => isOpen && mine === turn && queue.isStopped(reason);
     // Stopped by something else, a lost role say: there is nothing for the session to let go on.
     if (!isWanted()) return;
-    later(async () => {
+    sessionWait.after(waitAfter(waited++), async () => {
       if (!isWanted()) return;
       const now = await session();
       if (!isWanted()) return;
-      if (now.kind === 'signedIn' && now.accountId === accountId && now.twoStepSetupRequired !== true) void queue.resumeFrom(reason);
-      else waitForSession(reason);
-    }, waitAfter(waited++));
+      sessionUnheard = Boolean(now.noAnswer);
+      if (sessionUnheard) onNoAnswer();
+      if (now.kind === 'signedOut') {
+        queue.stopAs('signedOut');
+        void nobody(REFUSALS.not_signed_in.message).catch(() => {});
+        return;
+      }
+      const isOwn = now.kind === 'signedIn' && now.accountId === accountId;
+      if (isOwn && now.twoStepSetupRequired !== true) { void queue.resumeFrom(reason); return; }
+      // Nobody can be told of: a reading that could not say leaves the line, another account's changes it.
+      if (now.kind !== 'signedIn') { waitForSession(reason); return; }
+      const next = isOwn ? 'twoStep' : 'otherAccount';
+      if (isOwn) onSetupOwed();
+      queue.stopAs(next);
+      waitForSession(next);
+    });
   }
 
   return {
     ...queue,
+    tryNow() {
+      waited = 0;
+      sessionWait.now();
+      renewedWait.now();
+      return queue.tryNow();
+    },
+    isUnanswered: () => queue.isUnanswered() || (isOpen && sessionUnheard && ['twoStep', 'otherAccount'].some(reason => queue.isStopped(reason))),
     open() {
       isOpen = true;
       // One stopped when it was closed waits again.

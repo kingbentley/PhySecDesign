@@ -1,0 +1,72 @@
+// Whether the page is connected to its server (version 6 story 2.3, story 2; E03-REQ-06 to 08). "Not connected" says only
+// what the page knows: the browser says that the network is gone, or a request that the page repeats by itself got no
+// answer at all. An answer of any kind is a connection.
+//
+// The request layer says what it heard (`noteAnswered`), and whoever repeats a request says when one got no answer
+// (`noteNoAnswer`) and whether it still has one (`watchUnanswered`). No imports, so `tests/` loads it under `node --test`.
+
+const ANSWERED = 'site-survey-design:answered';
+const NO_ANSWER = 'site-survey-design:no-answer';
+
+const note = (name) => {
+  const target = globalThis.window;
+  if (typeof target?.dispatchEvent === 'function') target.dispatchEvent(new Event(name));
+};
+/** The server answered a request, whatever it said. */
+export const noteAnswered = () => note(ANSWERED);
+/** A request that the page repeats by itself got no answer. */
+export const noteNoAnswer = () => note(NO_ANSWER);
+
+/** Each asks one who repeats requests whether it has one that is still without an answer. */
+const unanswered = new Set();
+export function watchUnanswered(isUnanswered) {
+  unanswered.add(isUnanswered);
+  return () => unanswered.delete(isUnanswered);
+}
+
+/** The connection as the page on `page` (the window) knows it, from `open` to `close`. */
+export function createConnection(page) {
+  const saysOffline = () => page.navigator?.onLine === false;
+  let down = saysOffline();
+  const listeners = new Set();
+  const set = (next) => {
+    if (next === down) return;
+    down = next;
+    for (const listener of listeners) listener();
+  };
+  const heard = {
+    [ANSWERED]: () => set(false),
+    [NO_ANSWER]: () => set(true),
+    offline: () => set(true),
+    online: () => set([...unanswered].some((isUnanswered) => isUnanswered())),
+  };
+  return {
+    isDown: () => down,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    open() {
+      for (const [name, listener] of Object.entries(heard)) page.addEventListener(name, listener);
+      if (saysOffline()) set(true);
+    },
+    close() {
+      for (const [name, listener] of Object.entries(heard)) page.removeEventListener(name, listener);
+    },
+  };
+}
+
+/**
+ * Has `run(source)` when the browser says that the network is back ('online') and when the page is shown again
+ * ('visible'), and returns what ends that.
+ */
+export function onBack(run, page = window, doc = document) {
+  const online = () => run('online');
+  const visible = () => { if (doc.visibilityState === 'visible') run('visible'); };
+  page.addEventListener('online', online);
+  doc.addEventListener('visibilitychange', visible);
+  return () => {
+    page.removeEventListener('online', online);
+    doc.removeEventListener('visibilitychange', visible);
+  };
+}

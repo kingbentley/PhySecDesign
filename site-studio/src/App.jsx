@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useId, useState, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useId, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
@@ -19,6 +19,7 @@ import { ITEM_KINDS, takeLabels, withNumbers, withoutDevice, withPlaced, withPut
 import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { NOTHING_LOST, wouldBeLost } from './sync/unsavedWork.js';
+import { createConnection, onBack, watchUnanswered } from './sync/connection.js';
 import { loadPage } from './pageCode.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
@@ -169,6 +170,10 @@ function BrowserWorkspace(props){
   const store = useProjectStore();
   return <Workspace store={store} {...props}/>;
 }
+/** For a page with no connection to tell of. */
+const NEVER_CHANGES=()=>()=>{};
+const NOT_DOWN=()=>false;
+
 function SharedWorkspace({ shared, ...props }){
   // The project as it was when opened: a later read of the same project never replaces what is on the page. A
   // save from this page does, with what the server then holds.
@@ -926,6 +931,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();saver.open();return()=>{queue.close();saver.close()}},[queue,saver]);
+  // Whether the page is connected (version 6 story 2.3, E03-REQ-06 to 09), and what waits is tried at once when the network
+  // is back or the page is shown again. A shared project's alone: the other has no server to reach.
+  const [connection]=useState(()=>shared?createConnection(window):null);
+  const isDown=useSyncExternalStore(connection?.subscribe??NEVER_CHANGES,connection?.isDown??NOT_DOWN);
+  useEffect(()=>{
+    if(!queue)return undefined;
+    connection.open();
+    const ends=[watchUnanswered(queue.isUnanswered),watchUnanswered(saver.isUnanswered),onBack(()=>{queue.tryNow();saver.tryNow()})];
+    return()=>{for(const end of ends)end();connection.close()};
+  },[queue,saver,connection]);
   useEffect(()=>{if(!queue)return;if(mayEdit){typedValues.takeUp();queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,typedValues,mayEdit]);
   // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
   useEffect(()=>{queue?.resume();saver?.resume()},[queue,saver,shared,readInVain]);
@@ -1110,6 +1125,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
       {account && <AccountMenu onSigningOut={setSigningOut} name={account.name} role={account.role} accountId={account.accountId} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}/>}
     </header>
+    {/* Always there, so that a screen reader hears the banner come; no role, which would make a status elsewhere one of two.
+        It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
+    {shared && <div className="connection-line" aria-live="polite">{isDown&&saveStatusShown&&<p className="ui-notice connection-banner">{SHARED_PROJECT_MESSAGES.notConnected}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>

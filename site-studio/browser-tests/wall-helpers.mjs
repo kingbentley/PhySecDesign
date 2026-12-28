@@ -213,7 +213,7 @@ export async function heldRepeats(page) {
     window.repeats = [];
     const later = window.setTimeout;
     window.setTimeout = (run, delay, ...rest) => {
-      if (!/\.asked\b|\.turn\b/.test(String(run))) return later(run, delay, ...rest);
+      if (run?.waitFor !== "repeat") return later(run, delay, ...rest);
       window.repeats.push({ run, delay });
       return 0;
     };

@@ -20,6 +20,8 @@ import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
 import { createConfirmHold } from "./confirmHold.js";
 import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
+import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
+import { createWait, waitAfter } from "./sync/waits.js";
 import { chunkAddress, loadPage } from "./pageCode.js";
 import {
   pageStorage,
@@ -119,6 +121,9 @@ const SESSION_RENEWED = "That did not go through because your session was renewe
 // What `readAfterRefusal` answers when its session read could not be checked: `sessionLost` puts the
 // refusal's own message in its place for each caller (story 1.9's D-10, review finding E14).
 const SESSION_UNCHECKED = Symbol("session unchecked");
+// What `readAfterRefusal` answers when a reading made again finds another account and leaves a page with work as it is:
+// nothing more is read for it, and each caller gets its own refusal's message.
+const SESSION_ANOTHER = Symbol("another account");
 // A refused request's session read retired by a newer change of session is read again, this often
 // at most, before it is taken as one that cannot be checked.
 const SESSION_LOST_READS = 3;
@@ -871,6 +876,20 @@ function Start() {
     return next.kind === "signedIn" ? next : null;
   }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
+  // Version 6 story 2.3 (E03-REQ-10): a reading that could not be checked is made again after a while, until the dialog
+  // that is due is open or the session is in order. The wait for it, how often it was made, and whether the last got no
+  // answer.
+  const lostWait = useRef(null);
+  if (lostWait.current === null) lostWait.current = createWait();
+  const lostTries = useRef(0);
+  const sessionUnheard = useRef(false);
+  const lostSettled = useCallback(() => {
+    lostWait.current.drop();
+    lostTries.current = 0;
+    sessionUnheard.current = false;
+  }, []);
+  const sessionLostAgain = useRef(null);
+
   // E1 (story 1.6, spec 7a2; D-10, finding 16): a request of the open app (a form, or My account's
   // read) was refused as not signed in. The refusal may come from a cookie this browser has since
   // replaced (a sign-in or a token rotation in this or another tab), so nothing is shown before a
@@ -887,7 +906,7 @@ function Start() {
   // retires it (this tab's own token rotation applied meanwhile, say), its answer may come from the
   // rotated-away cookie, so it is read again, a few times at most. Refusals that arrive while one
   // such read runs share it (`sessionLost`, below), so they never retire each other's reads.
-  const readAfterRefusal = useCallback(async () => {
+  const readAfterRefusal = useCallback(async (isAgain = false) => {
     for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
       if (sessionNow.current?.kind !== "signedIn") return null;
       const next = await readConfirmed();
@@ -898,6 +917,9 @@ function Start() {
       if (next.kind === "signedIn") {
         // The app is never shown at /invite or /reset (story 1.4's D-4), so another account always reloads.
         if (next.accountId !== previous.accountId) {
+          // Version 6 story 2.3 (E03-REQ-10): a reading made again tells the page only of nobody signed in and of
+          // set-up owed. It does not take a page with work away for another account, which the next request will say.
+          if (isAgain && heldWork.holds()) return SESSION_ANOTHER;
           reloadAs(next.accountId);
           return null;
         }
@@ -922,6 +944,9 @@ function Start() {
         else applySession(next);
         return null;
       }
+      // Made again until it is read, so it is one of the requests the page repeats (E03-REQ-06).
+      sessionUnheard.current = next.noAnswer === true;
+      if (sessionUnheard.current) noteNoAnswer();
       return SESSION_UNCHECKED;
     }
     return SESSION_UNCHECKED;
@@ -934,11 +959,38 @@ function Start() {
   const checkRun = useRef(null);
   // `message` is the refusal's own (the client's `signedOut` outcome carries it); refusals sharing one
   // read each get their own when it cannot be checked, and `not_signed_in`'s when none is given.
-  const sessionLost = useCallback((message) => {
-    if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
+  const sessionLost = useCallback((message, { isAgain = false } = {}) => {
+    if (!lostRead.current) {
+      lostRead.current = readAfterRefusal(isAgain).then((line) => {
+        if (line !== SESSION_UNCHECKED) lostSettled();
+        else if (!lostWait.current.isWaiting()) sessionLostAgain.current(waitAfter(lostTries.current++));
+        return line;
+      }).finally(() => { lostRead.current = null; });
+    }
     const own = typeof message === "string" && message.length > 0 ? message : REFUSALS.not_signed_in.message;
-    return lostRead.current.then((line) => (line === SESSION_UNCHECKED ? own : line));
-  }, [readAfterRefusal]);
+    return lostRead.current.then((line) => (line === SESSION_UNCHECKED || line === SESSION_ANOTHER ? own : line));
+  }, [readAfterRefusal, lostSettled]);
+
+  sessionLostAgain.current = (ms) => lostWait.current.after(ms, () => {
+    const now = sessionNow.current;
+    if (now?.kind !== "signedIn" || now.twoStepSetupRequired === true) lostSettled();
+    // A visibility or message read under way reads the session already (E03-REQ-09): this waits on.
+    else if (checkRun.current) sessionLostAgain.current(waitAfter(lostTries.current++));
+    else sessionLost(undefined, { isAgain: true });
+  });
+
+  // E03-REQ-08: what waits is made at once when the network is back. Shown again, the page reads its session at once
+  // anyway (below), so the wait only begins again.
+  useEffect(() => {
+    const unwatch = watchUnanswered(() => sessionUnheard.current);
+    const leave = onBack((source) => {
+      lostTries.current = 0;
+      if (!lostWait.current.isWaiting()) return;
+      if (source === "online") lostWait.current.now();
+      else sessionLostAgain.current(waitAfter(lostTries.current++));
+    });
+    return () => { unwatch(); leave(); lostWait.current.drop(); };
+  }, []);
 
   // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
   // Only the three callers below send it: the page opening, a sign-in in place, and a deliberate
@@ -1660,7 +1712,10 @@ function Start() {
           run.pending = null;
           continue;
         }
-        if (next.kind === "signedIn" || next.kind === "signedOut") sessionObserved.current += 1;
+        if (next.kind === "signedIn" || next.kind === "signedOut") {
+          sessionObserved.current += 1;
+          lostSettled();
+        }
         applyChecked(run.source, kind, next, firstShow);
         return;
       }

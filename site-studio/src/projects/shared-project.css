@@ -8,6 +8,10 @@
 @media(max-width:850px){
  .shared-project-notice{padding:8px 12px}
 }
+/* The banner while the page is not connected, under the header: its place and size, the colours the shared notice's. */
+.connection-line{flex-shrink:0}
+.connection-banner{margin:6px 22px;padding:8px 12px;font-size:var(--text-sm);line-height:1.4}
+@media(max-width:850px){.connection-banner{margin:4px 8px;padding:6px 10px}}
 /* A new project opens on an empty floor. Where the side panels lie over the map, its card would cover the open one. */
 @media(max-width:850px){.shared-project-notice~.workspace:is([data-panel="project"],[data-panel="inspector"]) .blank-floor-card{display:none}}
 /* A Viewer's project (E01-REQ-27): the mark in the header, and items' values as text. */

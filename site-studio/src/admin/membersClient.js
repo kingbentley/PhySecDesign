@@ -13,6 +13,7 @@
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER as POST_NO_ANSWER, appHeaders, postJson } from './postJson.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
+import { noteAnswered } from '../sync/connection.js';
 
 /** The members read's address (shared/routes.ts `projectMembers`); the add posts to the same path. */
 export const MEMBERS_URL = '/api/v1/project/members';
@@ -246,6 +247,7 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
       loadRules(),
       fetcher(url, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
     ]);
+    noteAnswered();
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
     // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.

@@ -14,6 +14,7 @@ import { nameMessage } from '../../shared/showableName.ts';
 import { passwordRules } from '../../shared/invitation.ts';
 import { NO_ANSWER, appHeaders, postJson } from '../admin/postJson.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
+import { noteAnswered } from '../sync/connection.js';
 import { SIGN_IN_MESSAGES, waitMessage } from '../admin/signInClient.js';
 import { ACCEPT_FIELD_MESSAGES, expiryWording } from '../admin/invitationRules.js';
 
@@ -278,6 +279,7 @@ export async function getJson(fetcher, url, timeoutMs) {
       cache: 'no-store',
       signal: controller.signal,
     });
+    noteAnswered();
     let body = null;
     try { body = await response.json(); } catch { body = null; }
     // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.

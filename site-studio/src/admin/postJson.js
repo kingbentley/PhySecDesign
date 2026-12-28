@@ -3,8 +3,9 @@
 // as well as the request and its reply: a header load that stalls or fails gives no answer, and one
 // that finishes after the deadline starts no request.
 //
-// One static import, of a module with none (story 1.11, spec 7), so `tests/` still loads the
+// Static imports only of modules with none (story 1.11, spec 7), so `tests/` still loads the
 // clients that use it under `node --test`.
+import { noteAnswered } from '../sync/connection.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 
 /** What `postJson` resolves to when there was no answer: a failure, or the deadline passed. */
@@ -75,6 +76,7 @@ export async function postJson(fetcher, url, body, { timeoutMs, loadHeaders = ap
       cache: 'no-store',
       signal: controller.signal,
     });
+    noteAnswered();
     onResponse?.(response);
     const read = await readBody(response);
     // Abandoned while the body was read: the reply is not acted on.

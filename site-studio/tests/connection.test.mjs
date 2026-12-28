@@ -1,0 +1,134 @@
+// Version 6 story 2.3, story 2 (E03-REQ-06 to 09): what the page knows of its connection, the waits of what it tries
+// again, and which reads say that nothing answered.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { readSession } from "../src/admin/setupState.js";
+import { postJson } from "../src/admin/postJson.js";
+import { readProject, readProjectFor } from "../src/projects/projectsClient.js";
+import { createConnection, noteAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
+import { createWait, waitAfter } from "../src/sync/waits.js";
+
+/** A window with a network the test says it has, taking the events that the request layer raises. */
+function page(t, { onLine = true } = {}) {
+  const target = Object.assign(new EventTarget(), { navigator: { onLine } });
+  const before = globalThis.window;
+  globalThis.window = target;
+  t.after(() => { globalThis.window = before; });
+  return target;
+}
+function connected(t, options) {
+  const window = page(t, options);
+  const connection = createConnection(window);
+  const told = [];
+  connection.subscribe(() => told.push(connection.isDown()));
+  connection.open();
+  t.after(() => connection.close());
+  return { window, connection, told, event: (name) => window.dispatchEvent(new Event(name)) };
+}
+
+test("not connected: when the browser says so, or a repeated request got no answer; an answer of any kind ends it", (t) => {
+  const { connection, told, event } = connected(t);
+  assert.equal(connection.isDown(), false);
+  event("offline");
+  assert.equal(connection.isDown(), true);
+  // The server answers all the same, as on a computer that runs both.
+  noteAnswered();
+  assert.equal(connection.isDown(), false);
+  noteNoAnswer();
+  noteNoAnswer();
+  assert.deepEqual(told, [true, false, true]);
+});
+
+test("back online: gone with nothing without an answer, and there while something is", (t) => {
+  const { connection, event } = connected(t, { onLine: false });
+  assert.equal(connection.isDown(), true);
+  event("online");
+  assert.equal(connection.isDown(), false);
+  let waiting = true;
+  t.after(watchUnanswered(() => waiting));
+  event("offline");
+  event("online");
+  assert.equal(connection.isDown(), true);
+  waiting = false;
+  event("online");
+  assert.equal(connection.isDown(), false);
+});
+
+test("a closed connection hears nothing", (t) => {
+  const { connection, event } = connected(t);
+  connection.close();
+  event("offline");
+  noteNoAnswer();
+  assert.equal(connection.isDown(), false);
+});
+
+test("back: at the network's return and as the page is shown again, not as it is hidden", (t) => {
+  const window = page(t);
+  const document = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+  const came = [];
+  const end = onBack((source) => came.push(source), window, document);
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("online"));
+  document.visibilityState = "visible";
+  document.dispatchEvent(new Event("visibilitychange"));
+  end();
+  window.dispatchEvent(new Event("online"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(came, ["online", "visible"]);
+});
+
+test("one wait at a time: made at once when asked, once, and one that was overtaken or made does nothing later", () => {
+  const timers = [];
+  const wait = createWait((run, ms) => timers.push({ run, ms }));
+  const made = [];
+  wait.now();
+  wait.after(2000, () => made.push("first"));
+  wait.after(5000, () => made.push("second"));
+  timers[0].run();
+  assert.deepEqual([made, wait.isWaiting()], [[], true]);
+  wait.now();
+  wait.now();
+  timers[1].run();
+  assert.deepEqual([made, wait.isWaiting()], [["second"], false]);
+  wait.after(2000, () => made.push("third"));
+  wait.drop();
+  wait.now();
+  timers[2].run();
+  assert.deepEqual(made, ["second"]);
+  assert.deepEqual([0, 1, 2, 3, 9].map(waitAfter), [2000, 5000, 15000, 30000, 30000]);
+});
+
+const answer = (status, body) => async () => new Response(JSON.stringify(body), { status });
+const nothing = async () => { throw new TypeError("network"); };
+const rules = async () => ({ projectReply: { safeParse: () => ({ success: false }) } });
+
+test("a read says when nothing answered, and each reply that came is heard", async (t) => {
+  const window = page(t);
+  let heard = 0;
+  window.addEventListener("site-survey-design:answered", () => { heard += 1; });
+  assert.deepEqual(await readSession(nothing), { kind: "unknown", noAnswer: true });
+  assert.deepEqual(await readSession(() => new Promise(() => {}), { timeoutMs: 5 }), { kind: "unknown", noAnswer: true });
+  assert.deepEqual(await readProject("p", { fetcher: nothing, loadRules: rules }), { kind: "failed", noAnswer: true });
+  assert.equal(heard, 0);
+  const error = { error: { code: "updating", message: "Updating." } };
+  assert.deepEqual(await readSession(answer(503, error)), { kind: "unknown" });
+  assert.deepEqual(await readProject("p", { fetcher: answer(500, { error: { code: "internal_error" } }), loadRules: rules }), { kind: "failed" });
+  await postJson(answer(503, error), "/x", "{}", { timeoutMs: 100, loadHeaders: async () => ({}) });
+  assert.equal(heard, 3);
+});
+
+/** A reply whose headers arrive and whose body never ends. */
+const stalled = async () => ({ status: 200, ok: true, headers: new Headers(), text: () => new Promise(() => {}), json: () => new Promise(() => {}) });
+
+test("a reply that began and did not end in time is an answer all the same", async (t) => {
+  page(t);
+  assert.deepEqual(await readSession(stalled, { timeoutMs: 20 }), { kind: "unknown" });
+  assert.deepEqual(await readProject("p", { fetcher: stalled, loadRules: rules, timeoutMs: 20 }), { kind: "failed" });
+});
+
+test("a reading for the page's account says when the session got no answer", async () => {
+  const read = async () => ({ kind: "found", project: {} });
+  assert.deepEqual(await readProjectFor("p", "a", { read, session: async () => ({ kind: "unknown", noAnswer: true }) }), { kind: "failed", noAnswer: true });
+  assert.deepEqual(await readProjectFor("p", "a", { read, session: async () => ({ kind: "unknown" }) }), { kind: "failed" });
+});

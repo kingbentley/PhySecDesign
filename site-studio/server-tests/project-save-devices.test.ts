@@ -247,7 +247,9 @@ const OPEN = ["updating", "data_newer_than_build", "update_not_completed", "may_
 const CONFLICTS = new Set<string>([REASONS.changed, REASONS.changedSince]);
 
 /** `shared` devices that both members have and may edit: with none, nothing either does meets what the other did. */
-async function randomRun(seed: number, shared: number) {
+/** With `comesBack` the network comes back, or both pages are shown again, after some of the steps. */
+async function randomRun(seed: number, shared: number, comesBack = false) {
+  const back = randomFrom(seed + 5_000);
   const run = world(seed, shared);
   const { random, pick, store, members } = run;
   const isGarbled = seed % 4 === 0;
@@ -306,6 +308,10 @@ async function randomRun(seed: number, shared: number) {
       else if (one && what < 0.82) member.remove(one.id);
       // Few values of each, so that one is often put back; a longitude past 180 degrees is refused.
       else if (one) member.edit(one.id, pick([{ bearing: pick([180, 10, 20]) }, { name: pick(["Dome", "Dome 1", "Dome 2"]) }, { lat: pick([CAMERA.lat, 41.81]) }, { status: pick(["proposed", "existing"]) }, { lng: pick([CAMERA.lng, CAMERA.lng, -190]) }]));
+      await settled();
+    }
+    if (comesBack && back() < 0.25) {
+      for (const one of members) void one.queue.tryNow();
       await settled();
     }
     check(run, `seed ${seed}, shared ${shared}, step ${step}`);
@@ -635,6 +641,10 @@ describe("devices, two members at once (E01-REQ-33, 59; INV-1 to 4)", () => {
         for (const device of member.devices().filter(({ id }) => !unsaved.has(id))) expect(same(device, run.store.items.get(device.id)!), `seed ${seed}: no edit is lost`).toBe(true);
       }
     }
+  }, 600_000);
+
+  it("the same with the network coming back and the pages shown again between the steps (version 6 story 2.3; E03-REQ-08, 09): every edit is Saved in the end", async () => {
+    for (const seed of seeds(2001, [])) atRest(await randomRun(seed, 0, true), seed, 0, new Set<string>());
   }, 600_000);
 
   it("the same with three devices both members edit: the other's value is never written over unseen, and what is not saved says that someone else changed it", async () => {
