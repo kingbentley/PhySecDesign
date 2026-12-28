@@ -48,7 +48,7 @@ The epic says what "unsaved edit", "unfinished work" and "kept edits" mean, and 
 | E03-REQ-25, INV-1 | Story 5's four edits; the second account opens the project and the list; then the first account signs in, in the same tab and in a new one | Nothing for the second; for the first the notice with 4, "may not be saved" and the date, in both | Browser test, 1280 and 375 wide; axe; shared classes |
 | E03-REQ-25 | Two entries of one project from two tabs; edits in two projects | One notice with the sum; a line for each project on the list | Browser test |
 | E03-REQ-25 | A person with one project signs in at the front page | The project opens and shows the notice | Browser test |
-| E03-REQ-26 | An edit of each kind, a deletion, a half-typed text, a floor's name, one that may have been saved | Each with kind, name, place, values and its reason; "may have been saved" and never "not saved" for the last; Copy gives story 3's text | Browser test; unit test |
+| E03-REQ-26 | An edit of each kind, a deletion, a half-typed text, a floor's new name, a new building with its first floor, one that may have been saved | Each with kind, name, place, values and its reason; "may have been saved" and never "not saved" for the last; Copy gives story 3's text | Browser test; unit test |
 | E03-REQ-26 | The panel with 40 edits at 375 wide, a note of 5,000 characters among them | It scrolls, nothing is cut off, Escape and Close give the focus back to "Show them" | Browser test |
 | E03-REQ-26 | An edit whose name or note holds markup | Shown as text | Browser test |
 | E03-REQ-27 | Discard, then Cancel; Discard, then confirmed | All still there; notice and panel gone, storage empty of them, the project unchanged | Browser test, 1280 and 375 wide |

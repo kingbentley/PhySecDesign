@@ -61,6 +61,21 @@ risk = "high"
 refine = true
 
 [[entry]]
+id = 8
+type = "story"
+title = "Names of buildings and floors are saved like every other edit"
+description = "Save in the form of a building or a floor closes it at once, and the name is saved, listed, copied and sent again as walls and devices are. The form's own way of saving is gone, so stories 5 to 7 meet names as edits like any other."
+verify = "Rename a floor and add another: both forms close at once and the names are saved. Add a name that a colleague's floor has taken since: it stays listed as not saved, and choosing it opens its form, where another name saves it."
+covers = ["E03-REQ-13", "E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47", "E03-REQ-48", "E03-REQ-49", "E03-REQ-50", "E03-REQ-51", "E03-REQ-52", "E03-REQ-53"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12)"]
+after = [4]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
 id = 5
 type = "story"
 title = "Another account neither sees nor sends my unsaved edits"
@@ -70,7 +85,7 @@ covers = ["E03-REQ-20", "E03-REQ-21", "E03-REQ-22", "E03-REQ-23", "E03-REQ-24", 
 invariants = ["INV-1", "INV-2", "INV-4", "INV-5"]
 context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
 references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-12, AD-20)"]
-after = [4]
+after = [8]
 hitl = false
 risk = "high"
 refine = true
