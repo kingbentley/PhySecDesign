@@ -47,7 +47,26 @@ Covers: FR-14, FR-15, FR-16, NFR-4. Screens: S-05.
 **Evidence to record**
 - The zone results are compared with the independent reference in `experiments/coverage-accuracy`, and each agrees within 1 percentage point.
 
-Notes: The [coverage accuracy study](../../../../../../experiments/coverage-accuracy/README.md) found that sampling one point per square is more than 2 points out for most partly covered entrance zones, and that the earlier rule left almost every wholly covered zone uncertain. Its `bounded.mjs` shows one way to meet these criteria. Before this story is built, Kevin decides whether zones use the levels of IEC 62676-4:2014, those of the 2025 edition, or both. Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
+Notes: The [coverage accuracy study](../../../../../../experiments/coverage-accuracy/README.md) found that sampling one point per square is more than 2 points out for most partly covered entrance zones, and that the earlier rule left almost every wholly covered zone uncertain. Its `bounded.mjs` shows one way to meet these criteria. Left to later stories: Not demonstrated and Not assessed for unsupported views (story 7.1).
+
+## Notes
+
+- Decision: 2026-12-27, by the product owner: the overlay and the zone targets use only the seven levels of IEC 62676-4:2025. The levels of 2014 (DORI) are not offered beside them. Where the criteria above say "DORI" or "Detect", read the 2025 levels; the refinement rewrites them.
+- Source: Axis Communications, white paper "Pixel density based on IEC 62676-4:2025", T10228570, September 2026 (https://whitepapers.axis.com/en/pixel-density-based-on-iec-62676-4-2025). It is not the standard itself; the values are to be checked against a purchased copy before anyone relies on them.
+
+| Level | Pixels per metre | Pixels across a face of 16 cm |
+| --- | --- | --- |
+| Overview | 20 | 3 |
+| Outline | 40 | 6 |
+| Discern | 80 | 12 |
+| Perceive | 125 | 20 |
+| Characterize | 250 | 40 |
+| Validate | 500 | 80 |
+| Scrutinize | 1500 | 240 |
+
+- The first three are the standard's low pixel density group, for perimeters and open ground; the other four its high one. The levels hold for people who look at video, not for video analytics or thermal cameras, and Scrutinize also needs a suitable angle. The app is to say so.
+- Recommended with the decision and accepted with it: the edition is stored with each zone; a target of an earlier level is shown and a new choice asked for, never converted by itself. The source gives no way from the old levels to the new.
+- To amend at refinement: PRD FR-14, FR-15 and its glossary, the UX document, the user manual, the reports, `site-studio/src/dori.js` and the zone's stored target.
 
 ## Done when
 
