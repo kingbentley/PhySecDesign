@@ -521,6 +521,8 @@ export const SECURITY_MESSAGES = {
   copyFailed: 'Select the link and copy it.',
   // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
   mayBeIssued: 'The reset link may have been made, but it cannot be shown. Issue a new one.',
+  // SCRUM-322: the read after a lost reply found the link: made, and its address never received.
+  madeNotReceived: 'A reset link was made, but this page did not receive its address. Issue a new one, which stops that one.',
   expires: (date) => `Expires ${date}. Copy it now: it is not shown again.`,
   ownAccount: 'This is your account: change your password or two-step verification in My account.',
   required: 'Required by an administrator.',
@@ -555,6 +557,20 @@ export const SECURITY_MESSAGES = {
     cancelled: 'Cancelled. The link no longer works.',
   },
 };
+
+/**
+ * The waiting line (SCRUM-322). `shown`: its link is on the page, in the link panel. Otherwise the line
+ * says that its address cannot be shown, and, unless it is one's own account (`self`: no Issue there),
+ * that a new one can be issued. `emailed`: asked for with Forgot password (story 1.17).
+ */
+export function waitingText(date, { shown = false, self = false, emailed = false } = {}) {
+  const line = SECURITY_MESSAGES.waiting(date);
+  if (shown) return line;
+  const why = emailed ? 'It was asked for with Forgot password, so its address cannot be shown here.' : 'Its address cannot be shown again.';
+  if (self) return `${line} ${why}`;
+  const when = emailed ? 'If the email did not reach them' : 'If nobody has it';
+  return `${line} ${why} ${when}, issue a new one, which stops this one.`;
+}
 
 /**
  * Maps a link or two-step change's reply, checked against `schema`, as `changeOutcome` maps a change
@@ -653,6 +669,21 @@ export const UNUSED_LINKS_MESSAGES = {
  */
 export function cancelLabel(row) {
   return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${UNUSED_LINKS_MESSAGES.forText(row.name, row.email)}`;
+}
+
+/**
+ * The Cancel names of `rows`, in their order. Rows that would share a name (one account with an
+ * administrator's link and an emailed one) also say who issued each and when it expires, and rows alike
+ * in that too get a number (SCRUM-322). A row alone keeps `cancelLabel`'s name.
+ */
+export function cancelLabels(rows) {
+  const distinct = (labels, more) => labels.map((label, index) => (labels.indexOf(label) === labels.lastIndexOf(label) ? label : `${label}${more(index, labels)}`));
+  const named = distinct(rows.map(cancelLabel), (index) => {
+    const { issuedBy, expiresAt } = rows[index];
+    const who = issuedBy === UNUSED_LINKS_MESSAGES.forgotPassword ? 'asked for with Forgot password' : `issued by ${issuedBy}`;
+    return `, ${who}, expires ${linkExpiryText(expiresAt)}`;
+  });
+  return distinct(named, (index, labels) => `, number ${labels.slice(0, index + 1).filter((label) => label === labels[index]).length}`);
 }
 
 /** The change that cancels a row of `kind` ('invitation' or 'resetLink'). */

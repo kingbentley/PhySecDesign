@@ -74,6 +74,8 @@ Select **Dismiss** to remove a note. The notes are not saved: if you reload the 
 
 ![Unused links below the list of people](images/users-unused-links.png)
 
+One person can have two reset links waiting, for example one you issued and one they asked for with **Forgot password**. The **Issued by** and **Expires** columns tell them apart.
+
 **It worked when** the page says "Cancelled. The link no longer works." If it says "This link was already used, cancelled or replaced, or it expired. Nothing was changed.", there was nothing left to cancel. If the wrong person may have used it, check the list of people.
 
 ## Change a person's details or role
@@ -125,6 +127,10 @@ Make sure you are talking to the right person before you help. Someone who prete
 ![A new reset link](images/user-reset-link.png)
 
 The link works once, for 24 hours. Their current password keeps working until they use it. If you issue another link, the earlier one stops working.
+
+While a link is waiting, the page says "A reset link is waiting" with its expiry and a **Cancel** button. Its address cannot be shown again: if nobody has it, issue a new one.
+
+If the connection is lost while the link is being made, the page may say "A reset link was made, but this page did not receive its address." or "The reset link may have been made, but it cannot be shown." Issue a new one.
 
 Changing the person's email, making them an administrator or deactivating them also cancels the link. Make those changes first, then issue the link.
 

@@ -51,6 +51,8 @@ const REQUIRE_DETAIL = "If they have not set it up, they must do so before anyth
 const REQUIRED_CHIP = "Required but not set up";
 /** The header chip's visually hidden prefix: the section heading's own text. */
 const HEADER_PREFIX = { prefix: "Two-step verification: " };
+const NOT_SHOWN_AGAIN = "Its address cannot be shown again. If nobody has it, issue a new one, which stops this one.";
+const MADE_NOT_RECEIVED = "A reset link was made, but this page did not receive its address. Issue a new one, which stops that one.";
 const NO_ANSWER = "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more.";
 const READ_FIRST = "Not sent: this person was read again first. Check what is shown, then try once more.";
 const RENAME_PATH = "/api/v1/accounts/name";
@@ -171,6 +173,11 @@ async function administratorApi(playwright, origin) {
     entry,
     setRole: (email, role) => change("/api/v1/accounts/role", email, { role }),
     deactivate: (email) => change("/api/v1/accounts/deactivate", email),
+    async signOut(email) {
+      const { id } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/sign-out`, { headers, data: { accountId, userId: id } });
+      expect(reply.status(), "signing out everywhere through the API").toBe(200);
+    },
     rename: (email, name) => change("/api/v1/accounts/name", email, { name }),
     require: (email, required) => change(REQUIRE_PATH, email, { required }),
     /** Issues a reset link for `email`. Answers the link, which is never printed. */
@@ -326,7 +333,8 @@ test("Issue: Issue a reset link (with its hint) shows the link panel with focus 
   await rowFor(page, person.email).getByRole("link", { name: person.name, exact: true }).click();
   await expect(detailHeading(page, person.name)).toBeVisible();
   await expect(linkField(page)).toHaveCount(0);
-  await expect(waitingLine(page)).toHaveText(`A reset link is waiting, expires ${expiry}.`);
+  // Without its panel the line says that the address cannot be shown again (SCRUM-322).
+  await expect(waitingLine(page)).toHaveText(`A reset link is waiting, expires ${expiry}. ${NOT_SHOWN_AGAIN}`);
 });
 
 test("Issue again: with a link shown, issuing again shows the new link and \"Reset link issued. The earlier link no longer works.\"; the earlier link answers the cancelled refusal (criterion 4; D-2, D-20)", async ({ page, playwright }, testInfo) => {
@@ -646,10 +654,11 @@ test("No answer on Issue, landed: an issue whose answer is lost after it landed 
   });
   const line = passwordSection(page).getByRole("alert");
   await issueButton(page).click();
-  // The read after no answer finds the link waiting: the line, no longer true, goes.
+  // The read after no answer finds the link waiting: it was made, and the line says that its address
+  // never came (SCRUM-322).
   await expect(waitingLine(page)).toBeVisible();
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
-  await expect(line).toHaveCount(0);
+  await expect(line).toHaveText(MADE_NOT_RECEIVED);
   await page.unroute(resetLinkMatcher);
   await expect(linkField(page)).toHaveCount(0);
 
@@ -664,6 +673,37 @@ test("No answer on Issue, landed: an issue whose answer is lost after it landed 
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await expect(line).toHaveCount(0);
   await page.unroute(cancelMatcher);
+});
+
+test("Made, not received, then replaced: after a lost reply the line that the link was made goes once a read finds another link in its place (SCRUM-322)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("madegone", testInfo), name: "Mo Made", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("madegonetarget", testInfo), name: "Mia Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await page.route(resetLinkMatcher, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  const line = passwordSection(page).getByRole("alert");
+  await issueButton(page).click();
+  await expect(line).toHaveText(MADE_NOT_RECEIVED);
+  await expect(waitingLine(page)).toContainText(NOT_SHOWN_AGAIN);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expectAccessible(page);
+  // Another is issued elsewhere, and the administrator's own session ends: the read after signing in
+  // again finds the other link.
+  await asSecond(playwright, origin, async (api) => {
+    await api.issueLink(person.email);
+    await api.signOut(admin.email);
+  });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const ended = page.getByRole("dialog", { name: "Your session has ended" });
+  await ended.getByLabel("Email").fill(admin.email);
+  await ended.getByLabel("Password").fill(PASSWORD);
+  await ended.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(ended).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  await expect(waitingLine(page)).toContainText(NOT_SHOWN_AGAIN);
 });
 
 test("A Require step closes on a read that finds the person required: after a rename with no answer, Require's Confirm reads first, the step closes and the line shows under Two-step verification with focus there; nothing is sent (D-15; story 1.10's D-18)", async ({ page, playwright }, testInfo) => {

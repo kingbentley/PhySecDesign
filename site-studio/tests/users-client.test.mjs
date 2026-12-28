@@ -34,6 +34,8 @@ import {
   UNUSED_LINKS_MESSAGES,
   cancelChangeFor,
   cancelLabel,
+  cancelLabels,
+  waitingText,
   unusedLinks,
   usersOutcome,
 } from "../src/admin/usersClient.js";
@@ -777,6 +779,35 @@ describe("spec 6: Unused links", () => {
     // Two people with one name (SCRUM-322).
     const [first, second] = ["bo@acme.test", "bo.reset@acme.test"].map((email) => cancelLabel({ kind: "resetLink", name: "Bo Reset", email }));
     assert.notEqual(first, second);
+  });
+
+  test("two rows that would share a Cancel name also say who issued each and when it expires; a row alone keeps its name (SCRUM-322)", () => {
+    const row = (extra) => ({ kind: "resetLink", linkId: "x", name: "Bo Reset", email: "bo@acme.test", issuedBy: "Cy Admin", expiresAt: "2026-12-10T09:05:00.000Z", ...extra });
+    const alone = row({ name: "Di Alone", email: "di@acme.test" });
+    const issued = row({});
+    const emailed = row({ issuedBy: "Forgot password", expiresAt: "2026-12-10T10:05:00.000Z" });
+    const when = (iso) => linkExpiryText(iso);
+    assert.deepEqual(cancelLabels([alone, issued, emailed]), [
+      "Cancel the password reset for Di Alone (di@acme.test)",
+      `Cancel the password reset for Bo Reset (bo@acme.test), issued by Cy Admin, expires ${when(issued.expiresAt)}`,
+      `Cancel the password reset for Bo Reset (bo@acme.test), asked for with Forgot password, expires ${when(emailed.expiresAt)}`,
+    ]);
+    // Alike in all of it (two emailed links within one minute): a number tells them apart.
+    const same = cancelLabels([emailed, { ...emailed, linkId: "y", expiresAt: "2026-12-10T10:05:30.000Z" }]);
+    assert.deepEqual(same, [1, 2].map((n) => `Cancel the password reset for Bo Reset (bo@acme.test), asked for with Forgot password, expires ${when(emailed.expiresAt)}, number ${n}`));
+    // Another kind for the same person is another name already.
+    assert.deepEqual(cancelLabels([issued, row({ kind: "invitation" })]), [cancelLabel(issued), cancelLabel(row({ kind: "invitation" }))]);
+  });
+
+  test("a waiting link without its panel says that its address cannot be shown, and the way on that is true of it (SCRUM-322)", () => {
+    const start = "A reset link is waiting, expires 10 December.";
+    assert.equal(waitingText("10 December", { shown: true }), start);
+    assert.equal(waitingText("10 December"), `${start} Its address cannot be shown again. If nobody has it, issue a new one, which stops this one.`);
+    assert.equal(waitingText("10 December", { emailed: true }), `${start} It was asked for with Forgot password, so its address cannot be shown here. If the email did not reach them, issue a new one, which stops this one.`);
+    // On one's own account there is no Issue.
+    assert.equal(waitingText("10 December", { self: true }), `${start} Its address cannot be shown again.`);
+    assert.equal(waitingText("10 December", { self: true, emailed: true }), `${start} It was asked for with Forgot password, so its address cannot be shown here.`);
+    assert.equal(SECURITY_MESSAGES.madeNotReceived, "A reset link was made, but this page did not receive its address. Issue a new one, which stops that one.");
   });
 
   test("both kinds merged into one list, sorted by expiry, the earliest first (D-11)", () => {
