@@ -41,27 +41,40 @@ export function lateStamp() {
   return stamp;
 }
 
-// When the latest successful invite of each account and email was sent, so that one sent before it,
+/**
+ * Whether the invite `a` outlives `b`, of one account and email. The one the server made last is the
+ * live one, and it expires later, though it may have been sent first. Without two expiries, or with
+ * equal ones, the one sent later. (A life shortened in Settings between the two misleads this; accepted.)
+ */
+function outlives(a, b) {
+  const difference = a.expiresAt && b.expiresAt ? Date.parse(a.expiresAt) - Date.parse(b.expiresAt) : 0;
+  return difference ? difference > 0 : a.sentAt > b.sentAt;
+}
+
+// The successful invite of each account and email that outlives the others, so that one it outlives,
 // whose reply comes after, has nothing to tell.
 const invited = new Map();
 const invitedKey = (accountId, email) => JSON.stringify([accountId, email.trim().toLowerCase()]);
 const sameInvitee = (entry, accountId, email) => entry.accountId === accountId && sameEmail(entry.email, email);
 
-/** An invite sent at `sentAt` succeeded: what was held of an earlier one for that email goes. */
-export function noteInvited({ accountId, email, sentAt }) {
+/** An invite sent at `sentAt` succeeded: what was held of one it outlives, for that email, goes. */
+export function noteInvited({ accountId, email, sentAt, expiresAt = null }) {
   const key = invitedKey(accountId, email);
-  invited.set(key, Math.max(sentAt, invited.get(key) ?? 0));
-  removeLateInvitations((entry) => sameInvitee(entry, accountId, email) && entry.sentAt < sentAt);
+  const made = { sentAt, expiresAt };
+  if (!invited.has(key) || outlives(made, invited.get(key))) invited.set(key, made);
+  removeLateInvitations((entry) => sameInvitee(entry, accountId, email) && outlives(made, entry));
 }
 
 /**
  * Holds a late result of the invite sent at `sentAt`; `link` null for one that may have been made. One
- * entry an account and email: of two, the one sent later stays, whichever ends first.
+ * entry an account and email: of two, the one that `outlives` the other stays, whichever ends first.
  */
 export function addLateInvitation({ accountId, name, email, link = null, expiresAt = null, sentAt = lateStamp() }) {
-  if (sentAt < (invited.get(invitedKey(accountId, email)) ?? 0)) return;
+  const told = { sentAt, expiresAt };
+  const success = invited.get(invitedKey(accountId, email));
+  if (success && outlives(success, told)) return;
   const held = entries.find((entry) => sameInvitee(entry, accountId, email));
-  if (held && held.sentAt > sentAt) return;
+  if (held && outlives(held, told)) return;
   const id = lateStamp();
   set([...entries.filter((entry) => entry !== held), { id, sentAt, accountId, name, email, link, expiresAt, gone: false }]);
 }

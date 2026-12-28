@@ -98,6 +98,56 @@ describe("overlapping invitations of one email", () => {
   });
 });
 
+// The invitation sent first may reach the server last: it is then the live one, and it expires later.
+describe("two invitations of one email that both have a link", () => {
+  const LATER = "2027-01-05T10:00:01.000Z";
+  const held = () => readLateInvitations().map((entry) => [entry.name, entry.link]);
+  const sent = (accountId, firstExpires, secondExpires) => {
+    const firstAt = lateStamp();
+    const secondAt = lateStamp();
+    return {
+      first: made({ accountId, name: "First", link: "http://site.example/invite#first", sentAt: firstAt, expiresAt: firstExpires }),
+      second: made({ accountId, name: "Second", link: "http://site.example/invite#second", sentAt: secondAt, expiresAt: secondExpires }),
+    };
+  };
+  // As the invite panel tells a late reply: noted as invited, then held.
+  const late = (entry) => { noteInvited(entry); addLateInvitation(entry); };
+  const read = (entry) => loaded({ invitations: [listed(entry.email, entry.expiresAt)] });
+
+  for (const [order, replies] of [["sent order", ["first", "second"]], ["the other order", ["second", "first"]]]) {
+    test(`both late, replies in ${order}: the one that expires later is held, and the Users read keeps it`, () => {
+      removeLateInvitations(() => true);
+      const both = sent(`acct-e-${order}`, LATER, EXPIRES);
+      for (const which of replies) late(both[which]);
+      assert.deepEqual(held(), [["First", both.first.link]]);
+      assert.equal(goneByRead(readLateInvitations()[0], read(both.first), lateStamp()), false);
+    });
+  }
+
+  test("the later one's link was shown in the panel: the earlier one, which expires later, is still told when its reply comes", () => {
+    const { first, second } = sent("acct-e3", LATER, EXPIRES);
+    noteInvited(second);
+    late(first);
+    assert.deepEqual(held(), [["First", first.link]]);
+  });
+
+  test("the later one succeeds in the panel after the earlier one was held: the one that expires later stays", () => {
+    const { first, second } = sent("acct-e4", LATER, EXPIRES);
+    late(first);
+    noteInvited(second);
+    assert.deepEqual(held(), [["First", first.link]]);
+  });
+
+  test("an equal expiry: the one sent later", () => {
+    for (const replies of [["first", "second"], ["second", "first"]]) {
+      removeLateInvitations(() => true);
+      const both = sent(`acct-e5-${replies[0]}`, EXPIRES, EXPIRES);
+      for (const which of replies) late(both[which]);
+      assert.deepEqual(held(), [["Second", both.second.link]]);
+    }
+  });
+});
+
 describe("which Users read makes an entry stale", () => {
   const entryOf = (extra) => {
     removeLateInvitations(() => true);

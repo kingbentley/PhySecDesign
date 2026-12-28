@@ -342,12 +342,13 @@ export default function AdministrationPage({
   // A detail reads its person again then too (`detailRefresh`), the Projects table its projects and a
   // project's members page its project, members and people (the same count, as their `refresh`;
   // story 1.12, D-1). So it is when the set-up-only dialog closes (story 1.11; whole-story review,
-  // finding 1).
+  // finding 1). "Show the link"'s line about a session it could not check goes then too (SCRUM-306).
   const held = ended || confined;
   const wasHeld = useRef(held);
   const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
     if (wasHeld.current && !held && asAdministrator && !replacing) {
+      setLateError(null);
       if (readsUsers) read();
       setDetailRefresh((count) => count + 1);
     }

@@ -929,9 +929,10 @@ test("Late link, read lost or session ended: Show the link opens the link when t
   await expect(invitePanel(page).getByLabel(`Invitation link for ${second.name}`)).toBeVisible();
 });
 
-test("Late link, session not checked: Show the link refused as signed out, with the session read failing, says so below the notices and not inside their status region; opening the invite panel clears it (SCRUM-306; story 1.6's E1)", async ({ page }, testInfo) => {
+test("Late link, session not checked: Show the link refused as signed out, with the session read failing, says so below the notices and not inside their status region; opening the invite panel clears it, as does signing in again through the session-ended dialog (SCRUM-306; story 1.6's E1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
-  await openUsers(page, origin);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("lateuncheckedadmin", testInfo), name: "Unch Admin", role: "administrator" });
+  await openUsers(page, origin, admin);
   const invitee = { email: emailFor("lateunchecked", testInfo), name: "Una Checked" };
   await lateInvite(page, invitee);
   await expect(lateNotices(page)).toHaveCount(1);
@@ -946,6 +947,24 @@ test("Late link, session not checked: Show the link refused as signed out, with 
   await page.unroute(pathIs(SESSION_PATH));
   await openInvitePanel(page);
   await page.keyboard.press("Escape");
+  await expect(line).toHaveCount(0);
+
+  // The line again; then the session is found ended, and the same person signs in again.
+  await page.route(pathIs(ACCOUNTS_PATH), (route) => route.fulfill(refusalFor("not_signed_in")));
+  await page.route(pathIs(SESSION_PATH), (route) => route.abort("failed"));
+  await showLink(page).click();
+  await expect(line).toHaveCount(1);
+  await page.unroute(pathIs(ACCOUNTS_PATH));
+  await page.unroute(pathIs(SESSION_PATH));
+  await asSecond(playwright, origin, (api) => api.signOut(admin.email));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  const ended = endedDialog(page);
+  await expect(ended).toBeVisible();
+  await ended.getByLabel("Email").fill(admin.email);
+  await ended.getByLabel("Password").fill(PASSWORD);
+  await ended.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(ended).toHaveCount(0);
+  await expect(lateNotices(page)).toHaveCount(1);
   await expect(line).toHaveCount(0);
 });
 

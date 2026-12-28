@@ -186,8 +186,8 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // account at once; the panel stays with what was entered. The read is the page's, so it runs even
     // when the panel has closed meanwhile (pull request 20, review round 1, finding 1).
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') onAccountChanged?.();
-    // A new invitation ends what one sent earlier for that email has to say (SCRUM-306).
-    if (result.kind === 'invited') noteInvited({ accountId, email: input.email, sentAt });
+    // A new invitation ends what one it outlives, for that email, has to say (SCRUM-306).
+    if (result.kind === 'invited') noteInvited({ accountId, email: input.email, sentAt, expiresAt: result.expiresAt });
     // The panel closed before the reply came: the administrator is told of an invitation that was made,
     // and can then have its link, or of one that may have been made (SCRUM-306). Before `onCreated`, so
     // that the read it starts is judged against the entry.
