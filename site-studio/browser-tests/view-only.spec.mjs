@@ -480,9 +480,10 @@ test("Lost reply, then a Viewer: a name that had been saved is shown as saved, a
   };
   await loseReply("Level 2");
   const repeats = await heldRepeats(page);
-  // The page learns of the role, and then cannot read the project for what was lost.
+  // The page learns of the role, and then cannot read the project for what was lost. The first reading is the one that
+  // asks, under the dialog, why the session ended (version 6 story 2.3, E03-REQ-18); the second tells the role.
   let [reads, isLost] = [0, true];
-  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads > 1 && isLost ? route.abort() : route.fallback(); });
+  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads > 2 && isLost ? route.abort() : route.fallback(); });
   await becomeViewer();
   await expect(list.getByRole("alert")).toHaveText("Level 2 This may have been saved. Your access has changed.");
   await expect(told(page), "an alert tells it, once").toHaveText("");
