@@ -67,7 +67,17 @@ export const EDITING = [
   /^window Export design \/ button \/ Download editable project \(JSON\)$/,
 ];
 
+/**
+ * The list of the save status offers these where something is not saved (version 6 story 2.3, story 3), to a Viewer too:
+ * copying changes nothing. Its walks have nothing unsaved; copying.spec.mjs shows them.
+ */
+export const WITH_UNSAVED = [
+  /^header \/ button \/ (Copy|Copy all|Close the text)$/,
+  /^header \/ field \/ Copying is not allowed here\. Select the text and copy it\.$/,
+];
+
 export const READING = [
+  ...WITH_UNSAVED,
   /^header \/ link \/ PhySec$/,
   /^header \/ button \/ (Export|Review design)$/,
   /^nav \/ button \/ (Overview|Design|Revisions|Equipment|Materials|Capacity|Review)$/,
@@ -186,5 +196,5 @@ export const editingAmong = (controls) => controls.filter((control) => inList(ED
 /** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
 export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
-export const unseenReading = (controls) => unseen(READING, controls);
+export const unseenReading = (controls) => unseen(READING.filter((pattern) => !WITH_UNSAVED.includes(pattern)), controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

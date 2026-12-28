@@ -426,7 +426,7 @@ test("The map opens at a floor's devices, also when floors are switched, and a d
   await press(page.locator(".floor-select", { hasText: "Level 2" }));
   await openList(page);
   await expect(rows(page)).toContainText(["Camera · Building A · Ground floor"]);
-  await rows(page).getByRole("button").first().click();
+  await rows(page).locator(".save-list-item").click();
   await expect(heading(page)).toHaveText("C-01");
   await expect(heading(page)).toBeFocused();
   await inSight("C-01");

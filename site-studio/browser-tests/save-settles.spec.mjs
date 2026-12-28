@@ -159,12 +159,12 @@ test("A floor added, its answer held back and then lost: Saving, then Unsaved wi
   await showBuildings(page);
   await buildings(page).locator(".floor-building-toggle").click();
   await expect(buildings(page).getByRole("textbox")).toHaveCount(0);
-  await rows(page).getByRole("button").click();
+  await rows(page).locator(".save-list-item").click();
   await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toBeInViewport();
   // And with the form on the page.
   await openList(page);
-  await rows(page).getByRole("button").click();
+  await rows(page).locator(".save-list-item").click();
   await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toHaveValue("Roof");
   expect([await sentBy(page, changes), await repeats.waits()]).toEqual([1, []]);
@@ -208,7 +208,7 @@ test("A floor without an answer, then Cancel, and the project cannot be read: th
   await expect.poll(() => read.count).toBe(2);
   await expect.poll(() => repeats.waits()).toEqual([2000, 5000]);
   if (!(await list(page).isVisible())) await openList(page);
-  await rows(page).getByRole("button").click();
+  await rows(page).locator(".save-list-item").click();
   await expect(list(page)).toHaveCount(0);
   await expect(buildings(page).getByRole("textbox")).toBeVisible();
   await expect(statusButton(page)).toBeFocused();

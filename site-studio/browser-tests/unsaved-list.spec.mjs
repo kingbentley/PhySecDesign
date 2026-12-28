@@ -70,7 +70,7 @@ test("The list: a wall being saved, one refused, one half typed and a deletion t
   await expectSharedClasses(page, { within: ".project-save-state" });
 
   // The refused wall, on the other floor: selected, its value there with the reason, and the focus on its heading.
-  await rows(page).nth(0).getByRole("button").click();
+  await rows(page).nth(0).locator(".save-list-item").click();
   await expect(list(page)).toHaveCount(0);
   await expect(heading(page)).toHaveText("North");
   await expect(heading(page)).toBeFocused();
@@ -83,7 +83,7 @@ test("The list: a wall being saved, one refused, one half typed and a deletion t
   // The deletion, on the first: its floor alone, and the focus stays on the status.
   await openList(page);
   await expectList(page, "Unsaved 1", [refused, saving, waiting]);
-  await rows(page).nth(2).getByRole("button").click();
+  await rows(page).nth(2).locator(".save-list-item").click();
   await expect(walls(page)).toHaveText(["East", "Mid"]);
   await expect(inspector(page)).not.toContainText("WALL");
   await expect(statusButton(page)).toBeFocused();
@@ -314,7 +314,7 @@ for (const [what, role] of [["made a Viewer", "viewer"], ["removed from the proj
     await expect(told(page)).toHaveText(`Unsaved 4. ${LINE.access}`);
     await expectAccessible(page, ".project-save-state");
     // The value is on the view-only page too.
-    await rows(page).nth(1).getByRole("button").click();
+    await rows(page).nth(1).locator(".save-list-item").click();
     await expect(heading(page)).toHaveText("South");
     await expect(heading(page)).toBeFocused();
     await expect(inspector(page)).toContainText("5 m");
@@ -346,7 +346,7 @@ test("A row is chosen while a height is typed: the press opens it, though the ro
   await chooseWall(page, "North");
   await openList(page);
   await heightShown(page).fill("");
-  await rows(page).filter({ hasText: "North" }).getByRole("button").click({ delay: 100 });
+  await rows(page).filter({ hasText: "North" }).locator(".save-list-item").click({ delay: 100 });
   await expect(list(page)).toHaveCount(0);
   await expect(heading(page)).toBeFocused();
   await expect(heightShown(page)).toHaveValue("5");
@@ -470,7 +470,7 @@ test("Nothing is left to save on a page that is view-only by then: the status go
   await statusButton(page).focus();
   await page.keyboard.press("Enter");
   await expect(rows(page)).toHaveCount(1);
-  await rows(page).getByRole("button").focus();
+  await rows(page).locator(".save-list-item").focus();
   letGo();
   await expect(statusButton(page)).toHaveCount(0);
   await expect(list(page)).toHaveCount(0);
@@ -504,7 +504,7 @@ test("At each width, with a name of 100 letters without a space: the list is who
         cut: [...panel.querySelectorAll("*")].filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== "inline").map(({ className }) => className) };
     });
     expect([seen.left >= 0, seen.right >= 0, seen.bottom >= 0, seen.sideways, seen.scrolls, seen.cut], `${width}: ${JSON.stringify(seen)}`).toEqual([true, true, true, 0, true, []]);
-    await rows(page).last().getByRole("button").scrollIntoViewIfNeeded();
+    await rows(page).last().locator(".save-list-item").scrollIntoViewIfNeeded();
     await expect(rows(page).last(), `${width}: the last row can be reached`).toBeInViewport();
   }
   // While a plan is aligned the header cannot be used, so the list, which could not be closed, is not over the map.

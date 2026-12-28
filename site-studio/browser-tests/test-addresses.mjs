@@ -51,6 +51,8 @@ const FILES = {
   "leaving.spec.mjs": 20,
   // Version 6 story 2.3, story 2: the connection, with its sign-ins and reads of the session.
   "connection.spec.mjs": 21,
+  // Version 6 story 2.3, story 3: copying unsaved edits. It makes no failed sign-in today.
+  "copying.spec.mjs": 22,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */
