@@ -1,0 +1,48 @@
+---
+ticket: "story-epic-12-limits-7"
+title: 'Epic 12 limits, round 7: SCRUM-271, 273, 274, 289, 290, 294 and 300'
+type: 'bugfix'
+created: '2026-12-28'
+status: 'in-progress'
+route: 'orchestrated'
+review_loop_iteration: 0
+baseline_revision: 'b1402ae'
+context: []
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** Six accepted limits of Epic 12, chosen by the product owner on 2026-12-28.
+
+1. SCRUM-273, story 1.10 row 8: an administrator's change of a person's email clears the failed sign-in counts of the new address and not those of the old one.
+2. SCRUM-271, story 1.10 row 4: "Last sign-in" says "Never" also where the installation has no record because the account is older than the record. Say only what is known, without a change to stored data; keep "Never" only where the page can tell that it is true.
+3. SCRUM-289, story 1.3 row 15: no test stops server code other than `server/api/gate.ts` and `server/api/router.ts` from reading the raw `Cookie` header.
+4. SCRUM-274, story 1.10 row 11: an administrator who loses the role with Administration open is refused only when saving. Tell them as soon as the page knows, keep what they typed readable and able to be copied, offer no control that will be refused, and let the page work again if the role is given back. The page stays until they leave it (story 1.10, D-17). Announce once, move no focus while someone types.
+5. SCRUM-294, story 1.5 row 39: when the set-up's code cannot be loaded, the two-step offer continues into the app without a word. Stay on the offer, say so, release the hold, and offer a try that can succeed.
+6. Missing browser tests, no change of behaviour: SCRUM-300, story 1.6 row 58 (R7 and R8); SCRUM-294, story 1.5 row 48 (the `afterLast` Tab trap, the invite panel's keydown, focus effects told apart); SCRUM-290, story 1.3 row 24 (200% zoom, the width of Sign out, `signin_busy` and a network failure).
+
+**Approach:** One branch from `develop`, one or more commits for each item with its Jira key first, one pull request into `develop`. Files of story 2.3, built at the same time elsewhere, are not touched. In `site-studio/src/`: `main.jsx`, `App.jsx`, `AccountMenu.jsx`, `account-menu.css`, `FloorManager.jsx`, `SurveyInspector.jsx`, `pageCode.js`, `sessionRead.js`, `sessionChannel.js`, `sync/`, `projects/`, `account/accountClient.js`, `account/twoStepClient.js`, `account/TwoStepRequiredDialog.jsx`, `account/pendingInput.js`, `admin/SignInPage.jsx`, `admin/signInClient.js`, `admin/postJson.js`, `admin/setupState.js`, `admin/membersClient.js`; also `server/installation/signInStore.ts`, `browser-tests/signin.spec.mjs`, `browser-tests/second-step-helpers.mjs`, and manual chapters 06, 07 and 09. In `browser-tests/test-addresses.mjs` only lines for new spec files are added.
+
+</frozen-after-approval>
+
+## Workflows (BMAD 7.3.0)
+
+| Step | Workflow | Model and effort |
+|---|---|---|
+| Plan | `bmad-agent-dev`, ORCHESTRATE | the session's |
+| Build A, items 1, 2 and 3 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Build B, item 4 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Build C, items 5 and 6 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+
+The builds touch different files, so each has its own git worktree and writer.
+
+## Rulings (Claude, accepted on the product owner's instruction, 2026-12-28)
+
+1. **Item 1 gives nobody a new way to reset a limit.** Only an administrator can change an email, the change already clears the new address's count, and changing an address away and back clears it today. The network address's count, which limits guessing from one place, is not cleared. An unchanged email still clears nothing.
+2. **Item 1, the key of the old address** is made before the deciding step, as the new one's is, because making it waits. The step then checks that the stored email is the one the key was made for; if not, the person was changed meanwhile and the answer is the present `user_changed`.
+3. **Item 2: the limit as recorded cannot occur.** The column was made with the table of accounts (story 1.10, D-3), nothing adds it to an older table, and on such a table every sign-in fails (story 1.10 row 5). Every new session writes it. So in any installation that works, no date means that the person has never signed in, and "Never" is true. The words stay; a test holds the reasons in place, and the row is closed as out of date.
+4. **Item 3** is a check of the source text with the TypeScript parser, not of a running server: it sees every spelling, also in code no test calls. Its list of allowed places names a file and how many reads it has, so a third read in an allowed file fails too.
+5. **Item 4, held controls** stay in place, marked unavailable (`aria-disabled`, not `disabled`), so focus is not lost, as the page does for the last administrator. Text fields become read-only, so that their text can be selected and copied. Links stay: they are the way out, and D-17 says what they lead to.
+6. **The builds' own review** runs once, at high level, on the three builds together, as in round 6 (its ruling 15). The separate review of the whole round follows it.
