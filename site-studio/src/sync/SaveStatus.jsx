@@ -39,13 +39,20 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
   // What was said of a copy goes with the list.
   useEffect(() => { if (!open) copying.forget(); }, [open]);
-  // A text shown to be copied by hand goes once an item of it is no longer Unsaved: its lines may not be true any more.
-  // The focus goes back only if it is still in there.
+  // A text shown to be copied by hand goes once its button would copy another, or is gone: a line of it may not be true
+  // any more. The focus goes back only if it is still in there. Looked at a task later: a value that is committed leaves
+  // its row out of one drawing, until the queue has taken it.
   useEffect(() => {
     const { said } = copying;
-    if (said?.status !== 'refused' || said.holds.every(key => unsaved.some(row => row.key === key))) return;
-    if (root.current?.querySelector('.copy-text-refused')?.contains(document.activeElement)) closeText();
-    else copying.forget();
+    if (!open || said?.status !== 'refused') return undefined;
+    const timer = setTimeout(() => {
+      const row = unsaved.find(each => each.key === said.id);
+      const now = said.id === 'all' ? unsaved.length > 1 && allText(unsaved.map(textOf)) : row && textOf(row);
+      if (now === said.text) return;
+      if (root.current?.querySelector('.copy-text-refused')?.contains(document.activeElement)) closeText();
+      else copying.forget();
+    });
+    return () => clearTimeout(timer);
   });
   // A row that goes away or moves takes the focus with it: it goes to that row, or the one now in its place, or the status.
   useLayoutEffect(() => {
@@ -66,7 +73,9 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
 
   /** Takes away the field of a text that could not be copied, and gives its button the focus back. */
   function closeText() {
-    const opener = root.current.querySelector(`[data-copy="${copying.said.id}"]`);
+    // A row whose Copy has gone takes it itself.
+    const { id: of } = copying.said;
+    const opener = root.current.querySelector(`[data-copy="${of}"]`) ?? root.current.querySelector(`[data-row="${of}"]`);
     (opener ?? button.current).focus();
     copying.forget();
   }
@@ -103,7 +112,7 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
     {open && <section id={id} tabIndex={-1} className="ui-panel ui-panel-raised ui-focus-target save-list" aria-labelledby={id + '-title'}>
       <div className="save-list-heading"><h2 id={id + '-title'}>{TEXT.title}</h2><button type="button" className="ui-button ui-button-quiet save-list-close" aria-label={TEXT.close} title={TEXT.close} onClick={close}><X size={16} aria-hidden="true"/></button></div>
       {/* Two or more: one has its own button. */}
-      {unsaved.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} holds={unsaved.map(row => row.key)} text={() => allText(unsaved.map(textOf))}/>}
+      {unsaved.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} text={() => allText(unsaved.map(textOf))}/>}
       <CopyRefused copying={copying} onClose={closeText}/>
       {rows.length === 0 ? <p className="save-list-empty">{TEXT.empty}</p> : <ul>{rows.map((listedRow, place) => {
         const { key, name, place: where, kind, state, typed, reasons } = listedRow;
@@ -116,7 +125,7 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
             {typed.map(({ field, text }) => <span key={field}>{field}: {text.trim() === '' ? 'left empty' : `“${text}”`}{' '}</span>)}
             {reasons.map(reason => <span key={reason} className="save-reason">{reason}{' '}</span>)}
           </button>
-          {state === UNSAVED && <CopyButton copying={copying} id={key} holds={[key]} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
+          {state === UNSAVED && <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
         </li>;
       })}</ul>}
     </section>}

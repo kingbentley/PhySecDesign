@@ -186,6 +186,18 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     typed.keep(field.current, now.current.of, typedNow(), () => commit(valid(text, isPassedOn)));
   }, []);
 
+  /** Commits `text`, the field's, once it has been valid and unchanged for two seconds in use. */
+  function commitAfterWhile(text) {
+    clearTimeout(timer.current);
+    if (held.current) return;
+    timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {
+      // Left or typed on meanwhile, it is committed or waits for its own two seconds.
+      if (pending.current !== text) return;
+      const next = now.current.timed(text, sent.current !== null);
+      if (next !== undefined) commit(next);
+    }), TYPED_FOR_MS);
+  }
+
   return {
     text: draft ?? show(value),
     onChange(event) {
@@ -195,14 +207,7 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       setDraft(text);
       pending.current = text;
       typed.hold(field.current, of, typedNow);
-      clearTimeout(timer.current);
-      if (held.current) return;
-      timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {
-        // Left or typed on meanwhile, it is committed or waits for its own two seconds.
-        if (pending.current !== text) return;
-        const next = now.current.timed(text, sent.current !== null);
-        if (next !== undefined) commit(next);
-      }), TYPED_FOR_MS);
+      commitAfterWhile(text);
     },
     onBlur(event) {
       held.current = false;
@@ -225,8 +230,21 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
         };
         // A control that leaves the page may say that it lost the focus: the effect above decides then, once the page knows
         // whether the person may still edit.
-        waited.onBlur = () => {
-          if (next.isConnected) queueMicrotask(() => { if (next.isConnected) waited.finish(); });
+        waited.onBlur = (left) => {
+          const to = left?.relatedTarget;
+          // Back into the field: it is in use again, with its text.
+          if (to && to === element.current) {
+            stopWaiting();
+            if (pending.current !== null) commitAfterWhile(pending.current);
+            return;
+          }
+          if (!next.isConnected) return;
+          // Another window has the focus, and this one gives it back to the same place: it is not left.
+          const page = next.ownerDocument;
+          if (page?.activeElement === next && !page.hasFocus()) return;
+          // On to another element: after the focus has arrived, as what the commit draws must not move it meanwhile.
+          if (to) setTimeout(() => waited.finish());
+          else queueMicrotask(() => { if (next.isConnected) waited.finish(); });
         };
         waits.current = waited;
         next.addEventListener('blur', waited.onBlur);

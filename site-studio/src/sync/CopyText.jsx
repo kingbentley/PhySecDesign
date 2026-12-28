@@ -12,29 +12,33 @@ const TEXT = {
 };
 
 /**
- * `said` is what the last press came to, `{ id, text, holds, status }`, `status` being 'copied' or 'refused', or null.
- * `copy(id, text, holds)` copies `text` for the button `id`, `holds` naming what the text is of, and `forget()` takes away
- * what was said.
+ * `said` is what the last press came to, `{ id, text, status }`, `status` being 'copied' or 'refused', or null.
+ * `copy(id, text, button)` copies `text` for the button `id`, and `forget()` takes away what was said.
  */
 export function useCopying() {
   const [said, setSaid] = useState(null);
   const presses = useRef(0);
-  // "Copied." goes at the next key typed or value moved anywhere: a field may hold what it has not yet told the page.
+  // What was said goes, the line or the shown text, at the next key typed or value moved anywhere: a field may hold
+  // what it has not yet told the page.
   useEffect(() => {
-    if (said?.status !== 'copied') return undefined;
+    if (!said) return undefined;
     const typed = () => setSaid(null);
     document.addEventListener('input', typed, true);
     return () => document.removeEventListener('input', typed, true);
   }, [said]);
   return {
     said,
-    async copy(id, text, holds = []) {
+    async copy(id, text, button = null) {
       const press = ++presses.current;
-      setSaid(null);
+      // A text shown to be copied by hand stays until the answer: a field may be waiting for the focus to leave it.
+      setSaid(before => (before?.status === 'refused' ? before : null));
       const pending = copyText(text);
       const copied = pending !== false && await pending;
       // An answer to an earlier press, or to one before the place was closed, is dropped.
-      if (press === presses.current) setSaid({ id, text, holds, status: copied ? 'copied' : 'refused' });
+      if (press !== presses.current) return;
+      // The shown text goes: the focus leaves it first, to the button pressed.
+      if (copied && document.activeElement?.closest('.copy-text-refused')) button?.focus();
+      setSaid({ id, text, status: copied ? 'copied' : 'refused' });
     },
     forget() {
       presses.current += 1;
@@ -45,16 +49,16 @@ export function useCopying() {
 
 /**
  * The button `id` of `copying`, a Copy or with `label` another, which copies what `text()` answers when it is pressed.
- * "Copied." stays while that is still the text and nothing is typed. `holds` is handed to `said`, and `describedBy` names
- * what it copies, for a screen reader.
+ * "Copied." stays while that is still the text and nothing is typed. `describedBy` names what it copies, for a screen
+ * reader.
  */
-export function CopyButton({ copying, id, text, holds, label = TEXT.copy, describedBy }) {
+export function CopyButton({ copying, id, text, label = TEXT.copy, describedBy }) {
   const { said } = copying;
   const copied = said?.id === id && said.status === 'copied' && said.text === text();
   return <div className="copy-text">
     <button type="button" className="ui-button ui-button-quiet copy-text-button" data-copy={id} aria-describedby={describedBy}
       // A field being typed in keeps the focus and its text.
-      onMouseDown={event => event.preventDefault()} onClick={() => copying.copy(id, text(), holds)}>{label}</button>
+      onMouseDown={event => event.preventDefault()} onClick={event => copying.copy(id, text(), event.currentTarget)}>{label}</button>
     {/* On the page from the start, so that a screen reader is told of the line. With no role: another status would be one of two. */}
     <span className="copy-text-done" aria-live="polite">{copied && TEXT.copied}</span>
   </div>;

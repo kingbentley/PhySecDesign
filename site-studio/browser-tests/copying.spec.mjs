@@ -322,6 +322,83 @@ test("A text shown to be copied by hand goes once its item is no longer Unsaved:
   await expect(heightShown(page)).toBeFocused();
 });
 
+test("From the shown text back into the height, the typed text stays and is not sent; on to another control, the focus arrives there (E03-REQ-14, 17)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "noclipback", [{ name: "North" }]);
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+  await holdTimers(page, 2000);
+  await chooseWall(page, "North");
+  await openList(page);
+  await heightShown(page).fill("4");
+  await heightShown(page).focus();
+  await copy(page, "North").click();
+  await expect(textField(page)).toBeFocused();
+  // A press of the mouse on the field, which on a phone lies under the list.
+  if (testInfo.project.name === "chromium") await heightShown(page).click();
+  else await heightShown(page).focus();
+  await expect(heightShown(page)).toBeFocused();
+  await expect(heightShown(page)).toHaveValue("4");
+  await expect(rows(page)).toContainText("Finish typing to save this.");
+  expect(changes.sent).toHaveLength(0);
+  // A keyboard's Tab goes on to the button that closes the text: the height is taken as left, and the focus is not moved.
+  if (testInfo.project.name !== "chromium") return;
+  await copy(page, "North").click();
+  await expect(textField(page)).toBeFocused();
+  const save = await heldBack(changes, () => page.keyboard.press("Tab"));
+  await expect(rows(page)).toContainText("Saving");
+  // Its row is being saved, so the text shown of it goes, and the focus goes to the row.
+  await expect(textField(page)).toHaveCount(0);
+  await expect(rowButton(page, "North")).toBeFocused();
+  await save();
+});
+
+test("A second Copy that is refused too keeps the typed text for the shown one, and it is taken as left once that is closed (E03-REQ-17)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "nocliptwice", [{ name: "North" }]);
+  // Refuses only later, as a browser that asks the person does.
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => new Promise((_, reject) => setTimeout(reject, 50)) } }); });
+  await holdTimers(page, 2000);
+  await chooseWall(page, "North");
+  await openList(page);
+  await heightShown(page).fill("4");
+  await heightShown(page).focus();
+  for (let press = 0; press < 2; press += 1) {
+    await copy(page, "North").click();
+    await expect(textField(page)).toBeFocused();
+  }
+  // Both answers are in.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await expect(textField(page)).toBeFocused();
+  expect(changes.sent).toHaveLength(0);
+  const save = await heldBack(changes, () => page.keyboard.press("Escape"));
+  await save();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(heightShown(page)).toHaveValue("4");
+});
+
+test("A text shown to be copied by hand goes when its item would be copied otherwise: it may have been saved and is refused, or more is typed for it (E03-REQ-17; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "noclipstale", [{ name: "North" }]);
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+  await holdTimers(page, 2000);
+  const repeats = await heldRepeats(page);
+  await chooseWall(page, "North");
+  await dropped(changes, () => setHeight(page, "4"));
+  await openList(page);
+  await copy(page, "North").click();
+  await expect(textField(page)).toHaveValue(wallText("North", UNANSWERED, 4));
+  // Sent again, and refused: it has not been saved, and the row stays.
+  const answer = await heldBack(changes, () => repeats.run());
+  await expect(textField(page)).toBeFocused();
+  await answer(refusalFor("invalid_input", { field: "changes.0.values.height" }));
+  await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED]);
+  await expect(textField(page)).toHaveCount(0);
+  await expect(copy(page, "North")).toBeFocused();
+  // Shown again, then more is typed for the wall.
+  await copy(page, "North").click();
+  await expect(textField(page)).toHaveValue(wallText("North", REFUSED, 4));
+  await heightShown(page).fill("45");
+  await expect(textField(page)).toHaveCount(0);
+  await expect(heightShown(page)).toBeFocused();
+});
+
 for (const [width, size] of Object.entries({ 1280: { width: 1280, height: 800 }, 375: { width: 375, height: 812 }, 320: { width: 320, height: 700 } })) {
   test(`A name of 100 letters, ${width} wide: nothing is cut off, a phone's Copy buttons are at least 44 pixels high, and the row still chooses its item (E03-REQ-14, 15; axe)`, async ({ page, playwright }, testInfo) => {
     await page.setViewportSize(size);

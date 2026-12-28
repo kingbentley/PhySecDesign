@@ -16,9 +16,12 @@ const NO_DEVICE = 'a device that is not on this page';
 const yesNo = value => (value ? 'Yes' : 'No');
 /** A position, latitude first. A number is written with every decimal it has. */
 const position = ({ lat, lng }) => `${lat}, ${lng}`;
-const indented = lines => lines.map(line => `\n  ${line}`).join('');
+/** A value of several parts, one to a line: it says that it is, as a text of several lines is written as it is. */
+const parts = lines => ({ lines });
 /** One to a line, or what is said of an empty list. */
-const listOfLines = lines => (lines.length ? indented(lines) : 'none');
+const listOfLines = lines => (lines.length ? parts(lines) : 'none');
+/** A drawing's opacity as its slider has it, in percent, with no tail that the multiplying leaves. */
+const percent = value => `${Number((value * 100).toPrecision(15))}%`;
 
 const RATIOS = new Map([[16 / 9, '16:9'], [4 / 3, '4:3']]);
 const OBSTRUCTION_TYPES = { wall: 'Wall', obstacle: 'Solid obstruction' };
@@ -26,7 +29,7 @@ const STATUS = { proposed: 'Proposed · include in materials', existing: 'Existi
 
 /** A PDF page's values, with what the page calls them. */
 function pdfPage({ filename, pageNumber, pageCount, pageLabel, widthPoints, heightPoints, rasterWidth, rasterHeight }) {
-  return indented([
+  return parts([
     `File name: ${filename}`,
     `Page: ${pageNumber} of ${pageCount}`,
     ...(pageLabel === undefined ? [] : [`Page label: ${pageLabel}`]),
@@ -38,6 +41,7 @@ function pdfPage({ filename, pageNumber, pageCount, pageLabel, widthPoints, heig
 /** How a value that is not a plain text or number is written, by kind and name. `device(id)` is a device's label. */
 const WORDS = {
   placement: {
+    opacity: percent,
     visible: yesNo,
     locked: yesNo,
     sourcePdf: value => (value ? pdfPage(value) : 'none'),
@@ -76,12 +80,16 @@ const WORDS = {
 
 const capitalized = called => called[0].toUpperCase() + called.slice(1);
 
-/** One line, or for a text of several lines or a list, lines of their own under the name. */
+/** One line; for a text of several lines, or a value of several parts, lines of their own under the name. */
 function line(called, value) {
+  const name = `${capitalized(called)}:`;
+  if (value?.lines) return name + value.lines.map(each => `\n  ${each}`).join('');
   const text = value === '' ? EMPTY : String(value);
-  const after = text.startsWith('\n') ? text : text.includes('\n') ? `\n${text}` : ` ${text}`;
-  return `${capitalized(called)}:${after}`;
+  return name + (text.includes('\n') ? '\n' : ' ') + text;
 }
+
+/** What follows a number typed in the field that the list calls so: the drawing's opacity is typed in percent. */
+const TYPED_UNITS = { placement: { Opacity: '%' } };
 
 /** A device's latitude and longitude are one value by name, "the position": both are given when either is not saved. */
 const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
@@ -118,7 +126,7 @@ export function unsavedText({ item, kind, name, place, reasons = [], values = {}
     ...(deletionNotSaved ? [DELETION_NOT_SAVED] : []),
     ...(isDeleted ? [DELETED] : []),
     ...valueLines(item, values, page, device),
-    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}”`)),
+    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}${TYPED_UNITS[item]?.[field] ?? ''}”`)),
   ].join('\n');
 }
 

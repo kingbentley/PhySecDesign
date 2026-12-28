@@ -15,7 +15,7 @@ const lines = (...values) => ["Kind: Name", PLACE, "a reason", ...values].join("
 const WHOLE = {
   placement: [{ lat: 41.88981234567, lng: -87.6366, width: 40.123456789, height: 20, rotation: 12.5, opacity: 0.68, visible: true, locked: false, name: "Ground plan", filename: "Ground.pdf",
     sourcePdf: { filename: "Ground.pdf", pageNumber: 2, pageCount: 3, pageLabel: "A-101", widthPoints: 612, heightPoints: 792, rasterWidth: 1224, rasterHeight: 1584 } },
-  ["The latitude: 41.88981234567", "The longitude: -87.6366", "The width: 40.123456789", "The height: 20", "The rotation: 12.5", "The opacity: 0.68", "Whether it is shown: Yes", "Whether it is locked: No", "The plan name: Ground plan", "The file name: Ground.pdf",
+  ["The latitude: 41.88981234567", "The longitude: -87.6366", "The width: 40.123456789", "The height: 20", "The rotation: 12.5", "The opacity: 68%", "Whether it is shown: Yes", "Whether it is locked: No", "The plan name: Ground plan", "The file name: Ground.pdf",
     "The PDF page:\n  File name: Ground.pdf\n  Page: 2 of 3\n  Page label: A-101\n  Page size: 612 × 792 points\n  Image size: 1224 × 1584 pixels"]],
   device: [{ type: "camera", name: "North door", lat: 41.889812345678901, lng: -87.6366, bearing: 123.456789, height: 3.2, fov: 77.31961650818019, range: 28, lens: 4, catalogId: "camera-dome-4mp", model: "Generic 4 MP dome", mounting: "Ceiling", requirement: "", notes: "Line one\nLine two", status: "proposed", sensorWidth: 6.4, aspectRatio: 16 / 9, tilt: 25, targetHeight: 0, imageWidth: 2560, poeWatts: 7, bitrateMbps: 4.5, recordingPercent: 100 },
   ["Its type: Camera", "The name: North door", "The position: 41.8898123456789, -87.6366", "The bearing: 123.456789", "The mounting height: 3.2", "The field of view: 77.31961650818019", "The analysis distance: 28", "The lens: 4", "The catalog entry: 4 MP varifocal dome", "The model: Generic 4 MP dome", "The mounting: Ceiling", "The design intent: left empty", "The installation notes:\nLine one\nLine two", "The installation status: Proposed · include in materials", "The sensor width: 6.4", "The aspect ratio: 16:9", "The tilt: 25", "The target height: 0", "The stream resolution: 2560", "The PoE allocation: 7", "The stream bitrate: 4.5", "The recording time: 100"]],
@@ -40,8 +40,32 @@ test("each of the eight kinds, with every value of it, by the name the list uses
   }
 });
 
-test("a switch and a reader have their own capacity values, and nothing that a kind names is left without its name", () => {
-  assert.equal(text({ item: "device", values: { copperPorts: 8, poePorts: 4, poeBudgetWatts: 62.5, poePerPortWatts: 15.4, networked: false } }),
+const SWITCH = { copperPorts: 8, poePorts: 4, poeBudgetWatts: 62.5, poePerPortWatts: 15.4 };
+
+/** A page's object that has something under every name that is asked of it, so that no value read from it is missed. */
+const anything = (known) => new Proxy(known, { get: (object, name) => (name in object ? object[name] : typeof name === "string" ? 1 : undefined) });
+const PAGE_OBJECTS = {
+  placement: [anything({ sourcePdf: anything({}) })],
+  device: ["camera", "switch", "reader"].map((type) => anything({ type, capacity: {} })),
+  obstruction: [anything({ points })],
+  route: [anything({ via: points })],
+  zone: [anything({ points })],
+  note: [anything({ anchor: { kind: "point", lat: 1, lng: 2 }, measurements: [] })],
+  analysis: [anything({ area: { points } })],
+  capacity: [anything({})],
+};
+
+test("every value that the page saves of a kind has a name in the list, so that the text cannot leave it out", () => {
+  for (const [item, { values, fields }] of Object.entries(ITEM_KINDS)) {
+    const saved = new Set(PAGE_OBJECTS[item].flatMap((object) => Object.keys(values(object))));
+    assert.deepEqual([...saved].filter((name) => !Object.hasOwn(fields, name)), [], `${item}: a value without a name`);
+    const written = new Set([...Object.keys(WHOLE[item][0]), ...(item === "device" ? [...Object.keys(SWITCH), "networked"] : [])]);
+    assert.deepEqual([...written].sort(), Object.keys(fields).sort(), `${item}: every name is in the expected texts`);
+  }
+});
+
+test("a switch and a reader have their own capacity values", () => {
+  assert.equal(text({ item: "device", values: { ...SWITCH, networked: false } }),
     lines("Whether it needs a switch port: No", "The copper ports: 8", "The PoE ports: 4", "The total PoE budget: 62.5", "The max PoE per port: 15.4"));
 });
 
@@ -70,6 +94,8 @@ test("a note of 5,000 characters with line breaks is whole", () => {
   const notes = Array.from({ length: 100 }, (_, index) => `${String(index).padStart(3, "0")} ${"x".repeat(45)}`).join("\n").padEnd(5000, "y");
   assert.equal(notes.length, 5000);
   assert.equal(text({ item: "note", values: { notes } }), lines(`The installation notes:\n${notes}`));
+  // One that starts with a line break keeps it: it is no list of the page's.
+  for (const value of ["\nfirst", "\n  second"]) assert.equal(text({ item: "note", values: { notes: value } }), lines(`The installation notes:\n${value}`), JSON.stringify(value));
 });
 
 test("a deletion says deleted; one that was not saved says that; a typed text is as the list has it", () => {
@@ -80,6 +106,9 @@ test("a deletion says deleted; one that was not saved says that; a typed text is
   assert.equal(text({ item: "obstruction", typed: [{ field: "Height above floor", text: "0." }, { field: "Name", text: "  " }] }),
     lines("Height above floor: “0.”", "Name: left empty"));
   assert.equal(text({ item: "obstruction", typed: [{ field: "Height above floor", text: "", isUnreadable: true }] }), lines("Height above floor: not a number"));
+  // A drawing's opacity is typed on its slider, in percent.
+  assert.equal(text({ item: "placement", typed: [{ field: "Opacity", text: "40" }] }), lines("Opacity: “40%”"));
+  for (const [opacity, shown] of [[0.57, "57"], [0.07, "7"], [0.123456789, "12.3456789"], [1, "100"]]) assert.equal(text({ item: "placement", values: { opacity } }), lines(`The opacity: ${shown}%`));
 });
 
 test("a building and a floor have their name; an item without a name of its own is called by its kind once", () => {
