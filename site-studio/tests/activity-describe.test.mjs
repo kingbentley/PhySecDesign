@@ -31,7 +31,7 @@ const {
   FAILURE_REASONS,
   marksOf,
 } = await import("../shared/activity.ts");
-const { csvFile } = await import("../src/admin/activityExport.js");
+const { csvCell, csvFile } = await import("../src/admin/activityExport.js");
 const { ACCESS_TOKEN_KINDS, ACCESS_TOKEN_REVOKED_REASONS } = await import("../shared/accessTokens.ts");
 
 const AT = "2026-12-09T14:03:22.000Z";
@@ -116,6 +116,19 @@ const CASES = [
     "192.0.2.7",
     "Failed sign-in",
     "1 failed: unknown address ×1. Accounts tried: none.",
+    ["failed"],
+  ],
+  [
+    "signin_failed, a second step not completed beside wrong codes",
+    entry(
+      "signin_failed",
+      { reasons: { second_step_not_completed: 1, wrong_code: 2 }, otherAccounts: 0 },
+      { ...network("192.0.2.7"), count: 3, lastAt: LATER, accounts: [{ ...ANA, count: 3 }] },
+    ),
+    "192.0.2.7",
+    "Failed sign-in",
+    "3 failed: wrong two-step code ×2, second step not completed after a correct password ×1. " +
+      `Accounts tried: Ana Admin (ana@acme.test) ×3. 3 attempts, the last at <${LATER}>.`,
     ["failed"],
   ],
   [
@@ -925,6 +938,14 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     }
   });
 
+  it("give the export no apostrophe in an ordinary Detail or time (SCRUM-345: the guard after \";\" and line breaks)", () => {
+    for (const [name, value] of CASES) {
+      const { detail } = describeEntry(value, (iso) => iso);
+      assert.equal(csvCell(detail).replace(/^"|"$/g, "").replaceAll("\"\"", "\""), detail, name);
+    }
+    assert.equal(csvCell(AT), AT);
+  });
+
   it("label the marks as wording.md does", () => {
     assert.deepEqual(ACTIVITY_MARK_LABELS, { failed: "Failed", administrative: "Administrative change" });
   });
@@ -976,6 +997,7 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
         "signin:wrong_code:wrong two-step code",
         "signin:wrong_recovery_code:wrong recovery code",
         "signin:wait:refused while waiting",
+        "signin:second_step_not_completed:second step not completed after a correct password",
         "admin_recovery:wrong_code:wrong administrator recovery code",
         "admin_recovery:wait:refused while waiting",
       ],

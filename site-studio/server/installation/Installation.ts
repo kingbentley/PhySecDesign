@@ -100,6 +100,7 @@ import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailSto
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { AgentAccessStore } from "./agentAccessStore";
 import { ACCESS_TOKENS_JOB_KIND, TokenJob } from "./tokenJob";
+import { PENDING_SIGN_INS_JOB_KIND, PendingSignInJob } from "./pendingSignInJob";
 import { accessTokensInput, createAccessTokenInput, revokeAccessTokenInput, TokenStore, type AccessTokenAnswered } from "./tokenStore";
 import { TokenRates } from "./tokenRates";
 import { invitationMessage, testMessage } from "../email/messages";
@@ -175,6 +176,7 @@ import {
 // 1.19 the agent-access setting (agentAccessStore.ts), people's access tokens, as hashes (tokenStore.ts), the
 // alarm work that records their expiries and deletes them 30 days after their end (tokenJob.ts), and the results of
 // the changes agents made here (../objects/tokenOperations.ts), which only the test build's change route makes: a project's are kept in its own store.
+// The same alarm records each two-step sign-in whose second step never came, at its expiry (SCRUM-345, pendingSignInJob.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6) but the draft change, which has an
@@ -555,6 +557,8 @@ export class Installation extends ObjectBase<Env> {
   readonly tokens: TokenStore;
   /** The job that records the expiries of access tokens and deletes ended ones (story 1.19, build 4; D-18). */
   readonly tokenJob: TokenJob;
+  /** Records each second step that never came, at its expiry (SCRUM-345). */
+  readonly pendingSignInJob: PendingSignInJob;
   /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
   readonly emailJob: EmailJob;
   /**
@@ -637,6 +641,8 @@ export class Installation extends ObjectBase<Env> {
     // The tokens' alarm work (build 4; D-18), which also deletes the results of `tokenOperations` past their day.
     this.tokenJob = new TokenJob(ctx.storage, this.schedule, this.tokens, this.tokenOperations);
     this.alarmHandlers.set(ACCESS_TOKENS_JOB_KIND, () => this.tokenJob.run());
+    this.pendingSignInJob = new PendingSignInJob(this.schedule, this.signIn);
+    this.alarmHandlers.set(PENDING_SIGN_INS_JOB_KIND, () => this.pendingSignInJob.run());
     // After the gate, which decides who may list, create and read (story 1.8, D-2). A standard
     // creator's Editor row is written through the membership store, and the list's `canCreate` reads
     // the setting through the settings (story 1.15, spec 4; D-7, D-8).
@@ -703,7 +709,8 @@ export class Installation extends ObjectBase<Env> {
         // A fresh reading for the deciding step, so a ticket that expires while the session is
         // prepared is expired there (D-15).
         // The request's network address key for the activity entry (story 1.14, D-5).
-        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null, input.address, input.run);
+        const completion = this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null, input.address, input.run);
+        return this.wakingPendingJob(completion);
       },
     });
 
@@ -1742,6 +1749,16 @@ export class Installation extends ObjectBase<Env> {
   private async settingTokenJob<T>(step: Promise<T>, changed: (done: T) => boolean = () => true): Promise<T> {
     const done = await step;
     if (changed(done)) await this.tokenJob.setDueOrLog();
+    return done;
+  }
+
+  /**
+   * Answers `step`'s result once it has ended, first waking the pending sign-ins' job when it wrote a pending
+   * sign-in (SCRUM-345), in the turn the step ended in, as `wakingAfter` wakes the email job.
+   */
+  private async wakingPendingJob(step: Promise<SignInCompletion>): Promise<SignInCompletion> {
+    const done = await step;
+    if (done.kind === "pending") await this.pendingSignInJob.wake();
     return done;
   }
 

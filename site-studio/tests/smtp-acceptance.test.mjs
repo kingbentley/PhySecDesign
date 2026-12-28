@@ -1217,6 +1217,12 @@ describe("the terminal", () => {
     assert.equal((await typing(["a\x1b", "[Ab\r"])).value, "ab");
   });
 
+  test("Enter ends an escape sequence left open, as Escape or Alt before P or [ leaves one (SCRUM-292)", async () => {
+    for (const chunks of [["a\x1bPb\r"], ["a\x1b[\r"], ["a\x1b]b", "\n"], ["a\x1b_\r\nrest\r"]]) {
+      assert.equal((await typing(chunks)).value, "a", JSON.stringify(chunks));
+    }
+  });
+
   test("Ctrl+C in raw mode does what the signal does, and ends the prompt", async () => {
     for (const ask of [(terminal) => terminal.readHidden("Password: "), (terminal) => terminal.readKey("Arrived? ", ["a", "n"])]) {
       const { error, interrupts, tty } = await typing(["ab\x03c"], ask);
@@ -1224,6 +1230,25 @@ describe("the terminal", () => {
       assert.equal(interrupts.length, 1);
       assert.deepEqual(tty.input.modes, [true, false]);
     }
+  });
+
+  test("Ctrl-D ends a prompt as a closed terminal does, and what was typed is not given (SCRUM-292)", async () => {
+    for (const [chunks, ask] of [
+      [["\x04"]],
+      [["half-a-sec\x04"]],
+      [["half-a-sec", "\x04ret\r"]],
+      [["ab\x1b[", "\x04"]],
+      [["\x04n"], (terminal) => terminal.readKey("Arrived? ", ["a", "n"])],
+    ]) {
+      const { value, error, tty, interrupts } = await typing(chunks, ask);
+      assert.equal(value, undefined, JSON.stringify(chunks));
+      assert.match(error.message, /terminal was closed/);
+      assert.deepEqual(tty.input.modes, [true, false]);
+      assert.equal(tty.shown().replace(/\r?\n/g, ""), ask ? "Arrived? " : "Password: ");
+      assert.equal(interrupts.length, 0);
+    }
+    // After the line break it is what is left of a paste, and is dropped.
+    assert.equal((await typing(["abc\r\x04"])).value, "abc");
   });
 
   test("the run's interrupt, or a closed input, ends a prompt and puts raw mode back", async () => {
@@ -1548,7 +1573,7 @@ describe("the real effects (fake spawn: nothing is started)", () => {
   });
 
   test("the script reads no log, passes no secret on and offers no other provider", () => {
-    const code = ["smtp.mjs", "smtp-prompts.mjs", "smtp-record.mjs"].map((name) => read(`deploy/acceptance/${name}`).replace(/^\s*\/\/.*$/gm, "")).join("\n");
+    const code = ["smtp.mjs", "smtp-prompts.mjs", "smtp-record.mjs", "typed-characters.mjs"].map((name) => read(`deploy/acceptance/${name}`).replace(/^\s*\/\/.*$/gm, "")).join("\n");
     assert.equal(code.split(PROVIDER_HOST).length, 2, "the provider's host is written once");
     assert.doesNotMatch(code, /"tail"|console\.(?:debug|info)/);
   });

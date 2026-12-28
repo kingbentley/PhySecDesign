@@ -2161,3 +2161,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Copy was not tried on a real iPhone or iPad: that a tap on it leaves the focus and the keyboard in a field being typed in, that the clipboard takes the text, and that the field shown where copying is refused can be selected and copied by hand.
   owner: version 6 story 10.6, with the other checks on real devices.
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+## Deferred from: Epic 12 limits, round 6 (2026-12-28)
+
+- source_spec: `_bmad-output/backlog/story-epic-12-limits-6-plan.md`
+  summary: The PDF of the user manual is due. Chapters 4 and 5 now tell of an invitation that is ready after its panel was closed, of what the page says of a waiting reset link, and of a sign-in whose second step was not completed.
+  evidence: `docs/user-manual/04-people.md` and `05-projects-settings-and-activity.md` are newer than `Site-Survey-Design-User-Manual.pdf`. The round was told not to rebuild it, because story 2.3 changes chapters 6, 7 and 9 at the same time.
+  owner: version 6 story 2.3, or the next edition of the manual if that comes first.
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+- source_spec: `_bmad-output/backlog/story-epic-12-limits-6-plan.md`
+  summary: Two checks of this round need a deployed installation: that HEAD on a GET route comes back through Cloudflare with the same status and headers and no body, and that the alarm records an expired second step there.
+  evidence: Both are shown by server tests, and HEAD also by the self-hosted smoke test. No deployment was made in the round.
+  owner: the next deployed acceptance run (version 6 Epic 9).
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).

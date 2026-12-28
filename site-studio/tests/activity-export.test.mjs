@@ -48,7 +48,7 @@ const failure = {
 };
 const failureRow = "2026-12-09T14:03:22Z,2026-12-09T14:03:50Z,Network address not known,,Failed sign-in,"
   + "\"3 failed: wrong password ×2, unknown address ×1. Accounts tried: Ann Able (ann@harbourside.example) ×1, =Bob (bob@harbourside.example) ×1. 3 attempts, the last at 2026-12-09T14:03:50Z.\","
-  + "Ann Able; =Bob,ann@harbourside.example; bob@harbourside.example,,Network address not known,3,Failed";
+  + "Ann Able; '=Bob,ann@harbourside.example; bob@harbourside.example,,Network address not known,3,Failed";
 
 /** A reset link issued through Administration by an agent of an account whose name begins with `@`, with a project. */
 const resetLink = {
@@ -140,6 +140,93 @@ describe("Guard then quote: the apostrophe goes inside the quotes", () => {
   });
 });
 
+/**
+ * A small reader that splits on `delimiter`: a quote opens a quoted field only at a field's start, `""`
+ * is a quote inside one, and a line break ends a record outside quotes. Answers the records' cells.
+ */
+function parseDelimited(text, delimiter) {
+  const records = [[""]];
+  let quoted = false;
+  let atStart = true;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    const cells = records[records.length - 1];
+    if (quoted) {
+      if (c !== "\"") cells[cells.length - 1] += c;
+      else if (text[i + 1] === "\"") cells[cells.length - 1] += text[(i += 1)];
+      else quoted = false;
+    } else if (c === "\"" && atStart) {
+      quoted = true;
+      atStart = false;
+    } else if (c === delimiter) {
+      cells.push("");
+      atStart = true;
+    } else if (c === "\r" || c === "\n") {
+      if (c === "\r" && text[i + 1] === "\n") i += 1;
+      records.push([""]);
+      atStart = true;
+    } else {
+      cells[cells.length - 1] += c;
+      atStart = false;
+    }
+  }
+  return records;
+}
+
+/** The cells a spreadsheet splitting on `;` would take for formulas: after white space and quotes, `=`, `+`, `-` or `@`. */
+const formulaCells = (text) => parseDelimited(text, ";").flat().filter((cell) => /^[\s"]*[=+\-@]/.test(cell));
+
+/** The values a name or a note could hold to start a cell of its own in a reader that splits on `;`. */
+const HOSTILE = [
+  "=1+1", "x;=1+1", "x; =1+1", "x;\t-2", "x;\"=1+1", "x;\"\"+1", "x; \" \" @a", ";=a", "x\n=1", "x\r=1", "x\r\n@a", "x\n \"-1", "a,b;=c", ";;+1",
+  "x;", "x;\"", "x\"", "\"", ";\"", "\"=x", "a;\u00a0=x", "semi ; colon", "Ann Able",
+];
+
+describe("A reader that splits on \";\" (SCRUM-345): no cell it gives begins as a formula", () => {
+  test("hostile names, two joined accounts among them, over a whole file", () => {
+    for (const first of HOSTILE) {
+      for (const second of HOSTILE) {
+        const entry = {
+          ...failure,
+          actor: { kind: "account", id: "a", name: first, email: "a@harbourside.example", via: { tokenId: "t", tokenName: second } },
+          project: { id: "p", name: first },
+          accounts: [{ id: "a", name: first, email: "a@harbourside.example", count: 1 }, { id: "b", name: second, email: "b@harbourside.example", count: 1 }],
+        };
+        const file = csvFile([entry, entry]).slice(BOM.length);
+        assert.deepEqual(formulaCells(file), [], JSON.stringify([first, second]));
+      }
+    }
+  });
+
+  test("random values in every column but the time: no formula cell, and a comma reader gets each value back apart from the guard's apostrophes", () => {
+    const ALPHABET = [";", "\"", ",", "\n", "\r", "\t", " ", "=", "+", "-", "@", "a", ";", "\""];
+    // A fixed sequence, so a failure is the same every run.
+    let seed = 7;
+    const random = (n) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const value = () => Array.from({ length: random(8) }, () => ALPHABET[random(ALPHABET.length)]).join("");
+    for (let round = 0; round < 5000; round += 1) {
+      const rows = [0, 1].map(() => ["2026-12-09T14:03:22Z", value(), value(), value()]);
+      const text = rows.map(csvRow).join("");
+      assert.deepEqual(formulaCells(text), [], JSON.stringify(rows));
+      const read = parseDelimited(text, ",").slice(0, rows.length);
+      assert.deepEqual(read.map((cells) => cells.map((cell) => cell.replaceAll("'", ""))), rows, JSON.stringify(rows));
+    }
+  });
+
+  test("the apostrophe goes before the formula character, inside the quotes", () => {
+    assert.equal(csvCell("x;=1"), "x;'=1");
+    assert.equal(csvCell("Ann Able; =Bob"), "Ann Able; '=Bob");
+    assert.equal(csvCell("x;\"=1"), "\"x;\"\"'=1\"");
+    assert.equal(csvCell("x\n=1"), "\"x\n'=1\"");
+    assert.equal(csvCell("a;b=c"), "a;b=c");
+    assert.equal(csvCell("2026-12-09T14:03:22Z"), "2026-12-09T14:03:22Z");
+    assert.equal(csvCell("Jo; - Smith"), "Jo; '- Smith");
+  });
+});
+
 describe("File: a byte-order mark, wording.md's header row, a row an entry, CRLF line ends", () => {
   test("the entries are real read answers", () => {
     for (const entry of [failure, resetLink]) assert.equal(activityEntry.safeParse(entry).success, true, entry.kind);
@@ -159,6 +246,13 @@ describe("File: a byte-order mark, wording.md's header row, a row an entry, CRLF
     assert.equal(row, failureRow);
     const [, second] = lines(csvFile([resetLink]));
     assert.equal(second, resetLinkRow);
+  });
+
+  test("a second step not completed (SCRUM-345) reads in the file as on the page", () => {
+    const abandoned = { ...failure, networkAddress: "192.0.2.7", count: 1, lastAt: failure.at, detail: { reasons: { second_step_not_completed: 1 }, otherAccounts: 0 }, accounts: [failure.accounts[0]] };
+    assert.equal(activityEntry.safeParse(abandoned).success, true);
+    const [, row] = lines(csvFile([abandoned]));
+    assert.equal(row.includes("1 failed: second step not completed after a correct password ×1. Accounts tried: Ann Able (ann@harbourside.example) ×1."), true, row);
   });
 
   test("a network address is written as it is; an entry with none leaves the cell empty; an unknown entry has its own words", () => {

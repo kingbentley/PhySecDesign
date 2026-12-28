@@ -119,6 +119,8 @@ const isRefusedSecret = (error) => error.code === 'invalid_input' && error.field
 /** A refusal's field naming the projects section: `projects` itself or a path inside it (`projects.3.role`). */
 const isProjectsField = (field) => field === 'projects' || (typeof field === 'string' && field.startsWith('projects.'));
 
+const mayBeInvited = () => ({ kind: 'noAnswer', message: INVITATION_MESSAGES.mayBeInvited });
+
 /**
  * Maps an invite reply to what the panel shows. Returns one of
  * `{ kind: 'invited', link, expiresAt }`, `{ kind: 'field', field, message }` (a refusal naming a
@@ -130,9 +132,10 @@ const isProjectsField = (field) => field === 'projects' || (typeof field === 'st
  * `message` is the refusal's own, shown when that read cannot be checked), `{ kind: 'adminOnly',
  * message }` (`administrator_only`: "Not saved: access changed." is shown, then the session is read,
  * D-17), `{ kind: 'accountChanged', message }` (`account_changed`: shown, then the session is read,
- * D-18), `{ kind: 'noAnswer', message }` (`may_have_been_saved`, story 12.1: shown there too, and Users is
- * read again) or `{ kind: 'refused', message }` (shown above the panel's button). Every refusal keeps what
- * was entered (D-18).
+ * D-18), `{ kind: 'noAnswer', message }` (the invitation may have been made: `may_have_been_saved`, story
+ * 12.1, or, SCRUM-306, a success without a usable link or a 5xx that does not say nothing was changed:
+ * shown above the button, and Users is read again) or `{ kind: 'refused', message }` (shown there too).
+ * Every refusal keeps what was entered (D-18).
  */
 export function inviteOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -140,7 +143,7 @@ export function inviteOutcome(status, body) {
       && typeof body.expiresAt === 'string' && !Number.isNaN(Date.parse(body.expiresAt))) {
       return { kind: 'invited', link: body.link, expiresAt: body.expiresAt };
     }
-    return { kind: 'refused', message: INVITATION_MESSAGES.inviteOther };
+    return mayBeInvited();
   }
   const error = refusalOf(body);
   switch (error.code) {
@@ -173,13 +176,14 @@ export function inviteOutcome(status, body) {
     case 'updating':
       return { kind: 'refused', message: INVITATION_MESSAGES.updating };
     case 'may_have_been_saved':
-      return { kind: 'noAnswer', message: INVITATION_MESSAGES.mayBeInvited };
-    default:
-      // A refusal that names no field shows its server message; anything else is a failure.
-      if (typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code)) {
-        return { kind: 'refused', message: REFUSALS[error.code].message };
-      }
-      return { kind: 'refused', message: status >= 500 ? INVITATION_MESSAGES.network : INVITATION_MESSAGES.inviteOther };
+      return mayBeInvited();
+    default: {
+      // A refusal that names no field shows its server message; anything else is a failure. A server
+      // fault, or a 5xx no code explains, may have come after the invitation was made.
+      const known = typeof error.code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, error.code);
+      if (status >= 500 && (!known || error.code === 'internal_error')) return mayBeInvited();
+      return { kind: 'refused', message: known ? REFUSALS[error.code].message : INVITATION_MESSAGES.inviteOther };
+    }
   }
 }
 
@@ -338,10 +342,17 @@ function post(fetcher, url, input, timeoutMs, loadHeaders) {
 /**
  * Sends the invite request (`{ accountId, email, name, role, projects }`: the account the page shows,
  * story 1.10's D-6, then the panel's fields and the chosen projects); resolves as `inviteOutcome` does.
+ * No answer to a request that was sent may have made the invitation; one never sent (the app's header
+ * could not be loaded in time) is refused with the network's line.
  */
 export async function submitInvite(input, fetcher = fetch, { timeoutMs = INVITE_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  const reply = await post(fetcher, INVITE_URL, input, timeoutMs, loadHeaders);
-  if (reply === NO_ANSWER) return { kind: 'refused', message: INVITATION_MESSAGES.network };
+  let sent = false;
+  const send = (url, init) => {
+    sent = true;
+    return fetcher(url, init);
+  };
+  const reply = await post(send, INVITE_URL, input, timeoutMs, loadHeaders);
+  if (reply === NO_ANSWER) return sent ? mayBeInvited() : { kind: 'refused', message: INVITATION_MESSAGES.network };
   return inviteOutcome(reply.status, reply.body);
 }
 

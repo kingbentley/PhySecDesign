@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
@@ -6,6 +6,11 @@ import { ACTIVITY_PATH, PROJECTS_PATH, SETTINGS_PATH, USERS_PATH, administration
 import { USERS_MESSAGES as TEXT, UNUSED_LINKS_MESSAGES, cancelChangeFor, readUsers, sendSecurityChange } from './usersClient.js';
 import { UsersTable } from './UsersTable.jsx';
 import { UnusedLinks } from './UnusedLinks.jsx';
+import { LateInvitationNotices } from './LateInvitationNotices.jsx';
+import {
+  addLateInvitation, cancelledBy, endLateInvitations, goneByRead, lateStamp, markLateInvitationGone, noteInvited, readLateInvitations, removeLateInvitations,
+  subscribeLateInvitations,
+} from './lateInvitations.js';
 import { UserDetail } from './UserDetail.jsx';
 import { ProjectsAdmin } from './ProjectsAdmin.jsx';
 import { ProjectMembers } from './ProjectMembers.jsx';
@@ -73,6 +78,13 @@ import './administration.css';
 // after a role drop: a panel with unsaved fields stays, and a send is refused "Not saved: access
 // changed."; a panel showing a just-made link closes, as the demotion cancelled it (D-17 (a)).
 //
+// Late invitations (SCRUM-306, `lateInvitations.js`): an invite whose reply came after its panel
+// closed is told under the heading, at every Administration address, to the account that sent it
+// (`LateInvitationNotices.jsx`), with "Show the link" where the link is known, which opens the invite
+// panel showing it, once. A Users read that no longer lists the invitation takes the notice away, as
+// does its expiry; a press reads Users first. An account that is not an administrator holds none: a
+// demotion cancels its invitations.
+//
 // Unused links (story 1.11, spec 6; D-10, D-11, D-20): under the people table, every live invitation
 // and reset link from the same read (`UnusedLinks.jsx`). Cancel acts at once and sends the row's
 // cancel by its link id, once; while it is out every Cancel is disabled. The outcome shows on the
@@ -81,6 +93,13 @@ import './administration.css';
 // answer the line clears if that read shows the row gone, as the cancel then landed); access
 // changed reads the session (the latch keeps the rows, D-17); a lost session goes to story 1.6's
 // dialog; any other refusal is "Not saved: " and its message (story 1.10's D-17, D-18).
+
+/**
+ * What the invite panel tells the late invitations with. Handed to it, not imported by it: its chunk
+ * would then import this page's, which the retry of a failed load asks for under another address
+ * (main.jsx's `retryPage`), and the build would give this chunk no default export.
+ */
+const LATE = { stamp: lateStamp, noteInvited, add: addLateInvitation };
 
 /** What Users says when the invite panel's code could not be loaded (the menu's text, story 1.4). */
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
@@ -183,6 +202,23 @@ export default function AdministrationPage({
   // on leaving.
   usePageTitle(ADMINISTRATION_TITLE, 'administration-open');
 
+  // Whose late invitations are read: the reads below judge only the shown account's own.
+  const shownAccount = useRef(account.accountId);
+  shownAccount.current = account.accountId;
+  const lateEntries = useSyncExternalStore(subscribeLateInvitations, readLateInvitations);
+  const ownLate = useMemo(
+    () => (isAdministrator ? lateEntries.filter((entry) => entry.accountId === account.accountId) : []),
+    [lateEntries, isAdministrator, account.accountId],
+  );
+  // The notice whose panel is being opened, and one whose panel could not be.
+  const [openingLate, setOpeningLate] = useState(null);
+  const [lateError, setLateError] = useState(null);
+  // The link the panel opens with, when it was opened from a notice.
+  const [panelResult, setPanelResult] = useState(null);
+  const pageHeading = useRef(null);
+  // When the latest Users read of this mounting started.
+  const lastReadAt = useRef(0);
+
   // The invite panel's component once loaded and chosen; null while it is closed. Each press takes
   // the next request number, so only the latest load may open it.
   const [InvitePanel, setInvitePanel] = useState(null);
@@ -192,6 +228,9 @@ export default function AdministrationPage({
 
   async function openInvite() {
     setInviteError('');
+    setLateError(null);
+    setPanelResult(null);
+    setOpeningLate(null);
     // Unused links' line about an earlier Cancel does not stay over the list the invitation changes.
     setLinksMessage('');
     const mine = ++inviteRequest.current;
@@ -209,20 +248,61 @@ export default function AdministrationPage({
     }
   }
 
+  // "Show the link" (SCRUM-306), by `openInvite`'s rules; the Users read made with the load tells
+  // whether the invitation still waits. The notice goes as the panel opens: the link is shown once.
+  async function showLate(entry) {
+    setInviteError('');
+    setLinksMessage('');
+    setLateError(null);
+    setOpeningLate(entry.id);
+    const mine = ++inviteRequest.current;
+    try {
+      const [module, outcome] = await Promise.all([import('./InvitePanel.jsx'), readUsers()]);
+      if (!live.current || mine !== inviteRequest.current) return;
+      if (outcome.kind === 'adminOnly' || outcome.kind === 'accountChanged') { onAccountChanged?.(); return; }
+      if (outcome.kind === 'signedOut') {
+        // A session read that cannot be checked resolves to the line to show (story 1.6's E1).
+        const lost = (await onSessionLost?.(outcome.message)) ?? null;
+        if (lost && live.current && mine === inviteRequest.current) setLateError({ id: entry.id, message: lost });
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) return;
+      // The entry as it is now: a read meanwhile may have taken it away.
+      const held = readLateInvitations().find((each) => each.id === entry.id);
+      if (!held?.link) return;
+      if (Date.parse(held.expiresAt) <= Date.now()) { endLateInvitations((each) => each.id === entry.id); return; }
+      // A read that did not answer shows nothing of it: the link is offered as it is.
+      if (outcome.kind === 'users' && goneByRead(held, outcome, Infinity)) { markLateInvitationGone(entry.id); return; }
+      removeLateInvitations((each) => each.id === entry.id);
+      setPanelResult(held);
+      setInvitePanel(() => module.default);
+      onDeliberateOpening?.();
+    } catch {
+      if (live.current && mine === inviteRequest.current) setLateError({ id: entry.id, message: INVITE_NOT_LOADED });
+    } finally {
+      if (live.current && mine === inviteRequest.current) setOpeningLate(null);
+    }
+  }
+
   const closeInvite = useCallback(() => {
     setInvitePanel(null);
-    // By script, so WebKit, which does not focus a pressed button, returns there too.
-    (inviteButton.current ?? usersHeading.current)?.focus();
+    setPanelResult(null);
+    // By script, so WebKit, which does not focus a pressed button, returns there too. Opened from a
+    // notice where there is no such button or heading, the page's heading takes it.
+    (inviteButton.current ?? usersHeading.current ?? pageHeading.current)?.focus();
   }, []);
 
   /** Reads the Users table; answers the outcome's kind, or null when a newer read replaced it. */
   const read = useCallback(async () => {
     const mine = ++generation.current;
+    const startedAt = lateStamp();
+    lastReadAt.current = startedAt;
     const outcome = await readUsers();
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'users') {
       const { kind, ...loaded } = outcome;
       loadedNow.current = loaded;
+      endLateInvitations((entry) => entry.accountId === shownAccount.current && goneByRead(entry, loaded, startedAt));
       setUsers({ state: 'loaded', ...loaded });
       return kind;
     }
@@ -270,12 +350,13 @@ export default function AdministrationPage({
   // A detail reads its person again then too (`detailRefresh`), the Projects table its projects and a
   // project's members page its project, members and people (the same count, as their `refresh`;
   // story 1.12, D-1). So it is when the set-up-only dialog closes (story 1.11; whole-story review,
-  // finding 1).
+  // finding 1). "Show the link"'s line about a session it could not check goes then too (SCRUM-306).
   const held = ended || confined;
   const wasHeld = useRef(held);
   const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
     if (wasHeld.current && !held && asAdministrator && !replacing) {
+      setLateError(null);
       if (readsUsers) read();
       setDetailRefresh((count) => count + 1);
     }
@@ -289,6 +370,27 @@ export default function AdministrationPage({
     if (setupUndrawn && !wasUndrawn.current && view.view === 'members') setDetailRefresh((count) => count + 1);
     wasUndrawn.current = setupUndrawn;
   }, [setupUndrawn, view.view]);
+
+  // The shown account's own late invitations (SCRUM-306). Another account's are dropped, and every one
+  // for an account that is no longer an administrator.
+  useEffect(() => {
+    removeLateInvitations((entry) => !isAdministrator || entry.accountId !== account.accountId);
+    // One held since the table was read, by a panel of an earlier mounting of this page: read again.
+    if (asAdministrator && readsUsers && lastReadAt.current && ownLate.some((entry) => entry.id > lastReadAt.current && !entry.gone)) read();
+  }, [lateEntries, ownLate, isAdministrator, account.accountId, asAdministrator, readsUsers, read]);
+
+  // A link's expiry takes its notice away: an expired link is not offered.
+  const [expiryTick, setExpiryTick] = useState(0);
+  useEffect(() => {
+    const expiries = ownLate.filter((entry) => entry.link).map((entry) => Date.parse(entry.expiresAt));
+    if (expiries.length === 0) return undefined;
+    // A timer takes at most 2^31 - 1 ms; a longer wait is taken up again.
+    const timer = setTimeout(() => {
+      endLateInvitations((entry) => entry.link && Date.parse(entry.expiresAt) <= Date.now());
+      setExpiryTick((count) => count + 1);
+    }, Math.min(Math.max(Math.min(...expiries) - Date.now(), 0), 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [ownLate, expiryTick]);
 
   // Focus after a reply (deferred row A7: a layout effect, as the element appears). Never behind an
   // open dialog (the invite panel, My account, or a dialog over the page): the request is dropped, and
@@ -337,6 +439,8 @@ export default function AdministrationPage({
     cancellingNow.current = true;
     setCancelling(row.linkId);
     setLinksMessage('');
+    // Taken at the press: a notice held while the reply is out may not be of the one cancelled (SCRUM-306).
+    const pressedAt = lateStamp();
     try {
       let lost = null;
       const result = await sendSecurityChange(cancelChangeFor(row.kind), { accountId: account.accountId, linkId: row.linkId });
@@ -349,6 +453,10 @@ export default function AdministrationPage({
       else if (result.kind === 'noAnswer') message = UNUSED_LINKS_MESSAGES.noAnswer;
       else message = result.message;
       setLinksMessage(message);
+      // What the cancelled row stands for has nothing more to tell (SCRUM-306).
+      if (result.kind === 'cancelled' && row.kind === 'invitation') {
+        endLateInvitations((entry) => entry.accountId === account.accountId && cancelledBy(entry, row, pressedAt));
+      }
       // With no message (a refusal whose session read set none), focus goes to the Users heading, so
       // it is never left on nothing (whole-story review, finding 8).
       requestFocus(message ? { linksStatus: true } : { heading: true });
@@ -416,7 +524,13 @@ export default function AdministrationPage({
   } else {
     main = (
       <main className="administration-main">
-        <h1 id={listId}>{TEXT.heading}</h1>
+        <h1 ref={pageHeading} id={listId} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
+        {isAdministrator && (
+          <LateInvitationNotices
+            entries={ownLate} openingId={openingLate} error={lateError} onShow={showLate}
+            onDismiss={(entry) => removeLateInvitations((each) => each.id === entry.id)} onLeft={() => pageHeading.current?.focus()}
+          />
+        )}
         <div className="administration-layout">
           <nav className="administration-nav" aria-labelledby={listId}>
             <ul>
@@ -478,7 +592,7 @@ export default function AdministrationPage({
                 : (
                   <>
                     <div className="users-actions">
-                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" onClick={openInvite}>{INVITE_LABEL}</button>
+                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" onClick={() => openInvite()}>{INVITE_LABEL}</button>
                       {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
                     </div>
                     <UsersTable users={users} onRetry={retry} retryRef={retryButton} onOpen={unsavedName ? null : openPerson}/>
@@ -510,7 +624,7 @@ export default function AdministrationPage({
       {InvitePanel && (
         <InvitePanel
           accountId={account.accountId} administrator={isAdministrator} onClose={closeInvite}
-          onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read}
+          onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read} initialResult={panelResult} late={LATE}
         />
       )}
     </div>

@@ -304,6 +304,33 @@ test("Same name (SCRUM-322): two people with one name have Cancel buttons with d
   await expect(cancelFor(page, "invitation", first)).toBeVisible();
 });
 
+test("Same account (SCRUM-322): an administrator's link and an emailed one for one person have Cancel buttons that also say who issued each and when it expires; the issued one's cancels it", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("twoforoneadmin", testInfo), name: "Tova Admin", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("twoforone", testInfo), name: "Toby Twolinks", role: "standard" });
+  const issued = await asAdministrator(playwright, origin, (api) => api.issueLink(person.email));
+  // The emailed link is put in the read's answer by the test, as the server lists one (story 1.17).
+  const emailedExpiry = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  await page.route(usersReadMatcher, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const emailed = { linkId: "E".repeat(22), userId: person.id, name: person.name, email: person.email, issuedBy: null, expiresAt: emailedExpiry };
+    await route.fulfill({ response, json: { ...body, resetLinks: [...body.resetLinks, emailed] } });
+  });
+  await openUsers(page, origin, admin);
+  await expect(linkRowsFor(page, person.email)).toHaveCount(2);
+  const who = `Cancel the password reset for ${person.name} (${person.email})`;
+  const issuedName = `${who}, issued by ${SECOND.name}, expires ${await expiryInPage(page, issued.expiresAt)}`;
+  const emailedName = `${who}, asked for with Forgot password, expires ${await expiryInPage(page, emailedExpiry)}`;
+  await expect(linksSection(page).getByRole("button", { name: emailedName, exact: true })).toBeVisible();
+  const posts = watchPosts(page, RESET_CANCEL_PATH);
+  await linksSection(page).getByRole("button", { name: issuedName, exact: true }).click();
+  await expect(statusLine(page)).toHaveText(CANCELLED);
+  expect(posts.map((post) => post.linkId)).toEqual([issued.linkId]);
+  await expect(linkRowsFor(page, person.email)).toHaveCount(1);
+  await page.unroute(usersReadMatcher);
+});
+
 test("Cancel invitation: Cancel sends the invitation's link id once, says it is cancelled with focus on the status, reads Users again; its row and its Invited row go; its page shows invitation_cancelled's text (criteria 13, 16; D-10, D-20; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const { admin, invitee, invitation } = await adminWithTwoLinks(playwright, origin, testInfo, "cancelinv");
@@ -624,6 +651,8 @@ test("Emailed link while an Issue's reply is lost (D-28): the read after no answ
   await expect(page.locator(".user-detail")).not.toHaveAttribute("aria-busy", "true");
   await page.waitForTimeout(300);
   await expect(line).toHaveText(DETAIL_NO_ANSWER);
+  // An emailed link's waiting line says why its address cannot be shown (SCRUM-322).
+  await expect(waiting).toContainText("It was asked for with Forgot password, so its address cannot be shown here. If the email did not reach them, issue a new one, which stops this one.");
   expect(issues, "one Issue sent").toHaveLength(1);
   await page.unroute(issueMatcher);
   await page.unroute(detailMatcher);

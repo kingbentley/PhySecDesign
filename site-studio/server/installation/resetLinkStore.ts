@@ -499,7 +499,7 @@ export class ResetLinkStore {
       );
       this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET used_at = ? WHERE link_id = ?`, decideAt, link.linkId);
       this.cancelForAccount(link.accountId, decideAt);
-      this.signIn.endAllSessions(link.accountId);
+      this.signIn.endAllSessions(link.accountId, decideAt);
       this.signIn.clearEmailCount(emailKey);
       this.signIn.setMarkerFloor(link.accountId, decideAt);
       // Story 1.14 (spec 3; D-2, D-5, D-6): the use, in its step at its deciding time: the link's

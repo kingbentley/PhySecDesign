@@ -81,7 +81,7 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
   );
 }
 
-function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountChanged, loadProjects }) {
+function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountChanged, loadProjects, late }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState({ message: '' });
@@ -167,6 +167,8 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
       : [];
     inFlight.current = true;
     setSending(true);
+    // When it was sent: invitations of one email can end in another order (SCRUM-306).
+    const sentAt = late.stamp();
     let result;
     let lost = null;
     try {
@@ -183,12 +185,18 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // account at once; the panel stays with what was entered. The read is the page's, so it runs even
     // when the panel has closed meanwhile (pull request 20, review round 1, finding 1).
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') onAccountChanged?.();
+    // A new invitation ends what one it outlives, for that email, has to say (SCRUM-306).
+    if (result.kind === 'invited') late.noteInvited({ accountId, email: input.email, sentAt, expiresAt: result.expiresAt });
+    // The panel closed before the reply came: the administrator is told of an invitation that was made,
+    // and can then have its link, or of one that may have been made (SCRUM-306). Before `onCreated`, so
+    // that the read it starts is judged against the entry.
+    if (!live.current && (result.kind === 'invited' || result.kind === 'noAnswer')) {
+      late.add({ accountId, name: input.name.trim(), email: input.email, link: result.link, expiresAt: result.expiresAt, sentAt });
+    }
     // A new invitation, or one that may have been made (story 12.1): the page reads Users again, whether or not the
     // panel is still open (D-8).
     if (result.kind === 'invited' || result.kind === 'noAnswer') onCreated?.();
-    // Otherwise a reply arriving after the panel closed is ignored (story 1.9's D-10, review finding
-    // E13). An invitation the server made is then live without its link being shown (the ruled limit
-    // of E13).
+    // Otherwise a reply arriving after the panel closed is ignored (story 1.9's D-10, review finding E13).
     if (!live.current) return;
     if (result.kind === 'invited') return onInvited({ name: input.name.trim(), link: result.link, expiresAt: result.expiresAt });
     if (result.kind === 'signedOut') {
@@ -385,17 +393,20 @@ function InviteResult({ result, accountId, onAnother, onSessionLost, onAccountCh
  * session now shows it: when it drops, a panel showing a just-made link closes, as the demotion
  * cancelled that invitation (story 1.9's D-8 as extended; D-17 (a)), while a panel with unsaved
  * fields stays. `loadProjects` reads the projects (`readProjects` unless given). Story 1.17, spec 9:
+ * `initialResult` is a link to show at once, `{ name, link, expiresAt }`: one whose reply came after an
+ * earlier panel closed (SCRUM-306).
  * `loadEmailWorking` tells whether email is working when a link is shown (`readEmailWorking` unless
  * given), and `sendEmail` sends "Email it" (`sendInvitationEmail` unless given); `onSessionLost` and
  * `onAccountChanged` serve its replies as they serve the invite's.
+ * `late` is the page's `{ stamp, noteInvited, add }` of `lateInvitations.js` (SCRUM-306), not imported here.
  */
 export default function InvitePanel({
   accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects,
-  loadEmailWorking = readEmailWorking, sendEmail = sendInvitationEmail,
+  loadEmailWorking = readEmailWorking, sendEmail = sendInvitationEmail, initialResult = null, late,
 }) {
   const headingId = useId();
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState(initialResult);
   const [form, setForm] = useState(0);
 
   // The role dropped with a link shown (D-17 (a)): closed before the browser paints that render.
@@ -434,7 +445,7 @@ export default function InvitePanel({
         : (
           <InviteForm
             key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
-            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects}
+            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects} late={late}
           />
         )}
     </PanelDialog>,

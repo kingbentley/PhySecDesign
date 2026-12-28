@@ -521,6 +521,9 @@ export const SECURITY_MESSAGES = {
   copyFailed: 'Select the link and copy it.',
   // Story 12.1 (E01-REQ-13): made, perhaps, and never shown.
   mayBeIssued: 'The reset link may have been made, but it cannot be shown. Issue a new one.',
+  // SCRUM-322: the read after a lost reply found a new link issued under this administrator's name, whose
+  // address never came. Not said to be the one just asked for: another may bear the same name.
+  madeNotReceived: 'A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one.',
   expires: (date) => `Expires ${date}. Copy it now: it is not shown again.`,
   ownAccount: 'This is your account: change your password or two-step verification in My account.',
   required: 'Required by an administrator.',
@@ -557,13 +560,28 @@ export const SECURITY_MESSAGES = {
 };
 
 /**
+ * The waiting line (SCRUM-322). `shown`: its link is on the page, in the link panel. Otherwise the line
+ * says that its address cannot be shown, and, unless it is one's own account (`self`: no Issue there),
+ * that a new one can be issued, which `advise` false leaves to a line beside it that says so already.
+ * `emailed`: asked for with Forgot password (story 1.17).
+ */
+export function waitingText(date, { shown = false, self = false, emailed = false, advise = true } = {}) {
+  const line = SECURITY_MESSAGES.waiting(date);
+  if (shown) return line;
+  const why = emailed ? 'It was asked for with Forgot password, so its address cannot be shown here.' : 'Its address cannot be shown again.';
+  if (self || !advise) return `${line} ${why}`;
+  const when = emailed ? 'If the email did not reach them' : 'If nobody has it';
+  return `${line} ${why} ${when}, issue a new one, which stops this one.`;
+}
+
+/**
  * Maps a link or two-step change's reply, checked against `schema`, as `changeOutcome` maps a change
  * (D-17, D-18), without its Name and Email fields: `{ kind: 'issued', link, expiresAt, linkId,
  * replaced }` (resetLink); `{ kind: 'cancelled', cancelledAt }` (resetLinkCancel and invitationCancel); `{ kind:
  * 'changed', entry }` (the detail entry, for the two-step changes); `{ kind: 'tokenRevoked', entry }` (the token's
  * entry as it is now); `{ kind: 'gone', message }` (`link_gone` and `access_token_not_found`:
  * "Not saved: " and its message); otherwise `changeOutcome`'s refusals, its `noAnswer` for resetLink with
- * `notShown: true` and a message that the link cannot be shown (story 12.1).
+ * a message that the link cannot be shown (story 12.1).
  */
 export function securityOutcome(change, status, body, schema) {
   const { code } = errorOf(body);
@@ -574,7 +592,7 @@ export function securityOutcome(change, status, body, schema) {
   if (outcome.message && change === 'twoStepReset' && (code === 'deployment_key_missing' || code === 'deployment_key_mismatch')) {
     return { ...outcome, message: `${outcome.message} ${SECURITY_MESSAGES.removeRequirementFirst}` };
   }
-  if (outcome.kind === 'noAnswer' && change === 'resetLink') return { kind: 'noAnswer', message: SECURITY_MESSAGES.mayBeIssued, notShown: true };
+  if (outcome.kind === 'noAnswer' && change === 'resetLink') return { kind: 'noAnswer', message: SECURITY_MESSAGES.mayBeIssued };
   if (outcome.kind === 'changed') {
     if (change === 'resetLink') {
       const { link, expiresAt, linkId, replaced } = outcome.entry;
@@ -653,6 +671,31 @@ export const UNUSED_LINKS_MESSAGES = {
  */
 export function cancelLabel(row) {
   return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${UNUSED_LINKS_MESSAGES.forText(row.name, row.email)}`;
+}
+
+/**
+ * The Cancel names of `rows`, in their order. Rows that would share a name (one account with an
+ * administrator's link and an emailed one) also say who issued each and when it expires, and rows alike
+ * in that too get a number (SCRUM-322). A row alone keeps `cancelLabel`'s name.
+ */
+export function cancelLabels(rows) {
+  // Each label held by more than one row gains `more`, told the row's place among those that hold it.
+  const distinct = (labels, more) => {
+    const count = new Map();
+    for (const label of labels) count.set(label, (count.get(label) ?? 0) + 1);
+    const seen = new Map();
+    return labels.map((label, index) => {
+      if (count.get(label) === 1) return label;
+      seen.set(label, (seen.get(label) ?? 0) + 1);
+      return `${label}${more(index, seen.get(label))}`;
+    });
+  };
+  const named = distinct(rows.map(cancelLabel), (index) => {
+    const { issuedBy, expiresAt } = rows[index];
+    const who = issuedBy === UNUSED_LINKS_MESSAGES.forgotPassword ? 'asked for with Forgot password' : `issued by ${issuedBy}`;
+    return `, ${who}, expires ${linkExpiryText(expiresAt)}`;
+  });
+  return distinct(named, (index, number) => `, number ${number}`);
 }
 
 /** The change that cancels a row of `kind` ('invitation' or 'resetLink'). */

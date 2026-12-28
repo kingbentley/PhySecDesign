@@ -177,7 +177,7 @@ describe("who may read (criterion 13)", { timeout: 120_000 }, () => {
     const response = await post(admin.installed.env, PATH, {}, { cookies: admin.cookies });
     expect(response.status).toBe(REFUSALS.method_not_allowed.status);
     expect((await refusalOf(response, [])).code).toBe("method_not_allowed");
-    expect(response.headers.get("allow")).toBe("GET");
+    expect(response.headers.get("allow")).toBe("GET, HEAD");
   });
 });
 

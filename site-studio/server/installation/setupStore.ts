@@ -70,6 +70,11 @@ import type { ActivityLog } from "./activityLog";
 // after a Cloudflare rollback restores an older secret, set-up is refused until the next deploy
 // issues a new code.
 //
+// Only a deployment adds a replaced fingerprint, never a visitor, and dropping one before set-up is
+// completed would let that code work again after a rollback. Once a user exists, every attempt is
+// refused `setup_closed` before a fingerprint is looked at, so the rows are deleted in the step that
+// completes set-up, and at the start of an object already set up (SCRUM-287).
+//
 // Tickets: each counted attempt returns a one-time ticket, kept with the fingerprint it was issued
 // under for 5 minutes. Creating the first administrator consumes one, so no create happens without
 // a counted attempt before it. Only the ticket's SHA-256 is stored (`ticket` in `setup_tickets`,
@@ -360,6 +365,8 @@ export class SetupStore {
     private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
+    // An installation set up by an earlier build still has them. Nothing is written when there are none.
+    if (this.hasUsers() && this.sql.exec("SELECT 1 FROM setup_code_replaced LIMIT 1").toArray().length > 0) this.forgetReplaced();
   }
 
   private get sql(): SqlStorage {
@@ -378,6 +385,10 @@ export class SetupStore {
   private storedFingerprint(): string | null {
     const rows = this.sql.exec<{ fingerprint: string }>("SELECT fingerprint FROM setup_code WHERE id = 1").toArray();
     return rows[0]?.fingerprint ?? null;
+  }
+
+  private forgetReplaced(): void {
+    this.sql.exec("DELETE FROM setup_code_replaced");
   }
 
   /** True when this fingerprint was the current one once and has since been replaced (D-7). */
@@ -464,6 +475,7 @@ export class SetupStore {
         input.publicAddress,
         at,
       );
+      this.forgetReplaced();
       // Story 1.14 (spec 2b; D-2, D-5, D-6): set-up's completion, in its own step, so an append that
       // throws leaves no administrator (D-1). The actor is the new administrator; no code is passed.
       this.activityLog.append(

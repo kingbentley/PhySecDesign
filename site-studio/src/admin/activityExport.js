@@ -2,8 +2,12 @@
 // supporting 17), built in the browser from the read route.
 //
 // - `csvCell`: D-11's formula guard first (a cell beginning `=`, `+`, `-`, `@`, a tab or a carriage
-//   return gets an apostrophe), then RFC 4180 quoting (a cell holding a comma, a quote or a line
-//   break is quoted, its quotes doubled), so the apostrophe sits inside the quotes.
+//   return gets an apostrophe), then the same apostrophe before a `=`, `+`, `-` or `@` that follows a
+//   `;` or a line break inside the value with only white space or quotes between (SCRUM-345: a
+//   spreadsheet that splits on `;` takes a quote in the middle of a field as an ordinary character, so
+//   it starts a cell there), then RFC 4180 quoting (a cell holding a comma, a quote or a line
+//   break is quoted, its quotes doubled), so the apostrophes sit inside the quotes. A reader that
+//   splits on commas gets the value with those apostrophes and nothing else changed.
 // - `csvRow`, `csvFile`: UTF-8's byte-order mark, wording.md's header row, one row an entry, every
 //   line ended by CRLF. Times are ISO 8601 in UTC with seconds (D-19), the times inside a Detail too.
 // - `exportActivity`: the read, 500 entries a request, cursor after cursor until `next` is null, with a
@@ -30,13 +34,16 @@ const LINE_END = '\r\n';
 
 /** D-11's guard: what a spreadsheet may read as the start of a formula. */
 const FORMULA_START = /^[=+\-@\t\r]/;
+/** SCRUM-345: where a cell can start inside a value for a reader that splits on `;`, up to a formula character. */
+const FORMULA_INSIDE = /([;\r\n][\s"]*)(?=[=+\-@])/g;
 /** RFC 4180: what makes a cell quoted. */
 const NEEDS_QUOTES = /[",\r\n]/;
 
-/** One cell: the formula guard, then RFC 4180 quoting. A missing value is an empty cell. */
+/** One cell: the formula guards, then RFC 4180 quoting. A missing value is an empty cell. */
 export function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
   if (FORMULA_START.test(text)) text = `'${text}`;
+  text = text.replace(FORMULA_INSIDE, "$1'");
   if (NEEDS_QUOTES.test(text)) text = `"${text.replace(/"/g, '""')}"`;
   return text;
 }
