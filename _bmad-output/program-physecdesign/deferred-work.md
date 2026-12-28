@@ -2013,6 +2013,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
   update (2026-12-27, story 2.3 refined): taken. The closed form and the edits lost to another account by story 2.3, story 5 (E03-REQ-22, 24); the network that is back by its story 2 (E03-REQ-08).
   update (2026-12-27, story 2.3, story 2, built): the network that is back is done (E03-REQ-08): what waits is tried at once when the network is back or the page is shown again. The closed form and another account stay with story 5.
+  update (2026-12-28, story 2.3, story 8): the closed form is gone with the form's own saver (SCRUM-440): a name is an item of the queue, which looks for it and sends it as any other. Another account alone stays with story 5.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
   summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
@@ -2131,6 +2132,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A building's or floor's name whose save was refused as the person lost the right to edit is kept as a line of text in the list of floors. The header does not count it, so leaving or signing out does not ask about it.
   owner: version 6 story 2.3, its story 4 (an edit that lost its access).
   Status: done (2026-12-28): built by story 2.3, story 4. A name whose save was refused for access is counted, listed and copied, so leaving and signing out ask about it. "Save again" does not send it: once the person may edit again, choosing its row opens the form with the name typed in it, and the form saves it. A name typed into a form and not sent when the role goes is unfinished work and goes with the form, as before.
+  update (2026-12-28, story 2.3, story 8): since names are items of the queue, "Save again" sends them as well as their form (SCRUM-440).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
   summary: An error while the workspace draws itself (not a failed load, which the PDF window now keeps to itself) is caught by the page's boundary. It replaces the whole project page, and unsaved edits go without a question. No such error is known; the zone analysis in `App.jsx` alone is worked out without a `try`.

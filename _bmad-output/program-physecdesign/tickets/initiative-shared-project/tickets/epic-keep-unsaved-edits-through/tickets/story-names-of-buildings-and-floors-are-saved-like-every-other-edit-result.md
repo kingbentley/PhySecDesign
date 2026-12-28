@@ -20,7 +20,7 @@ Paths are under `site-studio/`. In a shared project, Save in the form of a build
 - `src/projects/sharedProject.js`: what the page does with names (`withAdded`, `withName`, `withoutPlace`, `nameSaved`).
 - `src/FloorManager.jsx`, `src/App.jsx`: the form, the list's marks and buttons, opening an added floor once it is saved, choosing a name's row, Remove.
 
-Under `src/`: 501 lines added and 838 removed against the baseline; 34,648 lines where there were 34,985.
+Under `src/`, the separate review's fixes included: 529 lines added and 860 removed against the baseline; 34,654 lines where there were 34,985. `shared/projectLimits.ts` holds the two limits, which `projectItems.ts` gives on as before.
 
 ## Rulings (Claude, accepted on the product owner's instruction, 2026-12-28)
 
@@ -84,14 +84,14 @@ Under `src/`: 501 lines added and 838 removed against the baseline; 34,648 lines
 | The same request after a lost reply; a rename and never a second addition | C "a save whose reply was lost" |
 | Too old to be sent again | C "a save without an answer whose identifier is too old" |
 | A name saved while another account is signed in (browser before) | C "a refusal before the store looked", a unit test now |
-| Whose reading it is; the clock; the most a project holds; the rules for names | C, the same titles (the clock's two tests of the saver are one over the queue, and its ended session while asking for the time is the queue's test for a wall in `project-save-queue`) |
+| Whose reading it is; the clock; the most a project holds; the rules for names | C, the same titles (the clock's two tests of the saver are one over the queue with the page's real clock, and one for a session that has ended as the time is asked for: the request then goes by the best time there is and is refused, where the saver sent nothing) |
 | Browser: refused, ended session, lost reply, slow save, wrong clock | P |
 | `access-lost` "A floor's name refused as the role goes" | "A rename, a new building and a floor in it unsaved as the person is …" (three ways) |
-| `connection` "The browser says it is online", "two-step set-up" | The first rewritten: a name's save brings the banner as a wall's does. The second unchanged |
+| `connection` "The browser says it is online", "two-step set-up" | The first rewritten: a name's save brings the banner as a wall's does. The second has a new title, as the readings that fail are now the queue's, and the same counts |
 | `copying`, the floor's name without an answer | The same test, with the queue's line |
 | `leaving`, the floor's new name without an answer; the two on a floor's name refused | The same three, expecting the list |
 | `save-settles`, a floor's lost answer | "A floor added, its answer held back and then lost" |
-| `unsaved-list` "The role goes while a height alone is half typed" | The same test |
+| `unsaved-list` "The role goes while a height alone is half typed" | The same title. The role is now read under the sign-in dialog, with no name refused beside it; the field is left as the dialog opens, so its value is taken and held |
 | `view-only` "Refused save", "Lost reply, then a Viewer" | The same two, expecting the list |
 
 ### Gone with the mechanism
@@ -118,7 +118,7 @@ On the code of the last commits, on the Windows workstation:
 - Server tests of the queue, four processes at once, 260 pass: `project-save-queue` and `-settles` 122; `-drawn` and `-devices` 35; `-access`, `-connection`, `-unsaved` and `project-changes-client` 72; `project-save-names` 31 (with the random runs: 300 kept, and 20 against the server's own `ProjectItems.apply`).
 - Once: 10,000 seeds against the test's store, and 3,000 against `ProjectItems.apply`, all pass. 10,000 against the server's rules did not fit the test's 600 seconds and was not finished.
 - Faults put in one at a time, each caught: a second addition from one press; a colleague's name written over unseen; a held name sent by itself; a typed name lost. The first and third went unnoticed by the run at first: its checks ran inside `ask`, where the queue takes a thrown error for a request without an answer.
-- Browser, Chromium then `webkit-iphone`, the thirteen files of `project-changes`, `access-lost`, `save-settles`, `leaving`, `unsaved-list`, `connection`, `copying`, `view-only`, `shared-project`, `project-devices` and `every-control`: all pass (WebKit skips 4 and 6 tests that are Chromium's alone, as before). Some ran again after a fix of the test, named below.
+- Browser, Chromium then `webkit-iphone`, the eleven files of `project-changes`, `access-lost`, `save-settles`, `leaving`, `unsaved-list`, `connection`, `copying`, `view-only`, `shared-project`, `project-devices` and `every-control`: all pass (WebKit skips 4 and 6 tests that are Chromium's alone, as before). Some ran again after a fix of the test, named below.
 - A fault of the computer, not of the code: `wrangler dev` of a test server ended with `EPERM` on its registry file (`%APPDATA%\xdg.config\.wrangler\registry\site-studio`), and every test after it failed to connect. It happened in `project-changes` (Chromium), in the temporary walkthrough and in `leaving` (WebKit, 44 tests). Each file passed run again alone. One `save-settles` test once ended with "Target crashed" inside axe and passed run again.
 - Looked at in the running app at 1280 and 375 wide with a temporary spec, then deleted: the forms closed at once, the marks, the lines and the row's form as worded. One fault was seen and fixed: a building's name cut to "A..." beside its mark on a phone.
 
@@ -141,15 +141,62 @@ The build's own review, at medium depth, two reviewers on Opus 5.6 (`claude-opus
 8. Low, tests: "Enter twice" was not tried; one `view-only` assertion accepted an untrue line; the random run did not fail on a removed item being sent.
 9. Low, to judge: the list's place keeps an outdated name. Kept, see Rulings.
 
+## Separate review
+
+A separate review of `1abf1a2..1ca1442` by a fresh agent on Opus 5.6, whose two helpers were asked for at high effort. All was fixed on 2026-12-28, the tests first and seen to fail; where a finding was a missing test, the fault was put in or the old test read.
+
+| Finding | What became of it |
+| --- | --- |
+| M1: a colleague's spelling was written over without the form's one refusal, as the guard ignored letter case | Fixed (`formProblem`). `project-changes-client` "someone else's name" |
+| M2: a rename sent again and refused for a name in use, whose first sending then arrived, left the next name "someone else changed this" though nobody had | Fixed (`settle` of `saveQueue.js`): its values are kept as ones that may arrive. `project-save-names`. It changes how the queue keeps state |
+| M3: the kept random run passed with each of seven faults put in | Rewritten; see "Runs". All seven are caught |
+| M4: the clock's promise had no test | `project-changes-client` "the server's clock", with the page's real clock; the ended session too |
+| L1: a held Enter acted on what had just taken the focus, and sent a name whose row was only chosen | Fixed: a repeated keydown of Enter in the list of floors does nothing, a press that began on the row too. P "A held Enter" |
+| L2: `unsaved-list` no longer tested its title | The role goes with the half-typed height alone |
+| L3: the contrast exclusion had grown to the whole list of floors | The marks, the waiting line and the saved name are judged again; an Unsaved mark on a floor's row is checked in `view-only` |
+| L4: assertions too loose, and browser cases of the ticket's table missing | Added: the focus after "Add building", after Cancel of a new floor and of a new building, and after a late refusal; an unanswered and a waiting floor that do not open; a reload with a name Saving and one Unsaved; a camera moved and a placement changed, read in the change log; "until the project can be read"; "told once". `connection` has exact counts again |
+| L5: leftovers | Taken out or made one: the unused imports and texts, `changeOutcome`'s `item`, the rules' `same` and `problem`, the limits and "Ground floor" as text, a comment |
+| L6: records | `deferred-work.md`, `accepted-limits.md` and this file brought up to date |
+
+Rulings (Claude, accepted on the product owner's instruction, 2026-12-28):
+
+- A refused sending is kept as one that may arrive when the refusal is `item_name_taken`, and not for every refusal: every other rule refuses the same change on the same version each time, so for no other kind of item is anything changed (`project-save-queue`, a wall's value put back). `item_limit` is given to additions alone, whose values are kept already.
+- The person who puts the saved name back after such a refusal has it sent, as it is what stops the first sending from arriving.
+- `changeOutcome` gives the server's words as the reason of a refusal, and none for no answer: the lines the page shows are the queue's.
+
+Seen on the way and fixed in the tests: "Names refused in the form" could begin its wall before the new floor had opened, and "Slow save, nothing else" could let go a request the page had not yet sent.
+
+The seven faults and the random run that catches them (300 runs): Remove offered while an earlier addition may arrive; `pressed` ignoring a held name with an open request; a found building not bringing its first floor; Remove not asking the queue at the press; a floor not waiting for its building; the store's name not taken onto the page; "not saved" said of what may still arrive.
+
+Runs after these fixes:
+
+- `npm run typecheck` passes; `npm test`, 1,984 pass; `npm run build` ends without an error.
+- Server tests, four processes at once: `project-save-queue` and `-settles` 123; `-drawn` and `-devices` 35; `-access`, `-connection`, `-unsaved` and `project-changes-client` 73; `project-save-names` 32. The route tests and `project-changes`, as `shared/` changed: pass.
+- Once: 10,000 seeds of the new random run against the test's store, in four parts, run as a bundle under Node; all pass.
+- Browser, on the build of these fixes: `project-changes`, `unsaved-list`, `view-only`, `save-settles` and `connection`, Chromium then `webkit-iphone`. In Chromium `project-changes` passed (25); the other four passed but for two tests that the fixes had changed, which passed once corrected. In `webkit-iphone` 76 passed, 4 skipped as Chromium's alone, and two tests failed on assertions tightened here: they passed once corrected, run alone in both browsers. WebKit sends a request whose connection was reset a second time itself, so `connection` counts readings a second or more apart.
+
+## Check of the fixes
+
+A separate check of `1ca1442..14c0a3f` by one reviewer on Opus 5.6, with no helpers: nothing above low; M1, M2 and L1 are right; 115,231 random runs after the fix; the other kinds' traces are the same as at `1abf1a2`. Its findings, all done on 2026-12-28:
+
+| Finding | What became of it |
+| --- | --- |
+| The condition of M2 named `item_limit`, which a change never meets | `item_name_taken` alone; no change of behaviour |
+| No test of what M2's condition leaves out | `project-save-queue`: a wall's change sent again and refused as `invalid_input`, the old value put back, sends nothing; seen to fail with the condition on the code taken out |
+| "Save again" can need a second press after two refusals for access | Accepted: `accepted-limits.md`, story 2.3 row 6 |
+| This check is to be recorded here | This section |
+
 ## Left over
 
 - A name is saved in its turn: behind another edit on its way, it shows Saving until that one is answered. Before, the form's saver sent beside the queue.
-- The kept random run never has a lost request arrive after a later try. The review ran such a run once (4,000 seeds).
-- The accepted limit left: two tabs that give one floor the same name (`accepted-limits.md`, story 2.3 row 4).
+- The kept random run does not catch the faults that the separate review's M1 and M2 found; `project-changes-client` "someone else's name" and `project-save-names` "a sending refused for a name that is then freed" do.
+- A rename that was sent again and refused for a name in use is said to be "not saved" though the first sending may still be made, once the name is freed. It is what is said of a refused addition (`deferred-work.md`, story 2.2's review, F3); the person's next name then goes on what it made.
+- The accepted limits left: two tabs that give one floor the same name, and a second press of "Save again" (`accepted-limits.md`, story 2.3 rows 4 and 6).
 - What is left to later stories is in `deferred-work.md`, "Deferred from: story 2.3, its eighth story".
 
 ## Not verified
 
 - A real iPhone or iPad, and a screen reader.
 - The browser files that do not use these forms, and the whole server suite (CI).
+- A held Enter is tried with Playwright's repeated keydown, not with a keyboard.
 - How long the moment is in a real browser between a reply and the list being drawn, in which Remove could be pressed; the press now asks the queue, and a unit test covers that.
