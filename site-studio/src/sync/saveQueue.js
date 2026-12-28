@@ -56,11 +56,6 @@ import { createWait, waitAfter } from './waits.js';
 export { waitAfter };
 /** After how many answers in a row that the page cannot read it looks in the project instead of sending again. */
 const UNREADABLE_MAX = 4;
-/**
- * The refusals for a rule over what other items hold, as `ProjectItems.apply` of the server has them: another's change
- * may lift one. Every other rule refuses the same change on the same version each time.
- */
-const OVER_OTHERS = ['item_name_taken', 'item_limit'];
 
 /** A number that JSON cannot carry (NaN) goes as null. */
 const asSent = value => (typeof value === 'number' && !Number.isFinite(value) ? null : value);
@@ -462,9 +457,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     } else if (outcome.code === 'item_not_found' && change.action === 'change') {
       entry.stuck = 'deleted';
     } else if (outcome.settled) {
-      // Refused, so not made: what the store holds of these values is as it was. One sent before may still arrive: also this
-      // very change, when what refused it gives way, as it left the version as it was.
-      if (wasOpen && change.action === 'change' && OVER_OTHERS.includes(outcome.code)) entry.sentBefore = [...entry.sentBefore, change.values];
+      // Refused, so not made: what the store holds of these values is as it was. One sent before may still arrive, also this
+      // very change once a name in use is freed, as the refusal left the version as it was. Every other rule refuses the same
+      // change on the same version each time.
+      if (wasOpen && change.action === 'change' && outcome.code === 'item_name_taken') entry.sentBefore = [...entry.sentBefore, change.values];
       stillTried(entry);
       entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit' };
     } else {

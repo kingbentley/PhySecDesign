@@ -197,11 +197,16 @@ async function renameFloor(page) {
 
 /** Has every change refused for two-step set-up while `owed`, and the session say so, but for the reads it drops. */
 async function owingSetUp(page) {
-  const state = { owed: true, drop: true, reads: 0 };
+  // `readings` counts the page's: WebKit sends a request whose connection was reset a second time itself, at once, so two
+  // requests less than a second apart are one reading. The page's own are 2 seconds apart and more.
+  const state = { owed: true, drop: true, reads: 0, readings: 0 };
+  let last = 0;
   await page.route(at(CHANGE_PATH), (route) => (state.owed ? route.fulfill(refusalFor("two_step_setup_required")) : route.fallback()));
   await page.route(at(SESSION_PATH), async (route) => {
     if (!state.owed) return route.fallback();
     state.reads += 1;
+    if (Date.now() - last > 1000) state.readings += 1;
+    last = Date.now();
     if (state.drop) return route.abort("connectionreset");
     const response = await route.fetch();
     return route.fulfill({ response, json: { ...(await response.json()), twoStepSetupRequired: true } });
@@ -234,11 +239,11 @@ test("A floor's name refused for two-step set-up, and the readings of the sessio
   const state = await owingSetUp(page);
   await renameFloor(page);
   // At once and after 2 seconds: the next is 5 seconds away, and is the one that is answered.
-  await expect.poll(() => state.reads).toBe(2);
+  await expect.poll(() => state.readings).toBe(2);
   await expect(setupDialog(page)).toHaveCount(0);
   state.drop = false;
   await expect(setupDialog(page)).toBeVisible({ timeout: 15_000 });
-  expect(state.reads).toBe(3);
+  expect(state.readings).toBe(3);
   await setUpDone(page, state);
 });
 

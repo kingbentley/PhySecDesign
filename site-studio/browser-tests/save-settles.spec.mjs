@@ -176,6 +176,7 @@ test("A floor without an answer that was not made, as the person becomes a Viewe
   const lose = await heldBack(changes, () => addFloor(page, "Roof"));
   await lose(NO_ANSWER);
   await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(told(page)).toHaveText(`Unsaved 1. Roof: ${LINE.again}`);
   // Every line that a screen reader is told from here on.
   await page.evaluate(() => {
     window.said = [];

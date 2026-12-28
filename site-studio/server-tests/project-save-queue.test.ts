@@ -704,6 +704,16 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
     expect(page.states()).toEqual([]);
   });
 
+  it("sent again after no answer and refused for its value: the value put back is nothing to send, as no rule but that of a name in use gives way", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.pass();
+    await page.refuse(1, "invalid_input", { field: "changes.0.values.height" });
+    await page.edit(WALL, { height: 3 });
+    expect([page.states(), page.header(), page.sent.length]).toEqual([[], [SAVED, 0], 2]);
+  });
+
   it("then refused as too old: one that may have been saved is not called refused", async () => {
     const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
     await page.edit(WALL, { height: 4 });
