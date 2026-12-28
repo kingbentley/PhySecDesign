@@ -354,35 +354,3 @@ test("a field that shows something the browser gives no text for says so, in use
   await page.remove();
   assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "", isUnreadable: true }]);
 });
-
-test("a field gone back into from a control that it waited for keeps its text; gone on to another, it is committed once the focus is there (version 6 story 2.3)", async () => {
-  const page = await field();
-  const shown = control();
-  const element = { value: "4" };
-  await act(() => page.api().onChange({ target: element }));
-  await page.leaveTo(shown);
-  await act(() => shown.blur({ relatedTarget: element }));
-  assert.deepEqual([page.sent, page.typed.texts({ item: "device", id: "d" }), shown.listeners()], [[], [{ field: "Notes", text: "4" }], 0]);
-  await page.leaveTo(shown);
-  await act(() => shown.blur({ relatedTarget: {} }));
-  assert.deepEqual(page.sent, [], "not while the focus is moving");
-  await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
-  assert.deepEqual([page.sent, page.rows()], [["4"], []]);
-});
-
-test("another window taking the focus from the shown text is not leaving it: the text waits until it is really left (version 6 story 2.3)", async () => {
-  const page = await field();
-  const shown = control();
-  const window_ = { activeElement: shown, hasFocus: () => false };
-  shown.ownerDocument = window_;
-  await page.type("4");
-  await page.leaveTo(shown);
-  await act(() => shown.blur({ relatedTarget: null }));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
-  assert.deepEqual([page.sent, shown.listeners()], [[], 1]);
-  // Back, and on to something else in the page.
-  window_.hasFocus = () => true;
-  window_.activeElement = null;
-  await act(() => shown.blur({ relatedTarget: null }));
-  assert.deepEqual(page.sent, ["4"]);
-});

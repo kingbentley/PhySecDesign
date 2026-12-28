@@ -23,7 +23,7 @@ const REFUSED = "not saved: the server did not accept the height.";
 const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
 const UNANSWERED = "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.";
 const ACCESS = "not saved: access changed";
-const NOT_ALLOWED = "Copying is not allowed here. Select the text and copy it.";
+const NOT_ALLOWED = "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it.";
 const EMPTY = "All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.";
 /** A note's text of 5,000 characters, the most it can be, in 100 lines. */
 const LONG = Array.from({ length: 100 }, (_, index) => `${String(index).padStart(3, "0")} ${"x".repeat(45)}`).join("\n").padEnd(5000, "y");
@@ -270,133 +270,113 @@ for (const [width, size] of Object.entries({ 1280: { width: 1280, height: 800 },
   });
 }
 
-test("Without a clipboard, a half-typed height stays typed and unsent while the text is shown, and is taken as left once it is closed (E03-REQ-14, 17)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "nocliptype", [{ name: "North" }]);
-  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
-  await holdTimers(page, 2000);
-  await chooseWall(page, "North");
-  await openList(page);
-  for (const typed of ["", "45"]) {
+/** The page's clipboard refuses, each time when the test says: `refuse()` answers the earliest press. */
+async function refusingLater(page) {
+  await page.evaluate(() => {
+    window.refusals = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => new Promise((_, reject) => window.refusals.push(reject)) } });
+  });
+  return () => page.evaluate(async () => {
+    window.refusals.shift()(new Error("denied"));
+    for (let turn = 0; turn < 2; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+// A height typed and not left, as the text takes the focus: saved, brought to its limit or dropped, as whenever its field is
+// left.
+for (const [what, typed, stored] of [["a valid", "4", 4], ["an out-of-range", "0", 0.1], ["an invalid", "", 3]]) {
+  test(`With a clipboard that refuses, ${what} half-typed height is left like any other as the text takes the focus, and the text stays as it was (E03-REQ-17; INV-5)`, async ({ page, playwright }, testInfo) => {
+    const { changes, byName } = await withWalls(page, playwright, testInfo, `left${stored}`, [{ name: "North" }]);
+    await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } }); });
+    await holdTimers(page, 2000);
+    await chooseWall(page, "North");
+    await openList(page);
     await heightShown(page).fill(typed);
     await heightShown(page).focus();
+    const text = ["Wall: North", GROUND, "Finish typing to save this.", `Height above floor: ${typed ? `“${typed}”` : "left empty"}`].join("\n");
     await copy(page, "North").click();
     await expect(textField(page)).toBeFocused();
-    await expect(textField(page)).toHaveValue(["Wall: North", GROUND, "Finish typing to save this.", `Height above floor: ${typed ? `“${typed}”` : "left empty"}`].join("\n"));
-    await expect(heightShown(page)).toHaveValue(typed);
-    await expect(rows(page)).toHaveCount(1);
-    expect(changes.sent).toHaveLength(0);
-    // Closed, the focus goes to Copy, and the field has been left.
-    const save = typed ? await heldBack(changes, () => page.keyboard.press("Escape")) : null;
-    if (!typed) await page.keyboard.press("Escape");
+    await expect(textField(page)).toHaveValue(text);
+    await expect(rows(page), "nothing is left unsaved").toHaveCount(0);
+    await expect(status(page)).toHaveText("Saved");
+    await expect(heightShown(page)).toHaveValue(String(stored));
+    expect((await byName()).North).toBe(stored);
+    expect(changes.sent).toHaveLength(stored === 3 ? 0 : 1);
+    await expect(textField(page)).toHaveValue(text);
+    // Its button has gone with the row: the focus goes to the status.
+    await page.keyboard.press("Escape");
     await expect(textField(page)).toHaveCount(0);
-    if (save) await save();
-    await expect(rows(page)).toHaveCount(0);
-    await expect(heightShown(page)).toHaveValue(typed || "3");
-  }
-});
+    await expect(statusButton(page)).toBeFocused();
+  });
+}
 
-test("A text shown to be copied by hand goes once its item is no longer Unsaved: the focus goes back from the text, and stays where it is from elsewhere (E03-REQ-17; INV-5)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "noclipgone", [{ name: "North" }, { name: "South" }]);
-  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
-  const repeats = await heldRepeats(page);
+test("A second press keeps the shown text until its answer is there, and then shows the new one in the same field (E03-REQ-17)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "twice", [{ name: "North" }]);
+  const refuse = await refusingLater(page);
   await chooseWall(page, "North");
-  await dropped(changes, () => setHeight(page, "4"));
+  await refused(changes, "height", () => setHeight(page, "4"));
   await openList(page);
   await copy(page, "North").click();
+  await refuse();
   await expect(textField(page)).toBeFocused();
-  // Sent again, and saved: what the text says of it is no longer so.
-  await repeats.run();
-  await expect(rows(page)).toHaveCount(0);
-  await expect(textField(page)).toHaveCount(0);
-  await expect(statusButton(page)).toBeFocused();
-  // The same with the focus in the height, for all of two walls.
+  await textField(page).evaluate((element) => { element.mine = true; });
   await refused(changes, "height", () => setHeight(page, "5"));
-  await chooseWall(page, "South");
-  await refused(changes, "height", () => setHeight(page, "6"));
-  await copyAll(page).click();
-  await expect(textField(page)).toBeFocused();
-  // Left in the field: it is taken after two seconds, with the focus still there.
-  await heightShown(page).fill("3");
-  await expect(rows(page)).toHaveCount(1);
-  await expect(textField(page)).toHaveCount(0);
-  await expect(heightShown(page)).toBeFocused();
+  await expect(textField(page)).toHaveValue(wallText("North", REFUSED, 4));
+  await copy(page, "North").click();
+  await expect(textField(page), "the present text until the answer").toHaveValue(wallText("North", REFUSED, 4));
+  await refuse();
+  await expect(textField(page)).toHaveValue(wallText("North", REFUSED, 5));
+  expect(await textField(page).evaluate(({ mine, selectionStart, selectionEnd, value }) => [mine, selectionStart, selectionEnd === value.length])).toEqual([true, 0, true]);
 });
 
-test("From the shown text back into the height, the typed text stays and is not sent; on to another control, the focus arrives there (E03-REQ-14, 17)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "noclipback", [{ name: "North" }]);
-  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+test("A refusal that comes after the person has typed or moved on shows the text and leaves the focus where it is (E03-REQ-17)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "late", [{ name: "North" }]);
+  const refuse = await refusingLater(page);
   await holdTimers(page, 2000);
   await chooseWall(page, "North");
+  await refused(changes, "height", () => setHeight(page, "4"));
   await openList(page);
-  await heightShown(page).fill("4");
+  // Typed on, with the focus where it was at the press.
   await heightShown(page).focus();
   await copy(page, "North").click();
-  await expect(textField(page)).toBeFocused();
-  // A press of the mouse on the field, which on a phone lies under the list.
-  if (testInfo.project.name === "chromium") await heightShown(page).click();
-  else await heightShown(page).focus();
+  await heightShown(page).pressSequentially("5");
+  await refuse();
+  await expect(textField(page)).toHaveValue(wallText("North", REFUSED, 4));
   await expect(heightShown(page)).toBeFocused();
-  await expect(heightShown(page)).toHaveValue("4");
-  await expect(rows(page)).toContainText("Finish typing to save this.");
-  expect(changes.sent).toHaveLength(0);
-  // A keyboard's Tab goes on to the button that closes the text: the height is taken as left, and the focus is not moved.
-  if (testInfo.project.name !== "chromium") return;
-  await copy(page, "North").click();
-  await expect(textField(page)).toBeFocused();
-  const save = await heldBack(changes, () => page.keyboard.press("Tab"));
-  await expect(rows(page)).toContainText("Saving");
-  // Its row is being saved, so the text shown of it goes, and the focus goes to the row.
+  expect(changes.sent).toHaveLength(1);
+  await list(page).getByRole("button", { name: "Close the text" }).click();
   await expect(textField(page)).toHaveCount(0);
-  await expect(rowButton(page, "North")).toBeFocused();
+  await expect(heightShown(page), "the focus was not in the text").toBeFocused();
+  // Moved on, with nothing typed: the height is left by the person's own move, and the text takes no focus from the next.
+  await copy(page, "North").click();
+  const next = field(inspector(page), "Wall name");
+  const save = await heldBack(changes, () => next.focus());
+  await refuse();
+  await expect(textField(page)).toBeVisible();
+  await expect(next).toBeFocused();
   await save();
 });
 
-test("A second Copy that is refused too keeps the typed text for the shown one, and it is taken as left once that is closed (E03-REQ-17)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "nocliptwice", [{ name: "North" }]);
-  // Refuses only later, as a browser that asks the person does.
-  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => new Promise((_, reject) => setTimeout(reject, 50)) } }); });
-  await holdTimers(page, 2000);
-  await chooseWall(page, "North");
-  await openList(page);
-  await heightShown(page).fill("4");
-  await heightShown(page).focus();
-  for (let press = 0; press < 2; press += 1) {
-    await copy(page, "North").click();
-    await expect(textField(page)).toBeFocused();
-  }
-  // Both answers are in.
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
-  await expect(textField(page)).toBeFocused();
-  expect(changes.sent).toHaveLength(0);
-  const save = await heldBack(changes, () => page.keyboard.press("Escape"));
-  await save();
-  await expect(rows(page)).toHaveCount(0);
-  await expect(heightShown(page)).toHaveValue("4");
-});
-
-test("A text shown to be copied by hand goes when its item would be copied otherwise: it may have been saved and is refused, or more is typed for it (E03-REQ-17; INV-5)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "noclipstale", [{ name: "North" }]);
+test("A shown text stays as it was once its item is refused and then saved, until it is closed or the list is (E03-REQ-17; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "stays", [{ name: "North" }]);
   await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
-  await holdTimers(page, 2000);
   const repeats = await heldRepeats(page);
   await chooseWall(page, "North");
   await dropped(changes, () => setHeight(page, "4"));
   await openList(page);
   await copy(page, "North").click();
   await expect(textField(page)).toHaveValue(wallText("North", UNANSWERED, 4));
-  // Sent again, and refused: it has not been saved, and the row stays.
   const answer = await heldBack(changes, () => repeats.run());
-  await expect(textField(page)).toBeFocused();
   await answer(refusalFor("invalid_input", { field: "changes.0.values.height" }));
   await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED]);
+  await expect(textField(page)).toHaveValue(wallText("North", UNANSWERED, 4));
+  await expect(textField(page)).toBeFocused();
+  await setHeight(page, "5");
+  await expect(rows(page)).toHaveCount(0);
+  await expect(textField(page)).toHaveValue(wallText("North", UNANSWERED, 4));
+  await close(page).click();
+  await openList(page);
   await expect(textField(page)).toHaveCount(0);
-  await expect(copy(page, "North")).toBeFocused();
-  // Shown again, then more is typed for the wall.
-  await copy(page, "North").click();
-  await expect(textField(page)).toHaveValue(wallText("North", REFUSED, 4));
-  await heightShown(page).fill("45");
-  await expect(textField(page)).toHaveCount(0);
-  await expect(heightShown(page)).toBeFocused();
 });
 
 for (const [width, size] of Object.entries({ 1280: { width: 1280, height: 800 }, 375: { width: 375, height: 812 }, 320: { width: 320, height: 700 } })) {

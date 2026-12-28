@@ -73,7 +73,7 @@ export const EDITING = [
  */
 export const WITH_UNSAVED = [
   /^header \/ button \/ (Copy|Copy all|Close the text)$/,
-  /^header \/ field \/ Copying is not allowed here\. Select the text and copy it\.$/,
+  /^header \/ field \/ Copying is not allowed here\. This is the text as it was when you pressed Copy: select it and copy it\.$/,
 ];
 
 export const READING = [

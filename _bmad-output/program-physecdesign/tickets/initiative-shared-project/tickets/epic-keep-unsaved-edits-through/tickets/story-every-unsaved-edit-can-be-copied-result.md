@@ -59,9 +59,7 @@ A typed text that the browser gives no text for (a half-typed number) is "not a 
 - A device's position is one value by name, so both halves are written when either is not saved.
 - A device that is not on the page and a catalog entry that the page does not know are called so, never by identifier.
 - "Copied." goes when the text changes, at the next key typed anywhere, at another Copy, and as the list closes. The clipboard holds one text.
-- The shown text goes by the same rules: once its button would copy another, or is gone. It is taken away, not renewed, as a renewed text would be selected again under the person's hand. Nothing is said in its place.
-- Where copying is refused, the shown text takes the focus. A field that was being typed in keeps its text (`data-keeps-typed`) until the focus leaves the shown text, then takes it as left. Back into the field, it is in use again. Another window taking the focus is not leaving it.
-- The focus goes back from the shown text only when it is in there: to the button, or to the row when the button has gone.
+- The shown text is a picture of the moment Copy was pressed, and its line says so: "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it." (Ruled on 2026-12-28, "After part 3: the shown text" below, which replaces the earlier rules of a text that goes and a typed value that waits.)
 - A drawing's opacity is given in percent ("68%"), with no tail that the multiplying leaves; a half-typed one the same way. (The agent that runs the story ruled it.)
 - The Copy buttons have no name of their row in their label. Each is described by its row's name, so that "North" still names the row's own button.
 - `every-control.spec.mjs` has no use for them: its walk has nothing unsaved. Its header names `copying.spec.mjs`, and `editing-controls.mjs` lists them in `WITH_UNSAVED`, which `unseenReading` leaves out.
@@ -119,12 +117,19 @@ Of `9ffa397..b371d19`, by a fresh agent on Opus 5.6 with one review subagent, st
 6. Low, the "every value" test did not compare the value names with those of `ITEM_KINDS`: it does, and reads every value a page's object is asked for.
 7. Optional, a drawing's opacity: in percent.
 
+## After part 3: the shown text
+
+A review of `b198df1` by a fresh agent on Opus 5.6 at low depth found 2 medium and 3 low faults, all in holding a half-typed value while the text was shown (`data-keeps-typed`, the wait in `typedValues.js`, the stale check and its wait of a task in `SaveStatus.jsx`): a value out of range was dropped when another row was pressed; a value was stranded when the text went while another window had the focus; a refusal that came late took the focus from someone typing; and two paths had no test.
+
+Ruling (Claude, on the product owner's instruction): that machinery is taken out, not mended. The shown text is a picture of the moment of the press and says so. It stays until it is closed, a Copy is pressed again, or the list closes. A field being typed in is left like any other when the text takes the focus. A second press keeps the present text until the new answer is known. A late refusal takes the focus only if nothing was typed and the focus did not move since the press. On closing, the focus goes from inside the text to the button pressed, else to the save status. "Copied." keeps its rule. `data-keeps-typed` and the wait stay for the control that removes a device, as they were before part 3.
+
+Its tests are in `browser-tests/copying.spec.mjs`; those of the removed behaviour went, and two of `tests/typed-values.test.mjs` with them.
+
 ## Left over
 
 - The list itself (not the copied text) still says "left empty" of a kept half-typed number. The ticket leaves what the list shows as it is. In `deferred-work.md`.
-- The shown text goes, without a word, when something of its items changes by itself, such as a line about an answer: the person presses Copy again.
 - Deleting `forgetSessionRead()` on a `session-changed` message fails no test (recorded in part 2's result file).
-- Leaving the shown text takes a half-typed value as leaving its field does: a number out of range is brought to the nearest limit and saved.
+- A half-typed value is left as the shown text takes the focus: a number out of range is brought to the nearest limit and saved.
 
 ## Not verified
 

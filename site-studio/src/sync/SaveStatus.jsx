@@ -39,21 +39,6 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
   // What was said of a copy goes with the list.
   useEffect(() => { if (!open) copying.forget(); }, [open]);
-  // A text shown to be copied by hand goes once its button would copy another, or is gone: a line of it may not be true
-  // any more. The focus goes back only if it is still in there. Looked at a task later: a value that is committed leaves
-  // its row out of one drawing, until the queue has taken it.
-  useEffect(() => {
-    const { said } = copying;
-    if (!open || said?.status !== 'refused') return undefined;
-    const timer = setTimeout(() => {
-      const row = unsaved.find(each => each.key === said.id);
-      const now = said.id === 'all' ? unsaved.length > 1 && allText(unsaved.map(textOf)) : row && textOf(row);
-      if (now === said.text) return;
-      if (root.current?.querySelector('.copy-text-refused')?.contains(document.activeElement)) closeText();
-      else copying.forget();
-    });
-    return () => clearTimeout(timer);
-  });
   // A row that goes away or moves takes the focus with it: it goes to that row, or the one now in its place, or the status.
   useLayoutEffect(() => {
     if (!inside.current) return;
@@ -71,12 +56,12 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
     (root.current.querySelectorAll('[data-row]')[next] ?? button.current).focus();
   });
 
-  /** Takes away the field of a text that could not be copied, and gives its button the focus back. */
+  /** Takes away the field of a text that could not be copied; the focus, when it is in there, goes to the button pressed. */
   function closeText() {
-    // A row whose Copy has gone takes it itself.
     const { id: of } = copying.said;
-    const opener = root.current.querySelector(`[data-copy="${of}"]`) ?? root.current.querySelector(`[data-row="${of}"]`);
-    (opener ?? button.current).focus();
+    if (root.current.querySelector('.copy-text-refused')?.contains(document.activeElement)) {
+      (root.current.querySelector(`[data-copy="${of}"]`) ?? button.current).focus();
+    }
     copying.forget();
   }
   function close() {

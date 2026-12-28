@@ -47,7 +47,7 @@ The epic says what "unsaved edit", "unfinished work" and "kept edits" mean, and 
 | E03-REQ-15 | Four Unsaved items and one Saving | Four texts, in the list's order, an empty line between; "Copied." told to a screen reader | Browser test |
 | E03-REQ-15 | One Unsaved item; none | No Copy all; the empty list as today | Browser test |
 | E03-REQ-14 | Copy pressed while a height is being typed; a row that goes while Copy has the focus | The field keeps its text and its focus rules as today; the focus goes to the next row | Browser test |
-| E03-REQ-17 | No clipboard in the browser; the clipboard refuses | The line and a field with the whole text, selected; Escape closes it and gives the focus back; never "Copied." | Browser test, 1280 and 375 wide; axe |
+| E03-REQ-17 | No clipboard in the browser; the clipboard refuses | The line and a field with the whole text as it was at the press, selected unless the person has typed or moved on since; Escape closes it and gives the focus back from inside it; never "Copied." | Browser test, 1280 and 375 wide; axe |
 | E03-REQ-14 to 17 | The list at 1280, 375 and 320 wide, a name of 100 letters | At 375 and 320 each Copy button at least 44 pixels high; nothing cut off; the row still chooses its item | Browser test; axe; shared classes |
 | E03-REQ-19 | One edit refused for its value, one because someone else changed the item, then the role lost with a third unsaved | Three rows, each with its own reason; Copy at each | Browser test |
 

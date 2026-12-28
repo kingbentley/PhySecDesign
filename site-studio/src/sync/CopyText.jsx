@@ -1,5 +1,7 @@
 // Copying a text, such as that of an unsaved edit (version 6 story 2.3, story 3; E03-REQ-14, 15, 17): the button and its
-// "Copied.", and where the browser does not let the page copy, the text in a field, selected, to be copied by hand.
+// "Copied.", and where the browser does not let the page copy, the text in a field, selected, to be copied by hand. That
+// text is a picture of the moment Copy was pressed, and says so: it stays, whatever becomes of the item, until it is
+// closed, a Copy is pressed again, or the place it is in closes.
 // The buttons of one place share one `useCopying`, as the clipboard holds one text.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { copyText } from '../ui/copyText.js';
@@ -7,21 +9,20 @@ import { copyText } from '../ui/copyText.js';
 const TEXT = {
   copy: 'Copy',
   copied: 'Copied.',
-  refused: 'Copying is not allowed here. Select the text and copy it.',
+  refused: 'Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it.',
   close: 'Close the text',
 };
 
 /**
- * `said` is what the last press came to, `{ id, text, status }`, `status` being 'copied' or 'refused', or null.
- * `copy(id, text, button)` copies `text` for the button `id`, and `forget()` takes away what was said.
+ * `said` is what the last press came to, `{ id, text, status }`, `status` being 'copied' or 'refused', or null; a refused one
+ * has `takesFocus` too. `copy(id, text, button)` copies `text` for the button `id`, and `forget()` takes away what was said.
  */
 export function useCopying() {
   const [said, setSaid] = useState(null);
   const presses = useRef(0);
-  // What was said goes, the line or the shown text, at the next key typed or value moved anywhere: a field may hold
-  // what it has not yet told the page.
+  // "Copied." goes at the next key typed or value moved anywhere: a field may hold what it has not yet told the page.
   useEffect(() => {
-    if (!said) return undefined;
+    if (said?.status !== 'copied') return undefined;
     const typed = () => setSaid(null);
     document.addEventListener('input', typed, true);
     return () => document.removeEventListener('input', typed, true);
@@ -30,15 +31,21 @@ export function useCopying() {
     said,
     async copy(id, text, button = null) {
       const press = ++presses.current;
-      // A text shown to be copied by hand stays until the answer: a field may be waiting for the focus to leave it.
+      // A text already shown stays until the answer, which takes its place.
       setSaid(before => (before?.status === 'refused' ? before : null));
+      // An answer may come late: what the person has done since is heard.
+      const focusAt = document.activeElement;
+      let hasTyped = false;
+      const typed = () => { hasTyped = true; };
+      document.addEventListener('input', typed, true);
       const pending = copyText(text);
       const copied = pending !== false && await pending;
+      document.removeEventListener('input', typed, true);
       // An answer to an earlier press, or to one before the place was closed, is dropped.
       if (press !== presses.current) return;
       // The shown text goes: the focus leaves it first, to the button pressed.
       if (copied && document.activeElement?.closest('.copy-text-refused')) button?.focus();
-      setSaid({ id, text, status: copied ? 'copied' : 'refused' });
+      setSaid({ id, text, status: copied ? 'copied' : 'refused', takesFocus: !hasTyped && document.activeElement === focusAt });
     },
     forget() {
       presses.current += 1;
@@ -65,8 +72,8 @@ export function CopyButton({ copying, id, text, label = TEXT.copy, describedBy }
 }
 
 /**
- * The text that could not be copied, in a field with the focus, all of it selected. `onClose()` ends that. A field that was
- * being typed in keeps its text while this one has the focus (`data-keeps-typed`, sync/typedValues.js).
+ * The text that could not be copied, in a field. It takes the focus, all of it selected, unless the person has typed or
+ * gone elsewhere since the press. `onClose()` takes it away.
  */
 export function CopyRefused({ copying, onClose }) {
   const id = useId();
@@ -75,13 +82,15 @@ export function CopyRefused({ copying, onClose }) {
   const text = said?.status === 'refused' ? said.text : null;
   useLayoutEffect(() => {
     if (text === null) return;
-    field.current.focus();
-    field.current.select();
+    if (said.takesFocus) field.current.focus();
+    // Selecting in a field without the focus would give it the focus in some browsers.
+    if (document.activeElement === field.current) field.current.select();
   }, [said]);
   if (text === null) return null;
   return <div className="copy-text-refused">
     <label htmlFor={id}>{TEXT.refused}</label>
-    <textarea id={id} ref={field} className="ui-field-control" data-keeps-typed readOnly rows={8} value={text}/>
-    <button type="button" className="ui-button ui-button-quiet copy-text-button" onClick={onClose}>{TEXT.close}</button>
+    <textarea id={id} ref={field} className="ui-field-control" readOnly rows={8} value={text}/>
+    {/* Pressed, it leaves the focus in the text, from where it then goes on. */}
+    <button type="button" className="ui-button ui-button-quiet copy-text-button" onMouseDown={event => event.preventDefault()} onClick={onClose}>{TEXT.close}</button>
   </div>;
 }
