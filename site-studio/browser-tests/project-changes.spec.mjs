@@ -535,6 +535,8 @@ test("A row chosen while a wall is being drawn opens the form and the drawing go
   await expect(status(page)).toHaveText("Unsaved 1");
   await clearMap(page);
   await page.getByRole("toolbar", { name: "Map drawing tools" }).getByRole("button", { name: "Wall tool" }).click();
+  // On a phone the tool opens the properties over the map.
+  await clearMap(page);
   await page.locator(".leaflet-container").click({ position: clearPlace(page) });
   await chooseRow(page, "Level 3");
   await expect(field(page)).toHaveValue("Level 3");

@@ -169,9 +169,9 @@ test("A floor added, its answer held back and then lost: Saving, then Unsaved an
   expect(changes.sent).toHaveLength(2);
 });
 
-test("A floor without an answer that was not made, as the person becomes a Viewer: it is looked for, listed as one that may have been saved, as the request may still arrive, told once, and nothing is sent (E01-REQ-52; E03-REQ-11)", async ({ page, playwright }, testInfo) => {
+test("A floor without an answer that was not made, as the person becomes a Viewer: it is looked for, listed as one that may have been saved, as the request may still arrive, told once, and nothing but that request is ever sent (E01-REQ-52; E03-REQ-11)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "floorviewer", []);
-  // Nothing goes again by itself while the role changes.
+  // The next try does not come by its wait; showing the page again may still try the same request at once.
   await heldRepeats(page);
   const lose = await heldBack(changes, () => addFloor(page, "Roof"));
   await lose(NO_ANSWER);
@@ -182,7 +182,8 @@ test("A floor without an answer that was not made, as the person becomes a Viewe
   await openList(page);
   await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.access]]);
   await expect(floors(page).filter({ hasText: "Roof" })).toHaveCount(1);
-  expect(await sentBy(page, changes)).toBe(1);
+  await sentBy(page, changes);
+  for (const again of changes.sent) expect(again).toEqual(changes.sent[0]);
 });
 
 for (const what of ["ends", "asks for two-step set-up"]) {
