@@ -727,25 +727,24 @@ test("The list goes from the dialog as a sign-in's success begins, before its bo
   expect(await accessList(page).count()).toBe(0);
 });
 
-test("The dialog goes while a second step is on its way: the other tabs are told (INV-1)", async ({ page, context, playwright }, testInfo) => {
-  const { origin, member, changes } = await withWalls(page, playwright, testInfo, "stepleft", [{ name: "North" }]);
-  await chooseWall(page, "North");
-  const go = await heldBack(changes, () => setHeight(page, "4"));
+test("The sign-in page goes while a second step is on its way: the other tabs are told (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, member } = await withWalls(page, playwright, testInfo, "stepleft", [{ name: "North" }]);
+  // The full sign-in page. The dialog cannot go while a second step is on its way: it holds back every reading of the session.
   await context.clearCookies();
-  await go();
-  await expect(dialogOf(page)).toBeVisible();
+  await page.goto(origin);
   await page.route((url) => url.pathname === "/api/v1/session/sign-in", (route) => route.fulfill({ json: { secondStep: true } }));
   let step;
   await page.route((url) => url.pathname === "/api/v1/session/second-step", (route) => void (step = route));
-  await sendSignIn(page, { email: member.email, password: "any words at all" });
-  await dialogOf(page).getByLabel("Code").fill("123456");
-  await dialogOf(page).getByLabel("Code").press("Enter");
+  await page.getByLabel("Email").fill(member.email);
+  await page.getByLabel("Password", { exact: true }).fill("any words at all");
+  await page.getByLabel("Password", { exact: true }).press("Enter");
+  await page.getByLabel("Code").fill("123456");
+  await page.getByLabel("Code").press("Enter");
   await expect.poll(() => Boolean(step)).toBe(true);
   await listen(page);
-  // The person signs in elsewhere, so the page finds its session again and the dialog goes.
-  await signInThroughApi(context, origin, member);
-  await shownAgain(page);
-  await expect(dialogOf(page)).toHaveCount(0);
+  // A reviewer link arrives by the address, and the review page takes the sign-in page's place.
+  await page.evaluate((link) => { location.hash = link; }, `#review=${"a".repeat(32)}.${"b".repeat(64)}`);
+  await expect(page.getByLabel("Code")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => window.heard)).toContain("session-changed");
 });
 
