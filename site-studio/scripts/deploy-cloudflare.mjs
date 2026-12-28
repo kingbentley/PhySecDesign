@@ -647,20 +647,34 @@ export async function runDeploy({
 }
 
 /**
- * Reads the command's options. Resolves to `{ url, name }` (each undefined when not given), or to
- * `{ error }` when an option is given without a value or an option is unknown.
+ * Reads the command's options, each given as `--x v` or `--x=v` (the value kept whole after the first
+ * "="). Resolves to `{ url, name }` (each undefined when not given), or to `{ error }` for an unknown
+ * or repeated option, a missing or empty value, or a name Wrangler could read as a flag or with
+ * spaces around it (as `parseRecoverArgs` refuses it).
  */
 export function parseDeployArgs(argv) {
   const options = { url: undefined, name: undefined };
   for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
+    const token = argv[index];
+    const equals = token.indexOf("=");
+    const flag = token.startsWith("--") && equals !== -1 ? token.slice(0, equals) : token;
     const key = flag === "--url" ? "url" : flag === "--name" ? "name" : null;
+    // The value is left out of the message: only the option's name is repeated.
     if (!key) return { error: `Unknown option ${flag}. Use --url <https address> or --name <worker>.` };
-    const value = argv[index + 1];
-    if (value === undefined || value.startsWith("--") || value.trim() === "") return { error: `${flag} needs a value.` };
+    if (options[key] !== undefined) return { error: `${flag} was given more than once.` };
+    let value;
+    if (flag === token) {
+      index += 1;
+      value = argv[index];
+      if (value?.startsWith("--")) value = undefined;
+    } else {
+      value = token.slice(equals + 1);
+    }
+    if (value === undefined || value.trim() === "") return { error: `${flag} needs a value.` };
     options[key] = value;
-    index += 1;
   }
+  const { name } = options;
+  if (name !== undefined && (name !== name.trim() || name.startsWith("-"))) return { error: 'The --name value cannot start with "-" or have spaces around it.' };
   return options;
 }
 
@@ -668,9 +682,9 @@ export function parseDeployArgs(argv) {
  * The activity seed guard (story 1.14, build 6 review finding B9). A build made with
  * SITE_STUDIO_ACTIVITY_SEED set to exactly "1" (the rule vite.config.mjs uses) carries the
  * acceptance seed route, which must never reach a Worker other than a throwaway
- * `site-studio-test-*` one. The name judged is the --name value as parseDeployArgs reads it (the
- * last one given), which is the name Wrangler deploys under; with no --name the command does not
- * read the configuration's name but treats it as not a test Worker, so a seed build is refused.
+ * `site-studio-test-*` one. The name judged is the --name value as parseDeployArgs reads it (it
+ * refuses a second one), which is the name Wrangler deploys under; with no --name the command does
+ * not read the configuration's name but treats it as not a test Worker, so a seed build is refused.
  * The variable is read as `env[ACTIVITY_SEED_ENV]`: `main` passes `process.env`, which on Windows
  * finds it in any letter case, as the build's own `process.env` does.
  */

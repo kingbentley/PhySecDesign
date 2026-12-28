@@ -148,6 +148,12 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // second step adds the session's hash. `leaveSignIn` ends what that run made and nothing else. A run sent again
 // replaces its row, so it reaches only its newest pending sign-in.
 //
+// A second step that never comes (SCRUM-345): a pending row that goes without a session, however it goes
+// (expired, replaced, discarded, the account changed or signed out, a wait), is one failure
+// `second_step_not_completed`, written through `endPending`, the one delete of pending rows but the completing
+// second step's `forgetPending`. The password step's address is kept in `signin_pending_addresses`. Expiry is
+// recorded by the object's alarm (pendingSignInJob.ts) or by the prune, whichever comes first.
+//
 // The activity log (story 1.14, spec 2; D-2 to D-6): each sign-in event is written through
 // `activityLog.ts` in the step that decides it, with that step's deciding clock (D-1):
 // - `attempt`: in its `transactionSync`, after counting, an email matching no account is a failure
@@ -159,7 +165,7 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 //   `wrong_password`, written in a `transactionSync` before `signin_failed` is thrown; an expired or
 //   stand-in ticket and an account changed between the calls write nothing (limit 1). A written
 //   session is `signed_in` (method password) with the request's network address, in the session's
-//   step; a pending row (two-step) writes nothing.
+//   step; a pending row (two-step) writes nothing yet, and one failure if it never completes (SCRUM-345).
 // - `secondStep`: in its step, a wait found first is `wait`; a wrong code `wrong_code` and a wrong
 //   recovery code `wrong_recovery_code`, also when that failure starts a wait; a success `signed_in`
 //   with method code or recovery code and the network address.
@@ -170,7 +176,8 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // The network address is the counting key (`clientAddressKey`), `unknown` when absent (D-5).
 //
 // Pruning (A-14, E-17): every row kind has an indexed expiry or clearing time, and expired rows are
-// deleted at most PRUNE_BATCH per table per call, during attempts, completions and second steps only.
+// deleted at most PRUNE_BATCH per table per call, during attempts, completions and second steps only
+// (expired pending rows also by the alarm, SCRUM-345).
 // Sessions are pruned twice, by expiry and by idle time (story 1.6, D-2), each bounded.
 
 export const SESSIONS_TABLE = "sessions";
@@ -194,6 +201,8 @@ export const MARKER_FLOORS_TABLE = "marker_floors";
 export const SESSIONS_DEACTIVATED_TABLE = "sessions_deactivated";
 /** What each password step's run made (SCRUM-293): hashes only, of the run, the pending token and the session. */
 export const SIGNIN_RUNS_TABLE = "signin_runs";
+/** The password step's network address key of each pending sign-in (SCRUM-345), by the pending token's hash. */
+export const PENDING_ADDRESSES_TABLE = "signin_pending_addresses";
 /** How long a run is kept after its password step, and again after its second step completes. */
 export const SIGNIN_RUN_TTL_MS = 60 * 60_000;
 export const SIGNIN_TABLES = [
@@ -209,6 +218,7 @@ export const SIGNIN_TABLES = [
   MARKER_FLOORS_TABLE,
   SESSIONS_DEACTIVATED_TABLE,
   SIGNIN_RUNS_TABLE,
+  PENDING_ADDRESSES_TABLE,
 ] as const;
 
 /** How long a replaced or rotated-away session's hash is kept in `session_rotations` (C1 as ruled). */
@@ -342,6 +352,14 @@ const SCHEMA = [
    )`,
   `CREATE INDEX IF NOT EXISTS signin_runs_pending_hash ON ${SIGNIN_RUNS_TABLE} (pending_hash)`,
   `CREATE INDEX IF NOT EXISTS signin_runs_expires_at ON ${SIGNIN_RUNS_TABLE} (expires_at)`,
+  // SCRUM-345: a new table beside `signin_pending`, not a column of it (standing rule 8); `expires_at` for
+  // the prune of a row whose pending row a build without this table removed.
+  `CREATE TABLE IF NOT EXISTS ${PENDING_ADDRESSES_TABLE} (
+     token_hash TEXT PRIMARY KEY,
+     address TEXT NOT NULL,
+     expires_at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS signin_pending_addresses_expires_at ON ${PENDING_ADDRESSES_TABLE} (expires_at)`,
 ];
 
 const addressField = z.string().min(1).max(100);
@@ -848,9 +866,17 @@ export class SignInStore {
       now - this.idleLimitMs(),
       PRUNE_BATCH,
     );
+    this.expirePending(now);
+    // Only rows whose pending row is already gone: the others go with it, in `endPending`.
+    this.exec(
+      `DELETE FROM ${PENDING_ADDRESSES_TABLE} WHERE rowid IN (SELECT a.rowid FROM ${PENDING_ADDRESSES_TABLE} a
+         WHERE a.expires_at <= ? AND NOT EXISTS (SELECT 1 FROM ${PENDING_TABLE} p WHERE p.token_hash = a.token_hash)
+         ORDER BY a.expires_at LIMIT ?)`,
+      now,
+      PRUNE_BATCH,
+    );
     const batches: [string, string][] = [
       [TICKETS_TABLE, "expires_at"],
-      [PENDING_TABLE, "expires_at"],
       [SIGNIN_RUNS_TABLE, "expires_at"],
       [EMAIL_FAILURES_TABLE, "clears_at"],
       [MARKER_FAILURES_TABLE, "clears_at"],
@@ -863,6 +889,45 @@ export class SignInStore {
     for (const [table, column] of batches) {
       this.exec(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${column} <= ? ORDER BY ${column} LIMIT ?)`, now, PRUNE_BATCH);
     }
+  }
+
+  /**
+   * The one way a pending sign-in goes without a session (SCRUM-345): deletes the pending rows the condition
+   * selects with their address rows, and records for each row really deleted one failure
+   * `second_step_not_completed` at `at`, naming its account as it is now and the password step's network
+   * address, unknown where an earlier build kept none. One step, nested in the caller's where there is one,
+   * so a row goes with its entry or not at all, and never twice. The log groups and caps the entries.
+   */
+  private endPending(at: number, where: string, ...bindings: unknown[]): void {
+    this.storage.transactionSync(() => {
+      const gone = this.exec<{ token_hash: string; user_id: string }>(`DELETE FROM ${PENDING_TABLE} WHERE ${where} RETURNING token_hash, user_id`, ...bindings);
+      for (const row of gone) {
+        const kept = this.exec<{ address: string }>(`DELETE FROM ${PENDING_ADDRESSES_TABLE} WHERE token_hash = ? RETURNING address`, row.token_hash)[0];
+        const account = this.exec<{ id: string; name: string; email: string }>(`SELECT id, name, email FROM ${USERS_TABLE} WHERE id = ?`, row.user_id)[0];
+        this.recordSignInFailure(
+          kept?.address ?? UNKNOWN_ADDRESS,
+          "second_step_not_completed",
+          account ? { id: account.id, name: account.name, email: account.email } : null,
+          at,
+        );
+      }
+    });
+  }
+
+  /** Deletes the rows of a pending sign-in whose second step completed: nothing to record. Call inside its step. */
+  private forgetPending(pendingHash: string): void {
+    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+    this.exec(`DELETE FROM ${PENDING_ADDRESSES_TABLE} WHERE token_hash = ?`, pendingHash);
+  }
+
+  /** Records and deletes at most PRUNE_BATCH expired pending sign-ins (SCRUM-345): the prune and the alarm. */
+  expirePending(now: number): void {
+    this.endPending(now, `rowid IN (SELECT rowid FROM ${PENDING_TABLE} WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`, now, PRUNE_BATCH);
+  }
+
+  /** The earliest expiry of a pending sign-in, or null when none is stored. */
+  nextPendingExpiry(): number | null {
+    return this.sql.exec<{ at: number | null }>(`SELECT MIN(expires_at) AS at FROM ${PENDING_TABLE}`).one().at;
   }
 
   private liveCount(table: string, keyColumn: string, key: string, now: number): CountRow | null {
@@ -1067,7 +1132,7 @@ export class SignInStore {
     this.prune(decideAt);
     // A new attempt discards the pending sign-in this browser presents, before the wait check and
     // outside the counting transaction, so an attempt refused with a wait discards it too (D-3).
-    if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+    if (pendingHash !== null) this.endPending(decideAt, "token_hash = ?", pendingHash);
     const user = this.findUser(email);
     const account = user && user.active === 1 ? user : null;
     // The marker's floor is read here, in the deciding step, after the last await (D-6).
@@ -1218,6 +1283,7 @@ export class SignInStore {
           row.presented_session_hash,
           decideAt + PENDING_SIGNIN_TTL_MS,
         );
+        this.exec(`INSERT INTO ${PENDING_ADDRESSES_TABLE} (token_hash, address, expires_at) VALUES (?, ?, ?)`, pendingHash, address, decideAt + PENDING_SIGNIN_TTL_MS);
         if (runHash !== null) {
           this.exec(
             `INSERT OR REPLACE INTO ${SIGNIN_RUNS_TABLE} (run_hash, pending_hash, session_hash, expires_at) VALUES (?, ?, NULL, ?)`,
@@ -1297,7 +1363,7 @@ export class SignInStore {
       const row = this.livePending(pendingHash, Date.now());
       if (row && this.pendingAccount(row)) return { identifier: keys.identifier, kept: true };
     }
-    if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+    if (pendingHash !== null) this.endPending(Date.now(), "token_hash = ?", pendingHash);
     return { identifier: keys.identifier };
   }
 
@@ -1379,7 +1445,7 @@ export class SignInStore {
       this.prune(decideAt);
       const row = pendingHash !== null ? this.livePending(pendingHash, decideAt) : null;
       const discard = () => {
-        if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+        if (pendingHash !== null) this.endPending(decideAt, "token_hash = ?", pendingHash);
       };
       if (!row || !before || row.user_id !== before.user_id) {
         discard();
@@ -1423,7 +1489,7 @@ export class SignInStore {
         return { refusal: { code: input.method === "code" ? "second_step_code_wrong" : "second_step_recovery_code_wrong" } };
       }
 
-      discard();
+      this.forgetPending(pendingHash!);
       if (input.method === "code") access.setLastStep(row.user_id, matched!);
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
       if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt, session.tokenHash);
@@ -1496,7 +1562,7 @@ export class SignInStore {
         decideAt,
       )[0];
       if (!row) return { sessionEnded: false };
-      this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, row.pending_hash);
+      this.endPending(decideAt, "token_hash = ?", row.pending_hash);
       if (row.session_hash === null) return { sessionEnded: false };
       const live = this.liveSessionAccount(row.session_hash, decideAt);
       if (this.endSessionByHash(row.session_hash) && live) {
@@ -1631,7 +1697,7 @@ export class SignInStore {
       ...liveSessionBindings(now, this.idleLimitMs()),
     )[0]!.n;
     this.deleteSessions("user_id = ? AND token_hash != ?", accountId, keptHash);
-    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
+    this.endPending(now, "user_id = ?", accountId);
     this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
     access.deleteAccountChecks(accountId);
     this.rotateSession(keptHash, newHash, now);
@@ -1678,7 +1744,7 @@ export class SignInStore {
       liveAt,
       idleAfter,
     );
-    this.endAllSessions(accountId);
+    this.endAllSessions(accountId, now);
   }
 
   /**
@@ -1691,11 +1757,11 @@ export class SignInStore {
    * by `endSessionsForDeactivation` after it has kept its hashes. Synchronous: call it inside the
    * caller's `transactionSync`.
    */
-  endAllSessions(accountId: string): void {
+  endAllSessions(accountId: string, now: number): void {
     const access = this.twoStep;
     if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
     this.deleteSessions("user_id = ?", accountId);
-    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
+    this.endPending(now, "user_id = ?", accountId);
     this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
     access.deleteAccountChecks(accountId);
     access.deleteSetups(accountId);
@@ -1706,8 +1772,8 @@ export class SignInStore {
    * through the two-step store's `resetForAccount`, and turning one's own verification off, so a second step under way answers
    * `second_step_expired`. Synchronous: call it inside the caller's `transactionSync`.
    */
-  deletePendingSignIns(accountId: string): void {
-    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
+  deletePendingSignIns(accountId: string, now: number): void {
+    this.endPending(now, "user_id = ?", accountId);
   }
 
   /**
@@ -2015,7 +2081,7 @@ export class SignInStore {
     if (presented === undefined || !isWellFormedToken(presented)) {
       // No session to end, but the browser's pending sign-in still goes, so it cannot complete after this
       // sign-out (review round 3).
-      if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+      if (pendingHash !== null) this.endPending(Math.max(now, decidingClock()), "token_hash = ?", pendingHash);
       return { identifier: keys.identifier, ended: false };
     }
     const presentedHash = await sessionTokenHash(presented);
@@ -2071,9 +2137,9 @@ export class SignInStore {
       // stay counted.
       for (const hash of reached) {
         this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE presented_session_hash = ?`, hash);
-        this.exec(`DELETE FROM ${PENDING_TABLE} WHERE presented_session_hash = ?`, hash);
+        this.endPending(decideAt, "presented_session_hash = ?", hash);
       }
-      if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+      if (pendingHash !== null) this.endPending(decideAt, "token_hash = ?", pendingHash);
       if (signedOut !== null) this.activityLog.append({ kind: "signed_out", actor: this.accountActor(signedOut), detail: {} }, decideAt);
       return any;
     });

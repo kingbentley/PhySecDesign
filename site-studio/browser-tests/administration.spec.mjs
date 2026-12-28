@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
@@ -529,6 +530,31 @@ test("Chunk retry: the Administration page's code or stylesheet failing once to 
     const current = page.getByRole("navigation", { name: "Administration" }).getByRole("link", { name: "Users" });
     await expect(current, `${kind}: styled`).toHaveCSS("border-left-color", "rgb(0, 126, 115)");
     await page.unroute(chunk);
+  }
+});
+
+// The retry above asks for the chunk's address with a query, a second module: it must still export what the page reads,
+// and a chunk that imported the plain address would get the failed or a second copy (main.jsx's CHUNK_PATTERNS).
+test("Chunk retry, the built files: each retried chunk keeps its exports, and only the entry imports from it", async ({}, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "the files are the same for every browser");
+  const assets = new URL("../dist/client/assets/", import.meta.url);
+  const scripts = readdirSync(assets).filter((file) => file.endsWith(".js"));
+  const wanted = {
+    SignInPage: ["default", "SignInUnknown"],
+    ProjectsPage: ["default"],
+    ProjectPage: ["default"],
+    AdministrationPage: ["default"],
+    TwoStepRequiredDialog: ["default", "TwoStepOfferDialog"],
+    RecoverPage: ["default"],
+  };
+  for (const [name, exported] of Object.entries(wanted)) {
+    const own = scripts.filter((file) => new RegExp(`^${name}-[^.]*\\.js$`).test(file));
+    expect(own, `${name}: one chunk`).toHaveLength(1);
+    const list = /export\s*\{([^{}]*)\};?\s*$/.exec(readFileSync(new URL(own[0], assets), "utf8").trim())?.[1] ?? "";
+    const names = list.split(",").map((entry) => entry.trim().split(" as ").pop());
+    expect(names, `${name}: its exports`).toEqual(expect.arrayContaining(exported));
+    const importers = scripts.filter((file) => !file.startsWith("index-") && readFileSync(new URL(file, assets), "utf8").includes(`./${own[0]}`));
+    expect(importers, `${name}: imported by`).toEqual([]);
   }
 });
 

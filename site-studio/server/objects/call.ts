@@ -19,6 +19,9 @@ import { isStopFor, isVersionStop } from "./versionGuard";
 // - `change`: not sent again; answered `may_have_been_saved`.
 // - `repeatable`: sent once more after a stop; `may_have_been_saved` unless that sending is answered.
 // - `sending`: not sent again; the caller's `stopped` value after a stop. A stop this call caused counts too.
+// The second sending follows a short wait, a tenth of a second with a little chance added, so that whatever stopped
+// or refused the first has a moment to end and callers stopped together do not all come back at once (SCRUM-286).
+// The wait is the caller's own: no object is held for it.
 // A failure that is no stop reaches the caller of the first two kinds and of a sending, as an error.
 
 /** `cause` is the text of the error behind `may_have_been_saved`, for the runtime log alone (the router writes it). */
@@ -31,6 +34,15 @@ export interface CallOptions<T = unknown> {
   wrongPassword?: boolean;
   /** For a sending: what to answer when the object stopped during the call. */
   stopped?: T;
+  /** The wait before the second sending; a test replaces it. */
+  pause?: () => Promise<void>;
+}
+
+const RETRY_WAIT_MS = 100;
+const RETRY_WAIT_CHANCE_MS = 50;
+
+function retryPause(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS + Math.random() * RETRY_WAIT_CHANCE_MS));
 }
 
 function refused(code: RefusalCode): { ok: false; status: number; body: RefusalBody } {
@@ -54,6 +66,8 @@ export async function callObject<T = unknown>(
   let mayBeSaved = false;
   let cause: string | undefined;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    // Only a second sending is reached here with `attempt` above zero.
+    if (attempt > 0) await (options.pause ?? retryPause)();
     let response: Response;
     let body: { value?: T; error?: { code?: unknown } };
     try {

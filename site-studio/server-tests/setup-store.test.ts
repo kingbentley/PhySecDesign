@@ -12,6 +12,7 @@ import {
   INSTALLATION_CAP,
   MAX_WAIT_MS,
   SETTINGS_TABLE,
+  SetupStore,
   createFirstAdministratorInput,
   TICKET_TTL_MS,
   USERS_TABLE,
@@ -313,6 +314,99 @@ describe("the one-time ticket from a counted attempt", () => {
     const revived = await callObject(env.INSTALLATION, idFor(name), "createFirstAdministrator", await adminInput(first, old));
     expect(revived.ok ? null : revived.body.error.code).toBe("setup_code_replaced");
     expect(await storedRows(name)).toEqual({ users: 0, settings: 0 });
+  });
+});
+
+// SCRUM-287: the replaced fingerprints matter only while set-up is open (D-7), so they are deleted once it is not.
+describe("the replaced fingerprints after set-up", () => {
+  const replacedOf = (name: string) => runInDurableObject(stubFor(name), (instance: Installation) => instance.setup.replacedFingerprints());
+
+  async function moreFingerprints(count: number): Promise<string[]> {
+    return Promise.all(Array.from({ length: count }, (_, index) => setupCodeFingerprint(`redeploy-code-${index}-abcdefgh`)));
+  }
+
+  /** Redeploys `count` codes one after another; all but the last are then replaced. */
+  async function redeploy(name: string, count: number): Promise<string[]> {
+    const codes = await moreFingerprints(count);
+    for (const [index, code] of codes.entries()) await ticketFor(name, `198.51.100.${100 + index}`, code);
+    return codes;
+  }
+
+  async function completeSetUp(name: string, fingerprint: string) {
+    const ticket = await ticketFor(name, "198.51.100.99", fingerprint);
+    const made = await callObject(env.INSTALLATION, idFor(name), "createFirstAdministrator", await adminInput(fingerprint, ticket));
+    expect(made.ok).toBe(true);
+  }
+
+  it("stay, and stay refused, until set-up is completed, through many redeployments and a restart", async () => {
+    const name = "replaced-before-set-up";
+    const codes = await redeploy(name, 8);
+    await evictDurableObject(stubFor(name));
+    expect(await replacedOf(name)).toHaveLength(7);
+    for (const replaced of codes.slice(0, 7)) {
+      expect((await attemptAt(name, "198.51.100.98", replaced, Date.now())).outcome).toBe("setup_code_replaced");
+    }
+  });
+
+  it("are deleted when set-up completes; a replaced code and the current one are then both refused as closed", async () => {
+    const name = "replaced-deleted-at-set-up";
+    const codes = await redeploy(name, 3);
+    await completeSetUp(name, codes[2]!);
+    expect(await replacedOf(name)).toEqual([]);
+    for (const fingerprint of [codes[0]!, codes[2]!]) {
+      const attempt = await callObject(env.INSTALLATION, idFor(name), "setupAttempt", { address: "198.51.100.97", fingerprint });
+      expect(attempt.ok ? null : attempt.body.error.code).toBe("setup_closed");
+      const create = await callObject(env.INSTALLATION, idFor(name), "createFirstAdministrator", await adminInput(fingerprint, "a".repeat(64)));
+      expect(create.ok ? null : create.body.error.code).toBe("setup_closed");
+    }
+  });
+
+  it("stay when the create fails and rolls back", async () => {
+    const name = "replaced-rollback";
+    const codes = await redeploy(name, 3);
+    const ticket = await ticketFor(name, "198.51.100.99", codes[2]!);
+    const input = createFirstAdministratorInput.parse(await adminInput(codes[2]!, ticket));
+    await runInDurableObject(stubFor(name), async (instance: Installation) => {
+      instance.activityLog.append = () => {
+        throw new Error("the entry cannot be written");
+      };
+      await expect(instance.setup.createFirstAdministrator(input, Date.now())).rejects.toThrow("the entry cannot be written");
+    });
+    expect(await replacedOf(name)).toHaveLength(2);
+  });
+
+  it("left by an earlier build are deleted when an installation already set up starts", async () => {
+    const name = "replaced-left-earlier";
+    const [fingerprint] = await codeFingerprints();
+    await completeSetUp(name, fingerprint);
+    await runInDurableObject(stubFor(name), (_instance, state) => {
+      state.storage.sql.exec("INSERT INTO setup_code_replaced (fingerprint, replaced_at) VALUES (?, ?)", "b".repeat(64), T0);
+    });
+    await evictDurableObject(stubFor(name));
+    expect(await replacedOf(name)).toEqual([]);
+  });
+
+  it("are not written to at a start with nothing to delete, or before set-up", async () => {
+    const deletesAtStart = (name: string) =>
+      runInDurableObject(stubFor(name), (instance: Installation, state) => {
+        const statements: string[] = [];
+        const storage = {
+          sql: {
+            exec: (query: string, ...values: unknown[]) => {
+              statements.push(query);
+              return state.storage.sql.exec(query, ...values);
+            },
+          },
+          transactionSync: <T>(step: () => T) => state.storage.transactionSync(step),
+        } as unknown as DurableObjectStorage;
+        new SetupStore(storage, instance.activityLog);
+        return statements.filter((statement) => statement.startsWith("DELETE"));
+      });
+    const [fingerprint] = await codeFingerprints();
+    await completeSetUp("replaced-nothing-to-delete", fingerprint);
+    expect(await deletesAtStart("replaced-nothing-to-delete")).toEqual([]);
+    await redeploy("replaced-not-set-up", 2);
+    expect(await deletesAtStart("replaced-not-set-up")).toEqual([]);
   });
 });
 

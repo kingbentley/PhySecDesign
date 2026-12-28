@@ -525,12 +525,12 @@ export class TwoStepStore implements TwoStepAccess {
    * `second_step_expired`). Sessions, the password, markers and the requirement are left; the caller
    * sets the set-up offer.
    */
-  resetForAccount(accountId: string): void {
+  resetForAccount(accountId: string, now: number): void {
     this.sql.exec(`DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, accountId);
     this.deleteSetups(accountId);
     this.sql.exec(`DELETE FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, accountId);
     this.deleteAccountChecks(accountId);
-    this.signIn.deletePendingSignIns(accountId);
+    this.signIn.deletePendingSignIns(accountId, now);
   }
 
   private recoveryCodesRemaining(accountId: string): number {
@@ -989,7 +989,7 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, account.id);
       // SCRUM-297: a second step under way can no longer be completed, so it goes now.
-      this.signIn.deletePendingSignIns(account.id);
+      this.signIn.deletePendingSignIns(account.id, decideAt);
       this.clearCounts(row!);
       // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
       this.recordOwn("two_step_off", admitted.actor, account.email, decideAt);

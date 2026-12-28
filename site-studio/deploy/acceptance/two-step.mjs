@@ -25,6 +25,7 @@ import https from "node:https";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { createCharacters } from "./typed-characters.mjs";
 import {
   childEnvironment,
   DEPLOYMENT_KEY_ENV,
@@ -1748,9 +1749,10 @@ export function createAsk({ input = process.stdin, output = process.stdout, onIn
 
 /**
  * A hidden question: raw mode, nothing echoed, the answer kept only in memory. Enter ends it,
- * backspace removes a character, Ctrl-C signals the interrupt and gives an empty answer. The run's
- * `signal` aborting, or the input ending, also gives an empty answer; it settles once, releases its
- * listeners and restores raw mode whichever way it ends.
+ * backspace removes a character, escape sequences (arrow keys, paste marks) are left out, Ctrl-C
+ * signals the interrupt and gives an empty answer. Ctrl-D, the run's `signal` aborting, or the input
+ * ending or failing also gives an empty answer, never what was typed so far; it settles once,
+ * releases its listeners and restores raw mode whichever way it ends.
  */
 export function createAskHidden({ input = process.stdin, output = process.stdout, onInterrupt = () => process.emit("SIGINT"), signal } = {}) {
   return (question) =>
@@ -1761,6 +1763,7 @@ export function createAskHidden({ input = process.stdin, output = process.stdout
         return;
       }
       output.write(question);
+      const charactersOf = createCharacters();
       let answer = "";
       let done = false;
       const wasRaw = Boolean(input.isRaw);
@@ -1772,6 +1775,7 @@ export function createAskHidden({ input = process.stdin, output = process.stdout
         input.off("data", onData);
         input.off("end", onEnd);
         input.off("close", onEnd);
+        input.off("error", onEnd);
         signal?.removeEventListener("abort", onEnd);
         input.setRawMode?.(wasRaw);
         input.pause();
@@ -1780,8 +1784,10 @@ export function createAskHidden({ input = process.stdin, output = process.stdout
       };
       const onEnd = () => finish("");
       const onData = (chunk) => {
-        for (const character of Buffer.from(chunk).toString("utf8")) {
+        for (const character of charactersOf(chunk)) {
           if (character === "\r" || character === "\n") return finish(answer);
+          // Ctrl-D is the end of input: half a password is never taken for one.
+          if (character === "\u0004") return finish("");
           if (character === "\u0003") {
             // Raw mode turns Ctrl-C into input: signal the interrupt, then answer "".
             onInterrupt();
@@ -1794,6 +1800,7 @@ export function createAskHidden({ input = process.stdin, output = process.stdout
       input.on("data", onData);
       input.on("end", onEnd);
       input.on("close", onEnd);
+      input.on("error", onEnd);
       signal?.addEventListener("abort", onEnd, { once: true });
     });
 }

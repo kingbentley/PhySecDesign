@@ -175,6 +175,8 @@ export const FAILURE_REASONS = [
   { event: "signin", reason: "wrong_code", label: "wrong two-step code" },
   { event: "signin", reason: "wrong_recovery_code", label: "wrong recovery code" },
   { event: "signin", reason: "wait", label: "refused while waiting" },
+  // SCRUM-345: a correct password on an account with two-step verification whose second step never completed. No comma, since the Detail joins reasons with commas.
+  { event: "signin", reason: "second_step_not_completed", label: "second step not completed after a correct password" },
   { event: "admin_recovery", reason: "wrong_code", label: "wrong administrator recovery code" },
   { event: "admin_recovery", reason: "wait", label: "refused while waiting" },
 ] as const satisfies readonly { event: FailureEvent; reason: string; label: string }[];
@@ -227,6 +229,7 @@ const signinReasons = z
     wrong_code: count.optional(),
     wrong_recovery_code: count.optional(),
     wait: count.optional(),
+    second_step_not_completed: count.optional(),
   })
   .strict();
 

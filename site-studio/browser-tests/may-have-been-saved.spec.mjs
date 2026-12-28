@@ -759,7 +759,7 @@ test("One's own account, signed out everywhere: made, this browser's session has
   expect(sent.count(), "never sent again").toBe(1);
 });
 
-test("A reset link, made: the page says that it cannot be shown and to issue a new one, also once a read finds it waiting; issued again, the new link is shown (E01-REQ-13, 09)", async ({ page, playwright }, testInfo) => {
+test("A reset link, made: once a read finds it waiting, the page says that its address never came and to issue a new one; issued again, the new link is shown (E01-REQ-13, 09)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await newAccount(playwright, origin, testInfo, "resetadmin", "Abe Reset", { role: "administrator" });
   const person = await newAccount(playwright, origin, testInfo, "reset", "Pia Reset");
@@ -769,7 +769,8 @@ test("A reset link, made: the page says that it cannot be shown and to issue a n
   await section.getByRole("button", { name: "Issue a reset link" }).click();
   await expect(section.getByText(/^A reset link is waiting, expires /)).toBeVisible();
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
-  await expect(section.getByRole("alert")).toHaveText("The reset link may have been made, but it cannot be shown. Issue a new one.");
+  // The read found the link: it was made, and its address never came (SCRUM-322).
+  await expect(section.getByRole("alert")).toHaveText("A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one.");
   await expect(section.getByLabel("Reset link", { exact: true })).toHaveCount(0);
   await expectNoneSentByItself(page, sent, 1);
   await expect(section.getByRole("alert")).toHaveCount(1);

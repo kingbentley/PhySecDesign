@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { REFUSALS } from "../shared/refusal";
 import { RELEASE } from "../shared/release";
@@ -216,6 +216,60 @@ describe("every operation is declared", () => {
     const fake = inOrder(answered);
     await expect(callObject(fake.namespace, id, "eraseEverything", {})).rejects.toThrow("not declared");
     expect(fake.calls()).toBe(0);
+  });
+});
+
+// SCRUM-286: the second sending follows after a short wait, so that whatever stopped the first has a moment to end.
+describe("the wait before the second sending", () => {
+  async function eventsOf(operation: string, ...sendings: Sending[]) {
+    const events: string[] = [];
+    const fake = inOrder(...sendings.map((sending) => (() => (events.push("sent"), sending())) as Sending));
+    const pause = async () => void events.push("waited");
+    await callObject(fake.namespace, id, operation, {}, { pause }).catch(() => events.push("threw"));
+    return events;
+  }
+
+  it("comes between the two sendings, and only there", async () => {
+    expect(await eventsOf("setupState", updatingReply, answered)).toEqual(["sent", "waited", "sent"]);
+    expect(await eventsOf("setupState", ownStop, answered)).toEqual(["sent", "waited", "sent"]);
+    expect(await eventsOf("setupState", bareReset, answered)).toEqual(["sent", "waited", "sent"]);
+    expect(await eventsOf("endSession", otherStop, answered)).toEqual(["sent", "waited", "sent"]);
+    // Twice refused: no wait after the last.
+    expect(await eventsOf("setupState", updatingReply, updatingReply)).toEqual(["sent", "waited", "sent"]);
+  });
+
+  it("is awaited: the second sending does not go before the wait has ended", async () => {
+    let end!: () => void;
+    const paused = new Promise<void>((resolve) => (end = resolve));
+    let waiting = false;
+    const fake = inOrder(updatingReply, answered);
+    const call = callObject(fake.namespace, id, "setupState", {}, { pause: () => ((waiting = true), paused) });
+    await until(() => waiting, "the wait to begin");
+    // A moment in which a sending that did not wait would go.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fake.calls()).toBe(1);
+    end();
+    expect(await call).toEqual(DONE);
+    expect(fake.calls()).toBe(2);
+  });
+
+  it("is not made where the call is not sent again", async () => {
+    expect(await eventsOf("setupState", answered)).toEqual(["sent"]);
+    expect(await eventsOf("createProject", otherStop)).toEqual(["sent"]);
+    expect(await eventsOf("setupAttempt", bareReset)).toEqual(["sent"]);
+    expect(await eventsOf("setupState", failure)).toEqual(["sent", "threw"]);
+  });
+
+  it("is about a tenth of a second, with a little chance added", async () => {
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    const random = vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.999);
+    try {
+      for (let call = 0; call < 2; call += 1) await callObject(inOrder(updatingReply, answered).namespace, id, "setupState");
+      expect(timer.mock.calls.map(([, ms]) => Math.floor(ms!))).toEqual([100, 149]);
+    } finally {
+      random.mockRestore();
+      timer.mockRestore();
+    }
   });
 });
 

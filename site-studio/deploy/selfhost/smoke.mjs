@@ -49,7 +49,7 @@
 // that start must not hold its random part. Agent access stays on: no later check needs it off.
 //
 // SCRUM-286: on the first start every page, and one built file of each kind the app loads, must refuse framing,
-// carry `nosniff` and have its right content type.
+// carry `nosniff` and have its right content type; and HEAD answers as GET does, without a body.
 //
 // Waits: a code is accepted only for a step later than the last accepted one, so a code expected to
 // sign in may wait for the next 30-second step (nextCode prints how long). That can happen only for
@@ -162,6 +162,7 @@ async function main() {
       await checkPage(base);
       await checkPageProtection(base);
       await checkRefusal(base);
+      await checkHead(base);
       await checkNoListing(base);
       await refuseCommonPassword(base);
       await completeSetup(base);
@@ -893,6 +894,21 @@ async function checkRefusal(base) {
   const body = await response.json().catch(() => null);
   if (response.status !== 404 || body?.error?.code !== "not_found" || typeof body.error.message !== "string") {
     fail(`GET /api/v1/nope answered ${response.status}: ${JSON.stringify(body)}`);
+  }
+}
+
+/** HEAD answers as GET does, without a body (SCRUM-286): an API read, a page, a route of the app and a refusal. */
+async function checkHead(base) {
+  for (const address of ["/api/v1/status", "/", "/some/app/route", "/api/v1/nope"]) {
+    const init = { headers: { accept: address.startsWith("/api/") ? "application/json" : "text/html" } };
+    const got = await get(base + address, init);
+    const body = await got.arrayBuffer();
+    const head = await get(base + address, { ...init, method: "HEAD" });
+    const length = head.headers.get("content-length");
+    if (head.status !== got.status || head.headers.get("content-type") !== got.headers.get("content-type") || (await head.arrayBuffer()).byteLength !== 0) {
+      fail(`HEAD ${address} answered ${head.status} ${head.headers.get("content-type")}; GET answered ${got.status} ${got.headers.get("content-type")}.`);
+    }
+    if (length !== null && Number(length) !== body.byteLength) fail(`HEAD ${address} says ${length} bytes; GET sends ${body.byteLength}.`);
   }
 }
 

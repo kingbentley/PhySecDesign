@@ -153,10 +153,11 @@ describe("the client's requests", () => {
     expect((sent[0]!.init.headers as Record<string, string>)["x-site-survey-design"]).toBe("1");
   });
 
-  it("treats no answer and a timeout as their failures: network, cannot be checked, may not have been set", async () => {
+  it("treats no answer and a timeout as their failures: may have been made, cannot be checked, may not have been set", async () => {
     const input = { email: EMAIL, name: "Sam", role: "standard" };
-    expect(await submitInvite(input, unreachable)).toEqual({ kind: "refused", message: INVITATION_MESSAGES.network });
-    expect(await submitInvite(input, never, { timeoutMs: 20 })).toEqual({ kind: "refused", message: INVITATION_MESSAGES.network });
+    // The invite was sent, so it may have been made (SCRUM-306); a request never sent is the network's refusal (below).
+    expect(await submitInvite(input, unreachable)).toEqual({ kind: "noAnswer", message: INVITATION_MESSAGES.mayBeInvited });
+    expect(await submitInvite(input, never, { timeoutMs: 20 })).toEqual({ kind: "noAnswer", message: INVITATION_MESSAGES.mayBeInvited });
     expect(await readInvitation(SECRET, unreachable)).toEqual({ kind: "unknown" });
     expect(await readInvitation(SECRET, never, { timeoutMs: 20 })).toEqual({ kind: "unknown" });
     const accept = { secret: SECRET, name: "Sam", password: "a long and good passphrase" };

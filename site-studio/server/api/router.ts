@@ -3,6 +3,7 @@ import {
   APP_HEADER_VALUE,
   checkInput,
   getsSessionCookie,
+  inputKeys,
   isGatedClass,
   isOriginChecked,
   PAGE_BINDING_FIELD,
@@ -20,7 +21,7 @@ import { ACTIVITY_SEED_HANDLERS } from "./activitySeedHandler";
 import { TEST_HANDLERS } from "./testHandlers";
 
 // Answers every request under /api/v1/, /mcp and /.well-known/ through the route declarations:
-// find the declaration, then its method; the access gate's Worker half checks the class (story 1.8,
+// find the declaration, then its method (HEAD finds a GET's); the access gate's Worker half checks the class (story 1.8,
 // D-2, D-7: a route without one, a reviewer-link and an update-secret route are refused here) and, on a
 // gated route, whether the request is a session's or an access token's (story 1.19, D-6 to D-8). A token's is
 // decided a first time by the installation object, before its body is read, then goes on without the origin
@@ -38,9 +39,13 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const candidates = servedRoutesForPath(url.pathname);
   if (candidates.length === 0) return refusalResponse("not_found");
-  const found = candidates.find((candidate) => candidate.method === request.method);
+  // HEAD is a GET without its body (SCRUM-286): it takes the GET declaration and all that follows, so it is checked,
+  // admitted, counted and answered as that GET is, and the entry drops the body. Where no GET is, it is refused.
+  const method = request.method === "HEAD" ? "GET" : request.method;
+  const found = candidates.find((candidate) => candidate.method === method);
   if (!found) {
-    return refusalResponse("method_not_allowed", { headers: { allow: candidates.map((c) => c.method).join(", ") } });
+    const allow = candidates.flatMap((c) => (c.method === "GET" ? ["GET", "HEAD"] : [c.method]));
+    return refusalResponse("method_not_allowed", { headers: { allow: allow.join(", ") } });
   }
   const unclassified = classRefusal(found);
   if (unclassified) return unclassified;
@@ -60,7 +65,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const raw = await readInput(request, url, route);
   const input = raw.ok ? checkInput(route.input, raw.value) : null;
   if (!input || !input.ok) {
-    const field = input?.ok === false ? input.field : undefined;
+    const field = !raw.ok ? raw.field : input?.ok === false ? input.field : undefined;
     // The two sign-in steps also clear a pending sign-in cookie that names nothing usable (SCRUM-297).
     const cookies = route.id === "signIn" || route.id === "secondStep" ? await unusablePendingLines(env, requestContext(request, url, route)) : [];
     return refusalBodyResponse(refusalBody("invalid_input", { field }), {}, cookies);
@@ -145,13 +150,23 @@ export function isFromAppOrigin(request: Request, url: URL): boolean {
   return origin !== null && origin === url.origin && request.headers.get(APP_HEADER) === APP_HEADER_VALUE;
 }
 
+/**
+ * A route's input: the query of a GET or DELETE route, else the JSON body. A query that names a parameter twice is
+ * refused whatever the two values are, rather than read as the last of them (SCRUM-286); the refusal names it only
+ * when the route declares it, so that no entered text is ever repeated.
+ */
 export async function readInput(
   request: Request,
   url: URL,
-  route: Pick<RouteDeclaration, "method">,
+  route: Pick<RouteDeclaration, "method"> & Partial<Pick<RouteDeclaration, "input">>,
   maxBodyBytes: number = MAX_BODY_BYTES,
-): Promise<{ ok: true; value: unknown } | { ok: false }> {
+): Promise<{ ok: true; value: unknown } | { ok: false; field?: string }> {
   if (route.method === "GET" || route.method === "DELETE") {
+    const seen = new Set<string>();
+    for (const name of url.searchParams.keys()) {
+      if (seen.has(name)) return { ok: false, field: route.input && inputKeys(route.input).includes(name) ? name : undefined };
+      seen.add(name);
+    }
     return { ok: true, value: Object.fromEntries(url.searchParams) };
   }
   const type = request.headers.get("content-type") ?? "";

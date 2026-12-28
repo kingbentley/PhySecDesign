@@ -45,6 +45,17 @@ On a small screen, scroll the table sideways to see every column.
 
 The link works once, and lasts 7 days unless you changed this in [Settings](05-projects-settings-and-activity.md#change-how-people-sign-in). If you did not copy the link, invite the same person again. The new invitation replaces the old one. Fill in the whole form again, with the role and projects: nothing is carried over.
 
+**If you close the panel before the invitation is ready,** a note appears under the **Administration** heading when the server answers, or when the page stops waiting:
+
+- "The invitation for … was created, but the invite panel was closed before its link could be shown." Select **Show the link**. The link is shown once, as before.
+- "The invitation for … may have been created: the invite panel was closed before the outcome was known. …" Its link cannot be shown. Look in **Unused links**, under **Users**: if the invitation is there, cancel it and invite the person again.
+- "A later invitation for … may have been created: …" You see this when the page also had the link of an earlier invitation to the same person. Its link cannot be shown. If it was made, the earlier link no longer works. The invitation in **Unused links** may be either one, so to be sure of a working link, invite the person again and send the new link.
+- "The invitation for … is no longer waiting: it was accepted, cancelled or replaced. Its link would not work." You see this after **Show the link**, in place of the first note.
+
+Select **Dismiss** to remove a note. The notes are not saved: if you reload the page or follow a link that loads a new one, they are gone, and **Unused links** still lists the invitation if it was made.
+
+With the panel open, a lost connection or a server fault can leave the page not knowing whether the invitation was made. It then says "The invitation may have been made, but its link cannot be shown. Make a new one."
+
 | Message | What it means and what to do |
 | --- | --- |
 | "That email already has an account." | Look for the person in the list. They may only need a reset link. |
@@ -66,6 +77,8 @@ The link works once, and lasts 7 days unless you changed this in [Settings](05-p
 2. Select **Cancel** beside the link.
 
 ![Unused links below the list of people](images/users-unused-links.png)
+
+One person can have two reset links waiting for a short time, or when it is not known whether an email was sent: for example one you issued and one they asked for with **Forgot password**. A link you issue stops all earlier ones. The **Issued by** and **Expires** columns tell them apart.
 
 **It worked when** the page says "Cancelled. The link no longer works." If it says "This link was already used, cancelled or replaced, or it expired. Nothing was changed.", there was nothing left to cancel. If the wrong person may have used it, check the list of people.
 
@@ -118,6 +131,12 @@ Make sure you are talking to the right person before you help. Someone who prete
 ![A new reset link](images/user-reset-link.png)
 
 The link works once, for 24 hours. Their current password keeps working until they use it. If you issue another link, the earlier one stops working.
+
+While a link is waiting, the page says "A reset link is waiting" with its expiry and a **Cancel** button. Its address cannot be shown again: if nobody has it, issue a new one.
+
+If the connection is lost while the link is being made, the page says "Not known whether this was saved: there was no answer from the server. Read this person again before trying once more." It then reads the person again. If it finds a new link under your name, it says instead "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one."
+
+If the server itself cannot tell whether it made the link, the page says "The reset link may have been made, but it cannot be shown. Issue a new one." It then reads the person again. If it finds a new link under your name, this message too changes to "A reset link is waiting under your name, and this page did not receive its address. Issue a new one, which stops that one."
 
 Changing the person's email, making them an administrator or deactivating them also cancels the link. Make those changes first, then issue the link.
 

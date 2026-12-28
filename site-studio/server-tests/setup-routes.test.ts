@@ -297,6 +297,43 @@ describe("POST /api/v1/setup", () => {
     expect((await readStored(stub)).users).toEqual([]);
   });
 
+  // SCRUM-287: a code of nothing but what `normaliseSetupCode` removes is no code, so it is no guess either.
+  it("refuses a code made only of spaces or dashes as invalid_input for code, counting nothing", async () => {
+    const code = randomCode();
+    const { env: target, stub, calls } = installation("blank-code", code);
+    const blanks = ["   ", "-", "---", " - - \t\n", "\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "\u00a0\u3000\ufeff"];
+    for (const blank of blanks) {
+      const response = await postSetup(target, validInput(blank), { address: "198.51.100.40" });
+      expect(response.status, JSON.stringify(blank)).toBe(400);
+      expect(await refusalOf(response, ["correct horse battery"])).toMatchObject({ code: "invalid_input", field: "code" });
+    }
+    expect(calls.get("setupAttempt")).toBeUndefined();
+    expect((await readStored(stub)).counts).toMatchObject({ byAddress: [], recent: [] });
+    // Nothing was spent: the right code still sets up.
+    expect((await postSetup(target, validInput(code), { address: "198.51.100.40" })).status).toBe(200);
+  });
+
+  it("counts a code of characters near to those removed, as any wrong code (SCRUM-287)", async () => {
+    const { env: target, stub } = installation("near-blank-code", randomCode());
+    // Underscore, full stop, soft hyphen, zero-width space, full-width hyphen-minus and double vertical line.
+    const near = ["_", ".", "\u00ad", "\u200b", "\uff0d", "\u2016"];
+    for (const [index, entered] of near.entries()) {
+      const response = await postSetup(target, validInput(entered), { address: `198.51.100.${50 + index}` });
+      expect(response.status, JSON.stringify(entered)).toBe(403);
+    }
+    expect((await readStored(stub)).counts.recent).toHaveLength(near.length);
+  });
+
+  it("answers a blank code as before once set-up is closed or no code was issued (SCRUM-287)", async () => {
+    const code = randomCode();
+    const closed = installation("blank-code-closed", code);
+    expect((await postSetup(closed.env, validInput(code))).status).toBe(200);
+    expect((await refusalOf(await postSetup(closed.env, validInput(" - ")), [])).code).toBe("setup_closed");
+
+    const unissued = installation("blank-code-unissued", undefined);
+    expect((await refusalOf(await postSetup(unissued.env, validInput(" - ")), [])).code).toBe("setup_code_not_configured");
+  });
+
   it("accepts the code typed in lower case, with spaces or dashes, or with surrounding spaces", async () => {
     const code = "K7QM2XVB9TSR4NLPWZ8HJ3CD";
     for (const [index, entered] of [
