@@ -672,7 +672,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Four branches added this round have no browser test: My account's load when the session read names another account than the account read (only the two-step email arm is tested), the page's session read that `wrongAccount` starts on that mismatch, `refreshAccount` meeting a read of another account, and two of Save name's settle paths (an edit typed back to the saved name during a save that fails; a stored name that differs from the one sent).
   evidence: Raised by this round's review layer (Blind Hunter) and confirmed against `src/account/MyAccount.jsx`. The code paths are small and reuse paths that are tested (`wrongAccount`, compare and delete). A mocked session read naming another account also drives the page's own reload logic, so a test needs its own fixtures.
   owner: story 1.6's next review round if one is run, else story 10.1 (the browser harness).
-  Status: open, deferred.
+  Status: done (2026-12-28): SCRUM-300, `site-studio/browser-tests/account-branches.spec.mjs`.
 
 ## Deferred from: story 1.6, pull request 14, CodeRabbit review round 2 (2026-11-28)
 
@@ -2096,4 +2096,27 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Two checks of this round need a deployed installation: that HEAD on a GET route comes back through Cloudflare with the same status and headers and no body, and that the alarm records an expired second step there.
   evidence: Both are shown by server tests, and HEAD also by the self-hosted smoke test. No deployment was made in the round.
   owner: the next deployed acceptance run (version 6 Epic 9).
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+
+## Deferred from: Epic 12 limits, round 7 (2026-12-28)
+
+- source_spec: `_bmad-output/backlog/story-epic-12-limits-7-plan.md`
+  summary: The user manual does not tell of the two-step offer's new line ("The set-up could not be loaded…") and its **Try again**. They belong in chapters 6 and 9. Its PDF, already due from round 6, also lacks what chapters 4 and 5 now say of losing the administrator role.
+  evidence: `site-studio/src/account/TwoStepOffer.jsx`. The round was told to leave chapters 6, 7 and 9 and the PDF alone, because story 2.3 changes them at the same time.
+  owner: version 6 story 2.3, or the next edition of the manual if that comes first.
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+- source_spec: `_bmad-output/backlog/story-epic-12-limits-7-plan.md`
+  summary: The comment above `continueFromOffer` in `site-studio/src/main.jsx` says that a failed load of the set-up's code ends the offer. It no longer does.
+  evidence: `TwoStepOffer.jsx` stays on the offer since SCRUM-294. `main.jsx` belongs to story 2.3 while it is built.
+  owner: version 6 story 2.3.
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+- source_spec: `_bmad-output/backlog/story-epic-12-limits-7-plan.md`
+  summary: Administration holds its Create project form from outside while the administrator role is lost: `HeldCreateForm` and `typedIn` in `site-studio/src/admin/ProjectsAdmin.jsx` set the fields read-only in the page and find them by their order. The form should take the held state as props.
+  evidence: `site-studio/src/projects/CreateProjectForm.jsx` was not to be touched in the round, because story 2.3 changes that folder.
+  owner: version 6 story 2.3, or the next change to that form.
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+- source_spec: `_bmad-output/backlog/story-epic-12-limits-7-plan.md`
+  summary: `browser-tests/signin.spec.mjs` is a serial file that stops at its first failure, and two fixed addresses and the marker test's email make it unsafe under `--repeat-each`.
+  evidence: Story 1.3 row 24 and story 1.5 row 48 in `accepted-limits.md`. The file was not to be touched in the round.
+  owner: the next change to that file after version 6 story 2.3.
   Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).

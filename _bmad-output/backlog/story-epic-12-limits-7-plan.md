@@ -35,6 +35,11 @@ context: []
 | Build A, items 1, 2 and 3 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
 | Build B, item 4 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
 | Build C, items 5 and 6 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| The builds' own review, once on the three together | `bmad-agent-dev`, review level high: control flow, cross-file, test gaps, contract | Opus 5.6, high |
+| Fixes of that review, one writer | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Sweep after those fixes | `bmad-agent-dev`, the high level's gap sweep | Opus 5.6, high |
+| Separate review of the whole round, by an agent that wrote none of it | `bmad-code-review`, high depth, all passes by one agent | Opus 5.6, high |
+| Fixes of the sweep and the separate review, one writer | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
 
 The builds touch different files, so each has its own git worktree and writer.
 
@@ -43,6 +48,39 @@ The builds touch different files, so each has its own git worktree and writer.
 1. **Item 1 gives nobody a new way to reset a limit.** Only an administrator can change an email, the change already clears the new address's count, and changing an address away and back clears it today. The network address's count, which limits guessing from one place, is not cleared. An unchanged email still clears nothing.
 2. **Item 1, the key of the old address** is made before the deciding step, as the new one's is, because making it waits. The step then checks that the stored email is the one the key was made for; if not, the person was changed meanwhile and the answer is the present `user_changed`.
 3. **Item 2: the limit as recorded cannot occur.** The column was made with the table of accounts (story 1.10, D-3), nothing adds it to an older table, and on such a table every sign-in fails (story 1.10 row 5). Every new session writes it. So in any installation that works, no date means that the person has never signed in, and "Never" is true. The words stay; a test holds the reasons in place, and the row is closed as out of date.
-4. **Item 3** is a check of the source text with the TypeScript parser, not of a running server: it sees every spelling, also in code no test calls. Its list of allowed places names a file and how many reads it has, so a third read in an allowed file fails too.
+4. **Item 3** is a check of the source text with the TypeScript parser, not of a running server: it sees every usual spelling, also in code no test calls, and a copy of all headers. It guards against a mistake, not against a name hidden on purpose. Its lists of allowed places name a file and how many reads it has, so one more read in an allowed file fails too. `server/reviewApi.mjs`, which only the development server runs, is left out.
 5. **Item 4, held controls** stay in place, marked unavailable (`aria-disabled`, not `disabled`), so focus is not lost, as the page does for the last administrator. Text fields become read-only, so that their text can be selected and copied. Links stay: they are the way out, and D-17 says what they lead to.
 6. **The builds' own review** runs once, at high level, on the three builds together, as in round 6 (its ruling 15). The separate review of the whole round follows it.
+7. **Item 4, the words:** "You are no longer an administrator. Nothing on this page can be changed. You can still copy text from the fields." The page does not say that everything typed is still there, because a secret field is emptied as it is sent and a closed invite panel drops its fields.
+8. **Item 4, typed text against a refused read.** Story 1.10's D-18 puts the standard user's text in place of a section whose read is refused `administrator_only`. That stays where nothing was entered, and the notice is then not shown as well. A section holding something entered is now kept. Activity's filters, a person chosen in Members and an open Create project form count as entered.
+9. **Item 4, Create project is held** also where the installation lets standard users create projects: the notice says that nothing on this page can be changed, and the projects list offers it.
+10. **Item 4, the role given back:** the page starts no read while the role is lost, and reads once when it returns, in every section.
+11. **Item 4, older lines** that name a control now held ("Reload to check before saving again.") are left: the notice stands over them, and the control works again when the role returns.
+12. **Item 5:** the line takes focus, as the other alerts of the two-step pages do. No code loads a stylesheet again, because the set-up's are loaded with the offer; a test of the built files fails if that changes. After a sign-in the set-up's code is loaded with the offer's, so the failure is met on the invitation page.
+13. **Item 6** found no fault in the product. Two parts of its rows stay open, both in `signin.spec.mjs`, which story 2.3 changes (`deferred-work.md`).
+
+## Review Triage Log
+
+### The builds' own review, 2026-12-28
+
+Four fresh, read-only reviewers on the whole diff. No high finding. Fixed in one pass, each with a test:
+
+- Reads skipped while the role was lost were never made up when it returned, and a project's members page could stay on "Loading" for good. Medium.
+- Members said that the members had been read again when the read was refused. Medium.
+- The notice promised that typed text is still there where it can be gone, and could stand beside the standard user's text, telling the person twice. Medium.
+- A project just created was dropped from the table when the next read was refused. Low.
+- Held fields and choices did not look held; each control repeated the whole notice to a screen reader; Create project's fields had no reason. Low.
+- The notice could be put in at the moment a dialog closed, before a screen reader reaches the page. Low.
+- Tests: two that WebKit would probably fail, one that waited for nothing, one claim that could not fail, and states of Settings, Activity, Projects and a person's page that no test reached. Medium to low.
+
+Not a fault: a hold said to stay when the offer goes during a load; every host lets it go already.
+
+### The sweep and the separate review, 2026-12-28
+
+No high finding. All real, all fixed together:
+
+- Activity's people were not read again when the role returned, so only "Everyone" could be chosen. Medium, found by both.
+- The invite panel kept a project list read as a standard user. Medium.
+- A Reload in Settings refused late showed an administrator the standard user's text. Medium, narrow timing, older than this round.
+- Create project's description lost a field's error; Members left the old row under a line saying that it was changed; Activity's rows and focus were lost, and pages read twice, when the role returned. Low.
+- Untrue comments, one missing sentence in the manual, a test's last check that could not fail, left-overs. Low.
