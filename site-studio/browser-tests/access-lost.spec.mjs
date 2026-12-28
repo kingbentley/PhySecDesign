@@ -526,7 +526,8 @@ test("Another member signs in in the dialog: the list and every word of the edit
   await page.route(sessionRead, (route) => new Promise((resolve) => { answer = async () => { await route.abort("connectionreset"); resolve(); }; }));
   await sendSignIn(page, other);
   await expect.poll(() => Boolean(answer), "the reading after the sign-in is held").toBe(true);
-  await expect(accessList(page)).toHaveCount(0);
+  // At once: the held reading gives up by itself after a while, and the list is gone then in any case.
+  expect(await accessList(page).count()).toBe(0);
   expect(await saidInDialog(page)).not.toContain("North");
   await answer();
   await expect(dialogOf(page).getByRole("button", { name: "Try again" })).toBeVisible();
@@ -544,7 +545,7 @@ test("A sign-in in the dialog whose reply is lost takes the list away until the 
   await page.route(sessionRead, (route) => new Promise((resolve) => { answer = async () => { await route.continue(); resolve(); }; }));
   await sendSignIn(page, other);
   await expect.poll(() => Boolean(answer)).toBe(true);
-  await expect(accessList(page)).toHaveCount(0);
+  expect(await accessList(page).count()).toBe(0);
   expect(await saidInDialog(page)).not.toMatch(/North|South/);
   await page.unroute(sessionRead);
   await answer();
@@ -565,25 +566,41 @@ test("After a sign-in in the dialog, a later reading that says nobody is signed 
   await expect(accessList(page).locator("strong")).toHaveCount(2);
 });
 
-test("A removed member who signs in again in the dialog has the project read for what has no answer, as before the dialog (E03-REQ-39)", async ({ page, context, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedagain", [{ name: "North" }, { name: "South" }]);
-  await heldRepeats(page);
-  await chooseWall(page, "North");
-  const drop = await heldBack(changes, () => setHeight(page, "4"));
+test("A removed member who signs in again in the dialog is told what a look finds now, not that it waits for the sign-in (E03-REQ-39; E01-REQ-55)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedagain", [{ name: "North" }]);
+  await showBuildings(page);
+  await buildings(page).getByRole("button", { name: "Manage" }).click();
+  await buildings(page).getByRole("button", { name: "Add floor" }).first().click();
+  await buildings(page).getByRole("textbox").fill("Basement");
+  const drop = await heldBack(changes, () => buildings(page).getByRole("button", { name: "Add", exact: true }).click());
   await drop((route) => route.abort("connectionreset"));
-  await chooseWall(page, "South");
-  const go = await heldBack(changes, () => setHeight(page, "5"));
+  await expect(status(page)).toHaveText("Unsaved 1");
+  const repeats = await heldRepeats(page);
+  // The project cannot be read as the person is removed, so the floor is looked for again after a while.
+  const projectRead = (url) => url.pathname === PROJECT_PATH;
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
   await setRole(playwright, origin, project, member, null);
+  await page.route(projectRead, (route) => route.abort("connectionreset"));
   await go();
   await expect(page.locator(".view-only-mark")).toBeVisible();
+  await openList(page);
+  await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(MAY_BE);
+  // The page's next reading gets through and finds no such project for the person; the look for the floor after it does
+  // not, and is put off again.
+  await page.unroute(projectRead);
+  let reads = 0;
+  await page.route(projectRead, (route) => ((reads += 1) === 1 ? route.continue() : route.abort("connectionreset")));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => reads).toBeGreaterThan(1);
+  await sentBy(page, changes);
   await context.clearCookies();
   await shownAgain(page);
   await expect(dialogOf(page)).toBeVisible();
-  await sentBy(page, changes);
-  await page.waitForTimeout(1000);
-  const readings = readingsOf(page);
+  await page.unroute(projectRead);
+  // Looked for under the dialog, by a person who is signed out.
+  await repeats.run();
+  await expect(page.locator(".save-reason", { hasText: "when you sign in again" })).toHaveCount(1);
   await signInAgain(page, member);
-  // The page's own reading, and the look for the edit without an answer.
-  await expect.poll(() => readings.length).toBeGreaterThanOrEqual(2);
-  expect(changes.sent).toHaveLength(2);
+  await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(NO_MEMBER);
 });
