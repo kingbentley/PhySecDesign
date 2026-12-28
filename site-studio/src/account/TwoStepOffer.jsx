@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Message } from '../ui/Message.jsx';
+import { loadTwoStepSetup } from './twoStepSetupChunk.js';
 import './account.css';
 
 // Story 1.5's offer to set up two-step verification ("Protect your account"; CAP-8, D-11), taken out
@@ -8,6 +10,8 @@ import './account.css';
 // decides what continuing does through `onContinue` (the invitation page loads the app in a fresh
 // document, as before; after a sign-in the page underneath is shown, with the reset notice and the
 // address kept).
+
+const NOT_LOADED = 'The set-up could not be loaded. Check the connection and try again, or skip for now and turn it on later from My account.';
 
 /**
  * A heading at the level the host needs, focusable by script. Not `TwoStepSetup`'s own, so the set-up's
@@ -27,11 +31,12 @@ function Bare({ children }) {
  * The offer. `state` is the two-step state read for the account (`email` is used); `accountId` and
  * `onWrongAccount` are the set-up's (SCRUM-298: the app reads the session, the invitation page opens
  * the app); `onContinue()`
- * is called by Skip for now, by the set-up's closing button, by a set-up whose code could not be
- * loaded, and, without `onSessionLost`, when the set-up's server answers that the session ended (the
+ * is called by Skip for now, by the set-up's closing button, and, without `onSessionLost`, when the set-up's server answers that the session ended (the
  * invitation page's behaviour); `onSessionLost`, when given, takes that answer instead (story 1.6's
  * E1). `Frame` wraps each view (the invitation page's card); `headingLevel` is the level of the
  * offer's heading and of each set-up step's; `headingRef`, when given, receives the offer's heading.
+ * A set-up whose code cannot be loaded leaves the offer as it is, with a line and Try again, and lets
+ * the hold go (SCRUM-294).
  *
  * Story 1.16, spec 4 (D-15; deferred row 1050): the offer's own set-up takes a hold of its own, from
  * "Set up two-step verification" to the recovery codes' closing button: `onHold(true)` as the set-up
@@ -49,19 +54,49 @@ export default function TwoStepOffer({ accountId, onWrongAccount, state, onConti
   const [TwoStepSetup, setTwoStepSetup] = useState(null);
   // In a layout effect, so focus has moved by the time the offer can be seen or used.
   useLayoutEffect(() => { if (!settingUp) heading.current?.focus(); }, [settingUp, heading]);
+  // The line of a set-up that could not be loaded, a new object each time it is said so that it takes focus again, or
+  // null. `failed` keeps the button's name through the next try, which takes the line away.
+  const [failure, setFailure] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const loadingNow = useRef(false);
+  const alert = useRef(null);
+  useLayoutEffect(() => { if (failure) alert.current?.focus(); }, [failure]);
+  // Skipped or gone: a load that answers then changes nothing.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => { left.current = true; };
+  }, []);
 
   async function setUp() {
+    if (loadingNow.current) return;
+    loadingNow.current = true;
+    setLoading(true);
+    setFailure(null);
     // Held from the choice, so a set-up already scanned is not replaced when the requirement arrives:
     // its start and its confirm are set-up-only routes.
     onHold?.(true);
     try {
-      const module = await import('./TwoStepSetup.jsx');
+      const module = await loadTwoStepSetup();
+      if (left.current) return;
       setTwoStepSetup(() => module.default);
       setSettingUp(true);
+      setFailed(false);
     } catch {
-      // The set-up's code could not be loaded: the host continues, where My account offers it again.
-      onContinue();
+      if (left.current) return;
+      onHold?.(false);
+      setFailed(true);
+      setFailure({});
+    } finally {
+      loadingNow.current = false;
+      setLoading(false);
     }
+  }
+
+  function skip() {
+    left.current = true;
+    onContinue();
   }
 
   if (settingUp && TwoStepSetup) {
@@ -81,9 +116,10 @@ export default function TwoStepOffer({ accountId, onWrongAccount, state, onConti
       <p className="invitation-lead">
         Turn on two-step verification now? After your password, signing in will also ask for a code from an authenticator app on your phone. You can turn it on later from My account.
       </p>
+      <Message messageRef={alert} className="two-step-alert" empty={!failure}>{failure ? NOT_LOADED : ''}</Message>
       <div className="two-step-row">
-        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={setUp}>Set up two-step verification</button>
-        <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={onContinue}>Skip for now</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={setUp} aria-disabled={loading ? true : undefined}>{failed ? 'Try again' : 'Set up two-step verification'}</button>
+        <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={skip}>Skip for now</button>
       </div>
     </Frame>
   );
