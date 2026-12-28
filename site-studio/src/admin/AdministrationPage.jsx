@@ -113,6 +113,23 @@ const LATE = { stamp: lateStamp, noteInvited, add: addLateInvitation };
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
 const INVITE_LABEL = 'Invite a person';
 
+/**
+ * The standard user's text and link, in place of the page or of a section. It tells the page it is
+ * shown, so that the role-lost notice does not say the same beside it.
+ */
+function StandardOnly({ onShown }) {
+  useLayoutEffect(() => {
+    onShown((count) => count + 1);
+    return () => onShown((count) => count - 1);
+  }, [onShown]);
+  return (
+    <div className="administration-standard">
+      <p>{TEXT.standardOnly}</p>
+      <a href={LIST_PATH} className="ui-button ui-button-secondary users-button secondary">{TEXT.toProjects}</a>
+    </div>
+  );
+}
+
 /** Whether the Users read's lists still hold the link `linkId`. */
 const listsHold = (loaded, linkId) => [...(loaded?.invitations ?? []), ...(loaded?.resetLinks ?? [])].some((entry) => entry.linkId === linkId);
 
@@ -185,6 +202,17 @@ export default function AdministrationPage({
   const onTold = useCallback(() => setTold(true), []);
   const roleLost = useMemo(() => (lost ? { reasonId, told, onTold } : null), [lost, reasonId, told, onTold]);
   const role = roleHeld(lost ? reasonId : null);
+  // Each time the role is given back: what would have been read meanwhile is read again, the Users
+  // table here and each section through `refresh`. Counted while drawing, so that a section sees the
+  // role and the count change together and reads once.
+  const [wasLost, setWasLost] = useState(false);
+  const [givenBack, setGivenBack] = useState(0);
+  if (lost !== wasLost) {
+    setWasLost(lost);
+    if (!lost) setGivenBack((count) => count + 1);
+  }
+  // How many standard user's texts are shown (`StandardOnly`).
+  const [standardShown, setStandardShown] = useState(0);
 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
   // | { state: 'loaded', accounts, invitations, resetLinks, activeAdministrators, accountsTruncated,
@@ -358,15 +386,15 @@ export default function AdministrationPage({
     read();
   }, [asAdministrator, readsUsers, read]);
 
-  // Promoted again after a read answered `administrator_only` (the latch was already set, so the
-  // first read's effect does not run again): the table is read again, at once (D-17). Only on the
+  // The role given back (the latch was already set, so the first read's effect does not run again):
+  // the table is read again, also after a read answered `administrator_only` (D-17). Only on the
   // role's rise, so a session read that still shows the old role cannot start a loop of reads.
-  const shownRole = useRef(isAdministrator);
+  const readGivenBack = useRef(0);
   useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    if (rose && users.state === 'adminOnly' && readsUsers) read();
-  }, [isAdministrator, users.state, readsUsers, read]);
+    if (readGivenBack.current === givenBack) return;
+    readGivenBack.current = givenBack;
+    if (readsUsers) read();
+  }, [givenBack, readsUsers, read]);
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the table is read again, as the projects list reads its list again.
@@ -532,12 +560,9 @@ export default function AdministrationPage({
     if (live.current && kind && focusStayed(holder)) requestFocus(kind === 'users' || kind === 'adminOnly' ? { heading: true } : { retry: true });
   }
 
-  const standardOnly = (
-    <div className="administration-standard">
-      <p>{TEXT.standardOnly}</p>
-      <a href={LIST_PATH} className="ui-button ui-button-secondary users-button secondary">{TEXT.toProjects}</a>
-    </div>
-  );
+  const standardOnly = <StandardOnly onShown={setStandardShown}/>;
+  // What the sections read again on: a dialog closing over the page, and the role given back.
+  const refresh = detailRefresh + givenBack;
 
   let main = null;
   if (replacing) {
@@ -554,8 +579,8 @@ export default function AdministrationPage({
       <main className="administration-main">
         <h1 ref={pageHeading} id={listId} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
         {/* What the held controls are described by, also behind a dialog. */}
-        {lost && <span id={reasonId} hidden>{ROLE_LOST_MESSAGES.notice}</span>}
-        <RoleLostNotice/>
+        {lost && <span id={reasonId} hidden>{ROLE_LOST_MESSAGES.reason}</span>}
+        {standardShown === 0 && <RoleLostNotice/>}
         {isAdministrator && (
           <LateInvitationNotices
             entries={ownLate} openingId={openingLate} error={lateError} onShow={showLate}
@@ -583,31 +608,31 @@ export default function AdministrationPage({
           </nav>
           {view.view === 'projects' ? (
             <ProjectsAdmin
-              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              account={account} refresh={refresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : inSettings ? (
             <SettingsPage
-              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              account={account} refresh={refresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : inActivity ? (
             <ActivityPage
-              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              account={account} refresh={refresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : view.view === 'members' ? (
             // A project's members (story 1.12, spec 3a; D-5), keyed by the project, so another project's
             // address mounts it afresh; it reads again when a dialog over it closes (spec 3b; D-1).
             <ProjectMembers
-              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={refresh}
               isSetupDue={isSetupDue} setupUndrawn={setupUndrawn}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : detailId !== null ? (
             <div className="administration-section">
               <UserDetail
-                key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+                key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={refresh}
                 arrived={arrived}
                 activeAdministrators={users.state === 'loaded' ? users.activeAdministrators : null}
                 countState={users.state === 'loading' || users.state === 'failed' ? users.state : null} onCountAgain={readAgainForDetail}

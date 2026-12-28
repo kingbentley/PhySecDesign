@@ -9,7 +9,9 @@ import { USERS_MESSAGES } from './usersClient.js';
 // described by the reason, and the notice says so, once, to whoever can hear it.
 
 export const ROLE_LOST_MESSAGES = {
-  notice: 'You are no longer an administrator. Nothing on this page can be changed. Anything you typed stays here to copy until you leave the page.',
+  // What describes a held control, also behind a dialog.
+  reason: 'You are no longer an administrator.',
+  notice: 'You are no longer an administrator. Nothing on this page can be changed. You can still copy text from the fields.',
 };
 
 export const RoleLost = createContext(null);
@@ -17,7 +19,7 @@ export const RoleLost = createContext(null);
 /** `roleHeld`'s answer for the page's present role. */
 export const useRoleLost = () => roleHeld(useContext(RoleLost)?.reasonId ?? null);
 
-/** How long after the last dialog closes the notice is put in, the page being reachable by then (as SCRUM-328's status). */
+/** How long the page is given to be reachable before the notice is put in, a dialog over it perhaps closing just now (as SCRUM-328's status). */
 const ANNOUNCE_DELAY_MS = 100;
 
 /**
@@ -49,10 +51,6 @@ export function RoleLostNotice() {
       setPlace('live');
       onTold();
     };
-    if (!own && reachable()) {
-      put();
-      return undefined;
-    }
     let timer = null;
     const wait = () => {
       if (!reachable()) {

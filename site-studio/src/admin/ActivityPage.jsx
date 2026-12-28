@@ -40,8 +40,8 @@ import './activity.css';
 // answer never replaces or extends the table. A read answered `administrator_only` shows the standard
 // user's text and brings the session read; a lost session goes to story 1.6's dialog; `invalid_input`
 // shows its line; anything else is the failure line with Try again. The section reads again when a
-// dialog over the page closes as the same account (`refresh`), and on a promotion seen after a read
-// answered `administrator_only`, as the Projects section does.
+// dialog over the page closes as the same account or the role is given back (`refresh`), as the
+// Projects section does.
 //
 // Focus after a read the person started (Apply, Clear, Try again, Show older entries) moves in a
 // layout effect, as the element appears, never behind an open dialog: to the status line when it
@@ -143,10 +143,6 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     focusAfter.current = target;
     setFocusRequest((count) => count + 1);
   }, []);
-  // A promotion the session showed while the section was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (as ProjectsAdmin.jsx; pull request 24, review
-  // round 1).
-  const promotedUnseen = useRef(false);
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
   const accountChangedNow = useRef(onAccountChanged);
@@ -177,7 +173,6 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     const outcome = await readActivity(filters, before);
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'entries') {
-      promotedUnseen.current = false;
       if (older) {
         setTable((current) => (current.state === 'loaded' ? { ...current, entries: [...current.entries, ...outcome.entries], next: outcome.next } : current));
       } else {
@@ -190,7 +185,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       // The standard user's text in place of the section, and the session read (story 1.10's D-18).
       if (!enteredNow.current) setTable({ state: 'adminOnly' });
       else if (older) setMore('idle');
-      else setTable({ state: 'failed', message: REFUSALS.administrator_only.message, refused: true });
+      else setTable({ state: 'failed', message: REFUSALS.administrator_only.message });
       accountChangedNow.current?.();
       return outcome;
     }
@@ -229,33 +224,16 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     return () => { current = false; };
   }, []);
 
-  // A dialog over the page closed as the same account: the log is read again with the applied filters.
+  // A dialog over the page closed as the same account, or the role was given back: the log is read
+  // again with the applied filters. A read sent before is replaced, whatever it answers.
   const shownRefresh = useRef(refresh);
+  const refreshNow = useRef(refresh);
+  refreshNow.current = refresh;
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
     read(applied.current);
   }, [refresh, read]);
-
-  // Promoted again after a read answered `administrator_only`: the log is read again, once, on the
-  // role's rise only, so a session read that still shows the old role cannot start a loop of reads. A
-  // rise seen before a read sent earlier answers `administrator_only` is kept, and that answer reads
-  // the log again, once (as ProjectsAdmin.jsx; pull request 24, review round 1).
-  const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = false;
-    if (table.state !== 'adminOnly' && !table.refused) {
-      if (rose) promotedUnseen.current = true;
-      return;
-    }
-    if (!rose && !promotedUnseen.current) return;
-    promotedUnseen.current = false;
-    read(applied.current);
-  }, [isAdministrator, table.state, table.refused, read]);
 
   // The standard user's text replaces the section, Export CSV with it: a running export stops, as on
   // leaving the section.
@@ -372,6 +350,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     const controller = new AbortController();
     exportRun.current = controller;
     const mine = ++exportCount.current;
+    const startedRefresh = refreshNow.current;
     const filters = { ...applied.current };
     setExported({ state: 'running', count: 0 });
     requestFocus('exportCancel');
@@ -404,7 +383,8 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       // place of the section, and both it and a changed account bring the session read.
       // A table read still pending is dropped first, so its rows never come back over the text (pull
       // request 26, review round 1).
-      if (outcome.kind === 'adminOnly' && !enteredNow.current) {
+      // A refusal from before a read made again since (the role given back) is not the last word.
+      if (outcome.kind === 'adminOnly' && !enteredNow.current && startedRefresh === refreshNow.current) {
         generation.current += 1;
         setTable({ state: 'adminOnly' });
       }

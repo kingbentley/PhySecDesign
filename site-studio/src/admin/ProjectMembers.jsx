@@ -10,6 +10,7 @@ import {
   MEMBERS_MESSAGES as TEXT, addedDate, memberRoleText, offeredPeople, otherRole, readMembers, sendMemberChange,
 } from './membersClient.js';
 import { TWO_STEP_SETUP_REQUIRED_EVENT } from '../twoStepRequired.js';
+import { REFUSALS } from '../../shared/refusal.ts';
 
 // A project's members (S-31; story 1.12, spec 3a; CAP-3, CAP-6; D-1, D-5 to D-7, D-9, D-11 to D-13,
 // D-18; criterion 3). Shown by AdministrationPage at /administration/projects/<id>, in place of the
@@ -74,8 +75,6 @@ const ANNOUNCE_DELAY_MS = 100;
 /** A read held for set-up: a failure gives way to the loading line; what was read stays. */
 const heldPart = (part) => (part.state === 'failed' ? { state: 'loading' } : part);
 
-/** No promotion waiting on a list's read (`promotedUnseen`). */
-const NONE_UNSEEN = Object.freeze({ members: false, people: false });
 
 /**
  * `projectId` is the project's identifier from the address; `account` is `{ name, role, accountId }`
@@ -91,6 +90,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [adminOnly, setAdminOnly] = useState(false);
+  // How many members and people reads are out, to tell a part that waits for nothing (SCRUM-274).
+  const [membersOut, setMembersOut] = useState(0);
+  const [peopleOut, setPeopleOut] = useState(0);
   // Whether the people read last failed; a read out again leaves it (SCRUM-328).
   const [peopleFailed, setPeopleFailed] = useState(false);
   // A change answered `project_not_found`: the project is gone (D-12); its message.
@@ -110,11 +112,6 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // Set when a read closed the step because its row changed or went (D-8), so Read again sends focus
   // to the status line rather than the Members heading.
   const stepClosedByRead = useRef(false);
-  // A promotion the session showed while the page was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (pull request 24, review round 1). Kept per list
-  // that can answer it, members and people, each cleared when that list's current read answers
-  // otherwise, as no older read of it can answer after that (pull request 24, review round 2).
-  const promotedUnseen = useRef(NONE_UNSEEN);
   // The project's name as last read, for the step's question while the project read is out again;
   // empty until one has answered, when the question says "this project" (whole-story review, finding 2).
   const projectName = useRef('');
@@ -160,10 +157,10 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const held = useRoleLost();
   const lostNow = useRef(held.lost);
   lostNow.current = held.lost;
-  // A choice made in the add form and not sent, over lists that are shown: an `administrator_only`
-  // read then leaves the page as it is, so that the choice stays.
+  // A choice made in the add form and not sent: an `administrator_only` read then leaves the page as
+  // it is, so that the choice stays. A role alone counts only over lists that are shown.
   const choiceMadeNow = useRef(false);
-  choiceMadeNow.current = (chosen !== '' || role !== 'viewer') && members.state === 'loaded' && people.state === 'loaded';
+  choiceMadeNow.current = chosen !== '' || (role !== 'viewer' && members.state === 'loaded' && people.state === 'loaded');
 
   useEffect(() => {
     live.current = true;
@@ -185,16 +182,18 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     setRemoving(null);
   }, []);
 
-  /** A read answered `administrator_only` (D-1): the standard user's text in place of the page, and the session read. */
+  /**
+   * A read answered `administrator_only` (D-1): the session is read, and the standard user's text
+   * takes the page's place, unless a choice has been made (SCRUM-274). Answers whether it did: a
+   * page kept reads again when the role is given back.
+   */
   const demoted = useCallback(() => {
-    if (choiceMadeNow.current) {
-      accountChangedNow.current?.();
-      return;
-    }
+    accountChangedNow.current?.();
+    if (choiceMadeNow.current) return false;
     setAdminOnly(true);
     setStatus(null);
     closeStep();
-    accountChangedNow.current?.();
+    return true;
   }, [closeStep]);
 
   /**
@@ -244,7 +243,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /**
    * Reads the members; answers the outcome's kind, or null when a newer read replaced it or set-up
-   * holds it.
+   * holds it, or 'kept' for `administrator_only` on a page that is kept.
    * `onMembers` is given the list this read answered, so a caller checks that list and not one a
    * later read has shown since (pull request 24, review round 1). `changed`: the list shown may be out
    * of date, so until a read shows a list, a held read (this one or a newer one) leaves the loading line,
@@ -256,9 +255,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     if (changed) listOutOfDate.current = true;
     const before = setupRefusals.current;
     const isCurrent = () => mine === membersGeneration.current;
-    const outcome = await readMembers(projectId);
+    setMembersOut((count) => count + 1);
+    const outcome = await readMembers(projectId).finally(() => setMembersOut((count) => count - 1));
     if (!live.current || !isCurrent()) return null;
-    if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, members: false };
     if (outcome.kind === 'members') {
       onMembers?.(outcome.members);
       listOutOfDate.current = false;
@@ -275,8 +274,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     }
     // Any other answer that is shown hides the table, so the step closes with it (no focus request of
     // its own).
-    if (outcome.kind === 'adminOnly') demoted();
-    else if (outcome.kind === 'projectGone') {
+    if (outcome.kind === 'adminOnly') {
+      if (demoted()) return outcome.kind;
+      // A list shown stays, unless it may be out of date; a part with none says why.
+      const outOfDate = listOutOfDate.current;
+      closeStep();
+      setMembers((part) => (part.state === 'loaded' && !outOfDate ? part : { state: 'failed', message: REFUSALS.administrator_only.message }));
+      return 'kept';
+    }
+    if (outcome.kind === 'projectGone') {
       closeStep();
       setMembers({ state: 'notFound', message: outcome.message });
     } else {
@@ -295,15 +301,19 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     const mine = ++peopleGeneration.current;
     const before = setupRefusals.current;
     const isCurrent = () => mine === peopleGeneration.current;
-    const outcome = await readUsers();
+    setPeopleOut((count) => count + 1);
+    const outcome = await readUsers().finally(() => setPeopleOut((count) => count - 1));
     if (!live.current || !isCurrent()) return null;
-    if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, people: false };
     if (outcome.kind === 'users') {
       setPeopleFailed(false);
       setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
     }
-    else if (outcome.kind === 'adminOnly') demoted();
-    else {
+    else if (outcome.kind === 'adminOnly') {
+      if (demoted()) return outcome.kind;
+      setPeopleFailed(true);
+      setPeople((part) => (part.state === 'loaded' ? part : { state: 'failed', message: REFUSALS.administrator_only.message }));
+      return 'kept';
+    } else {
       const message = await failureText(outcome, TEXT.peopleFailed, isCurrent, before, setPeople);
       if (message === null) return null;
       setPeopleFailed(true);
@@ -322,43 +332,25 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     readPeoplePart();
   }, [readProjectPart, readMembersPart, readPeoplePart]);
 
-  // Promoted again after a read answered `administrator_only`: everything is read again, at once
-  // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
-  // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
-  // that answer reads everything again, once (pull request 24, review round 1). The rise stays kept
-  // until both the members and the people have answered otherwise since (round 2).
   const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = NONE_UNSEEN;
-    if (!adminOnly) {
-      if (rose) promotedUnseen.current = { members: true, people: true };
-      return;
-    }
-    if (!rose && !promotedUnseen.current.members && !promotedUnseen.current.people) return;
-    promotedUnseen.current = NONE_UNSEEN;
-    setAdminOnly(false);
-    setProject({ state: 'loading' });
-    setMembers({ state: 'loading' });
-    setPeople({ state: 'loading' });
-    readProjectPart();
-    readMembersPart();
-    readPeoplePart();
-  }, [isAdministrator, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
 
-  // A dialog over the page closed as the same account (D-1): the project, the members and the people
-  // are read again, in place.
+  // A dialog over the page closed as the same account, or the role was given back (D-1): the
+  // project, the members and the people are read again, in place; from the standard user's text,
+  // afresh. A read sent before is replaced, whatever it answers.
   const shownRefresh = useRef(refresh);
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
+    if (adminOnly) {
+      setAdminOnly(false);
+      setProject({ state: 'loading' });
+      setMembers({ state: 'loading' });
+      setPeople({ state: 'loading' });
+    }
     readProjectPart();
     readMembersPart();
     readPeoplePart();
-  }, [refresh, readProjectPart, readMembersPart, readPeoplePart]);
+  }, [refresh, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
 
   // The people the add form offers, once both lists have answered (D-6).
   const offered = members.state === 'loaded' && people.state === 'loaded' ? offeredPeople(people.accounts, members.members) : null;
@@ -571,8 +563,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       inFlight.current = false;
       if (live.current) setSending(null);
     }
-    // Not read (held for set-up, or replaced by a newer read): the line and its button stay.
-    if (!live.current || membersKind === null) return;
+    // Not read (held for set-up, replaced by a newer read, or refused on a page kept): the line and
+    // its button stay.
+    if (!live.current || membersKind === null || membersKind === 'kept') return;
     setStatus(null);
     const answered = membersKind === 'members' || membersKind === 'projectGone' || membersKind === 'adminOnly';
     // A read that closed the Remove step sends focus to the status line instead (D-8).
@@ -608,7 +601,14 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     </div>
   );
 
-  if (adminOnly) {
+  // With the role lost, a part that waits for no read says why in place of its loading line. Where
+  // neither list was read and nothing is chosen, the standard user's text takes the page's place; the
+  // role given back reads it (SCRUM-274).
+  const membersParked = held.lost && members.state === 'loading' && membersOut === 0;
+  const peopleParked = held.lost && people.state === 'loading' && peopleOut === 0;
+  const unread = membersParked && people.state !== 'loaded' && chosen === '' && role === 'viewer';
+
+  if (adminOnly || unread) {
     return (
       <div className="administration-section project-members">
         <div ref={standardArea} role="status" tabIndex={-1} className="ui-focus-target project-members-standard">{standardOnly}</div>
@@ -684,12 +684,12 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       </div>
     );
   } else {
-    membersBody = <p className="projects-admin-quiet">{TEXT.loadingMembers}</p>;
+    membersBody = <p className="projects-admin-quiet">{membersParked ? REFUSALS.administrator_only.message : TEXT.loadingMembers}</p>;
   }
 
   let addBody = null;
   if (people.state === 'loading') {
-    addBody = <p className="projects-admin-quiet">{TEXT.loadingPeople}</p>;
+    addBody = <p className="projects-admin-quiet">{peopleParked ? REFUSALS.administrator_only.message : TEXT.loadingPeople}</p>;
   } else if (people.state === 'failed') {
     addBody = (
       <div className="users-failure" role="alert">

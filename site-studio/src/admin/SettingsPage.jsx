@@ -424,12 +424,6 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const [turningOff, setTurningOff] = useState(false);
   // The question open before an Agent access save (`agentAccessQuestion`), or null.
   const [asking, setAsking] = useState(null);
-  // The question goes with the groups it is about, when a read replaces them by another text.
-  useEffect(() => {
-    if (load.state === 'loaded') return;
-    setTurningOff(false);
-    setAsking(null);
-  }, [load.state]);
   const generation = useRef(0);
   const live = useRef(true);
   const busy = useRef({ installation: false, signIn: false, email: false, maps: false, agentAccess: false });
@@ -558,22 +552,14 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     read();
   }, [read]);
 
-  // A dialog over the page closed as the same account: the settings are read again, entered values kept.
+  // A dialog over the page closed as the same account, or the role was given back: the settings are
+  // read again, entered values kept. In place of the standard user's text they are read afresh.
   const shownRefresh = useRef(refresh);
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    read({ merge: true });
-  }, [refresh, read]);
-
-  // Promoted again after a read answered `administrator_only`: the settings are read again, once.
-  const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    if (rose && load.state === 'adminOnly') read();
-  }, [isAdministrator, load.state, read]);
+    read({ merge: load.state !== 'adminOnly' });
+  }, [refresh, load.state, read]);
 
   // Focus after a reply: a layout effect, as the element appears, never behind an open dialog.
   useLayoutEffect(() => {

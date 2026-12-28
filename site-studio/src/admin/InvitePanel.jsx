@@ -231,13 +231,13 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
       <Field
         id="invite-email" label="Email" type="email" autoComplete="off" spellCheck={false} autoCapitalize="none"
         inputRef={(element) => { refs.current.email = element; }}
-        value={values.email} onChange={change('email')} readOnly={held.field().readOnly} describedBy={held.field()['aria-describedby']}
+        value={values.email} onChange={change('email')} readOnly={held.field().readOnly} describedBy={held.field()['aria-describedby']} data-role-held={held.field()['data-role-held']}
         error={errors.email} className="invite-field" errorClassName="invite-field-error"
       />
       <Field
         id="invite-name" label="Name" type="text" autoComplete="off"
         inputRef={(element) => { refs.current.name = element; }}
-        value={values.name} onChange={change('name')} readOnly={held.field().readOnly} describedBy={held.field()['aria-describedby']}
+        value={values.name} onChange={change('name')} readOnly={held.field().readOnly} describedBy={held.field()['aria-describedby']} data-role-held={held.field()['data-role-held']}
         error={errors.name} className="invite-field" errorClassName="invite-field-error"
       />
       <fieldset className="invite-role" aria-describedby={describedBy('role')}>

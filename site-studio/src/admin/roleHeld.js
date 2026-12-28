@@ -17,7 +17,7 @@ export function roleHeld(reasonId) {
     button: ({ held, describedBy } = {}) => ({
       'aria-disabled': lost || held || undefined, 'aria-describedby': ids(describedBy, reasonId), 'data-role-held': lost || undefined,
     }),
-    field: (describedBy) => ({ readOnly: lost || undefined, 'aria-describedby': ids(describedBy, reasonId) }),
-    choice: (describedBy) => ({ 'aria-disabled': lost || undefined, 'aria-describedby': ids(describedBy, reasonId) }),
+    field: (describedBy) => ({ readOnly: lost || undefined, 'aria-describedby': ids(describedBy, reasonId), 'data-role-held': lost || undefined }),
+    choice: (describedBy) => ({ 'aria-disabled': lost || undefined, 'aria-describedby': ids(describedBy, reasonId), 'data-role-held': lost || undefined }),
   };
 }

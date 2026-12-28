@@ -19,10 +19,9 @@ import {
 // The read (D-2): every project, as `allProjects` answers it, in its order; the Name links to the
 // project's members address (D-5, spec 3a). It runs as the table mounts, again when the
 // session-ended or set-up-only dialog closes over it as the same account (`refresh`, raised by the
-// page), on Try again, after a create, and when a promotion is seen after a read answered
-// `administrator_only` (D-1). A read answered `administrator_only` shows the standard user's text in
-// place of the section's content and brings the session read, as the Users table does (story 1.10's
-// D-18); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
+// page) or the role is given back (the same count), on Try again, and after a create (D-1). A read
+// answered `administrator_only` shows the standard user's text in place of the section's content and
+// brings the session read, as the Users table does (story 1.10's D-18); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
 // read not be checked; any other outcome is the failure line with Try again.
 //
 // Create project (D-4): story 1.7's form, shared with the projects list (CreateProjectForm.jsx), opened
@@ -48,12 +47,22 @@ function HeldCreateForm({ formRef, children }) {
   useLayoutEffect(() => {
     if (!held.lost) return undefined;
     const fields = [...formRef.current.querySelectorAll('input')];
+    const described = fields.map((field) => field.getAttribute('aria-describedby'));
     const send = formRef.current.querySelector('button[type="submit"]');
     const marks = { 'aria-disabled': 'true', 'aria-describedby': reasonId, 'data-role-held': 'true' };
-    for (const field of fields) field.readOnly = true;
+    fields.forEach((field, index) => {
+      field.readOnly = true;
+      field.setAttribute('data-role-held', 'true');
+      field.setAttribute('aria-describedby', [described[index], reasonId].filter(Boolean).join(' '));
+    });
     for (const [name, value] of Object.entries(marks)) send.setAttribute(name, value);
     return () => {
-      for (const field of fields) field.readOnly = false;
+      fields.forEach((field, index) => {
+        field.readOnly = false;
+        field.removeAttribute('data-role-held');
+        if (described[index] === null) field.removeAttribute('aria-describedby');
+        else field.setAttribute('aria-describedby', described[index]);
+      });
       for (const name of Object.keys(marks)) send.removeAttribute(name);
     };
   }, [held.lost, reasonId, formRef]);
@@ -95,9 +104,6 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   // read fail, whichever read it is (a Try again may replace the create's own read; pull request 24,
   // review round 1).
   const pendingCreated = useRef(null);
-  // A promotion the session showed while the table was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (pull request 24, review round 1).
-  const promotedUnseen = useRef(false);
   const headingId = useId();
   const heading = useRef(null);
   const createButton = useRef(null);
@@ -167,7 +173,6 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     pendingCreated.current = null;
     if (outcome.kind === 'projects') {
       readOnce.current = true;
-      promotedUnseen.current = false;
       lastLoaded.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
       setTable({ state: 'loaded', ...lastLoaded.current });
       return outcome;
@@ -176,9 +181,11 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
       // The standard user's text in place of the table, and the session read (D-1), which takes
       // Administration out of the menu.
       // With something typed in the form, which the text would take away, the section stays as it
-      // is and the session read brings the notice (SCRUM-274).
-      if (typedIn(formArea.current)) {
-        setTable((current) => (current.state === 'loaded' ? current : { state: 'failed', message: REFUSALS.administrator_only.message, refused: true }));
+      // is and the session read brings the notice (SCRUM-274). A project just made is shown from the
+      // create's reply: its name still fills the form, which then closes.
+      if (added) showCreated(added);
+      else if (typedIn(formArea.current)) {
+        setTable((current) => (current.state === 'loaded' ? current : { state: 'failed', message: REFUSALS.administrator_only.message }));
       } else setTable({ state: 'adminOnly' });
       accountChangedNow.current?.();
       return outcome;
@@ -206,33 +213,14 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     read();
   }, [read]);
 
-  // A dialog over the page closed as the same account (D-1): the table is read again.
+  // A dialog over the page closed as the same account, or the role was given back (D-1): the table
+  // is read again. A read sent before is replaced, whatever it answers.
   const shownRefresh = useRef(refresh);
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
     read();
   }, [refresh, read]);
-
-  // Promoted again after a read answered `administrator_only`: the table is read again, at once
-  // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
-  // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
-  // that answer reads the table again, once (pull request 24, review round 1).
-  const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = false;
-    if (table.state !== 'adminOnly' && !table.refused) {
-      if (rose) promotedUnseen.current = true;
-      return;
-    }
-    if (!rose && !promotedUnseen.current) return;
-    promotedUnseen.current = false;
-    read();
-  }, [isAdministrator, table.state, table.refused, read]);
 
   // Focus after a reply (I7): a layout effect, as the element appears, never behind an open dialog.
   // A new project's link while its read is out (`waiting`) is waited for; once the read has answered,

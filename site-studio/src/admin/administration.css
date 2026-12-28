@@ -197,3 +197,7 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .role-lost p{margin:0;flex:1 1 240px}
 .ui-button[data-role-held][aria-disabled=true]{opacity:.55;cursor:not-allowed}
 .role-lost-form{display:contents}
+/* Held fields and choices look held too; the text keeps its own colour on a darker ground. */
+input[data-role-held]:not([type=checkbox]):not([type=radio]),select[data-role-held][data-role-held]{background-color:var(--color-border-subtle);border-style:dashed;cursor:not-allowed}
+input[data-role-held]:not([type=checkbox]):not([type=radio]){cursor:text}
+input[type=checkbox][data-role-held],input[type=radio][data-role-held]{opacity:.55;cursor:not-allowed}
