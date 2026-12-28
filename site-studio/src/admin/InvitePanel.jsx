@@ -36,7 +36,7 @@ const COPY_FAILED = 'Select the link and copy it.';
  * too; a project left at Not added was not part of what was refused (pull request 21, round 1,
  * finding 4).
  */
-function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
+function ProjectsSection({ projects, choices, onChoose, line, sectionRef, held }) {
   const hintId = useId();
   const lineId = useId();
   const groupName = useId();
@@ -65,7 +65,7 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
                     <label key={value} className="invite-radio">
                       <input
                         className="ui-choice ui-focus-ring" type="radio" name={`${groupName}-${project.id}`} value={value}
-                        checked={(choices[project.id] ?? 'none') === value} onChange={() => onChoose(project.id, value)}
+                        checked={(choices[project.id] ?? 'none') === value} {...held.choice()} onChange={() => { if (!held.lost) onChoose(project.id, value); }}
                       />
                       <span>{label}</span>
                     </label>
@@ -81,7 +81,7 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
   );
 }
 
-function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountChanged, loadProjects, late }) {
+function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountChanged, loadProjects, late, held }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState({ message: '' });
@@ -142,6 +142,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   }
 
   const change = (field) => (event) => {
+    if (held.lost) return;
     const value = event.target.value;
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => {
@@ -154,7 +155,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
 
   async function submit(event) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     setGeneral({ message: '' });
     setProjectsLine({ message: '' });
     const { errors: found, input } = checkInviteFields(values);
@@ -230,13 +231,13 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
       <Field
         id="invite-email" label="Email" type="email" autoComplete="off" spellCheck={false} autoCapitalize="none"
         inputRef={(element) => { refs.current.email = element; }}
-        value={values.email} onChange={change('email')}
+        value={values.email} onChange={change('email')} readOnly={held.field().readOnly} describedBy={held.field()['aria-describedby']}
         error={errors.email} className="invite-field" errorClassName="invite-field-error"
       />
       <Field
         id="invite-name" label="Name" type="text" autoComplete="off"
         inputRef={(element) => { refs.current.name = element; }}
-        value={values.name} onChange={change('name')}
+        value={values.name} onChange={change('name')} readOnly={held.field().readOnly} describedBy={held.field()['aria-describedby']}
         error={errors.name} className="invite-field" errorClassName="invite-field-error"
       />
       <fieldset className="invite-role" aria-describedby={describedBy('role')}>
@@ -246,18 +247,18 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
             <input
               className="ui-choice ui-focus-ring" type="radio" name="invite-role" value={value}
               ref={index === 0 ? (element) => { refs.current.role = element; } : undefined}
-              checked={values.role === value} onChange={change('role')}
+              checked={values.role === value} onChange={change('role')} {...held.choice()}
             />
             <span>{label}</span>
           </label>
         ))}
         {fieldError('role')}
       </fieldset>
-      <ProjectsSection projects={projects} choices={choices} onChoose={choose} line={projectsLine.message} sectionRef={projectsRef}/>
+      <ProjectsSection projects={projects} choices={choices} onChoose={choose} line={projectsLine.message} sectionRef={projectsRef} held={held}/>
       <Message messageRef={generalRef} className="invite-alert" empty={!general.message}>
         {general.message}
       </Message>
-      <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invite-button" aria-disabled={sending ? true : undefined}>
+      <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invite-button" {...held.button({ held: sending })}>
         {sending ? 'Creating invitation…' : 'Create invitation'}
       </button>
     </form>
@@ -399,10 +400,12 @@ function InviteResult({ result, accountId, onAnother, onSessionLost, onAccountCh
  * given), and `sendEmail` sends "Email it" (`sendInvitationEmail` unless given); `onSessionLost` and
  * `onAccountChanged` serve its replies as they serve the invite's.
  * `late` is the page's `{ stamp, noteInvited, add }` of `lateInvitations.js` (SCRUM-306), not imported here.
+ * `held` is the page's `roleHeld` and `heldNotice` its notice for the role lost with the panel open (SCRUM-274),
+ * handed in for the same reason.
  */
 export default function InvitePanel({
   accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects,
-  loadEmailWorking = readEmailWorking, sendEmail = sendInvitationEmail, initialResult = null, late,
+  loadEmailWorking = readEmailWorking, sendEmail = sendInvitationEmail, initialResult = null, late, held, heldNotice,
 }) {
   const headingId = useId();
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
@@ -435,6 +438,7 @@ export default function InvitePanel({
         <h2 id={headingId}>Invite a person</h2>
         <button type="button" className="ui-button ui-button-quiet invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
       </div>
+      {heldNotice}
       {result
         ? (
           <InviteResult
@@ -445,7 +449,7 @@ export default function InvitePanel({
         : (
           <InviteForm
             key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
-            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects} late={late}
+            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects} late={late} held={held}
           />
         )}
     </PanelDialog>,

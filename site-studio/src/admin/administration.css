@@ -191,3 +191,9 @@ body.administration-open{min-width:0;background:var(--color-page)}
 @media(max-width:500px){
  .administration-header .brand{font-size:21px}
 }
+
+/* The role lost with the page open (SCRUM-274): the notice, and the held controls. */
+.role-lost{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px}
+.role-lost p{margin:0;flex:1 1 240px}
+.ui-button[data-role-held][aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.role-lost-form{display:contents}

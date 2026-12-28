@@ -947,7 +947,7 @@ test("Enter in the read-only address submits nothing: an unsaved entry is not se
   await expect(daysField(page)).toHaveValue("30");
 });
 
-test("The question open when another group's Reload is answered administrators only (stand-in reply): the question goes with the settings, and that text is shown", async ({ page }, testInfo) => {
+test("The question open when another group's Reload is answered administrators only (stand-in reply): with a lifetime entered, the settings and the question stay (SCRUM-274)", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   const saves = watchSaves(page);
   await openSettings(page, origin);
@@ -962,8 +962,13 @@ test("The question open when another group's Reload is answered administrators o
   await daysField(page).fill("30");
   await saveButton(page).click();
   await expect(dialog(page, lowerHeading("30 days"))).toBeVisible();
+  const session = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session" && response.request().method() === "GET");
   release();
-  await expect(page.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The refusal brings the session read, which still shows an administrator: what was entered stays.
+  await session;
+  await expect(dialog(page, lowerHeading("30 days"))).toBeVisible();
+  await expect(daysField(page)).toHaveValue("30");
+  await expect(page.getByText(STANDARD_ONLY, { exact: true })).toHaveCount(0);
+  await expect(page.locator(".role-lost")).toHaveCount(0);
   expect(saves).toEqual([]);
 });

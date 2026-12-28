@@ -525,6 +525,12 @@ test("Self demotion: on one's own detail, with another administrator, the step a
   const self = await accountThroughApi(playwright, origin, { email: emailFor("selfdemotes", testInfo), name: "Sam Self", role: "administrator" });
   await openDetail(page, origin, self, self);
   await markDocument(page);
+  // Deactivating oneself warns too (not confirmed here).
+  await deactivateButton(page).click();
+  const deactivate = step(page, "Deactivate Sam Self?");
+  await expect(deactivate).toContainText("This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.");
+  await expect(deactivate).toContainText("You can no longer sign in, every session you have ends now, your access tokens are revoked for good, and invitations you sent stop working. Your name stays on everything you did.");
+  await deactivate.getByRole("button", { name: "Cancel", exact: true }).click();
   const question = "Make Sam Self a standard user?";
   await changeRole(page).click();
   const demote = step(page, question);
@@ -538,10 +544,9 @@ test("Self demotion: on one's own detail, with another administrator, the step a
   await expect.poll(() => menuOffersAdministration(page), { message: "the menu lost Administration" }).toBe(false);
   await expect(detailHeading(page, self.name)).toBeVisible();
   expect(await documentMarked(page), "the page did not reload").toBe(true);
-  // Deactivating oneself warns too (not confirmed here).
-  await deactivateButton(page).click();
-  await expect(step(page, "Deactivate Sam Self?")).toContainText("This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.");
-  await expect(step(page, "Deactivate Sam Self?")).toContainText("You can no longer sign in, every session you have ends now, your access tokens are revoked for good, and invitations you sent stop working. Your name stays on everything you did.");
+  // No longer an administrator, so what would be refused is held (SCRUM-274).
+  await expect(page.locator(".role-lost")).toContainText("You are no longer an administrator.");
+  await expect(deactivateButton(page)).toHaveAttribute("aria-disabled", "true");
 });
 
 test("Last administrator: with the Users read answering activeAdministrators 1, the administrator's role control and Deactivate are disabled with the reason; unintercepted, enabled (criterion 11; D-19; axe)", async ({ page, playwright }, testInfo) => {
