@@ -127,6 +127,7 @@ function handlerFor(id: string): AnyHandler | undefined {
  * 1.8, D-2), built here from those cookies and the checked input's declared fields, never by a
  * handler; every other route gets null. With `tokenHash`, an access token's request (story 1.19, D-6): no
  * cookies, and the hash in the gate input.
+ * No other code reads that header but the gate's `presentedToken` (tests/cookie-header.test.mjs).
  */
 export function requestContext(
   request: Request,
