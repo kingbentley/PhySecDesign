@@ -98,7 +98,7 @@ import './administration.css';
 // cancel by its link id, once; while it is out every Cancel is disabled. The outcome shows on the
 // section's status line, which then takes focus (a layout effect), as the row may be gone:
 // cancelled, `link_gone` and no answer read Users again (each may have changed the list; after no
-// answer the line clears if that read shows the row gone, as the cancel then landed); access
+// answer the line clears if a read shows the row gone, as the cancel then landed); access
 // changed reads the session (the latch keeps the rows, D-17); a lost session goes to story 1.6's
 // dialog; any other refusal is "Not saved: " and its message (story 1.10's D-17, D-18).
 
@@ -234,8 +234,6 @@ export default function AdministrationPage({
   const linksStatus = useRef(null);
   // The link of the Cancel whose no-answer line stands; a read without it shows the cancel landed.
   const unansweredLink = useRef(null);
-  // The lists of the latest read that answered, for Unused links' check after no answer.
-  const loadedNow = useRef(null);
   const listId = useId();
   const usersHeadingId = useId();
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
@@ -361,7 +359,6 @@ export default function AdministrationPage({
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'users') {
       const { kind, ...loaded } = outcome;
-      loadedNow.current = loaded;
       // After no answer, a read that answers without the row shows the cancel landed: the line clears
       // (the orchestrator's ruling of 2026-12-05, as spec 5's R12).
       if (unansweredLink.current && !listsHold(loaded, unansweredLink.current)) {
