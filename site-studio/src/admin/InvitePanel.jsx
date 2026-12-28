@@ -8,7 +8,7 @@ import {
   INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, invitationSecretOf, readEmailWorking, sendInvitationEmail, submitInvite,
 } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
-import { addLateInvitation, removeLateInvitations, sameEmail } from './lateInvitations.js';
+import { addLateInvitation, lateStamp, noteInvited } from './lateInvitations.js';
 import { Field } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
 import { copyText } from '../ui/copyText.js';
@@ -168,6 +168,8 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
       : [];
     inFlight.current = true;
     setSending(true);
+    // When it was sent: invitations of one email can end in another order (SCRUM-306).
+    const sentAt = lateStamp();
     let result;
     let lost = null;
     try {
@@ -184,16 +186,13 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // account at once; the panel stays with what was entered. The read is the page's, so it runs even
     // when the panel has closed meanwhile (pull request 20, review round 1, finding 1).
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') onAccountChanged?.();
-    // A new invitation ends what an earlier late one for that email had to say (SCRUM-306).
-    if (result.kind === 'invited') removeLateInvitations((entry) => entry.accountId === accountId && sameEmail(entry.email, input.email));
+    // A new invitation ends what one sent earlier for that email has to say (SCRUM-306).
+    if (result.kind === 'invited') noteInvited({ accountId, email: input.email, sentAt });
     // The panel closed before the reply came: the administrator is told of an invitation that was made,
-    // and can then have its link, or of one that may have been made, a reply that never came included
-    // (SCRUM-306). Before `onCreated`, so that the read it starts is judged against the entry.
-    if (!live.current) {
-      const unknown = result.kind === 'noAnswer' || (result.kind === 'refused' && result.message === TEXT.network);
-      if (result.kind === 'invited' || unknown) {
-        addLateInvitation({ accountId, name: input.name.trim(), email: input.email, link: result.link, expiresAt: result.expiresAt });
-      }
+    // and can then have its link, or of one that may have been made (SCRUM-306). Before `onCreated`, so
+    // that the read it starts is judged against the entry.
+    if (!live.current && (result.kind === 'invited' || result.kind === 'noAnswer')) {
+      addLateInvitation({ accountId, name: input.name.trim(), email: input.email, link: result.link, expiresAt: result.expiresAt, sentAt });
     }
     // A new invitation, or one that may have been made (story 12.1): the page reads Users again, whether or not the
     // panel is still open (D-8).

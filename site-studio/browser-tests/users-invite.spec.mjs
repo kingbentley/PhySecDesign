@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { USERS_PATH, inviteButton, invitePanel, openInvitePanel } from "./invite-helpers.mjs";
-import { madeButNotKnown } from "./answer-in-turn.mjs";
+import { madeButNotKnown, refusalFor } from "./answer-in-turn.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 
@@ -24,8 +24,11 @@ const PASSWORD = "a users-invite tester's long passphrase";
 const SESSION_PATH = "/api/v1/session";
 const INVITE_PATH = "/api/v1/invitations";
 const PROJECTS_PATH = "/api/v1/projects";
+const ACCOUNTS_PATH = "/api/v1/accounts";
+const MAY_BE_INVITED = "The invitation may have been made, but its link cannot be shown. Make a new one.";
 const ENDED_HEADING = "Your session has ended";
 const ACCESS_CHANGED = "Your access does not allow this, or it has changed. Nothing was changed.";
+const refusalMessage = (code) => JSON.parse(refusalFor(code).body).error.message;
 const DEACTIVATED_EMAIL = "That email belongs to a deactivated account. Reactivate it in Users instead.";
 const PROJECT_GONE = "Not saved: one of the chosen projects is no longer on this installation. The list was read again.";
 const NO_PROJECTS = "There are no projects yet.";
@@ -79,6 +82,11 @@ async function administratorApi(playwright, origin) {
       const { id, version } = await entry(email);
       const reply = await api.post(`${origin}/api/v1/accounts/role`, { headers, data: { accountId, userId: id, version, role } });
       expect(reply.status(), "changing the role through the API").toBe(200);
+    },
+    async signOut(email) {
+      const { id } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/sign-out`, { headers, data: { accountId, userId: id } });
+      expect(reply.status(), "signing out everywhere through the API").toBe(200);
     },
     async cancelInvitation(email) {
       const found = (await (await api.get(`${origin}/api/v1/accounts`, { headers: APP })).json()).invitations.find((invitation) => invitation.email === email);
@@ -602,8 +610,8 @@ test("Copy result order (deferred row 1375, story 1.17 spec 9): a copy whose res
 // SCRUM-306 (story 1.9 row 11): an invitation whose reply arrives after the panel closed. The reply is
 // held by the test until the panel is gone. The notice and its link are held in the page's memory only.
 
-const LATE_MADE = (name, email) => `The invitation for ${name} (${email}) was created after the invite panel was closed, and its link has not been shown.`;
-const LATE_MAYBE = (name, email) => `The invitation for ${name} (${email}) may have been created after the invite panel was closed. Its link cannot be shown. Look in Unused links, under Users: if it is there, cancel it and invite again.`;
+const LATE_MADE = (name, email) => `The invitation for ${name} (${email}) was created, but the invite panel was closed before its link could be shown.`;
+const LATE_MAYBE = (name, email) => `The invitation for ${name} (${email}) may have been created: the invite panel was closed before the outcome was known. Its link cannot be shown. Look in Unused links, under Users: if it is there, cancel it and invite again.`;
 const LATE_GONE = (name, email) => `The invitation for ${name} (${email}) is no longer waiting: it was accepted, cancelled or replaced. Its link would not work.`;
 /** The status region the notices are put in: always in the page of an administrator. */
 const lateRegion = (page) => page.locator(".late-invitations");
@@ -767,6 +775,8 @@ test("Late link cancelled meanwhile: cancelling it in Unused links takes the not
   await expect(lateNotices(page).locator("p")).toHaveText([LATE_GONE(other.name, other.email)]);
   await expect(showLink(page)).toHaveCount(0);
   await expect(invitePanel(page)).toHaveCount(0);
+  await expect(dismiss(page), "the pressed button went: its notice's Dismiss holds focus").toBeFocused();
+  await expectAccessible(page);
   await dismiss(page).click();
   await expect(lateNotices(page)).toHaveCount(0);
 });
@@ -784,10 +794,159 @@ test("Late, may have been made: a reply that says so, or a lost one, is told wit
     await route.abort("connectionreset");
   });
   await expect(lateNotices(page).locator("p")).toHaveText([LATE_MAYBE(unknown.name, unknown.email), LATE_MAYBE(lost.name, lost.email)]);
-  // Refused: the email has an account already.
+  await expectAccessible(page);
+  // A reply cut off before its end: made, perhaps.
+  const cut = { email: emailFor("latecut", testInfo), name: "Cut Short" };
+  await lateInvite(page, cut, async (route) => {
+    await route.fetch();
+    await route.fulfill({ status: 200, contentType: "application/json", body: '{"link":' });
+  });
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MAYBE(unknown.name, unknown.email), LATE_MAYBE(lost.name, lost.email), LATE_MAYBE(cut.name, cut.email)]);
+  // Refused: the email has an account already. A later one that is told shows that the refusal added nothing.
   await lateInvite(page, { email: SECOND.email, name: "Ref Used" });
-  await page.waitForTimeout(500);
-  await expect(lateNotices(page)).toHaveCount(2);
+  const after = { email: emailFor("lateafter", testInfo), name: "Aft Er" };
+  await lateInvite(page, after);
+  await expect(lateNotices(page).locator("p")).toHaveText([
+    LATE_MAYBE(unknown.name, unknown.email), LATE_MAYBE(lost.name, lost.email), LATE_MAYBE(cut.name, cut.email), LATE_MADE(after.name, after.email),
+  ]);
+  // Cancelled in Unused links: its notice goes.
+  await page.getByRole("button", { name: `Cancel the invitation for ${unknown.name} (${unknown.email})`, exact: true }).click();
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MAYBE(lost.name, lost.email), LATE_MAYBE(cut.name, cut.email), LATE_MADE(after.name, after.email)]);
+  // Invited again successfully: what was said of the earlier one goes.
+  await openInvitePanel(page);
+  await fillInvite(page, lost);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(invitePanel(page).getByLabel(`Invitation link for ${lost.name}`)).toBeVisible();
+  await invitePanel(page).getByRole("button", { name: "Close" }).click();
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MAYBE(cut.name, cut.email), LATE_MADE(after.name, after.email)]);
+});
+
+test("Panel open, no usable answer: a lost reply, a server fault and a reply cut off each say that the invitation may have been made, and Users is read again (SCRUM-306; story 12.1)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const answers = {
+    lost: (route) => route.abort("connectionreset"),
+    fault: (route) => route.fulfill(refusalFor("internal_error")),
+    cut: (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"link":' }),
+  };
+  await openInvitePanel(page);
+  for (const [label, answer] of Object.entries(answers)) {
+    const invitee = { email: emailFor(`open${label}`, testInfo), name: `Open ${label}` };
+    await page.route(pathIs(INVITE_PATH), async (route) => {
+      await route.fetch();
+      await answer(route);
+    });
+    await fillInvite(page, invitee);
+    await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+    await expect(invitePanel(page).getByRole("alert")).toHaveText(MAY_BE_INVITED);
+    await expect(rowFor(page, invitee.email), "Users was read again").toHaveCount(1);
+    await page.unroute(pathIs(INVITE_PATH));
+  }
+});
+
+test("Late, overlapping: an earlier invite of the same email that ends after a later one succeeded tells nothing, whether its reply is lost or holds a link (SCRUM-306)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const outcomes = { lost: (route) => route.abort("connectionreset"), linked: (route, response) => route.fulfill({ response }) };
+  for (const [label, answer] of Object.entries(outcomes)) {
+    const invitee = { email: emailFor(`overlap${label}`, testInfo), name: `Over ${label}` };
+    // The first reaches the server at once; only its reply is held.
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let answered;
+    const done = new Promise((resolve) => { answered = resolve; });
+    let reached = false;
+    await page.route(pathIs(INVITE_PATH), async (route) => {
+      if (route.request().method() !== "POST" || reached) return route.fallback();
+      const response = await route.fetch();
+      reached = true;
+      await gate;
+      await answer(route, response);
+      answered();
+    });
+    await openInvitePanel(page);
+    await fillInvite(page, invitee);
+    await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+    await expect.poll(() => reached, { message: "the first invite reached the server" }).toBe(true);
+    await page.keyboard.press("Escape");
+    await openInvitePanel(page);
+    await fillInvite(page, invitee);
+    await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+    await expect(invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`)).toBeVisible();
+    await invitePanel(page).getByRole("button", { name: "Close" }).click();
+    release();
+    await done;
+    await page.unroute(pathIs(INVITE_PATH));
+  }
+  const after = { email: emailFor("overlapafter", testInfo), name: "Aft Er" };
+  await lateInvite(page, after);
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(after.name, after.email)]);
+});
+
+test("Late, held by an earlier mounting: a reply to an invite sent before the page moved in place has Users read again, and the table shows the person (SCRUM-306; D-8)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const invitee = { email: emailFor("lateearlier", testInfo), name: "Ear Lier" };
+  await openInvitePanel(page);
+  const held = await heldInvite(page);
+  await held.send(invitee);
+  await page.keyboard.press("Escape");
+  await usersTable(page).getByRole("link", { name: SECOND.name, exact: true }).click();
+  await expect(page.getByRole("heading", { name: SECOND.name, level: 2 })).toBeVisible();
+  await page.goBack();
+  await expect(rowFor(page, SECOND.email)).toHaveCount(1);
+  await expect(rowFor(page, invitee.email)).toHaveCount(0);
+  await held.release();
+  await expect(rowFor(page, invitee.email)).toHaveCount(1);
+});
+
+test("Late link, read lost or session ended: Show the link opens the link when the Users read fails; with the session ended the dialog comes, and signed in again the notice is still there and Show works (SCRUM-306; story 1.6)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("lateended", testInfo), name: "End Admin", role: "administrator" });
+  await openUsers(page, origin, admin);
+  const first = { email: emailFor("lateread", testInfo), name: "Rea Lost" };
+  await lateInvite(page, first);
+  await expect(lateNotices(page)).toHaveCount(1);
+  await page.route(pathIs(ACCOUNTS_PATH), (route) => route.abort("connectionreset"));
+  await showLink(page).click();
+  await expect(invitePanel(page).getByLabel(`Invitation link for ${first.name}`)).toBeVisible();
+  await page.unroute(pathIs(ACCOUNTS_PATH));
+  await invitePanel(page).getByRole("button", { name: "Close" }).click();
+
+  const second = { email: emailFor("lateagain", testInfo), name: "Aga In" };
+  await lateInvite(page, second);
+  await expect(lateNotices(page)).toHaveCount(1);
+  await asSecond(playwright, origin, (api) => api.signOut(admin.email));
+  await showLink(page).click();
+  const ended = endedDialog(page);
+  await expect(ended).toBeVisible();
+  await ended.getByLabel("Email").fill(admin.email);
+  await ended.getByLabel("Password").fill(PASSWORD);
+  await ended.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(ended).toHaveCount(0);
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(second.name, second.email)]);
+  await showLink(page).click();
+  await expect(invitePanel(page).getByLabel(`Invitation link for ${second.name}`)).toBeVisible();
+});
+
+test("Late link, session not checked: Show the link refused as signed out, with the session read failing, says so below the notices and not inside their status region; opening the invite panel clears it (SCRUM-306; story 1.6's E1)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const invitee = { email: emailFor("lateunchecked", testInfo), name: "Una Checked" };
+  await lateInvite(page, invitee);
+  await expect(lateNotices(page)).toHaveCount(1);
+  await page.route(pathIs(ACCOUNTS_PATH), (route) => route.fulfill(refusalFor("not_signed_in")));
+  await page.route(pathIs(SESSION_PATH), (route) => route.abort("failed"));
+  await showLink(page).click();
+  const line = page.getByRole("alert").filter({ hasText: refusalMessage("not_signed_in") });
+  await expect(line).toHaveCount(1);
+  await expect(lateRegion(page).getByRole("alert")).toHaveCount(0);
+  await expect(lateNotices(page)).toHaveCount(1);
+  await page.unroute(pathIs(ACCOUNTS_PATH));
+  await page.unroute(pathIs(SESSION_PATH));
+  await openInvitePanel(page);
+  await page.keyboard.press("Escape");
+  await expect(line).toHaveCount(0);
 });
 
 test("Late link, role removed: demoted before the press, Show the link opens nothing and the notice goes, as the demotion cancelled the invitation (SCRUM-306; D-17)", async ({ page, playwright }, testInfo) => {
@@ -796,6 +955,8 @@ test("Late link, role removed: demoted before the press, Show the link opens not
   await openUsers(page, origin, admin);
   await lateInvite(page, { email: emailFor("latedemotedinvitee", testInfo), name: "Din Invitee" });
   await expect(lateNotices(page)).toHaveCount(1);
+  await lateInvite(page, { email: emailFor("latedemotedmaybe", testInfo), name: "Dan Maybe" }, madeButNotKnown());
+  await expect(lateNotices(page)).toHaveCount(2);
   await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
   await showLink(page).click();
   await expect(lateRegion(page)).toHaveCount(0);
@@ -804,8 +965,9 @@ test("Late link, role removed: demoted before the press, Show the link opens not
   await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect(lateRegion(page)).toHaveCount(1);
-  await page.waitForTimeout(500);
-  await expect(lateNotices(page)).toHaveCount(0);
+  const after = { email: emailFor("latedemotedafter", testInfo), name: "Aft Er" };
+  await lateInvite(page, after);
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(after.name, after.email)]);
 });
 
 test("Late link expired: once the invitation's time has passed, its notice goes and the link is not offered (SCRUM-306)", async ({ page }, testInfo) => {
@@ -821,6 +983,12 @@ test("Late link expired: once the invitation's time has passed, its notice goes 
   // The notice is put in a moment after no dialog is open, by the page's own timer.
   await page.clock.runFor(1000);
   await expect(lateNotices(page)).toHaveCount(1);
+  // Focus on the notice, then a click on empty page: its going must not pull focus back.
+  await dismiss(page).focus();
+  await page.mouse.click(5, 400);
+  await expect(dismiss(page)).not.toBeFocused();
+  await page.clock.runFor(100);
   await page.clock.fastForward(8 * 24 * 60 * 60 * 1000);
   await expect(lateNotices(page)).toHaveCount(0);
+  await expect(page.locator("body")).toBeFocused();
 });

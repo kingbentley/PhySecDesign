@@ -309,7 +309,8 @@ test("when the invite request gets no answer the panel says so above its button"
   await signInOnPage(page, server.origin);
   await page.route("**/api/v1/invitations", (route) => route.abort("connectionrefused"));
   await openInvitePanel(page);
-  const message = "The server could not be reached. Check the connection and try again.";
+  // The invite was sent, as far as the page knows, so it may have been made (SCRUM-306).
+  const message = "The invitation may have been made, but its link cannot be shown. Make a new one.";
   // The alert's message appears after the failed request: the alert must have focus as it appears.
   await watchFocusOnAppear(page, "alert", message);
   await fillInvite(page, { email: emailFor("noanswer"), name: "Nora Answer" });

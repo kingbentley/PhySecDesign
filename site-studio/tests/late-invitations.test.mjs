@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 
 const {
-  addLateInvitation, goneByRead, lateStamp, markLateInvitationGone, readLateInvitations, removeLateInvitations, subscribeLateInvitations,
+  addLateInvitation, goneByRead, lateStamp, markLateInvitationGone, noteInvited, readLateInvitations, removeLateInvitations, subscribeLateInvitations,
 } = await import("../src/admin/lateInvitations.js");
 
 const EXPIRES = "2027-01-05T10:00:00.000Z";
@@ -49,6 +49,52 @@ describe("the entries held in memory", () => {
     const [entry] = readLateInvitations();
     markLateInvitationGone(entry.id);
     assert.deepEqual(readLateInvitations().map((each) => [each.id, each.gone, each.link]), [[entry.id, true, null]]);
+  });
+});
+
+// Two invitations of one email whose replies overlap (SCRUM-306): ordered by when each was sent. Each
+// test has its own account, so that what one says was invited does not reach another.
+describe("overlapping invitations of one email", () => {
+  const held = () => readLateInvitations().map((entry) => [entry.name, entry.link]);
+  const sent = (accountId) => {
+    const first = lateStamp();
+    const second = lateStamp();
+    return { first: made({ accountId, name: "First", link: "http://site.example/invite#first", sentAt: first }), second: made({ accountId, name: "Second", link: "http://site.example/invite#second", sentAt: second }) };
+  };
+  const unknown = (entry) => ({ ...entry, link: null, expiresAt: null });
+
+  test("an earlier one that ends after a later one succeeded adds nothing, with or without a link", () => {
+    const { first, second } = sent("acct-o1");
+    noteInvited(second);
+    addLateInvitation(unknown(first));
+    addLateInvitation(first);
+    assert.deepEqual(held(), []);
+  });
+
+  test("a later success takes away what an earlier one held; an earlier success leaves a later one's", () => {
+    const { first, second } = sent("acct-o2");
+    addLateInvitation(unknown(first));
+    noteInvited(second);
+    assert.deepEqual(held(), []);
+    const next = sent("acct-o3");
+    addLateInvitation(next.second);
+    noteInvited(next.first);
+    assert.deepEqual(held(), [["Second", next.second.link]]);
+  });
+
+  test("of two, the one sent later stays, whichever ends first: an earlier one never takes a later one's place", () => {
+    const { first, second } = sent("acct-o4");
+    addLateInvitation(second);
+    addLateInvitation(unknown(first));
+    addLateInvitation(first);
+    assert.deepEqual(held(), [["Second", second.link]]);
+    const next = sent("acct-o5");
+    removeLateInvitations(() => true);
+    addLateInvitation(unknown(next.second));
+    addLateInvitation(next.first);
+    assert.deepEqual(held(), [["Second", null]]);
+    addLateInvitation(next.second);
+    assert.deepEqual(held(), [["Second", next.second.link]]);
   });
 });
 

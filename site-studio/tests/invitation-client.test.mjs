@@ -50,9 +50,11 @@ describe("invite", () => {
   test("a success with the declared reply gives the link and expiry", () => {
     assert.deepEqual(inviteOutcome(200, { link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" }),
       { kind: "invited", link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" });
-    assert.equal(inviteOutcome(200, { link: "https://ssd.example/invite#short", expiresAt: "2026-11-28T22:00:00.000Z" }).kind, "refused");
-    assert.equal(inviteOutcome(200, { link: LINK, expiresAt: "soon" }).kind, "refused");
-    assert.equal(inviteOutcome(200, null).kind, "refused");
+    // A success without a usable link: the invitation may have been made (SCRUM-306).
+    const maybe = { kind: "noAnswer", message: INVITATION_MESSAGES.mayBeInvited };
+    assert.deepEqual(inviteOutcome(200, { link: "https://ssd.example/invite#short", expiresAt: "2026-11-28T22:00:00.000Z" }), maybe);
+    assert.deepEqual(inviteOutcome(200, { link: LINK, expiresAt: "soon" }), maybe);
+    assert.deepEqual(inviteOutcome(200, null), maybe);
   });
 
   test("an email with an account is shown by the Email field, with D-11's words", () => {
@@ -71,9 +73,29 @@ describe("invite", () => {
   });
 
   test("refusals that name no field show their server message; failures to answer the network message", () => {
-    assert.equal(inviteOutcome(500, refusal("internal_error")).message, REFUSALS.internal_error.message);
+    for (const [status, body] of [[500, refusal("internal_error")], [500, refusal("made_up")], [502, null], [504, {}]]) {
+      assert.deepEqual(inviteOutcome(status, body), { kind: "noAnswer", message: INVITATION_MESSAGES.mayBeInvited }, `${status} ${body?.error?.code}`);
+    }
+    // A 503 that says nothing was changed stays a refusal.
+    for (const code of ["data_newer_than_build", "update_not_completed"]) {
+      assert.deepEqual(inviteOutcome(503, refusal(code)), { kind: "refused", message: REFUSALS[code].message });
+    }
     assert.equal(inviteOutcome(503, refusal("updating")).message, "Site Survey Design is updating. Try again in a moment.");
-    assert.equal(inviteOutcome(502, null).message, "The server could not be reached. Check the connection and try again.");
+  });
+
+  test("once the request is sent, no answer and a reply cut off may have been made; a request never sent is refused (SCRUM-306)", async () => {
+    const input = { accountId: "page-account", email: "sam@harbourside.example", name: "Sam", role: "standard" };
+    const loadHeaders = async () => ({ "content-type": "application/json" });
+    const maybe = { kind: "noAnswer", message: INVITATION_MESSAGES.mayBeInvited };
+    const lost = async () => { throw new TypeError("connection reset"); };
+    assert.deepEqual(await submitInvite(input, lost, { loadHeaders }), maybe);
+    assert.deepEqual(await submitInvite(input, () => new Promise(() => {}), { loadHeaders, timeoutMs: 20 }), maybe);
+    const cut = async () => ({ status: 200, headers: new Headers(), text: async () => { throw new TypeError("cut off"); } });
+    assert.deepEqual(await submitInvite(input, cut, { loadHeaders }), maybe);
+    let sent = 0;
+    const never = await submitInvite(input, async () => { sent += 1; }, { loadHeaders: async () => { throw new Error("chunk failed"); } });
+    assert.deepEqual(never, { kind: "refused", message: INVITATION_MESSAGES.network });
+    assert.equal(sent, 0);
   });
 
   test("sends the account the page shows with the panel's fields, as one JSON body to the invite route (story 1.10, D-6)", async () => {

@@ -8,8 +8,8 @@
 
 /** The notices' wording. `who` is "‹name› (‹email›)". */
 export const LATE_INVITATION_MESSAGES = {
-  made: (who) => `The invitation for ${who} was created after the invite panel was closed, and its link has not been shown.`,
-  mayBeMade: (who) => `The invitation for ${who} may have been created after the invite panel was closed. Its link cannot be shown. Look in Unused links, under Users: if it is there, cancel it and invite again.`,
+  made: (who) => `The invitation for ${who} was created, but the invite panel was closed before its link could be shown.`,
+  mayBeMade: (who) => `The invitation for ${who} may have been created: the invite panel was closed before the outcome was known. Its link cannot be shown. Look in Unused links, under Users: if it is there, cancel it and invite again.`,
   gone: (who) => `The invitation for ${who} is no longer waiting: it was accepted, cancelled or replaced. Its link would not work.`,
   show: 'Show the link',
   dismiss: 'Dismiss',
@@ -35,17 +35,35 @@ export function subscribeLateInvitations(listener) {
   return () => listeners.delete(listener);
 }
 
-/** A number higher than any before: taken as a Users read starts, for `goneByRead`. */
+/** A number higher than any before: taken as an invite is sent, and as a Users read starts, for `goneByRead`. */
 export function lateStamp() {
   stamp += 1;
   return stamp;
 }
 
-/** Holds a late result; `link` null for one that may have been made. It replaces the account's earlier one for that email. */
-export function addLateInvitation({ accountId, name, email, link = null, expiresAt = null }) {
+// When the latest successful invite of each account and email was sent, so that one sent before it,
+// whose reply comes after, has nothing to tell.
+const invited = new Map();
+const invitedKey = (accountId, email) => JSON.stringify([accountId, email.trim().toLowerCase()]);
+const sameInvitee = (entry, accountId, email) => entry.accountId === accountId && sameEmail(entry.email, email);
+
+/** An invite sent at `sentAt` succeeded: what was held of an earlier one for that email goes. */
+export function noteInvited({ accountId, email, sentAt }) {
+  const key = invitedKey(accountId, email);
+  invited.set(key, Math.max(sentAt, invited.get(key) ?? 0));
+  removeLateInvitations((entry) => sameInvitee(entry, accountId, email) && entry.sentAt < sentAt);
+}
+
+/**
+ * Holds a late result of the invite sent at `sentAt`; `link` null for one that may have been made. One
+ * entry an account and email: of two, the one sent later stays, whichever ends first.
+ */
+export function addLateInvitation({ accountId, name, email, link = null, expiresAt = null, sentAt = lateStamp() }) {
+  if (sentAt < (invited.get(invitedKey(accountId, email)) ?? 0)) return;
+  const held = entries.find((entry) => sameInvitee(entry, accountId, email));
+  if (held && held.sentAt > sentAt) return;
   const id = lateStamp();
-  const others = entries.filter((entry) => entry.accountId !== accountId || !sameEmail(entry.email, email));
-  set([...others, { id, accountId, name, email, link, expiresAt, gone: false }]);
+  set([...entries.filter((entry) => entry !== held), { id, sentAt, accountId, name, email, link, expiresAt, gone: false }]);
 }
 
 export function removeLateInvitations(matches) {

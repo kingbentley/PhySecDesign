@@ -220,6 +220,7 @@ export default function AdministrationPage({
 
   async function openInvite() {
     setInviteError('');
+    setLateError(null);
     setPanelResult(null);
     setOpeningLate(null);
     // Unused links' line about an earlier Cancel does not stay over the list the invitation changes.
@@ -251,7 +252,12 @@ export default function AdministrationPage({
       const [module, outcome] = await Promise.all([import('./InvitePanel.jsx'), readUsers()]);
       if (!live.current || mine !== inviteRequest.current) return;
       if (outcome.kind === 'adminOnly' || outcome.kind === 'accountChanged') { onAccountChanged?.(); return; }
-      if (outcome.kind === 'signedOut') { await onSessionLost?.(outcome.message); return; }
+      if (outcome.kind === 'signedOut') {
+        // A session read that cannot be checked resolves to the line to show (story 1.6's E1).
+        const lost = (await onSessionLost?.(outcome.message)) ?? null;
+        if (lost && live.current && mine === inviteRequest.current) setLateError({ id: entry.id, message: lost });
+        return;
+      }
       if (document.querySelector('[aria-modal="true"]')) return;
       // The entry as it is now: a read meanwhile may have taken it away.
       const held = readLateInvitations().find((each) => each.id === entry.id);
