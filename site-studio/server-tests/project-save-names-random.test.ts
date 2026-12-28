@@ -6,17 +6,23 @@ import { ProjectItems } from "../server/project-room/projectItems";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { CHANGED_SINCE_OPENED } from "../src/projects/projectChanges.js";
 import { SAVING } from "../src/sync/saveState.js";
+import { REASONS } from "../src/sync/unsavedReasons.js";
 import { memoryStore, namesPage, refused, seeded, settled, type Editor, type NameChange, type Row, type Store } from "./names-helpers";
 
 // Names of buildings and floors at random (version 6 story 2.3, story 8; INV-2, INV-3, INV-5): two tabs of one person
-// type into forms against a store that does what the server does, a colleague renames, replies are lost and late, the
-// role goes and comes and is learned late, and the person corrects, removes and chooses "Save again". The same seed makes
-// the same run.
+// type into forms against a store that does what the server does, a colleague renames, replies are lost and late,
+// requests that got no answer arrive later, the role goes and comes and is learned late, and the person corrects, removes
+// from a list that may be a step old, and chooses "Save again". The same seed makes the same run.
+//
+// What is accepted and not looked for: two tabs that give one item the same name can take each other's save for their own
+// (accepted-limits.md), and a name refused for one already in use may still arrive once that one is freed.
 
 const RUNS = 300;
 /** How many of the same seeds go against the server's own `ProjectItems.apply` in place of the test's store. */
 const SERVER_RUNS = 20;
-const STEPS = 90;
+const STEPS = 110;
+/** The lines that give the queue's own stop, or the lost right to edit, as why a name is not saved. */
+const HELD_BACK: string[] = [REASONS.access, REASONS.signedOut, REASONS.twoStep, REASONS.otherAccount];
 
 const randomFrom = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -49,6 +55,13 @@ async function run(seed: number, under: Store) {
     /** The name last sent for each item, and whether the store made it. */
     const lastSent = new Map<string, { name: string; isMade: boolean }>();
     let form: (Editor & { draft?: string }) | null = null;
+    /** The requests that got no answer and never arrived, which may arrive yet, by their place in `page.sent`. */
+    const onTheWay: { at: number; aged: number }[] = [];
+    /** How often a day has passed: the server takes no request made before. */
+    let aged = 0;
+    let isLate = false;
+    /** The list as it was drawn at each of the last steps, the latest last. */
+    const drawn: Row[][] = [[]];
     const wrong: string[] = [];
     const page = namesPage({
       read: store.read,
@@ -56,8 +69,9 @@ async function run(seed: number, under: Store) {
         const last = history.findLast(({ id }) => id === change.id);
         const made = store.apply(change);
         if ("code" in made) return made;
-        if (change.action === "rename" && last!.by === "colleague") expect(shown.has(`${change.id} ${last!.name}`), said(`"${change.name}" was written over the colleague's "${last!.name}", unseen`)).toBe(true);
-        lastSent.get(change.id)!.isMade = true;
+        if (change.action === "rename" && last!.by !== who && last!.by !== "init") expect(shown.has(`${change.id} ${last!.name}`), said(`"${change.name}" was written over "${last!.name}" of ${last!.by}, unseen`)).toBe(true);
+        // One that arrives late is heard of by nobody.
+        if (!isLate) lastSent.get(change.id)!.isMade = true;
         return made;
       },
     }, {
@@ -94,11 +108,28 @@ async function run(seed: number, under: Store) {
         acting = who;
         const request = page.sent[at]!;
         if (!calm && how < 0.14) request.reply = refused(pick(["two_step_setup_required", "account_changed", "not_signed_in", "updating"] as const));
-        else if (!calm && how < 0.22) request.reply = NO_ANSWER;
+        else if (!calm && how < 0.26) {
+          request.reply = NO_ANSWER;
+          onTheWay.push({ at, aged });
+        }
         else {
           const reply = page.serve(at, role);
-          request.reply = !calm && how < 0.45 ? NO_ANSWER : reply;
+          request.reply = !calm && how < 0.48 ? NO_ANSWER : reply;
         }
+      },
+      hasOnTheWay: () => onTheWay.length > 0,
+      /** The changes that may arrive yet. */
+      coming: () => onTheWay.filter((late) => late.aged === aged).map(({ at }) => page.sent[at]!.change),
+      /** One that never arrived arrives now. */
+      arrive() {
+        if (!onTheWay.length) return;
+        const [late] = onTheWay.splice(Math.floor(random() * onTheWay.length), 1);
+        if (late!.aged !== aged) return;
+        acting = who;
+        log.push(`${who} late "${page.sent[late!.at]!.change.name}"`);
+        isLate = true;
+        page.serve(late!.at, role);
+        isLate = false;
       },
       async deliver() {
         const request = page.sent.find(({ reply }) => reply !== undefined && reply !== "gone");
@@ -120,7 +151,7 @@ async function run(seed: number, under: Store) {
       pass: () => page.pass(),
       resume() { void page.queue.resume(); void page.queue.lookAgain(); },
       tryNow: () => void page.queue.tryNow(),
-      age() { page.clock.now += 25 * 3_600_000; },
+      age() { page.clock.now += 25 * 3_600_000; aged += 1; },
       /** The page takes up the role. */
       async learn() {
         if (page.editing.may === (role === "editor")) return;
@@ -156,7 +187,8 @@ async function run(seed: number, under: Store) {
         if (gone) { form = null; return; }
         // Now and then the name it has, or one that another may have.
         const how = random();
-        const draft = id && how < 0.3 ? nameOn(id)! : how > 0.92 ? pick([...project.buildings, ...project.floors]).name : `Name ${(typed += 1)}`;
+        // Or the one it has in other letters, which is another spelling of it.
+        const draft = id && how < 0.3 ? nameOn(id)! : id && how < 0.37 ? nameOn(id)!.toUpperCase() : how > 0.92 ? pick([...project.buildings, ...project.floors]).name : `Name ${(typed += 1)}`;
         const why = page.form(form!, draft);
         if (why) {
           if (why === CHANGED_SINCE_OPENED) form!.opened = nameOn(id!);
@@ -170,6 +202,7 @@ async function run(seed: number, under: Store) {
           press(kind, id, draft);
           marked.delete(id);
           page.rename(kind, id, draft);
+          expect(list().find((row) => row.id === id)?.marked, said(`"${draft}" was saved in its form and is still held`)).toBeFalsy();
         } else {
           saved.add(draft);
           // Nothing is sent before the page's change returns: the request is made first.
@@ -185,8 +218,9 @@ async function run(seed: number, under: Store) {
         log.push(`${who} Save again`);
         void page.queue.sendAgain();
       },
+      /** Remove, as offered by the list as it is, or as it was drawn some steps ago. */
       remove() {
-        const offered = list().filter((row) => row.unsent);
+        const offered = (random() < 0.5 ? pick(drawn) : list()).filter((row) => row.unsent && nameOn(row.id) !== undefined);
         if (!page.editing.may || !offered.length) return;
         const { item, id } = pick(offered);
         log.push(`${who} removes ${item}`);
@@ -197,8 +231,31 @@ async function run(seed: number, under: Store) {
         expect(wrong, said("sent")).toEqual([]);
         const project = page.project();
         for (const { id, name } of [...project.buildings, ...project.floors]) shown.add(`${id} ${name}`);
+        drawn.push(list());
+        if (drawn.length > 6) drawn.shift();
+        for (const id of removed) expect(history.some((one) => one.id === id), said(`a removed item is in the store`)).toBe(false);
+        // What has no row, and does not wait in a building that has one, is held under the name shown.
+        const listed = new Set(list().map(({ id }) => id));
+        for (const one of [...project.buildings, ...project.floors] as { id: string; name: string; buildingId?: string }[]) {
+          if (listed.has(one.id) || listed.has(one.buildingId!)) continue;
+          const item = one.buildingId ? "floor" : "building";
+          expect(page.queue.saved({ item, id: one.id })?.name, said(`"${one.name}" has no row and is not held so`)).toBe(one.name);
+        }
+        const additions = this.coming().filter(({ action }) => action === "add");
         for (const row of list()) {
+          if (row.unsent) expect(additions.some(({ id, floor }) => id === row.id || floor?.id === row.id), said(`Remove is offered for "${nameOn(row.id)}", of which an addition may still arrive`)).toBe(false);
           if (row.marked) marked.add(row.id);
+          // Nothing is deleted here.
+          expect(row.reason ?? "", said("something is said to be gone")).not.toMatch(/deleted|no longer in the project/);
+          const mayArrive = onTheWay.some((late) => {
+            if (late.aged !== aged) return false;
+            const { change } = page.sent[late.at]!;
+            if (change.id !== row.id || change.name !== nameOn(row.id)) return false;
+            const held = under.read();
+            const now = [...held.buildings, ...held.floors].find(({ id }) => id === change.id);
+            return change.action === "add" ? !now : now?.version === change.version;
+          });
+          if (mayArrive) expect(HELD_BACK, said(`"${nameOn(row.id)}" may still arrive and is said to be not saved`)).not.toContain(row.reason);
           const last = lastSent.get(row.id);
           if (last?.isMade && last.name === nameOn(row.id)) expect(row.reason ?? "", said(`"${last.name}" is in the store and said to be not saved`)).not.toMatch(/^not saved:/);
         }
@@ -230,7 +287,7 @@ async function run(seed: number, under: Store) {
   };
   const acts = [
     ["process", 14], ["deliver", 14], ["read", 9], ["pass", 5], ["resume", 3], ["tryNow", 2], ["age", 1], ["learn", 8],
-    ["open", 12], ["choose", 8], ["save", 24], ["cancel", 2], ["sendAgain", 4], ["remove", 3],
+    ["open", 12], ["choose", 8], ["save", 24], ["cancel", 2], ["sendAgain", 4], ["remove", 8], ["arrive", 6],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   for (let turn = 0; turn < STEPS; turn += 1) {
@@ -244,9 +301,19 @@ async function run(seed: number, under: Store) {
       const one = pick(held[`${item}s` as const]);
       acting = "colleague";
       // Now and then a name that the person may type next.
-      const name = random() < 0.2 ? `Name ${typed + 1}` : `Theirs ${turn}`;
-      recording.apply({ action: "rename", item, id: one.id, version: one.version, name });
-      log.push(`colleague: ${item} "${one.name.value}" is "${name}"`);
+      const other = random();
+      let name = other < 0.2 ? `Name ${typed + 1}` : other < 0.3 ? one.name.value.toUpperCase() : `Theirs ${turn}`;
+      let target = one;
+      // Or takes a name that is on its way, on another beside the one that is to get it.
+      const wanted = tabs.flatMap((tab) => tab.coming());
+      if (other >= 0.6 && wanted.length) {
+        const change = pick(wanted);
+        const buildingId = change.buildingId ?? held.floors.find(({ id }) => id === change.id)?.buildingId;
+        const beside = (change.item === "building" ? held.buildings : held.floors.filter((floor) => floor.buildingId === buildingId)).filter(({ id }) => id !== change.id);
+        if (change.item === item && beside.length) [name, target] = [change.name, pick(beside)];
+      }
+      recording.apply({ action: "rename", item, id: target.id, version: target.version, name });
+      log.push(`colleague: ${item} "${target.name.value}" is "${name}"`);
     } else {
       let at = random() * total;
       const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
@@ -254,27 +321,33 @@ async function run(seed: number, under: Store) {
     }
     await step();
   }
-  // Everything answers from here on; then "Save again" is pressed, and everything answers once more.
+  // Everything answers from here on, and what is on its way arrives. Once both tabs are quiet, "Save again" is pressed,
+  // and everything answers once more.
   role = "editor";
-  for (let turn = 0; turn < 120 && (turn < 3 || turn === 40 || tabs.some((one) => !one.isQuiet())); turn += 1) {
-    for (const one of tabs) {
-      if (turn === 40) {
-        one.sendAgain();
+  const answerAll = async () => {
+    for (let turn = 0; turn < 120 && (turn < 3 || tabs.some((one) => !one.isQuiet() || one.hasOnTheWay())); turn += 1) {
+      for (const one of tabs) {
+        await one.learn();
+        one.resume();
+        await step();
+        one.process(true);
+        await one.deliver();
+        await step();
+        await one.read(true);
+        await step();
+        await one.pass();
+        await step();
+        one.arrive();
         await step();
       }
-      await one.learn();
-      one.resume();
-      await step();
-      one.process(true);
-      await one.deliver();
-      await step();
-      await one.read(true);
-      await step();
-      await one.pass();
-      await step();
     }
-  }
-  for (const one of tabs) expect(one.list().filter(({ state }) => state === SAVING), said("saving for ever")).toEqual([]);
+    expect(tabs.map((one) => one.isQuiet()), said("not quiet")).toEqual([true, true]);
+  };
+  await answerAll();
+  for (const one of tabs) one.sendAgain();
+  await step();
+  await answerAll();
+  for (const one of tabs) expect(one.list().filter(({ state, marked }) => state === SAVING || marked), said("saving or held for ever")).toEqual([]);
 }
 
 /** The server's own rules (`ProjectItems.apply`) on a room's storage, emptied first. */
