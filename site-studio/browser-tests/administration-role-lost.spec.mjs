@@ -820,7 +820,8 @@ test("Invite panel: it stays open with its fields, says so inside, once; Send is
   expect(await announced(page), "announced once").toEqual([IN_PANEL]);
 });
 
-test("Invite panel opened after the loss was told: its notice is not announced again", async ({ page, playwright }, testInfo) => {
+test("Invite panel opened after the loss was told: its notice is not announced again; role back, the projects are read again", async ({ page, playwright }, testInfo) => {
+  const [project] = await secondServerProjects(playwright, server(testInfo).origin, [`Role back invite ${testInfo.project.name}`]);
   const admin = await openAsAdministrator(page, playwright, testInfo, "invitelate");
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -836,6 +837,30 @@ test("Invite panel opened after the loss was told: its notice is not announced a
   await expect(invitePanel(page)).toBeVisible();
   await expect(notice(invitePanel(page))).toContainText(NOTICE);
   expect(await announced(page)).toEqual([ON_PAGE]);
+  const projects = invitePanel(page).getByRole("radiogroup", { name: project.name });
+  await expect(invitePanel(page).getByText("There are no projects yet.")).toBeVisible();
+  await expect(projects).toHaveCount(0);
+  await promote(page, playwright, admin);
+  await expect(projects).toBeVisible();
+});
+
+test("Invite panel open as the role goes and returns: the choice and the typed text stay", async ({ page, playwright }, testInfo) => {
+  const [project] = await secondServerProjects(playwright, server(testInfo).origin, [`Role back kept ${testInfo.project.name}`]);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "invitekept");
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  const email = panel.getByRole("textbox", { name: "Email" });
+  const editor = panel.getByRole("radiogroup", { name: project.name }).getByRole("radio", { name: "Editor" });
+  await email.fill("kept.invitee@example.test");
+  await editor.check();
+  await demote(page, playwright, admin);
+  await expect(notice(panel)).toBeVisible();
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/projects");
+  await promote(page, playwright, admin);
+  await read;
+  await settle(page);
+  await expect(editor).toBeChecked();
+  await expect(email).toHaveValue("kept.invitee@example.test");
 });
 
 test("My account open as the role goes: nothing is announced behind it, and the notice once as it closes", async ({ page, playwright }, testInfo) => {
@@ -891,26 +916,22 @@ test("A dialog closing over the page while the role is lost starts no read, and 
 });
 
 // What was skipped while the role was lost is read once it is given back (SCRUM-274).
-for (const [what, path, button, gone] of [
-  ["a cancelled unused link", "/api/v1/invitations/cancel", /Cancel.*Una Unused/, true],
-]) {
-  test(`Role back: ${what} whose follow-up read was skipped is read again`, async ({ page, playwright }, testInfo) => {
-    const { origin } = server(testInfo);
-    await asSecond(playwright, origin, (api) => api.post("/api/v1/invitations", { email: emailFor("unused", testInfo), name: "Una Unused", role: "standard", projects: [] }));
-    const admin = await openAsAdministrator(page, playwright, testInfo, "skipped");
-    const cancel = page.getByRole("button", { name: button });
-    const held = await holdSend(page, path);
-    await cancel.click();
-    const answer = await held.send();
-    await demote(page, playwright, admin);
-    await expect(notice(page)).toBeVisible();
-    await answer();
-    await expect(page.getByText("Cancelled. The link no longer works.")).toBeVisible();
-    await expect(cancel).toHaveCount(1);
-    await promote(page, playwright, admin);
-    await expect(cancel).toHaveCount(gone ? 0 : 1);
-  });
-}
+test("Role back: a cancelled unused link whose follow-up read was skipped is read again", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await asSecond(playwright, origin, (api) => api.post("/api/v1/invitations", { email: emailFor("unused", testInfo), name: "Una Unused", role: "standard", projects: [] }));
+  const admin = await openAsAdministrator(page, playwright, testInfo, "skipped");
+  const cancel = page.getByRole("button", { name: /Cancel.*Una Unused/ });
+  const held = await holdSend(page, "/api/v1/invitations/cancel");
+  await cancel.click();
+  const answer = await held.send();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await answer();
+  await expect(page.getByText("Cancelled. The link no longer works.")).toBeVisible();
+  await expect(cancel).toHaveCount(1);
+  await promote(page, playwright, admin);
+  await expect(cancel).toHaveCount(0);
+});
 
 test("Role back: a members change answered while the role was lost shows in the table", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
@@ -928,6 +949,9 @@ test("Role back: a members change answered while the role was lost shows in the 
   await expect(notice(page)).toBeVisible();
   await answer();
   await expect(section.getByText("Bea Member is now an Editor.", { exact: false })).toBeVisible();
+  // The old row is not left under the line: the part says why it cannot be read.
+  await expect(makeEditor).toHaveCount(0);
+  await expect(section.getByText("Only an administrator can do this.")).toBeVisible();
   await promote(page, playwright, admin);
   await expect(section.getByRole("button", { name: /^Make Viewer.*Bea Member/ })).toBeVisible();
 });
@@ -1112,9 +1136,9 @@ test("Settings with an SMTP server and Agent access: the server's fields and the
   await expectHeld(encryption, access.first(), access.nth(1));
   await choose(encryption, value === "tls" ? "starttls" : "tls");
   await expect(encryption).toHaveValue(value);
-  const unchecked = access.and(page.locator(":not(:checked)"));
-  await unchecked.click({ force: true });
-  await expect(unchecked).not.toBeChecked();
+  const checkedIndex = (await access.first().isChecked()) ? 0 : 1;
+  await access.nth(1 - checkedIndex).click({ force: true });
+  await expect(access.nth(checkedIndex)).toBeChecked();
 });
 
 test("Activity: Person and To are held, and older entries' Try again too", async ({ page, playwright }, testInfo) => {
@@ -1216,4 +1240,191 @@ test("Settings, a read refused after a dialog closes keeps what was entered", as
   await settle(page);
   await expect(name).toHaveValue("Typed installation name");
   await expect(page.locator(".settings").getByText(STANDARD_ONLY)).toHaveCount(0);
+});
+
+/** Holds the page's first GET of `path` until `answer(reply)`; later ones go through. */
+async function holdFirstRead(page, path) {
+  let arrived;
+  const route = new Promise((resolve) => { arrived = resolve; });
+  let taken = false;
+  await page.route(pathIs(path), (each) => {
+    if (taken) return each.fallback();
+    taken = true;
+    arrived(each);
+    return undefined;
+  });
+  return { answer: async (reply) => (await route).fulfill(reply), arrived: () => route };
+}
+
+test("Role back: Activity opened as the role goes, the people are read again", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "peopleback");
+  const held = [];
+  for (const path of ["/api/v1/activity", "/api/v1/accounts"]) await page.route(pathIs(path), (route) => { held.push(route); });
+  await page.goto(`${origin}/administration/activity`);
+  await expect.poll(() => held.length).toBeGreaterThanOrEqual(2);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await Promise.all(held.map((route) => route.continue()));
+  for (const path of ["/api/v1/activity", "/api/v1/accounts"]) await page.unroute(pathIs(path));
+  const section = page.locator(".activity");
+  await expect(section.getByText(STANDARD_ONLY)).toBeVisible();
+  await promote(page, playwright, admin);
+  const person = section.locator("select").first();
+  await expect.poll(() => person.locator("option").count()).toBeGreaterThan(1);
+  await expect(section.getByText("People could not be loaded", { exact: false })).toHaveCount(0);
+});
+
+/** One entry a page, and always an older one: `ids` differ by the cursor, so rows can be told apart. */
+async function mockOlderActivity(page) {
+  const at = new Date(Date.now() - 1000).toISOString();
+  await page.route(pathIs("/api/v1/activity"), (route) => {
+    const older = new URL(route.request().url()).searchParams.has("before");
+    const entry = {
+      id: older ? 1 : 2, at, lastAt: at, kind: "name_changed", actor: { kind: "account", id: "mock-actor", name: "Mocked Actor", email: "mocked.actor@harbourside.example", via: null },
+      subject: null, project: null, networkAddress: null, count: 1, detail: { from: "Old name", to: "New name" }, accounts: [],
+    };
+    return route.fulfill(jsonReply({ entries: [entry], next: `${Date.parse(at)}.1` }));
+  });
+}
+
+test("Role back: a loaded Activity log is not read again; the older rows and the focus stay", async ({ page, playwright }, testInfo) => {
+  await mockOlderActivity(page);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "keptrows", "/administration/activity");
+  const section = page.locator(".activity");
+  const older = section.getByRole("button", { name: "Show older entries" });
+  await older.click();
+  await expect(section.locator("tbody tr")).toHaveCount(2);
+  await older.focus();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  const reads = watchReads(page);
+  await promote(page, playwright, admin);
+  await expect(notice(page)).toHaveCount(0);
+  await settle(page);
+  expect(reads, "nothing to read").toEqual([]);
+  await expect(section.locator("tbody tr")).toHaveCount(2);
+  await expect(older).toBeFocused();
+});
+
+test("Role back: a dialog closed while the role was lost has the loaded Activity log read in place", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await mockOlderActivity(page);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "inplace", "/administration/activity");
+  const section = page.locator(".activity");
+  const older = section.getByRole("button", { name: "Show older entries" });
+  await expect(older).toBeVisible();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  const requireTwoStep = (required) => asSecond(playwright, origin, async (api) => {
+    const { id, version } = await api.entry(admin.email);
+    await api.post("/api/v1/accounts/two-step/require", { userId: id, version, required });
+  });
+  await requireTwoStep(true);
+  await reread(page);
+  const dialog = page.getByRole("dialog", { name: "Set up two-step verification" });
+  await expect(dialog).toBeVisible();
+  await requireTwoStep(false);
+  await reread(page);
+  await expect(dialog).toHaveCount(0);
+  await older.focus();
+  const reads = watchReads(page);
+  await page.evaluate(() => {
+    window.__tableGone = false;
+    new MutationObserver(() => { if (!document.querySelector(".activity table")) window.__tableGone = true; }).observe(document.body, { childList: true, subtree: true });
+  });
+  await promote(page, playwright, admin);
+  await expect.poll(() => reads.filter((path) => path === "/api/v1/activity").length).toBe(1);
+  await settle(page);
+  expect(await page.evaluate(() => window.__tableGone), "the table stayed").toBe(false);
+  await expect(older).toBeFocused();
+});
+
+test("Role back: Activity's older read refused late does not replace the section", async ({ page, playwright }, testInfo) => {
+  await mockOlderActivity(page);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "lateolder", "/administration/activity");
+  const section = page.locator(".activity");
+  const older = section.getByRole("button", { name: "Show older entries" });
+  await expect(older).toBeVisible();
+  const held = await holdFirstRead(page, "/api/v1/activity");
+  await older.click();
+  await held.arrived();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await promote(page, playwright, admin);
+  await expect(notice(page)).toHaveCount(0);
+  const refusal = page.waitForResponse((response) => new URL(response.url()).searchParams.has("before"));
+  await held.answer(adminOnly());
+  await refusal;
+  await settle(page);
+  await expect(section.getByText(STANDARD_ONLY)).toHaveCount(0);
+  await expect(older).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("Role back: a Settings Reload refused late does not replace the section", async ({ page, playwright }, testInfo) => {
+  await page.route(pathIs("/api/v1/settings/sign-in"), (route) => route.fulfill(refused("settings_changed", "These settings were changed meanwhile.", 409)));
+  const admin = await openAsAdministrator(page, playwright, testInfo, "latereload", "/administration/settings");
+  const signIn = page.locator(".settings form").nth(1);
+  await signIn.locator("button[type=submit]").click();
+  const reload = signIn.getByRole("button", { name: "Reload" });
+  await expect(reload).toBeVisible();
+  const held = await holdFirstRead(page, "/api/v1/settings");
+  await reload.click();
+  await held.arrived();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  const reread = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/settings");
+  await promote(page, playwright, admin);
+  await reread;
+  const session = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH);
+  await held.answer(adminOnly());
+  await session;
+  await settle(page);
+  await expect(page.locator(".settings").getByText(STANDARD_ONLY)).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Installation name" })).toBeVisible();
+});
+
+test("Projects: a field's refusal that comes while the role is lost keeps the reason, and stays described when the role returns", async ({ page, playwright }, testInfo) => {
+  const admin = await openAsAdministrator(page, playwright, testInfo, "fielderror", "/administration/projects");
+  const section = page.locator(".administration-section");
+  await section.getByRole("button", { name: "Create project" }).click();
+  const name = section.getByRole("textbox", { name: "Project name" });
+  await name.fill("Refused name");
+  const held = await holdFirstRead(page, "/api/v1/projects");
+  await section.locator("button[type=submit]").click();
+  await held.arrived();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await held.answer(jsonReply({ error: { code: "invalid_input", message: "That name cannot be used.", field: "name" } }, 400));
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(name).toHaveAccessibleDescription(/That name cannot be used\..*You are no longer an administrator|You are no longer an administrator.*That name cannot be used\./);
+  await promote(page, playwright, admin);
+  await expect(notice(page)).toHaveCount(0);
+  await expect(name).toHaveAccessibleDescription(/That name cannot be used\./);
+  await expect(name).not.toHaveAccessibleDescription(new RegExp(REASON));
+});
+
+test("A dialog closing with the same session read that gives the role back: each read once", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await standard(playwright, origin, "oncetarget", testInfo, "Ona Target");
+  const { id } = await asSecond(playwright, origin, (api) => api.entry(person.email));
+  const admin = await openAsAdministrator(page, playwright, testInfo, "once", `${USERS_PATH}/${id}`);
+  // Something typed, so that the ended session draws its dialog over the page.
+  await page.locator(".user-detail").getByRole("textbox", { name: "Name" }).fill("Ona Typed");
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await asSecond(playwright, origin, async (api) => {
+    await api.post("/api/v1/accounts/sign-out", { userId: (await api.entry(admin.email)).id });
+  });
+  await reread(page);
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  const reads = watchReads(page);
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => reads.filter((path) => path === "/api/v1/accounts/detail").length).toBeGreaterThan(0);
+  await settle(page);
+  expect(reads.sort(), "each read once").toEqual(["/api/v1/accounts", "/api/v1/accounts/detail"]);
 });

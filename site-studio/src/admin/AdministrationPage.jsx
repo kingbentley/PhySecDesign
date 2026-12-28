@@ -202,14 +202,21 @@ export default function AdministrationPage({
   const onTold = useCallback(() => setTold(true), []);
   const roleLost = useMemo(() => (lost ? { reasonId, told, onTold } : null), [lost, reasonId, told, onTold]);
   const role = roleHeld(lost ? reasonId : null);
-  // Each time the role is given back: what would have been read meanwhile is read again, the Users
-  // table here and each section through `refresh`. Counted while drawing, so that a section sees the
-  // role and the count change together and reads once.
-  const [wasLost, setWasLost] = useState(false);
-  const [givenBack, setGivenBack] = useState(0);
-  if (lost !== wasLost) {
-    setWasLost(lost);
-    if (!lost) setGivenBack((count) => count + 1);
+  // What the Users table here and each section read again on: a dialog over the page closed as the same
+  // account (`closed`; another account reloads), and the role given back (`returned`), which reads what
+  // would have been read meanwhile. Counted while drawing, so that both of one render read once, and a
+  // section sees the role and the counts change together. A dialog that closes while the role is lost
+  // is counted when it returns: every read it starts would be refused.
+  const covered = ended || confined;
+  const [seen, setSeen] = useState({ lost: false, covered, skipped: false });
+  const [closed, setClosed] = useState(0);
+  const [returned, setReturned] = useState(0);
+  if (lost !== seen.lost || covered !== seen.covered) {
+    const back = seen.lost && !lost;
+    const closing = seen.covered && !covered && asAdministrator && !replacing;
+    setSeen({ lost, covered, skipped: lost && (seen.skipped || closing) });
+    if (back) setReturned((count) => count + 1);
+    if (!lost && (closing || (back && seen.skipped))) setClosed((count) => count + 1);
   }
   // How many standard user's texts are shown (`StandardOnly`).
   const [standardShown, setStandardShown] = useState(0);
@@ -386,42 +393,34 @@ export default function AdministrationPage({
     read();
   }, [asAdministrator, readsUsers, read]);
 
-  // The role given back (the latch was already set, so the first read's effect does not run again):
-  // the table is read again, also after a read answered `administrator_only` (D-17). Only on the
-  // role's rise, so a session read that still shows the old role cannot start a loop of reads.
-  const readGivenBack = useRef(0);
+  // The session-ended dialog closed over this page as the same account, or the role was given back
+  // (the latch was already set, so the first read's effect does not run again): the table is read
+  // again, as the projects list reads its list again, also after a read answered `administrator_only`
+  // (D-17). Only on a change of the counts, so a session read that still shows the old role cannot
+  // start a loop of reads.
+  // A detail reads its person again then too, the Projects table its projects and a project's members
+  // page its project, members and people (as their `refresh`; story 1.12, D-1). So it is when the
+  // set-up-only dialog closes (story 1.11; whole-story review, finding 1).
+  const refresh = closed + returned;
+  const readFor = useRef(refresh);
   useEffect(() => {
-    if (readGivenBack.current === givenBack) return;
-    readGivenBack.current = givenBack;
+    if (readFor.current === refresh) return;
+    readFor.current = refresh;
     if (readsUsers) read();
-  }, [givenBack, readsUsers, read]);
+  }, [refresh, readsUsers, read]);
 
-  // The session-ended dialog closed over this page as the same account (another account reloads):
-  // the table is read again, as the projects list reads its list again.
-  // A detail reads its person again then too (`detailRefresh`), the Projects table its projects and a
-  // project's members page its project, members and people (the same count, as their `refresh`;
-  // story 1.12, D-1). So it is when the set-up-only dialog closes (story 1.11; whole-story review,
-  // finding 1). "Show the link"'s line about a session it could not check goes then too (SCRUM-306).
-  const held = ended || confined;
-  const wasHeld = useRef(held);
-  const [detailRefresh, setDetailRefresh] = useState(0);
+  // "Show the link"'s line about a session it could not check goes as the dialog closes (SCRUM-306).
+  const wasCovered = useRef(covered);
   useEffect(() => {
-    if (wasHeld.current && !held && asAdministrator && !replacing) {
-      setLateError(null);
-      // Not while the role is lost: every read this starts would be refused (SCRUM-274).
-      if (!lostNow.current) {
-        if (readsUsers) read();
-        setDetailRefresh((count) => count + 1);
-      }
-    }
-    wasHeld.current = held;
-  }, [held, asAdministrator, replacing, readsUsers, read]);
+    if (wasCovered.current && !covered && asAdministrator && !replacing) setLateError(null);
+    wasCovered.current = covered;
+  }, [covered, asAdministrator, replacing]);
 
   // The set-up dialog could not be loaded: a project's members page, which held its reads for it,
   // reads again and shows what they answer (SCRUM-328).
   const wasUndrawn = useRef(setupUndrawn);
   useEffect(() => {
-    if (setupUndrawn && !wasUndrawn.current && view.view === 'members' && !lostNow.current) setDetailRefresh((count) => count + 1);
+    if (setupUndrawn && !wasUndrawn.current && view.view === 'members' && !lostNow.current) setClosed((count) => count + 1);
     wasUndrawn.current = setupUndrawn;
   }, [setupUndrawn, view.view]);
 
@@ -561,9 +560,6 @@ export default function AdministrationPage({
   }
 
   const standardOnly = <StandardOnly onShown={setStandardShown}/>;
-  // What the sections read again on: a dialog closing over the page, and the role given back.
-  const refresh = detailRefresh + givenBack;
-
   let main = null;
   if (replacing) {
     main = null;
@@ -618,7 +614,7 @@ export default function AdministrationPage({
             />
           ) : inActivity ? (
             <ActivityPage
-              account={account} refresh={refresh} standardOnly={standardOnly}
+              account={account} refresh={closed} returned={returned} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : view.view === 'members' ? (

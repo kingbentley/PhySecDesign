@@ -18,7 +18,7 @@ There are two installation roles:
 
 Only administrators see **Administration** in the menu. Anyone else who opens its address sees "Only an administrator can open Administration."
 
-If you stop being an administrator while the page is open, a note under the heading says "You are no longer an administrator." Nothing on the page can be changed then, but you can still copy text from the fields; **Go to Projects** takes you on. If the role is given back first, the note goes and you can carry on.
+If you stop being an administrator while the page is open, a note under the heading says "You are no longer an administrator." Nothing on the page can be changed then, but you can still copy text from the fields; **Go to Projects** takes you on. If the role is given back first, the note goes and you can carry on. Where nothing was entered, the section may instead be replaced by "Only an administrator can open Administration."
 
 ![The list of people](images/users-list.png)
 
