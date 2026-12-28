@@ -130,6 +130,9 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
   const applied = useRef({});
   const generation = useRef(0);
   const peopleGeneration = useRef(0);
+  // True from the start of a read in place until a read's answer resets the rows.
+  const inPlaceOwed = useRef(false);
+  const tableRetry = useRef(null);
   const live = useRef(true);
   // Both of the page's counts, for a refusal to tell whether it started before the latest of them.
   const readsDue = useRef('');
@@ -175,7 +178,10 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
     const startedAt = readsDue.current;
     if (older) setMore('loading');
     else {
+      inPlaceOwed.current = inPlace;
       if (!inPlace) setTable({ state: 'loading' });
+      // A failed older page's Try again gives way to Show older entries, which takes its focus.
+      else if (olderRetry.current && document.activeElement === olderRetry.current) requestFocus('older');
       setMore('idle');
     }
     const outcome = await readActivity(filters, before);
@@ -185,15 +191,21 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
         setTable((current) => (current.state === 'loaded' ? { ...current, entries: [...current.entries, ...outcome.entries], next: outcome.next } : current));
       } else {
         setTable({ state: 'loaded', entries: outcome.entries, next: outcome.next, filtered: isFiltered(filters) });
+        inPlaceOwed.current = false;
       }
       setMore('idle');
       return outcome;
     }
     if (outcome.kind === 'adminOnly') {
       // The standard user's text in place of the section, and the session read (story 1.10's D-18).
-      // A refusal from before the role was given back is not the last word.
-      if (startedAt !== readsDue.current) setMore('idle');
-      else if (!enteredNow.current) setTable({ state: 'adminOnly' });
+      // A refusal from before the role was given back is not the last word: older rows then only
+      // failed to load.
+      if (startedAt !== readsDue.current) {
+        setMore(older ? 'failed' : 'idle');
+        accountChangedNow.current?.();
+        return { kind: 'stale' };
+      }
+      if (!enteredNow.current) setTable({ state: 'adminOnly' });
       else if (older) setMore('idle');
       else setTable({ state: 'failed', message: REFUSALS.administrator_only.message });
       accountChangedNow.current?.();
@@ -217,7 +229,7 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
     setMore('idle');
     setTable(outcome.kind === 'invalidInput' ? { state: 'invalid' } : { state: 'failed', message });
     return outcome;
-  }, []);
+  }, [requestFocus]);
 
   // The first read, as the section mounts, and the Person list's read beside it.
   useEffect(() => {
@@ -251,8 +263,11 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
     shown.current = { refresh, returned };
     if (!peopleLoaded.current) readPeople();
     const keep = back && loadedNow.current;
-    if (keep && !closed) return;
-    read(applied.current, null, keep);
+    // A read in place not yet answered is made again: its refusal would be from before this return.
+    if (keep && !closed && !inPlaceOwed.current) return;
+    // The focused Try again goes as the log is read: as a press of it (SCRUM-308).
+    if (tableRetry.current && document.activeElement === tableRetry.current) retry();
+    else read(applied.current, null, keep);
   }, [refresh, returned, read, readPeople]);
 
   // The standard user's text replaces the section, Export CSV with it: a running export stops, as on
@@ -514,7 +529,7 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
           {statusText && <p className="ui-notice">{statusText}</p>}
         </div>
         {table.state === 'failed' && (
-          <button type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
+          <button ref={tableRetry} type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
         )}
       </div>
       {table.state === 'loaded' && table.entries.length > 0 && (

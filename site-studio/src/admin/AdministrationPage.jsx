@@ -406,7 +406,10 @@ export default function AdministrationPage({
   useEffect(() => {
     if (readFor.current === refresh) return;
     readFor.current = refresh;
-    if (readsUsers) read();
+    if (!readsUsers) return;
+    // The focused Try again goes with what answers: as a press of it (SCRUM-308).
+    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    else read();
   }, [refresh, readsUsers, read]);
 
   // "Show the link"'s line about a session it could not check goes as the dialog closes (SCRUM-306).

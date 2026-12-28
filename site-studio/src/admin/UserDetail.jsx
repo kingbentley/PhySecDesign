@@ -475,9 +475,14 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   useEffect(() => {
     if (refresh === seenRefresh.current) return;
     seenRefresh.current = refresh;
-    if (view.state === 'loaded') read({ inPlace: true, section: 'name' });
+    // A focused Try again goes with what answers (SCRUM-308): the page's is taken as pressed, and the
+    // administrator count's gives focus to its control, as its press does.
+    const counted = document.activeElement?.dataset.countControl;
+    if (counted) requestFocus({ control: counted });
+    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    else if (view.state === 'loaded') read({ inPlace: true, section: 'name' });
     else read();
-  }, [refresh, view.state, read]);
+  }, [refresh, view.state, read, requestFocus]);
 
   useLayoutEffect(() => {
     const target = focusAfter.current;
@@ -1031,7 +1036,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       <>
         <p id={id} className="user-detail-reason">{uncounted === 'failed' ? TEXT.administratorUnchecked : TEXT.checkingAdministrator}</p>
         {uncounted === 'failed' && (
-          <button type="button" className="ui-button ui-button-secondary users-button secondary" {...role.button()} onClick={() => countAgain(control)}>{USERS_MESSAGES.tryAgain}</button>
+          <button type="button" className="ui-button ui-button-secondary users-button secondary" {...role.button()} data-count-control={control} onClick={() => countAgain(control)}>{USERS_MESSAGES.tryAgain}</button>
         )}
       </>
     );

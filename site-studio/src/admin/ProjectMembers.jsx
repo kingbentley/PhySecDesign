@@ -253,7 +253,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     if (changed) listOutOfDate.current = true;
     if (lostNow.current) {
       if (!changed) return null;
-      // It would be refused (SCRUM-274): the rows from before the change give way to the refusal's line.
+      // It would be refused (SCRUM-274): the rows from before the change give way to the refusal's line,
+      // and a read sent before is replaced.
+      membersGeneration.current += 1;
       closeStep();
       setMembers({ state: 'failed', message: REFUSALS.administrator_only.message });
       return 'kept';

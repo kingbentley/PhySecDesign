@@ -560,7 +560,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    read({ merge: load.state !== 'adminOnly' });
+    // The focused Try again goes with what answers: as a press of it (SCRUM-308).
+    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    else read({ merge: load.state !== 'adminOnly' });
   }, [refresh, load.state, read]);
 
   // Focus after a reply: a layout effect, as the element appears, never behind an open dialog.

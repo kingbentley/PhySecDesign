@@ -111,8 +111,12 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   // Reads the projects; the list shown stays until the answer, so a read again keeps the choices on
   // screen. Any answer but a list, on the first read, is the failure line: inviting without projects
   // stays possible.
+  const lostNow = useRef(held.lost);
+  lostNow.current = held.lost;
   const readProjectList = useCallback(async () => {
     const mine = ++projectsRead.current;
+    // A list read or answered while the role is lost is a standard user's own (SCRUM-274).
+    const askedLost = lostNow.current;
     let outcome;
     try {
       outcome = await loadProjects();
@@ -124,9 +128,11 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     if (!live.current || mine !== projectsRead.current) return;
     // A read again that fails (after a chosen project was gone) keeps the list already shown, so the
     // choices made there stay on screen and are sent (D-18: every refusal keeps what was entered).
+    const own = askedLost || lostNow.current;
     setProjects((current) => {
-      if (outcome?.kind === 'list') return { state: 'loaded', list: outcome.projects, truncated: outcome.projectsTruncated };
-      return current.state === 'loaded' ? current : { state: 'failed' };
+      if (outcome?.kind === 'list') return { state: 'loaded', list: outcome.projects, truncated: outcome.projectsTruncated, own };
+      // A standard user's own list is not left as the whole one once the role is back.
+      return current.state === 'loaded' && !(current.own && !lostNow.current) ? current : { state: 'failed' };
     });
   }, [loadProjects]);
   useEffect(() => { readProjectList(); }, [readProjectList]);

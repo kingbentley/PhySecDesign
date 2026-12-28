@@ -231,7 +231,9 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    read();
+    // The focused Try again goes with what answers: as a press of it (SCRUM-308).
+    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    else read();
   }, [refresh, read]);
 
   // Focus after a reply (I7): a layout effect, as the element appears, never behind an open dialog.
