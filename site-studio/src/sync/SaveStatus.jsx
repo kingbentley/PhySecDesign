@@ -39,6 +39,14 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
   // What was said of a copy goes with the list.
   useEffect(() => { if (!open) copying.forget(); }, [open]);
+  // A text shown to be copied by hand goes once an item of it is no longer Unsaved: its lines may not be true any more.
+  // The focus goes back only if it is still in there.
+  useEffect(() => {
+    const { said } = copying;
+    if (said?.status !== 'refused' || said.holds.every(key => unsaved.some(row => row.key === key))) return;
+    if (root.current?.querySelector('.copy-text-refused')?.contains(document.activeElement)) closeText();
+    else copying.forget();
+  });
   // A row that goes away or moves takes the focus with it: it goes to that row, or the one now in its place, or the status.
   useLayoutEffect(() => {
     if (!inside.current) return;
@@ -95,7 +103,7 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
     {open && <section id={id} tabIndex={-1} className="ui-panel ui-panel-raised ui-focus-target save-list" aria-labelledby={id + '-title'}>
       <div className="save-list-heading"><h2 id={id + '-title'}>{TEXT.title}</h2><button type="button" className="ui-button ui-button-quiet save-list-close" aria-label={TEXT.close} title={TEXT.close} onClick={close}><X size={16} aria-hidden="true"/></button></div>
       {/* Two or more: one has its own button. */}
-      {unsaved.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} text={() => allText(unsaved.map(textOf))}/>}
+      {unsaved.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} holds={unsaved.map(row => row.key)} text={() => allText(unsaved.map(textOf))}/>}
       <CopyRefused copying={copying} onClose={closeText}/>
       {rows.length === 0 ? <p className="save-list-empty">{TEXT.empty}</p> : <ul>{rows.map((listedRow, place) => {
         const { key, name, place: where, kind, state, typed, reasons } = listedRow;
@@ -108,7 +116,7 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone }
             {typed.map(({ field, text }) => <span key={field}>{field}: {text.trim() === '' ? 'left empty' : `“${text}”`}{' '}</span>)}
             {reasons.map(reason => <span key={reason} className="save-reason">{reason}{' '}</span>)}
           </button>
-          {state === UNSAVED && <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
+          {state === UNSAVED && <CopyButton copying={copying} id={key} holds={[key]} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
         </li>;
       })}</ul>}
     </section>}

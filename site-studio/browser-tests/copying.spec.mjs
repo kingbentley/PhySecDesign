@@ -192,6 +192,10 @@ test("A half-typed height is copied as it is typed, and the field keeps its text
   await expect(heightShown(page)).toBeFocused();
   await expect(heightShown(page)).toHaveValue("45");
   expect(changes.sent).toHaveLength(0);
+  // One more key, which the page is not told of: what was copied is not what the field holds.
+  await expect(said(page)).toHaveCount(1);
+  await page.keyboard.press("6");
+  await expect(said(page)).toHaveCount(0);
   // Two walls refused, and North chosen.
   await refused(changes, "height", () => heightShown(page).press("Enter"));
   await chooseWall(page, "South");
@@ -265,6 +269,58 @@ for (const [width, size] of Object.entries({ 1280: { width: 1280, height: 800 },
     await expect(list(page)).toHaveCount(0);
   });
 }
+
+test("Without a clipboard, a half-typed height stays typed and unsent while the text is shown, and is taken as left once it is closed (E03-REQ-14, 17)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "nocliptype", [{ name: "North" }]);
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+  await holdTimers(page, 2000);
+  await chooseWall(page, "North");
+  await openList(page);
+  for (const typed of ["", "45"]) {
+    await heightShown(page).fill(typed);
+    await heightShown(page).focus();
+    await copy(page, "North").click();
+    await expect(textField(page)).toBeFocused();
+    await expect(textField(page)).toHaveValue(["Wall: North", GROUND, "Finish typing to save this.", `Height above floor: ${typed ? `“${typed}”` : "left empty"}`].join("\n"));
+    await expect(heightShown(page)).toHaveValue(typed);
+    await expect(rows(page)).toHaveCount(1);
+    expect(changes.sent).toHaveLength(0);
+    // Closed, the focus goes to Copy, and the field has been left.
+    const save = typed ? await heldBack(changes, () => page.keyboard.press("Escape")) : null;
+    if (!typed) await page.keyboard.press("Escape");
+    await expect(textField(page)).toHaveCount(0);
+    if (save) await save();
+    await expect(rows(page)).toHaveCount(0);
+    await expect(heightShown(page)).toHaveValue(typed || "3");
+  }
+});
+
+test("A text shown to be copied by hand goes once its item is no longer Unsaved: the focus goes back from the text, and stays where it is from elsewhere (E03-REQ-17; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { changes } = await withWalls(page, playwright, testInfo, "noclipgone", [{ name: "North" }, { name: "South" }]);
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+  const repeats = await heldRepeats(page);
+  await chooseWall(page, "North");
+  await dropped(changes, () => setHeight(page, "4"));
+  await openList(page);
+  await copy(page, "North").click();
+  await expect(textField(page)).toBeFocused();
+  // Sent again, and saved: what the text says of it is no longer so.
+  await repeats.run();
+  await expect(rows(page)).toHaveCount(0);
+  await expect(textField(page)).toHaveCount(0);
+  await expect(statusButton(page)).toBeFocused();
+  // The same with the focus in the height, for all of two walls.
+  await refused(changes, "height", () => setHeight(page, "5"));
+  await chooseWall(page, "South");
+  await refused(changes, "height", () => setHeight(page, "6"));
+  await copyAll(page).click();
+  await expect(textField(page)).toBeFocused();
+  // Left in the field: it is taken after two seconds, with the focus still there.
+  await heightShown(page).fill("3");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(textField(page)).toHaveCount(0);
+  await expect(heightShown(page)).toBeFocused();
+});
 
 for (const [width, size] of Object.entries({ 1280: { width: 1280, height: 800 }, 375: { width: 375, height: 812 }, 320: { width: 320, height: 700 } })) {
   test(`A name of 100 letters, ${width} wide: nothing is cut off, a phone's Copy buttons are at least 44 pixels high, and the row still chooses its item (E03-REQ-14, 15; axe)`, async ({ page, playwright }, testInfo) => {

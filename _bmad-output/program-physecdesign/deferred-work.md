@@ -2149,3 +2149,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.3, its story 4, which reads the project again for marked edits (E03-REQ-39).
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
 
+
+## Deferred from: story 2.3, its third story (2026-12-27)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-every-unsaved-edit-can-be-copied.md`
+  summary: A number field that holds something the browser gives no text for, kept without its field, is shown in the list of unsaved edits as "left empty". The copied text says "not a number". Story 3 was not to change what the list shows.
+  owner: version 6 story 2.3, its story 4, which changes what the list shows of kept texts.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-every-unsaved-edit-can-be-copied.md`
+  summary: Copy was not tried on a real iPhone or iPad: that a tap on it leaves the focus and the keyboard in a field being typed in, that the clipboard takes the text, and that the field shown where copying is refused can be selected and copied by hand.
+  owner: version 6 story 10.6, with the other checks on real devices.
+  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).

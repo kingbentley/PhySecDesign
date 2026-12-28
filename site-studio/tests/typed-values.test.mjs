@@ -339,3 +339,18 @@ test("the texts typed for an item are answered as they are now, those in use and
   await page.remove();
   assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "abc" }]);
 });
+
+test("a field that shows something the browser gives no text for says so, in use and kept (version 6 story 2.3, E03-REQ-16)", async () => {
+  const page = await field();
+  const of = { item: "device", id: "d" };
+  const element = { value: "", validity: { badInput: true } };
+  await act(() => page.api().onChange({ target: element }));
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "", isUnreadable: true }]);
+  // Asked of the field as it is now: the browser tells of no change while the text it gives stays empty.
+  element.validity.badInput = false;
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "" }]);
+  element.validity.badInput = true;
+  page.role.mayEdit = false;
+  await page.remove();
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "", isUnreadable: true }]);
+});

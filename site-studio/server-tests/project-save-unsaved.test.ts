@@ -38,6 +38,16 @@ describe("what is not saved of an item (E03-REQ-16)", () => {
     expect((unsaved(page) as { values: object }).values).toEqual({ height: 3, name: "Gate" });
   });
 
+  it("a refused value that was put back is not listed with a later change, as it was not made", async () => {
+    for (const code of ["invalid_input", "not_signed_in"] as const) {
+      const page = pageWith(wallOf(WALL, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.refuse(0, code);
+      await page.edit(WALL, { height: 3, name: "Gate" });
+      expect((unsaved(page) as { values: object }).values, code).toEqual({ name: "Gate" });
+    }
+  });
+
   it("all of an addition; of one someone else deleted, all too; of a deletion, that it is one", async () => {
     const page = pageWith(wallOf(WALL, 1));
     const added: Barrier = { id: OTHER, name: "Wall 2", kind: "wall", points: [{ lat: 1, lng: 2 }], height: 3, enabled: true };

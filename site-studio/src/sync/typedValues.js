@@ -112,6 +112,8 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   const [draft, setDraft] = useState(null);
   /** The text typed and not committed, or null; and the object that stands for the field. */
   const pending = useRef(null);
+  /** The field's own element, once something was typed in it. */
+  const element = useRef(null);
   const timer = useRef(0);
   const field = useRef(null);
   /** A pointer holds the field, a slider's: nothing of it is committed until it is let go (E01-REQ-03). */
@@ -140,6 +142,8 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   }
   const now = useRef(null);
   useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
+  /** What is typed, `{ field, text }`; `isUnreadable` where the browser gives no text for what the field shows. */
+  const typedNow = () => ({ field: now.current.name, text: pending.current, ...(element.current?.validity?.badInput ? { isUnreadable: true } : {}) });
   function stopWaiting() {
     waits.current?.next.removeEventListener('blur', waits.current.onBlur);
     waits.current = null;
@@ -179,17 +183,18 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
     const isPassedOn = sent.current !== null;
     if (typed.mayEdit()) { commit(valid(text, isPassedOn)); return; }
     clearTimeout(timer.current);
-    typed.keep(field.current, now.current.of, { field: now.current.name, text }, () => commit(valid(text, isPassedOn)));
+    typed.keep(field.current, now.current.of, typedNow(), () => commit(valid(text, isPassedOn)));
   }, []);
 
   return {
     text: draft ?? show(value),
     onChange(event) {
       if (!typed.mayEdit()) return;
+      element.current = event.target;
       const text = event.target.value;
       setDraft(text);
       pending.current = text;
-      typed.hold(field.current, of, () => ({ field: now.current.name, text: pending.current }));
+      typed.hold(field.current, of, typedNow);
       clearTimeout(timer.current);
       if (held.current) return;
       timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {

@@ -411,8 +411,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     } else if (outcome.code === 'item_not_found' && change.action === 'change') {
       entry.stuck = 'deleted';
     } else if (outcome.settled) {
+      // Refused, so not made: what the store holds of these values is as it was. One sent before may still arrive.
+      stillTried(entry);
       entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit' };
     } else {
+      stillTried(entry);
       stopped = stopReason(outcome);
       waiting = new Set([itemKey(entry), ...waiting]);
       return true;
@@ -420,6 +423,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (change.action === 'delete' && entry.held === null) roomMade(entry);
     return false;
   }
+
+  /** The values of changes that may still arrive are all that are tried: the last sending was refused. */
+  const stillTried = entry => { entry.tried = new Set(entry.sentBefore.flatMap(Object.keys)); };
 
   /** The open request of the item is settled: nothing of it is sent again or looked for. */
   const answered = entry => Object.assign(entry, { stuck: null, asked: null });

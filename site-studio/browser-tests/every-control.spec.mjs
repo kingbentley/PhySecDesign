@@ -23,7 +23,8 @@ import {
 // "Remove device" or "Remove note" (project-devices.spec.mjs, project-drawn.spec.mjs); a refused or unanswered edit and
 // the list's rows of it (unsaved-list.spec.mjs, save-settles.spec.mjs); a building's or floor's refused form
 // (project-changes.spec.mjs); the PDF window's password view (project-drawing.spec.mjs), and its view of a file that
-// cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read").
+// cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read"). The Copy, "Copy all"
+// and shown text of the list's rows, which save nothing, as copying changes nothing (copying.spec.mjs).
 
 test.describe.configure({ timeout: 900_000 });
 test.use({ actionTimeout: 20_000 });

@@ -10,6 +10,7 @@ import { ITEM_KINDS } from './itemKinds.js';
 const DELETED = 'deleted';
 const DELETION_NOT_SAVED = 'its deletion was not saved';
 const EMPTY = 'left empty';
+const UNREADABLE = 'not a number';
 const NO_DEVICE = 'a device that is not on this page';
 
 const yesNo = value => (value ? 'Yes' : 'No');
@@ -105,7 +106,7 @@ function valueLines(item, values, page, device) {
 /**
  * The text of one unsaved edit: `{ item, kind, name, place, reasons }` as the list has them; `values`, those not saved, and
  * `page`, all the page has, as `unsaved` of saveQueue.js answers them, with `isDeleted` and `deletionNotSaved`; and
- * `typed`, `{ field, text }` for each text typed and not committed. `device(id)` answers the label of a device, or null.
+ * `typed`, `{ field, text, isUnreadable }` for each text typed and not committed. `device(id)` answers the label of a device, or null.
  */
 export function unsavedText({ item, kind, name, place, reasons = [], values = {}, page = values, isDeleted = false, deletionNotSaved = false, typed = [] }, device = () => null) {
   // An item without a name of its own is listed under its kind.
@@ -117,7 +118,7 @@ export function unsavedText({ item, kind, name, place, reasons = [], values = {}
     ...(deletionNotSaved ? [DELETION_NOT_SAVED] : []),
     ...(isDeleted ? [DELETED] : []),
     ...valueLines(item, values, page, device),
-    ...typed.map(({ field, text }) => line(field, text.trim() === '' ? '' : `“${text}”`)),
+    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}”`)),
   ].join('\n');
 }
 

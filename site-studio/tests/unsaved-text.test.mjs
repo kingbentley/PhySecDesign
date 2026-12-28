@@ -79,6 +79,7 @@ test("a deletion says deleted; one that was not saved says that; a typed text is
     `Wall: North\n${PLACE}\nnot saved: access changed\nits deletion was not saved`);
   assert.equal(text({ item: "obstruction", typed: [{ field: "Height above floor", text: "0." }, { field: "Name", text: "  " }] }),
     lines("Height above floor: “0.”", "Name: left empty"));
+  assert.equal(text({ item: "obstruction", typed: [{ field: "Height above floor", text: "", isUnreadable: true }] }), lines("Height above floor: not a number"));
 });
 
 test("a building and a floor have their name; an item without a name of its own is called by its kind once", () => {

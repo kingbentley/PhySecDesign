@@ -967,9 +967,6 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const stands=news=>news.count===count&&[...news.reasons].every(([key,reason])=>reasons.get(key)===reason);
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
   },[unsavedItems]);
-  // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for a
-  // building or a floor its form, with its field in focus when it is open; for one that is deleted its floor alone. The focus
-  // else stays on the status.
   // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
   function textOfUnsaved({row,kind,name,place,reasons}){
     // A building or a floor is saved by its form, which holds its name.
@@ -977,6 +974,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const label=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
     return unsavedText({item:row.item,kind,name,place,reasons,...saved},label);
   }
+  // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for a
+  // building or a floor its form, with its field in focus when it is open; for one that is deleted its floor alone. The focus
+  // else stays on the status.
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
     const {floorId,select,at,inList}=placeOf(row,project);

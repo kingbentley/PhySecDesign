@@ -1774,6 +1774,8 @@ function Start() {
     if (kind === "session-changed") {
       changedMessages.current += 1;
       lastChangedAt.current = Date.now();
+      // A read sent before this says nothing of after it, and is not joined.
+      forgetSessionRead();
     }
     checkSessionNow.current?.(kind);
   }), [dropPending]);
