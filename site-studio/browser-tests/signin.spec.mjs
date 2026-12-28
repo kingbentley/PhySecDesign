@@ -67,7 +67,9 @@ async function completeSetup(request, server, admin) {
   expect(reply.status(), "set-up through the API").toBe(200);
 }
 
-const signInHeading = (page, installationName = ADMIN.installationName) =>
+/** The name the first server's installation has: whichever file of the run set it up, or last changed it, chose it. */
+let served = ADMIN.installationName;
+const signInHeading = (page, installationName = served) =>
   page.getByRole("heading", { name: `Sign in to ${installationName}` });
 
 async function fillSignIn(page, email, password) {
@@ -78,7 +80,7 @@ async function fillSignIn(page, email, password) {
 
 async function signIn(page, origin, admin = ADMIN, path = "/") {
   await page.goto(`${origin}${path}`);
-  await expect(signInHeading(page, admin.installationName)).toBeVisible();
+  await expect(signInHeading(page, admin === ADMIN ? served : admin.installationName)).toBeVisible();
   await fillSignIn(page, admin.email, admin.password);
   await expect(page.getByTestId("account-name")).toHaveText(admin.name);
 }
@@ -118,7 +120,10 @@ function minimumTarget(testInfo) {
 }
 
 test.beforeEach(async ({ request }, testInfo) => {
-  await completeSetup(request, servers(testInfo)[0], ADMIN);
+  const [server] = servers(testInfo);
+  await completeSetup(request, server, ADMIN);
+  const session = await request.get(`${server.origin}/api/v1/session`, { headers: { "x-site-survey-design": "1" } });
+  served = (await session.json()).installationName;
 });
 
 test("the set-up done page says to sign in, with a plain Sign in link (D-9)", async ({ page }, testInfo) => {
