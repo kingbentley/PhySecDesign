@@ -8,6 +8,8 @@ import {
 import { exportActivity, exportFileName } from './activityExport.js';
 import { readUsers } from './usersClient.js';
 import { focusStayed } from './focusStayed.js';
+import { useRoleLost } from './RoleLost.jsx';
+import { REFUSALS } from '../../shared/refusal.ts';
 import './activity.css';
 
 // Administration's Activity (S-36; story 1.14, spec 4; CAP-4; D-7 to D-10, D-19; criteria 1 and 9,
@@ -84,6 +86,9 @@ function saveFile(text, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Whether anything is entered in the filters. */
+const isEnteredForm = (form) => Object.keys(EMPTY_FORM).some((key) => form[key] !== EMPTY_FORM[key]);
+
 /** Whether any filter is applied (the empty table's line differs, wording.md). */
 const isFiltered = (filters) => Object.keys(filters).length > 0;
 
@@ -100,6 +105,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   // { state: 'loading' } | { state: 'failed' } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [form, setForm] = useState(EMPTY_FORM);
+  // While the role is lost (SCRUM-274) no read that would be refused is started. What is entered in
+  // the filters, which the standard user's text would take away, keeps the section on such an answer.
+  const held = useRoleLost();
+  const enteredNow = useRef(false);
+  enteredNow.current = isEnteredForm(form);
   // The form's refusal, { text, fields, blocksExport }: its line, the date fields it is about, and
   // whether an export would ignore one of them (no value for it in the filters applied).
   const [formError, setFormError] = useState(null);
@@ -178,7 +188,9 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     }
     if (outcome.kind === 'adminOnly') {
       // The standard user's text in place of the section, and the session read (story 1.10's D-18).
-      setTable({ state: 'adminOnly' });
+      if (!enteredNow.current) setTable({ state: 'adminOnly' });
+      else if (older) setMore('idle');
+      else setTable({ state: 'failed', message: REFUSALS.administrator_only.message, refused: true });
       accountChangedNow.current?.();
       return outcome;
     }
@@ -236,14 +248,14 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     shownRole.current = isAdministrator;
     // A demotion seen since makes a later `administrator_only` current, not stale.
     if (!isAdministrator) promotedUnseen.current = false;
-    if (table.state !== 'adminOnly') {
+    if (table.state !== 'adminOnly' && !table.refused) {
       if (rose) promotedUnseen.current = true;
       return;
     }
     if (!rose && !promotedUnseen.current) return;
     promotedUnseen.current = false;
     read(applied.current);
-  }, [isAdministrator, table.state, read]);
+  }, [isAdministrator, table.state, table.refused, read]);
 
   // The standard user's text replaces the section, Export CSV with it: a running export stops, as on
   // leaving the section.
@@ -306,6 +318,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
   function apply(event) {
     event.preventDefault();
+    if (held.lost) return;
     const result = appliedFilters(form);
     const unread = ['from', 'to'].filter((field) => dateInputs[field].current?.validity?.badInput
       || (!result.ok && result.reason === 'badDate' && result.fields.includes(field)));
@@ -325,6 +338,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function clear() {
+    if (held.lost) return;
     // A field holding part of a date already reads '', so the empty form would not reach it: it is
     // emptied here (review round 2). This relies on EMPTY_FORM's dates being '', the value React then
     // holds for both fields.
@@ -337,6 +351,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function retry() {
+    if (held.lost) return;
     // The pressed button goes: the status line, which says the log is loading, holds focus (SCRUM-308).
     const holder = statusLine.current;
     holder?.focus();
@@ -345,7 +360,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   async function showOlder() {
-    if (more === 'loading' || table.state !== 'loaded' || !table.next) return;
+    if (held.lost || more === 'loading' || table.state !== 'loaded' || !table.next) return;
     const outcome = await read(applied.current, table.next);
     if (!live.current || !outcome) return;
     requestFocus(outcome.kind === 'entries' ? 'older' : outcome.kind === 'signedOut' || outcome.kind === 'adminOnly' ? 'status' : 'olderRetry');
@@ -353,7 +368,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
   /** Exports the log with a copy of the applied filters, and saves the file only when every read answered. */
   async function startExport() {
-    if (exportRun.current || formError?.blocksExport) return;
+    if (held.lost || exportRun.current || formError?.blocksExport) return;
     const controller = new AbortController();
     exportRun.current = controller;
     const mine = ++exportCount.current;
@@ -389,7 +404,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       // place of the section, and both it and a changed account bring the session read.
       // A table read still pending is dropped first, so its rows never come back over the text (pull
       // request 26, review round 1).
-      if (outcome.kind === 'adminOnly') {
+      if (outcome.kind === 'adminOnly' && !enteredNow.current) {
         generation.current += 1;
         setTable({ state: 'adminOnly' });
       }
@@ -403,11 +418,13 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   const setField = (field) => (event) => {
+    if (held.lost) return;
     const { value } = event.target;
     setForm((current) => ({ ...current, [field]: value }));
   };
 
   const setAgents = (event) => {
+    if (held.lost) return;
     const { checked } = event.target;
     setForm((current) => ({ ...current, agents: checked }));
   };
@@ -443,7 +460,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
           <div className="activity-fields">
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.person}>{TEXT.personLabel}</label>
-              <select id={fieldIds.person} className="ui-field-control" value={form.person} onChange={setField('person')} aria-describedby={personHelp}>
+              <select id={fieldIds.person} className="ui-field-control" value={form.person} onChange={setField('person')} {...held.choice(personHelp)}>
                 <option value="">{TEXT.everyone}</option>
                 {people.state === 'loaded' && people.accounts.map((person) => (
                   <option key={person.id} value={person.id}>{personChoice(person)}</option>
@@ -454,14 +471,14 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
             </div>
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.group}>{TEXT.kindLabel}</label>
-              <select id={fieldIds.group} className="ui-field-control" value={form.group} onChange={setField('group')}>
+              <select id={fieldIds.group} className="ui-field-control" value={form.group} onChange={setField('group')} {...held.choice()}>
                 <option value="">{TEXT.allKinds}</option>
                 {ACTIVITY_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
               </select>
             </div>
             <div className="ui-field activity-field activity-check">
               <div className="activity-inline">
-                <input id={fieldIds.agents} className="ui-choice ui-focus-ring" type="checkbox" checked={form.agents} onChange={setAgents}/>
+                <input id={fieldIds.agents} className="ui-choice ui-focus-ring" type="checkbox" checked={form.agents} onChange={setAgents} {...held.choice()}/>
                 <label htmlFor={fieldIds.agents}>{TEXT.agentsLabel}</label>
               </div>
             </div>
@@ -469,22 +486,22 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
               <label htmlFor={fieldIds.from}>{TEXT.fromLabel}</label>
               <input
                 ref={dateInputs.from} id={fieldIds.from} className="ui-field-control" type="date" value={form.from} onChange={setField('from')}
-                aria-describedby={dateHelp('from')} aria-invalid={refused('from') ? 'true' : undefined}
+                {...held.field(dateHelp('from'))} aria-invalid={refused('from') ? 'true' : undefined}
               />
             </div>
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.to}>{TEXT.toLabel}</label>
               <input
                 ref={dateInputs.to} id={fieldIds.to} className="ui-field-control" type="date" value={form.to} onChange={setField('to')}
-                aria-describedby={dateHelp('to')} aria-invalid={refused('to') ? 'true' : undefined}
+                {...held.field(dateHelp('to'))} aria-invalid={refused('to') ? 'true' : undefined}
               />
             </div>
           </div>
           <p id={fieldIds.hint} className="ui-field-hint activity-hint">{TEXT.datesHint}</p>
           {formError && <p id={fieldIds.error} className="ui-field-error activity-error" role="alert">{formError.text}</p>}
           <div className="activity-buttons">
-            <button type="submit" className="ui-button ui-button-primary users-button">{TEXT.apply}</button>
-            <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={clear}>{TEXT.clear}</button>
+            <button type="submit" className="ui-button ui-button-primary users-button" {...held.button()}>{TEXT.apply}</button>
+            <button type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={clear}>{TEXT.clear}</button>
           </div>
         </fieldset>
       </form>
@@ -497,7 +514,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
           {statusText && <p className="ui-notice">{statusText}</p>}
         </div>
         {table.state === 'failed' && (
-          <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+          <button type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
         )}
       </div>
       {table.state === 'loaded' && table.entries.length > 0 && (
@@ -507,12 +524,12 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
             {more === 'failed' ? (
               <>
                 <p role="alert" className="ui-field-error activity-error">{TEXT.olderFailed}</p>
-                <button ref={olderRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}>{TEXT.tryAgain}</button>
+                <button ref={olderRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={showOlder}>{TEXT.tryAgain}</button>
               </>
             ) : table.next && (
               <button
                 ref={olderButton} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}
-                aria-disabled={more === 'loading' ? 'true' : undefined}
+                {...held.button({ held: more === 'loading' })}
               >
                 {more === 'loading' ? TEXT.loadingOlder : TEXT.showOlder}
               </button>
@@ -526,6 +543,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
 /** Export CSV, its Cancel while it runs, and its status line (wording.md, Export). */
 function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blockedBy }) {
+  const held = useRoleLost();
   const running = exported.state === 'running';
   let status = '';
   if (running) status = exportingText(exported.count);
@@ -537,7 +555,7 @@ function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blo
       <div className="activity-buttons">
         <button
           ref={exportRef} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onExport}
-          disabled={running || Boolean(blockedBy)} aria-describedby={blockedBy ?? undefined}
+          disabled={!held.lost && (running || Boolean(blockedBy))} {...held.button({ describedBy: blockedBy ?? undefined })}
         >
           {TEXT.exportButton}
         </button>

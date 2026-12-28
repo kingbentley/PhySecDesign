@@ -5,6 +5,7 @@ import { PROJECTS_PATH, userPath } from './administrationAddress.js';
 import { readUsers } from './usersClient.js';
 import { RoleChip, StateChip } from './UsersTable.jsx';
 import { focusStayed } from './focusStayed.js';
+import { useRoleLost } from './RoleLost.jsx';
 import {
   MEMBERS_MESSAGES as TEXT, addedDate, memberRoleText, offeredPeople, otherRole, readMembers, sendMemberChange,
 } from './membersClient.js';
@@ -155,6 +156,14 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const accountChangedNow = useRef(onAccountChanged);
   accountChangedNow.current = onAccountChanged;
   const sessionLost = useCallback((message) => sessionLostNow.current?.(message) ?? Promise.resolve(null), []);
+  // While the role is lost (SCRUM-274) nothing is sent, and no read that would be refused is started.
+  const held = useRoleLost();
+  const lostNow = useRef(held.lost);
+  lostNow.current = held.lost;
+  // A choice made in the add form and not sent, over lists that are shown: an `administrator_only`
+  // read then leaves the page as it is, so that the choice stays.
+  const choiceMadeNow = useRef(false);
+  choiceMadeNow.current = (chosen !== '' || role !== 'viewer') && members.state === 'loaded' && people.state === 'loaded';
 
   useEffect(() => {
     live.current = true;
@@ -178,6 +187,10 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** A read answered `administrator_only` (D-1): the standard user's text in place of the page, and the session read. */
   const demoted = useCallback(() => {
+    if (choiceMadeNow.current) {
+      accountChangedNow.current?.();
+      return;
+    }
     setAdminOnly(true);
     setStatus(null);
     closeStep();
@@ -238,6 +251,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
    * not that list (SCRUM-328).
    */
   const readMembersPart = useCallback(async ({ onMembers, changed = false } = {}) => {
+    if (lostNow.current) return null;
     const mine = ++membersGeneration.current;
     if (changed) listOutOfDate.current = true;
     const before = setupRefusals.current;
@@ -277,6 +291,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** Reads the people the add form offers (D-6); answers as `readMembersPart`. */
   const readPeoplePart = useCallback(async () => {
+    if (lostNow.current) return null;
     const mine = ++peopleGeneration.current;
     const before = setupRefusals.current;
     const isCurrent = () => mine === peopleGeneration.current;
@@ -412,7 +427,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** Sends one change; its outcome on the status line, then, after a success, the lists read again (D-11, D-12). */
   async function sendChange(change, { memberId, role: newRole, version, name }) {
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     inFlight.current = true;
     const before = setupRefusals.current;
     setSending(change === 'add' ? 'add' : memberId);
@@ -506,7 +521,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   function add(event) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     if (!chosen) {
       // A field check (D-12): nothing is sent; focus goes to Person.
       setStatus(null);
@@ -523,7 +538,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** A row's Remove (D-8): opens the step with the row as it is now; nothing is sent. */
   function openRemove(member) {
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     const step = { accountId: member.accountId, version: member.version, name: member.name };
     removingNow.current = step;
     setRemoving(step);
@@ -545,7 +560,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** A stale refusal's Read again (D-12): the members and the people, then the line clears and focus goes to Members. */
   async function readAgain() {
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     inFlight.current = true;
     setSending('read');
     stepClosedByRead.current = false;
@@ -572,6 +587,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
    * project's loading line, as its heading is empty then. Focus moved elsewhere meanwhile is left.
    */
   async function retry(setPart, readPart, headingTarget, retryTarget, holder) {
+    if (held.lost) return;
     setPart({ state: 'loading' });
     requestFocus(holder.target);
     const kind = await readPart();
@@ -587,7 +603,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
         {status && <p key={status.at} className="ui-notice">{status.message}</p>}
       </div>
       {status?.readAgain && (
-        <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" aria-disabled={sending ? 'true' : undefined} onClick={readAgain}>{TEXT.readAgain}</button>
+        <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button({ held: Boolean(sending) })} onClick={readAgain}>{TEXT.readAgain}</button>
       )}
     </div>
   );
@@ -664,7 +680,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     membersBody = (
       <div className="users-failure" role="alert">
         <p>{members.message}</p>
-        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading })}>{TEXT.tryAgain}</button>
+        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading })}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {
@@ -678,7 +694,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     addBody = (
       <div className="users-failure" role="alert">
         <p>{people.message}</p>
-        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading })}>{TEXT.tryAgain}</button>
+        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading })}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (offered && offered.length === 0) {
@@ -691,8 +707,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           <label htmlFor={personId}>{TEXT.personLabel}</label>
           <select
             id={personId} ref={personField} className="ui-field-control" value={chosen}
-            aria-invalid={personError ? 'true' : undefined} aria-describedby={personError ? personErrorId : undefined}
+            aria-invalid={personError ? 'true' : undefined} {...held.choice(personError ? personErrorId : undefined)}
             onChange={(event) => {
+              if (held.lost) return;
               setChosen(event.target.value);
               if (event.target.value) setPersonError(false);
             }}
@@ -708,13 +725,13 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           <legend>{TEXT.roleLegend}</legend>
           {['editor', 'viewer'].map((value) => (
             <label key={value}>
-              <input type="radio" className="ui-choice" name={roleName} value={value} checked={role === value} onChange={() => setRole(value)}/>
+              <input type="radio" className="ui-choice" name={roleName} value={value} checked={role === value} {...held.choice()} onChange={() => { if (!held.lost) setRole(value); }}/>
               {memberRoleText(value)}
             </label>
           ))}
         </fieldset>
         <div>
-          <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={busy ? 'true' : undefined}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" {...held.button({ held: busy })}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
         </div>
         {people.accountsTruncated && <p className="users-capped">{TEXT.peopleCapped}</p>}
       </form>
@@ -730,7 +747,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       {project.state === 'failed' && (
         <div className="users-failure" role="alert">
           <p>{project.message}</p>
-          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading })}>{TEXT.tryAgain}</button>
+          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading })}>{TEXT.tryAgain}</button>
         </div>
       )}
       <p className="project-members-open"><a href={projectPath(projectId)} className="ui-focus-ring">{TEXT.openProject}</a></p>
@@ -755,6 +772,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
  * begin with their labels and name the person by name and email (D-7, D-8).
  */
 function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onRemove, registerRemove }) {
+  const held = useRoleLost();
   const captionId = useId();
   return (
     <div className="ui-focus-ring users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
@@ -789,7 +807,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
                   <span className="project-members-actions">
                     <button
                       type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary project-members-action"
-                      aria-label={TEXT.rowLabel(label, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                      aria-label={TEXT.rowLabel(label, member.name, member.email)} {...held.button({ held: busy })}
                       onClick={() => onChangeRole(member)}
                     >
                       {label}
@@ -797,7 +815,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
                     <button
                       ref={(element) => registerRemove(member.accountId, element)}
                       type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary project-members-action"
-                      aria-label={TEXT.rowLabel(TEXT.remove, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                      aria-label={TEXT.rowLabel(TEXT.remove, member.name, member.email)} {...held.button({ held: busy })}
                       onClick={() => onRemove(member)}
                     >
                       {TEXT.remove}
@@ -820,6 +838,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
  * change is out) and Cancel.
  */
 function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) {
+  const held = useRoleLost();
   const headingId = useId();
   return (
     <div role="group" aria-labelledby={headingId} className="user-detail-step project-members-step">
@@ -827,7 +846,7 @@ function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) 
       <p>{TEXT.removeDetail}</p>
       {extra && <p className="project-members-step-extra">{extra}</p>}
       <div className="user-detail-step-actions">
-        <button type="button" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={busy ? 'true' : undefined} onClick={onConfirm}>{TEXT.remove}</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-dim users-button" {...held.button({ held: busy })} onClick={onConfirm}>{TEXT.remove}</button>
         <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
       </div>
     </div>

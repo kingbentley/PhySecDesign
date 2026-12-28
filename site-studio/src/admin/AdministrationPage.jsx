@@ -21,6 +21,8 @@ import { SettingsPage } from './SettingsPage.jsx';
 import { SETTINGS_MESSAGES } from './settingsClient.js';
 import { arrivalAt, noteShown, openInPage } from './openInPage.js';
 import { focusStayed } from './focusStayed.js';
+import { RoleLost, RoleLostNotice, ROLE_LOST_MESSAGES } from './RoleLost.jsx';
+import { roleHeld } from './roleHeld.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
 import './administration.css';
 
@@ -59,6 +61,11 @@ import './administration.css';
 // Users read still runs only at the Users and detail views. The latch and the standard user's text
 // apply there too, so a standard user sends no read of the settings.
 //
+// The role lost while the page stays (SCRUM-274, `RoleLost.jsx`): a notice under the heading, every
+// control that would be refused held, and no read started that would be. Where a section holds
+// something entered, an `administrator_only` read keeps it rather than put the standard user's text
+// in its place, and the session read brings the notice.
+//
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
 // session read shows the table at once; a role drop leaves the page as it is (the menu loses
@@ -75,8 +82,9 @@ import './administration.css';
 // Inviting (spec 5, D-8): "Invite a person" above the table loads and opens the invite panel, as the
 // account menu did (same dialog, fields, focus, Escape and load-failure text); closing it returns
 // focus to that button, and each invitation made reads Users again. Under the latch the button stays
-// after a role drop: a panel with unsaved fields stays, and a send is refused "Not saved: access
-// changed."; a panel showing a just-made link closes, as the demotion cancelled it (D-17 (a)).
+// after a role drop, held (below): a panel with unsaved fields stays, its send held once the session
+// shows the drop and refused "Not saved: access changed." before; a panel showing a just-made link
+// closes, as the demotion cancelled it (D-17 (a)).
 //
 // Late invitations (SCRUM-306, `lateInvitations.js`): an invite whose reply came after its panel
 // closed is told under the heading, at every Administration address, to the account that sent it
@@ -166,6 +174,18 @@ export default function AdministrationPage({
     if (arrived) setArrived(focusStayed(standardHeading.current) || Boolean(standardMain.current?.contains(document.activeElement)));
   }
 
+  // The role lost since the page was opened by an administrator (SCRUM-274).
+  const lost = asAdministrator && !isAdministrator && !replacing;
+  const lostNow = useRef(lost);
+  lostNow.current = lost;
+  const reasonId = useId();
+  // Whether the notice has been given to a live region in this loss: on the page, or in the invite panel.
+  const [told, setTold] = useState(false);
+  if (told && !lost) setTold(false);
+  const onTold = useCallback(() => setTold(true), []);
+  const roleLost = useMemo(() => (lost ? { reasonId, told, onTold } : null), [lost, reasonId, told, onTold]);
+  const role = roleHeld(lost ? reasonId : null);
+
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
   // | { state: 'loaded', accounts, invitations, resetLinks, activeAdministrators, accountsTruncated,
   //     invitationsTruncated, resetLinksTruncated }
@@ -227,6 +247,7 @@ export default function AdministrationPage({
   const inviteButton = useRef(null);
 
   async function openInvite() {
+    if (lostNow.current) return;
     setInviteError('');
     setLateError(null);
     setPanelResult(null);
@@ -294,6 +315,8 @@ export default function AdministrationPage({
 
   /** Reads the Users table; answers the outcome's kind, or null when a newer read replaced it. */
   const read = useCallback(async () => {
+    // It would be refused (SCRUM-274).
+    if (lostNow.current) return null;
     const mine = ++generation.current;
     const startedAt = lateStamp();
     lastReadAt.current = startedAt;
@@ -357,8 +380,11 @@ export default function AdministrationPage({
   useEffect(() => {
     if (wasHeld.current && !held && asAdministrator && !replacing) {
       setLateError(null);
-      if (readsUsers) read();
-      setDetailRefresh((count) => count + 1);
+      // Not while the role is lost: every read this starts would be refused (SCRUM-274).
+      if (!lostNow.current) {
+        if (readsUsers) read();
+        setDetailRefresh((count) => count + 1);
+      }
     }
     wasHeld.current = held;
   }, [held, asAdministrator, replacing, readsUsers, read]);
@@ -367,7 +393,7 @@ export default function AdministrationPage({
   // reads again and shows what they answer (SCRUM-328).
   const wasUndrawn = useRef(setupUndrawn);
   useEffect(() => {
-    if (setupUndrawn && !wasUndrawn.current && view.view === 'members') setDetailRefresh((count) => count + 1);
+    if (setupUndrawn && !wasUndrawn.current && view.view === 'members' && !lostNow.current) setDetailRefresh((count) => count + 1);
     wasUndrawn.current = setupUndrawn;
   }, [setupUndrawn, view.view]);
 
@@ -433,7 +459,7 @@ export default function AdministrationPage({
   const cancellingNow = useRef(false);
 
   async function cancelLink(row) {
-    if (cancellingNow.current) return;
+    if (cancellingNow.current || lostNow.current) return;
     // Every Cancel stays held (aria-disabled) until the read after the reply settles, so a row already
     // cancelled cannot be pressed again before it goes (review, edge case 1).
     cancellingNow.current = true;
@@ -487,11 +513,13 @@ export default function AdministrationPage({
 
   // A person's detail asks for the count again (SCRUM-308): 'loading' while it is read.
   function readAgainForDetail() {
+    if (lostNow.current) return;
     setUsers({ state: 'loading' });
     read();
   }
 
   async function retry() {
+    if (lostNow.current) return;
     // The pressed button goes: the heading holds focus while the table is read (SCRUM-308).
     const holder = usersHeading.current;
     holder?.focus();
@@ -525,6 +553,9 @@ export default function AdministrationPage({
     main = (
       <main className="administration-main">
         <h1 ref={pageHeading} id={listId} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
+        {/* What the held controls are described by, also behind a dialog. */}
+        {lost && <span id={reasonId} hidden>{ROLE_LOST_MESSAGES.notice}</span>}
+        <RoleLostNotice/>
         {isAdministrator && (
           <LateInvitationNotices
             entries={ownLate} openingId={openingLate} error={lateError} onShow={showLate}
@@ -592,7 +623,7 @@ export default function AdministrationPage({
                 : (
                   <>
                     <div className="users-actions">
-                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" onClick={() => openInvite()}>{INVITE_LABEL}</button>
+                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" {...role.button()} onClick={() => openInvite()}>{INVITE_LABEL}</button>
                       {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
                     </div>
                     <UsersTable users={users} onRetry={retry} retryRef={retryButton} onOpen={unsavedName ? null : openPerson}/>
@@ -609,6 +640,7 @@ export default function AdministrationPage({
   }
 
   return (
+    <RoleLost.Provider value={roleLost}>
     <div className="administration-page">
       <header className="app-header administration-header">
         <span className="brand"><BrandMark size={32}/><span>Phy<b>Sec</b></span></span>
@@ -625,8 +657,10 @@ export default function AdministrationPage({
         <InvitePanel
           accountId={account.accountId} administrator={isAdministrator} onClose={closeInvite}
           onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read} initialResult={panelResult} late={LATE}
+          held={role} heldNotice={<RoleLostNotice/>}
         />
       )}
     </div>
+    </RoleLost.Provider>
   );
 }
