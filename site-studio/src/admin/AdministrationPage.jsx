@@ -408,7 +408,7 @@ export default function AdministrationPage({
     readFor.current = refresh;
     if (!readsUsers) return;
     // The focused Try again goes with what answers: as a press of it (SCRUM-308).
-    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    if (retryButton.current && document.activeElement === retryButton.current) retry({ keepLine: true });
     else read();
   }, [refresh, readsUsers, read]);
 
@@ -548,13 +548,14 @@ export default function AdministrationPage({
     read();
   }
 
-  async function retry() {
+  // `keepLine`: taken as pressed for focus alone, when the role returns, so no line goes unread.
+  async function retry({ keepLine = false } = {}) {
     if (lostNow.current) return;
     // The pressed button goes: the heading holds focus while the table is read (SCRUM-308).
     const holder = usersHeading.current;
     holder?.focus();
     // A line about an earlier Cancel does not stay over what is read now.
-    setLinksMessage('');
+    if (!keepLine) setLinksMessage('');
     setUsers({ state: 'loading' });
     const kind = await read();
     // Focus goes to the Users heading over what was read, or to the failure's Try again, which

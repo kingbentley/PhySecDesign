@@ -108,11 +108,11 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
   useLayoutEffect(() => { if (projectsLine.message) projectsRef.current?.focus(); }, [projectsLine]);
 
+  const lostNow = useRef(held.lost);
+  lostNow.current = held.lost;
   // Reads the projects; the list shown stays until the answer, so a read again keeps the choices on
   // screen. Any answer but a list, on the first read, is the failure line: inviting without projects
   // stays possible.
-  const lostNow = useRef(held.lost);
-  lostNow.current = held.lost;
   const readProjectList = useCallback(async () => {
     const mine = ++projectsRead.current;
     // A list read or answered while the role is lost is a standard user's own (SCRUM-274).

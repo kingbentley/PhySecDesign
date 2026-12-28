@@ -232,7 +232,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
     // The focused Try again goes with what answers: as a press of it (SCRUM-308).
-    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    if (retryButton.current && document.activeElement === retryButton.current) retry({ keepLine: true });
     else read();
   }, [refresh, read]);
 
@@ -259,12 +259,13 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     element.focus();
   });
 
-  async function retry() {
+  // `keepLine`: taken as pressed for focus alone, when the role returns, so no line goes unread.
+  async function retry({ keepLine = false } = {}) {
     if (held.lost) return;
     // The pressed button goes: the heading holds focus while the list is read (SCRUM-308).
     const holder = heading.current;
     holder?.focus();
-    setStatus(null);
+    if (!keepLine) setStatus(null);
     setTable({ state: 'loading' });
     const outcome = await read();
     // Focus goes to the heading over what was read, or to the failure's Try again, which replaced the

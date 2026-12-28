@@ -132,6 +132,8 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
   const peopleGeneration = useRef(0);
   // True from the start of a read in place until a read's answer resets the rows.
   const inPlaceOwed = useRef(false);
+  // While a read in place is out, Show older entries is held: it would drop that read.
+  const [inPlaceOut, setInPlaceOut] = useState(false);
   const tableRetry = useRef(null);
   const live = useRef(true);
   // Both of the page's counts, for a refusal to tell whether it started before the latest of them.
@@ -179,6 +181,7 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
     if (older) setMore('loading');
     else {
       inPlaceOwed.current = inPlace;
+      setInPlaceOut(inPlace);
       if (!inPlace) setTable({ state: 'loading' });
       // A failed older page's Try again gives way to Show older entries, which takes its focus.
       else if (olderRetry.current && document.activeElement === olderRetry.current) requestFocus('older');
@@ -186,6 +189,7 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
     }
     const outcome = await readActivity(filters, before);
     if (!live.current || mine !== generation.current) return null;
+    if (!older) setInPlaceOut(false);
     if (outcome.kind === 'entries') {
       if (older) {
         setTable((current) => (current.state === 'loaded' ? { ...current, entries: [...current.entries, ...outcome.entries], next: outcome.next } : current));
@@ -373,9 +377,10 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
   }
 
   async function showOlder() {
-    if (held.lost || more === 'loading' || table.state !== 'loaded' || !table.next) return;
+    if (held.lost || inPlaceOut || more === 'loading' || table.state !== 'loaded' || !table.next) return;
     const outcome = await read(applied.current, table.next);
-    if (!live.current || !outcome) return;
+    // Focus moved elsewhere meanwhile is left.
+    if (!live.current || !outcome || !focusStayed(olderButton.current)) return;
     requestFocus(outcome.kind === 'entries' ? 'older' : outcome.kind === 'signedOut' || outcome.kind === 'adminOnly' ? 'status' : 'olderRetry');
   }
 
@@ -544,7 +549,7 @@ export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly,
             ) : table.next && (
               <button
                 ref={olderButton} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}
-                {...held.button({ held: more === 'loading' })}
+                {...held.button({ held: more === 'loading' || inPlaceOut })}
               >
                 {more === 'loading' ? TEXT.loadingOlder : TEXT.showOlder}
               </button>
