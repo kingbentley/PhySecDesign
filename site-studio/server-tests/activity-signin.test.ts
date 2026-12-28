@@ -1,16 +1,20 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { ADMIN_RECOVERY_CODE_LENGTH } from "../shared/adminRecovery";
 import { describeEntry, type ActivityEntry } from "../shared/activity";
 import { ROUTES } from "../shared/routes";
-import { normalisePassword } from "../shared/setup";
+import { normalisePassword, normaliseSetupCode } from "../shared/setup";
 import { IDLE_LIMIT_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, toBase64, type PasswordHash } from "../server/auth/password";
 import { sha256Hex } from "../server/auth/session";
+import type { Env } from "../server/env";
 import type { Installation } from "../server/installation/Installation";
+import { prepareResetLink } from "../server/installation/resetLinkStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { ADDRESS_FAILURES_TABLE, EMAIL_FAILURES_TABLE, PENDING_ADDRESSES_TABLE, PENDING_TABLE, PRUNE_BATCH, SESSIONS_TABLE, TICKETS_TABLE, type SignInAttemptCounted } from "../server/installation/signInStore";
 import {
+  gateAccountOn,
   installationFor,
   jarFrom,
   post,
@@ -20,6 +24,7 @@ import {
   signedIn,
   signIn,
   signOut,
+  TWO_STEP_TURN_OFF_PATH,
   turnedOnByRoutes,
   type Installed,
 } from "./signin-helpers";
@@ -35,6 +40,9 @@ const SECOND = 1000;
 const T0 = Date.UTC(2026, 11, 9, 9, 0, 0);
 const ADDRESS = "192.0.2.7";
 const OTHER_ADDRESS = "192.0.2.8";
+
+const SYMBOLS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const randomRecoveryCode = () => [...crypto.getRandomValues(new Uint8Array(ADMIN_RECOVERY_CODE_LENGTH))].map((byte) => SYMBOLS[byte & 31]).join("");
 
 const PASSWORD = "correct horse battery staple";
 const WRONG = "not the right password at all";
@@ -768,12 +776,55 @@ describe("a second step that never comes (SCRUM-345)", { timeout: 240_000 }, () 
       expect(await held(installed), what).toEqual([0, 0]);
     }
 
-    await passwordStep(installed);
+    // From an address of its own, so that its entry is a new one and names the account afresh.
+    const fresh = "192.0.2.99";
+    await passwordStep(installed, {}, fresh);
     await sql(installed, `UPDATE ${USERS_TABLE} SET name = 'Ana Renamed', active = 0 WHERE id = ?`, id);
     await inStore(installed, (instance) => instance.signIn.deletePendingSignIns(id, Date.now()));
-    const [newest] = failures(await entriesOf(installed.stub));
-    expect(newest!.accounts.map((tried) => tried.id)).toEqual([id]);
+    const [renamed] = failures(await entriesOf(installed.stub)).filter((entry) => entry.networkAddress === fresh);
+    expect(renamed!.accounts).toMatchObject([{ id, name: "Ana Renamed", count: 1 }]);
     expect(await notCompleted(installed)).toBe(expected + 1);
+  });
+
+  /**
+   * A second step under way in another browser, then `act` through its real caller: that pending sign-in is one
+   * failure, however many steps of the caller delete pending rows, and no row is left.
+   */
+  async function countsOnce(installed: Installed, act: () => Promise<Response>) {
+    await passwordStep(installed, {}, OTHER_ADDRESS);
+    const before = await notCompleted(installed);
+    const response = await act();
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect((await notCompleted(installed)) - before).toBe(1);
+    expect(await held(installed)).toEqual([0, 0]);
+  }
+
+  const otherAdministrator = (installed: Installed) => gateAccountOn(installed, { email: BEN.email, name: BEN.name, role: "administrator" });
+
+  it("Administrator recovery, which resets two-step verification and ends every session, counts a pending sign-in once", async () => {
+    const { installed } = await account("caller-recovery");
+    const code = randomRecoveryCode();
+    const secret = { v: 1, email: ANA.email, codeHash: await sha256Hex(normaliseSetupCode(code)), expiresAt: Date.now() + 30 * 60_000 };
+    const env = { ...installed.env, ADMIN_RECOVERY: JSON.stringify(secret) } as Env;
+    await countsOnce(installed, () => post(env, ROUTES.adminRecoveryUse.path, { code, password: "a new passphrase for the recovery" }));
+  });
+
+  it("An administrator's two-step reset counts the person's pending sign-in once", async () => {
+    const { installed, id } = await account("caller-two-step-reset");
+    const ben = await otherAdministrator(installed);
+    await countsOnce(installed, () => post(installed.env, ROUTES.accountTwoStepReset.path, { accountId: ben.accountId, userId: id }, { cookies: ben.cookies }));
+  });
+
+  it("Turning one's own two-step verification off counts a pending sign-in once", async () => {
+    const { installed, id, on } = await account("caller-turn-off");
+    await countsOnce(installed, () => post(installed.env, TWO_STEP_TURN_OFF_PATH, { accountId: id, password: PASSWORD }, { cookies: on.cookies }));
+  });
+
+  it("Use of a reset link counts a pending sign-in once", async () => {
+    const { installed, id } = await account("caller-reset-link");
+    const link = await prepareResetLink();
+    await inStore(installed, (instance) => instance.resetLinks.issueByEmail(id, Date.now(), link));
+    await countsOnce(installed, () => post(installed.env, ROUTES.resetLinkUse.path, { secret: link.secret, password: "a new passphrase from the link" }));
   });
 
   it("A pending row from an earlier build, with no address row, is recorded as from an address not known", async () => {
@@ -856,6 +907,53 @@ describe("a second step that never comes (SCRUM-345)", { timeout: 240_000 }, () 
     expect(await notCompleted(installed)).toBe(2);
   });
 
+  /** Adds `count` pending sign-ins of the account, with no address row, all expiring at `expiresAt`. */
+  async function insertPending(installed: Installed, id: string, count: number, expiresAt: number) {
+    for (let index = 0; index < count; index += 1) {
+      await sql(
+        installed,
+        `INSERT INTO ${PENDING_TABLE} (token_hash, user_id, email_key, hash_identity, expires_at) VALUES (?, ?, 'key', 'identity', ?)`,
+        `old-${index}`,
+        id,
+        expiresAt,
+      );
+    }
+  }
+
+  it("More pending sign-ins of one expiry than a batch: the alarm stays due after the first run and records the rest at the next", async () => {
+    const { installed, id } = await account("alarm-backlog");
+    await passwordStep(installed);
+    const [expiry] = await expiries(installed);
+    await insertPending(installed, id, PRUNE_BATCH, expiry!);
+
+    await runAt(installed, expiry!);
+    expect(await notCompleted(installed)).toBe(PRUNE_BATCH);
+    expect(await jobsOf(installed)).toEqual({ jobs: [{ kind: "pending_sign_ins", due_at: expiry! + 1 }], alarm: expiry! + 1 });
+
+    await runAt(installed, expiry! + 1);
+    expect(await notCompleted(installed)).toBe(PRUNE_BATCH + 1);
+    expect(await jobsOf(installed)).toEqual({ jobs: [], alarm: null });
+  });
+
+  it("A due time that cannot be set costs one log line and not the password step's answer; the next pending sign-in sets it", async () => {
+    const { installed } = await account("alarm-unset");
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => void lines.push(args.map(String).join(" ")));
+    try {
+      await sql(installed, "CREATE TRIGGER no_due BEFORE INSERT ON _alarm_schedule BEGIN SELECT RAISE(ABORT, 'refused for the test'); END");
+      // Answers 200 with `secondStep`, which `passwordStep` checks.
+      await passwordStep(installed);
+      expect(lines.filter((line) => line.includes("pending_sign_in"))).toEqual([JSON.stringify({ event: "pending_sign_in_due_failed", object: "installation" })]);
+      expect(await jobsOf(installed)).toEqual({ jobs: [], alarm: null });
+    } finally {
+      log.mockRestore();
+      await sql(installed, "DROP TRIGGER IF EXISTS no_due");
+    }
+    await passwordStep(installed, {}, OTHER_ADDRESS);
+    const [first] = await expiries(installed);
+    expect(await jobsOf(installed)).toEqual({ jobs: [{ kind: "pending_sign_ins", due_at: first }], alarm: first });
+  });
+
   it("A completed sign-in leaves the alarm to find nothing and cancel itself", async () => {
     const { installed, on } = await account("alarm-completed");
     const cookies = await passwordStep(installed);
@@ -872,20 +970,23 @@ describe("a second step that never comes (SCRUM-345)", { timeout: 240_000 }, () 
     await passwordStep(installed);
     await sql(installed, `UPDATE ${PENDING_TABLE} SET expires_at = ?`, Date.now() - 1);
     // A sign-in prunes twice, at its attempt and at its completion.
-    for (let index = 0; index < 2 * PRUNE_BATCH; index += 1) {
-      await sql(
-        installed,
-        `INSERT INTO ${PENDING_TABLE} (token_hash, user_id, email_key, hash_identity, expires_at) VALUES (?, ?, 'key', 'identity', ?)`,
-        `old-${index}`,
-        id,
-        Date.now() - 1,
-      );
-    }
+    await insertPending(installed, id, 2 * PRUNE_BATCH, Date.now() - 1);
     await signIn(installed.env, "nobody@acme.test", WRONG);
     expect(await notCompleted(installed)).toBe(2 * PRUNE_BATCH);
     await signIn(installed.env, "nobody@acme.test", WRONG);
     expect(await notCompleted(installed)).toBe(2 * PRUNE_BATCH + 1);
     expect(await held(installed)).toEqual([0, 0]);
+  });
+
+  it("The pruning deletes an address row left with no pending sign-in once it has expired, and keeps one that has not", async () => {
+    const { installed } = await account("orphan-address");
+    const add = (hash: string, expiresAt: number) =>
+      sql(installed, `INSERT INTO ${PENDING_ADDRESSES_TABLE} (token_hash, address, expires_at) VALUES (?, ?, ?)`, hash, ADDRESS, expiresAt);
+    await add("orphan-expired", Date.now() - 1);
+    await add("orphan-live", Date.now() + 60_000);
+    await signIn(installed.env, "nobody@acme.test", WRONG);
+    expect(await sql(installed, `SELECT token_hash FROM ${PENDING_ADDRESSES_TABLE}`)).toEqual([{ token_hash: "orphan-live" }]);
+    expect(await notCompleted(installed)).toBe(0);
   });
 });
 

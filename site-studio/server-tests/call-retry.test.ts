@@ -219,8 +219,6 @@ describe("every operation is declared", () => {
   });
 });
 
-// A call that sends a message (story 1.17, spec 2; D-4): the object may have written and sent before it
-// stopped, so a stop is answered with the value the caller gave and the call is never sent again.
 // SCRUM-286: the second sending follows after a short wait, so that whatever stopped the first has a moment to end.
 describe("the wait before the second sending", () => {
   async function eventsOf(operation: string, ...sendings: Sending[]) {
@@ -260,6 +258,8 @@ describe("the wait before the second sending", () => {
   });
 });
 
+// A call that sends a message (story 1.17, spec 2; D-4): the object may have written and sent before it
+// stopped, so a stop is answered with the value the caller gave and the call is never sent again.
 describe("a call that sends (the stopped option)", () => {
   const stopped = { outcome: "unconfirmed" };
 
