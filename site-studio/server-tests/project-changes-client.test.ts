@@ -201,7 +201,7 @@ describe("a save whose reply was lost", () => {
   });
 
   it("sent again under its own name and refused before the store looked: possibly saved, in the words of the list and never as not saved; the ended session is told (E01-REQ-52)", async () => {
-    for (const code of ["not_signed_in", "two_step_setup_required", "account_changed", "project_not_found", "origin_refused", "https_required"] as const) {
+    for (const code of ["not_signed_in", "two_step_setup_required", "account_changed", "origin_refused", "https_required"] as const) {
       const { saver, signedOut } = saverWith(lost, () => refused(code));
       await reasonOf(saver.renameFloor(FLOOR, "Lobby"));
       const failure = await failureOf(saver.renameFloor(FLOOR, "Lobby"));

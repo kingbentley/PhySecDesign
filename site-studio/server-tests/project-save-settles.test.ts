@@ -1048,8 +1048,9 @@ function world(seed: number, ids: string[]) {
       unnoticed.add(id);
     },
     read, found, barriers, show,
-    /** The person edits the wall `id`, or with none presses "Save again": it may be sent. */
-    chosen: (id?: string) => (id === undefined ? heldBack.clear() : void heldBack.delete(id)),
+    holdBack,
+    /** The person edits the wall `id`, or presses "Save again" for it: it may be sent. */
+    chosen: (id: string) => void heldBack.delete(id),
     sameAsStore: (id: string) => {
       const [on, held] = [barriers().find((wall) => wall.id === id), store.items.get(id)];
       return on && held ? on.height === held.values.height && on.name === held.values.name && on.enabled === held.values.blocksViews : !on && !held;
@@ -1099,12 +1100,20 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     if (press() < 0.5) await saveAgain();
   };
   const saveAgain = async () => {
-    run.chosen();
+    // Only what "Save again" sends is chosen: not what is still without an answer.
+    for (const { id, again } of page.rows) if (again) run.chosen(id);
     void queue.sendAgain();
     await settled();
   };
   const OPEN = ["updating", "data_newer_than_build", "update_not_completed", "may_have_been_saved"] as const satisfies readonly RefusalCode[];
   for (let step = 0; step < 160; step += 1) {
+    // The role goes and comes back at any moment, also between two answers (version 6 story 2.3).
+    if (press() < 0.04) {
+      page.may = !page.may;
+      if (!page.may) run.holdBack();
+      void (page.may ? queue.resume() : queue.mayEditChanged());
+      await settled();
+    }
     const what = random();
     const where = `seed ${seed}${others ? ", others" : ""}, step ${step}`;
     if (requests.length > 0 && what < 0.5) {

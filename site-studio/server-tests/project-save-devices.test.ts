@@ -69,6 +69,7 @@ function world(seed: number, shared: number) {
     const taken: { type: string; label: string }[] = [];
     /** The version of each device whose values this page last saw, and every change it has sent. */
     const shownAt = new Map<string, number>([...store.items.keys()].map((id) => [id, 1]));
+    let marked = new Set<string>();
     const sentChanges: { id: string; version?: number; values?: Record<string, unknown> }[] = [];
     const isOwnValues = (id: string, now: Held) => sentChanges.some((change) => change.id === id && (change.version ?? 0) + 1 === now.version && Object.entries(change.values ?? {}).every(([key, value]) => JSON.stringify(now.values[key]) === JSON.stringify(value)));
 
@@ -151,7 +152,11 @@ function world(seed: number, shared: number) {
         state.may = may;
         void (may ? queue.resume() : queue.mayEditChanged());
       }),
-      onStates: (next: Row[]) => (isTaking ? void (rows = next) : later((before) => (rows = next, before))),
+      onStates: (next: Row[]) => {
+        // As the queue says it, before the page has drawn it.
+        marked = new Set(next.filter((row) => (row as { marked?: boolean }).marked).map(({ item, id }) => `${item} ${id}`));
+        void ((isTaking ? void (rows = next) : later((before) => (rows = next, before))));
+      },
       onPutBack: (back: unknown[]) => later((before) => withPutBack(before as never, back as never) as unknown as Project),
       onTakeIn: (values: { id: string }[]) => {
         for (const { id } of values) shownAt.set(id, store.items.get(id)!.version);
@@ -167,6 +172,8 @@ function world(seed: number, shared: number) {
       session: async () => (state.session === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: state.session, ...(state.owesSetup ? { twoStepSetupRequired: true } : {}) }),
       later: (run: () => void) => void putOff.push(run),
       ask: (body: Body) => new Promise((resolve) => {
+        // Nothing that is marked goes, but by the person's "Save again" or a new edit of theirs (version 6 story 2.3).
+        if (marked.has(`${body.changes[0].item} ${body.changes[0].id}`)) problems.push("a marked edit was sent");
         sentChanges.push(body.changes[0]);
         requests.push({ body, answer: resolve });
       }),

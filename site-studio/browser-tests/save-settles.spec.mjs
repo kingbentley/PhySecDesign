@@ -242,7 +242,8 @@ test("A floor that was not made, its form closed as the person becomes a Viewer:
   await readAgain(page, member);
   await expect(viewOnly(page)).toBeVisible();
   await expect(buildings(page).getByRole("alert")).toHaveText("Level 2 not saved: access changed");
-  await expect(status(page)).toHaveCount(0);
+  // Counted, as it is not saved (version 6 story 2.3), and told by the list of floors alone.
+  await expect(status(page)).toHaveText("Unsaved 1");
   await expect(told(page)).toHaveText("");
   await expect(floors(page).filter({ hasText: "Level 2" })).toHaveCount(1);
   expect(await sentBy(page, changes)).toBe(1);

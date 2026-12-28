@@ -419,7 +419,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
     }
     return (
       <>
-        <AccessListHost.Provider value={accessListHost}>{page}</AccessListHost.Provider>
+        <AccessListHost.Provider value={ended?.hasNoList ? null : accessListHost}>{page}</AccessListHost.Provider>
         {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
@@ -1198,6 +1198,14 @@ function Start() {
   const deferredCheck = useRef(null);
   const checkSessionNow = useRef(null);
   const [endedCheckFailed, setEndedCheckFailed] = useState(false);
+  // Version 6 story 2.3 (E03-REQ-18, INV-1): whether the dialog's sign-in has completed, and whether another tab has said
+  // that the session changed and no reading has yet said how. Either takes the unsaved edits out of the dialog. A reading
+  // that failed then is made again after a while.
+  const [isListSignedIn, setListSignedIn] = useState(false);
+  const [isListUnread, setListUnread] = useState(false);
+  const endedReread = useRef(null);
+  if (endedReread.current === null) endedReread.current = createWait();
+  const endedRereads = useRef(0);
 
   // E6: the dialog's sign-in (password, or second step) completed. A read, which takes the next
   // generation: the same account closes the dialog (`signedIn`, every field as it was; My account
@@ -1316,6 +1324,8 @@ function Start() {
   // kept like the page's, then the session is read as for the dialog's Try again. Another account's
   // sign-in reloads the page, which is handed them (`reloadAs`).
   const signedInAgainFromDialog = useCallback((info) => {
+    // Version 6 story 2.3 (INV-1): from here on the session may be anyone's, so the unsaved edits are offered no more.
+    setListSignedIn(true);
     holdSignInInfo(info);
     return signedInAgain();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
@@ -1559,6 +1569,10 @@ function Start() {
     dialogInFlight.current = false;
     deferredCheck.current = null;
     setEndedCheckFailed(false);
+    setListSignedIn(false);
+    setListUnread(false);
+    endedReread.current.drop();
+    endedRereads.current = 0;
   }, [endedNow]);
 
   const applySetupState = useCallback(async (state) => {
@@ -1699,6 +1713,15 @@ function Start() {
           sessionObserved.current += 1;
           lostSettled();
         }
+        if (kind === "ended") {
+          if (next.kind === "signedOut") {
+            setListUnread(false);
+            endedReread.current.drop();
+            endedRereads.current = 0;
+          } else if (next.kind !== "signedIn" && run.source !== "visibility") {
+            endedReread.current.after(waitAfter(endedRereads.current++), () => checkSessionNow.current?.("session-changed"));
+          }
+        }
         applyChecked(run.source, kind, next, firstShow);
         return;
       }
@@ -1781,6 +1804,8 @@ function Start() {
       // A read sent before this says nothing of after it, and is not joined.
       forgetSessionRead();
     }
+    // Another account may have signed in in that tab.
+    if (sessionNow.current?.kind === "ended") setListUnread(true);
     checkSessionNow.current?.(kind);
   }), [dropPending]);
 
@@ -1841,6 +1866,7 @@ function Start() {
       ended={{
         notice: setupLine,
         checkFailed: endedCheckFailed,
+        hasNoList: isListSignedIn || isListUnread || endedCheckFailed,
         onRecheck: signedInAgain,
         onSignedIn: signedInAgainFromDialog,
         // No path in the dialog reloads, except as another account (D-10, D-13; E10 in `ended`).

@@ -27,7 +27,8 @@
 //   back no other item (E01-REQ-28). It is sent once the store holds the device.
 // - A floor's placement and its analysis settings are each one item under the floor's identifier, and the capacity
 //   settings one under the project's, so another page may add one first. An addition of it is then someone else's change, unless the store holds what this page sent.
-// - A deletion that is refused, or that may not be sent any more, is taken back: the page is given the item again
+// - A deletion that is refused, that may not be sent any more, or that was not made when the right to edit was lost, is
+//   taken back: the page is given the item again
 //   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
 //   as its addition was refused or never sent or someone else deleted it, is gone with its deletion, and nothing is sent.
 // - Refused before the store looked (a session that ended, a role that changed): the queue stops until `resume` or the
@@ -270,7 +271,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (GONE.includes(stuck)) Object.assign(entry, { held: null, stuck: null });
       if (asked && (asked.change.action === 'delete' || !isBarred())) continue;
       if (entry.held === null && !asked) continue;
-      const reason = stuck === 'changed' || stuck === 'changedSince' ? REASONS[stuck] : refused?.values === null ? refused.reason : isBarred() ? REASONS.access : null;
+      // Also one found not made, or still waiting, once the role is back: what was held is never deleted by "Save again".
+      const reason = stuck === 'changed' || stuck === 'changedSince' ? REASONS[stuck] : refused?.values === null ? refused.reason : isBarred() || entry.isMarked ? REASONS.access : null;
       if (reason === null) continue;
       // What the store refused of its values stays refused.
       // A device that was removed since is no longer named: it goes back to those the store holds.
@@ -580,8 +582,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         if (told === toldBefore) stopped = 'notSent';
         return null;
       }
-      // Stopped meanwhile, or edited: another change, or none, is to be sent.
-      if (!maySend() || !sameValue(changeOf(entry), change)) return null;
+      // Stopped meanwhile, edited, or marked as the role went and came back: another change, or none, is to be sent.
+      if (entry.isMarked || !maySend() || !sameValue(changeOf(entry), change)) return null;
       sending = { request, change, sent: entry.wanted };
       // The store's answer to this sending counts from now on, not why a deletion was taken back.
       entry.kept = null;
@@ -678,11 +680,23 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (!mayEdit()) return undefined;
       for (const key of unsettled) {
         const entry = entries.get(key);
-        if (entry.asked) continue;
+        // Only what is listed as held: nothing on its way, without an answer or with another line of its own.
+        if (entry === onItsWay || !markOf(entry).again) continue;
         entry.isMarked = false;
         if (entry.kept === REASONS.access) entry.kept = null;
       }
       goOn();
+      return start();
+    },
+    /**
+     * The page has read the person's role again (E03-REQ-39): what could not be looked for in the project while they may
+     * not edit is looked for once more.
+     */
+    lookAgain() {
+      for (const key of unsettled) {
+        const { asked } = entries.get(key);
+        if (asked?.looked === 'failed') asked.looked = undefined;
+      }
       return start();
     },
     /** Goes on after a refusal that stopped it. */

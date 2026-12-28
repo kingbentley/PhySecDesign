@@ -91,6 +91,7 @@ function world(seed: number, initial: [string, Held][] = []) {
     const taken: { type: string; label: string }[] = [];
     /** The version of each item whose values this page last saw, and every change it has sent. */
     const shownAt = new Map<string, number>([...store.items].map(([key, held]) => [key, held.version]));
+    let marked = new Set<string>();
     const sentChanges: Body["changes"][0][] = [];
     const isOwnValues = (key: string, now: Held) =>
       sentChanges.some((change) => keyOf(change.item, change.id) === key && (change.version ?? 0) + 1 === now.version && Object.entries(change.values ?? {}).every(([name, value]) => sameDesignValue(now.values[name], value)));
@@ -206,7 +207,11 @@ function world(seed: number, initial: [string, Held][] = []) {
         state.may = may;
         void (may ? queue.resume() : queue.mayEditChanged());
       }),
-      onStates: (next: Row[]) => (isTaking ? void (rows = next) : later((before) => (rows = next, before))),
+      onStates: (next: Row[]) => {
+        // As the queue says it, before the page has drawn it.
+        marked = new Set(next.filter((row) => (row as { marked?: boolean }).marked).map(({ item, id }) => `${item} ${id}`));
+        void ((isTaking ? void (rows = next) : later((before) => (rows = next, before))));
+      },
       onPutBack: (back: unknown[]) => later((before) => withPutBack(before as never, back as never) as unknown as Project),
       onTakeIn: (values: { item: string; id: string }[]) => {
         for (const { item, id } of values) shownAt.set(keyOf(item, id), store.items.get(keyOf(item, id))!.version);
@@ -219,6 +224,8 @@ function world(seed: number, initial: [string, Held][] = []) {
       session: async () => (state.session === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: state.session, ...(state.owesSetup ? { twoStepSetupRequired: true } : {}) }),
       later: (run: () => void) => void putOff.push(run),
       ask: (body: Body) => new Promise((resolve) => {
+        // Nothing that is marked goes, but by the person's "Save again" or a new edit of theirs (version 6 story 2.3).
+        if (marked.has(`${body.changes[0].item} ${body.changes[0].id}`)) problems.push("a marked edit was sent");
         sentChanges.push(body.changes[0]);
         requests.push({ body, answer: resolve });
       }),

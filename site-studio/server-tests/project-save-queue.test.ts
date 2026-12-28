@@ -465,8 +465,8 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
       await page.edit(OTHER, { height: 5 });
       await page.refuse(0, code);
       expect([page.states(), page.header()], code).toEqual([[[WALL, UNSAVED], [OTHER, UNSAVED]], [UNSAVED, 2]]);
-      // Lost access waits for "Save again" (version 6 story 2.3); for every other stop that is as going on.
-      void page.queue.sendAgain();
+      // Lost access waits for "Save again" (version 6 story 2.3); every other stop goes on by itself.
+      void (code === "access_changed" || code === "project_not_found" ? page.queue.sendAgain() : page.queue.resume());
       await settled();
       expect(page.states(), code).toEqual([[WALL, SAVING], [OTHER, SAVING]]);
       await page.save(1);

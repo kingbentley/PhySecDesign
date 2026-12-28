@@ -91,9 +91,11 @@ export default function ProjectPage({
     if (!live.current || mine !== generation.current) return undefined;
     if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return outcome; }
     if (keepFound && recordNow.current.state === 'found') {
-      if (outcome.kind === 'notFound') setRecord((kept) => ({ ...kept, project: { ...kept.project, role: null } }));
+      // Left as it is for one who is known to have no role: a new object would have the page go on as after any reading.
+      if (outcome.kind === 'notFound') setRecord((kept) => (kept.project.role === null ? kept : { ...kept, project: { ...kept.project, role: null } }));
       else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, project: { ...kept.project, role: null } }));
-      else setReadInVain((count) => count + 1);
+      // Under the session-ended dialog nothing goes on, a refused change least of all.
+      else if (!endedNow.current) setReadInVain((count) => count + 1);
       if (outcome.kind === 'signedOut' && !endedNow.current) sessionLostNow.current?.(outcome.message);
       return outcome;
     }

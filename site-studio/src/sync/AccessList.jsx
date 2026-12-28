@@ -30,6 +30,19 @@ export default function AccessList({ rows, textOf }) {
     if (text) document.querySelector(`.access-list [data-copy="${copying.said.id}"]`)?.focus();
     copying.forget();
   }
+  // The dialog keeps Escape to itself (ModalDialog.jsx), from the document down: it is taken before that for a shown text.
+  const isShown = copying.said?.status === 'refused';
+  useEffect(() => {
+    if (!isShown) return undefined;
+    const escape = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeText();
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  });
   return <div className="access-list">
     <p aria-live="polite">{isTold && (rows.every(isNotSaved) ? TEXT.notSaved : TEXT.mayBeSaved)}</p>
     {rows.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} text={() => allText(rows.map(textOf))}/>}

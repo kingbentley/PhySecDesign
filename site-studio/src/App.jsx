@@ -23,6 +23,7 @@ import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { NOTHING_LOST, wouldBeLost } from './sync/unsavedWork.js';
 import { createConnection, onBack, watchUnanswered } from './sync/connection.js';
+import { createWait, waitAfter } from './sync/waits.js';
 import { loadPage } from './pageCode.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
@@ -958,7 +959,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const holdsMarked=[...unsavedItems.values()].some(row=>row.marked),isCovered=ended||confined;
   useEffect(()=>{
     if(!holdsMarked||isCovered||!onReadRole)return undefined;
-    const ask=()=>{onReadRole()};
+    const ask=()=>{onReadRole().then(()=>queue.lookAgain())};
     const leave=onBack(ask);
     window.addEventListener('focus',ask);
     return()=>{leave();window.removeEventListener('focus',ask)};
@@ -968,12 +969,17 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const isAskingWhy=ended&&!deactivated&&unsavedItems.size>0;
   useEffect(()=>{
     if(!isAskingWhy||!onReadRole)return undefined;
-    let isTold=false;
-    const ask=()=>{if(!isTold)onReadRole({anew:true}).then(outcome=>{isTold||=outcome?.kind==='signedOut'})};
+    // One that could not say is made again after a while: a person who stays on the page has no other way to the list.
+    let isTold=false,isLeft=false,tries=0;
+    const wait=createWait();
+    const ask=()=>{if(isTold||isLeft)return;onReadRole({anew:true}).then(outcome=>{
+      isTold||=outcome?.kind==='signedOut';
+      if(!isTold&&!isLeft)wait.after(waitAfter(tries++),ask);
+    })};
     ask();
     const leave=onBack(ask);
     window.addEventListener('focus',ask);
-    return()=>{leave();window.removeEventListener('focus',ask)};
+    return()=>{isLeft=true;wait.drop();leave();window.removeEventListener('focus',ask)};
   },[isAskingWhy,onReadRole]);
   const accessListHost=useContext(AccessListHost);
   // A text kept of an item that has since been removed has nowhere to go.
@@ -988,7 +994,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // is no longer so.
   useEffect(()=>{
     // One that the list of floors shows in an alert of its own is told there, and so is a name refused for access.
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&(row.marked||row.id===saidInList.current)?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&((row.marked&&row.reasons.includes(REASONS.access))||row.id===saidInList.current)?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
@@ -1028,11 +1034,14 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
 
   // A person who becomes a Viewer while the project is open: what they had half done ends, and the design stays as it is.
   const viewOnlyMark=useRef(null),couldEdit=useRef(mayEdit);
+  // Asked while the mark is still there: as the role comes back it goes, and the focus it had would fall to the page.
+  const markHadFocus=useRef(false);
+  if(mayEdit&&!couldEdit.current)markHadFocus.current=document.activeElement===viewOnlyMark.current;
   const [editingEnded,setEditingEnded]=useState(0);
   useLayoutEffect(()=>{
     if(couldEdit.current===mayEdit)return;
     couldEdit.current=mayEdit;
-    if(mayEdit)return;
+    if(mayEdit){if(markHadFocus.current)appRef.current?.querySelector('.save-status')?.focus();return}
     cancelImport();
     if(EDITING_WINDOWS.includes(modal)){setModal(null);setActiveTab('Design');}
     const kept=routeDraft?{kind:'route',id:routeDraft.id}:barrierDraft?{kind:'barrier',id:barrierDraft.id}:null;

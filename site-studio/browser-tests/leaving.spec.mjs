@@ -878,12 +878,13 @@ test("A floor's name refused while the warning is open: it stays, for the name s
   await expect(lines(page)).toHaveText([BEGUN]);
 });
 
-test("A floor's name refused as access changed while the warning is open: taken back, and it says that nothing is waiting, not that it was saved (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+test("A floor's name refused as access changed while the warning is open: it stays, and counts the name as an edit that may not be saved (E03-REQ-04, 11; INV-5)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "noaccessname", [{ name: "North" }]);
   const release = await renameHeld(page, changes);
   await release(refusalFor("access_changed"));
-  await expect(warning(page)).toHaveCount(0);
-  await expect(said(page)).toHaveText(NOTHING_WAITING);
+  await expect(page.locator(".view-only-mark")).toBeAttached();
+  await expect(lines(page)).toHaveText([ONE]);
+  await expect(said(page)).toHaveText("");
 });
 
 test("A closed form's rename found not made while the warning is open: taken back, and it says that nothing is waiting, not that it was saved (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
