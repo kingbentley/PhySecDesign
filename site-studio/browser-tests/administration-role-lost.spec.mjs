@@ -1626,3 +1626,25 @@ test("Role back: the focused Try again of an administrator count gives focus to 
   await expect(retry).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Change role" })).toBeFocused();
 });
+
+for (const [part, route, heading] of [
+  ["project", "/api/v1/project", (section) => section.getByRole("heading", { level: 2 })],
+  ["members", "/api/v1/project/members", (section) => section.getByRole("heading", { name: "Members", level: 3 })],
+  ["people", "/api/v1/accounts", (section) => section.getByRole("heading", { name: "Add a member" })],
+]) {
+  test(`Role back: the focused Try again of a failed ${part} read gives focus to its heading`, async ({ page, playwright }, testInfo) => {
+    const [project] = await secondServerProjects(playwright, server(testInfo).origin, [`Role back ${part} focus ${testInfo.project.name}`]);
+    await page.route(pathIs(route), (each) => each.abort("failed"));
+    const admin = await openAsAdministrator(page, playwright, testInfo, `part${part}`, `/administration/projects/${project.id}`);
+    const section = page.locator(".project-members");
+    const retry = section.getByRole("button", { name: "Try again" });
+    await expect(retry).toBeVisible();
+    await page.unroute(pathIs(route));
+    await demote(page, playwright, admin);
+    await expect(notice(page)).toBeVisible();
+    await retry.focus();
+    await promote(page, playwright, admin);
+    await expect(retry).toHaveCount(0);
+    await expect(heading(section)).toBeFocused();
+  });
+}

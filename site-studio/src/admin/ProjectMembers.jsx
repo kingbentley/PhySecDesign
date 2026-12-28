@@ -355,9 +355,14 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       setMembers({ state: 'loading' });
       setPeople({ state: 'loading' });
     }
-    readProjectPart();
-    readMembersPart();
-    readPeoplePart();
+    // A part's focused Try again goes with what answers: as a press of it (SCRUM-308).
+    const focused = document.activeElement;
+    for (const [button, read, again] of [
+      [projectRetry, readProjectPart, retryProject], [membersRetry, readMembersPart, retryMembers], [peopleRetry, readPeoplePart, retryPeople],
+    ]) {
+      if (button.current && button.current === focused) again();
+      else read();
+    }
   }, [refresh, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
 
   // The people the add form offers, once both lists have answered (D-6).
@@ -598,6 +603,18 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     requestFocus(answered ? headingTarget : retryTarget);
   }
 
+  function retryProject() {
+    return retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading });
+  }
+
+  function retryMembers() {
+    return retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading });
+  }
+
+  function retryPeople() {
+    return retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading });
+  }
+
   const statusArea = (
     <div className="project-members-status-area">
       <div ref={statusLine} className="ui-focus-target project-members-status" role="status" tabIndex={-1}>
@@ -688,7 +705,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     membersBody = (
       <div className="users-failure" role="alert">
         <p>{members.message}</p>
-        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading })}>{TEXT.tryAgain}</button>
+        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={retryMembers}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {
@@ -702,7 +719,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     addBody = (
       <div className="users-failure" role="alert">
         <p>{people.message}</p>
-        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading })}>{TEXT.tryAgain}</button>
+        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={retryPeople}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (offered && offered.length === 0) {
@@ -755,7 +772,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       {project.state === 'failed' && (
         <div className="users-failure" role="alert">
           <p>{project.message}</p>
-          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading })}>{TEXT.tryAgain}</button>
+          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={retryProject}>{TEXT.tryAgain}</button>
         </div>
       )}
       <p className="project-members-open"><a href={projectPath(projectId)} className="ui-focus-ring">{TEXT.openProject}</a></p>
