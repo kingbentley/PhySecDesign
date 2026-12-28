@@ -62,12 +62,15 @@ export function createTypedValues({ mayEdit, onRows }) {
       pressedOn = page;
       for (const name of ENDS) page.addEventListener(name, letGo, true);
     },
-    /** `field` (any object that stands for it) holds a typed value of the item `of`. */
-    hold(field, of) {
+    /** `field` (any object that stands for it) holds a typed value of the item `of`; `read()` answers it, `{ field, text }`. */
+    hold(field, of, read) {
       if (fields.has(field)) return;
-      fields.set(field, { of });
+      fields.set(field, { of, read });
       tell();
     },
+    /** The texts typed for the item and not committed, as they are now, `{ field, text }` each, also those kept. */
+    texts: ({ item, id }) => [...fields.values()].filter(({ of }) => of.item === item && of.id === id)
+      .map(({ typed, read }) => typed ?? read()).filter(({ text }) => text !== null),
     /** Whether a field holds a typed value of the item. */
     holds: ({ item, id }) => [...fields.values()].some(({ of }) => of.item === item && of.id === id),
     drop(field) {
@@ -186,7 +189,7 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       const text = event.target.value;
       setDraft(text);
       pending.current = text;
-      typed.hold(field.current, of);
+      typed.hold(field.current, of, () => ({ field: now.current.name, text: pending.current }));
       clearTimeout(timer.current);
       if (held.current) return;
       timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {

@@ -51,11 +51,19 @@
 .save-list-close{justify-content:center;flex:none;width:var(--target-desktop);min-height:var(--target-desktop);padding:0}
 .save-list-empty{margin:0;color:var(--color-text-secondary)}
 .save-list ul{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
-.save-list-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;padding:10px 12px;border-color:var(--color-border);font-weight:400;text-align:left;overflow-wrap:anywhere}
+.save-list li{display:flex;align-items:flex-start;gap:8px}
+.save-list-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;flex:1;min-width:0;padding:10px 12px;border-color:var(--color-border);font-weight:400;text-align:left;overflow-wrap:anywhere}
 .save-list-name{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .save-list-name strong{min-width:0;font-weight:650}
 .save-list-place{color:var(--color-text-muted);font-size:var(--text-xs)}
 .save-reason{color:var(--color-warning-text)}
+/* A row's Copy stands beside it, and "Copy all" above the rows. */
+.copy-text{display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.save-list>.copy-text{margin-bottom:8px}
+.copy-text-button{justify-content:center;min-height:var(--target-desktop);padding:0 10px}
+.copy-text-done{color:var(--color-accent-text);font-size:var(--text-xs)}
+.copy-text-refused{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:10px}
+.copy-text-refused textarea{align-self:stretch;padding:8px;resize:vertical;font:inherit;overflow-wrap:anywhere}
 .barrier-inspector-header .save-reason,.device-inspector-header .save-reason,.drawing-inspector-header .save-reason{overflow:visible;white-space:normal;margin-top:8px;font-size:var(--text-sm);line-height:1.45;color:var(--color-warning-text);overflow-wrap:anywhere}
 /* Where the status has a line of its own, the list begins at the header's edge and is as wide as fits. */
 @media(max-width:900px){
@@ -72,6 +80,7 @@
  .save-status,.save-list-close{min-height:var(--target-field)}
  .save-list-close{width:var(--target-field)}
  .save-list-item{padding:12px}
+ .copy-text-button{min-height:var(--target-field);min-width:var(--target-field)}
 }
 /* A label that is not final is longer: it is shown whole, with the badge and the mark beside it. */
 .device-inspector-header .title-row { flex-wrap: wrap; }

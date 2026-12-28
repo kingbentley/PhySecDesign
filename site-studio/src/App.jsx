@@ -15,6 +15,7 @@ import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../s
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
+import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
@@ -969,6 +970,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for a
   // building or a floor its form, with its field in focus when it is open; for one that is deleted its floor alone. The focus
   // else stays on the status.
+  // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
+  function textOfUnsaved({row,kind,name,place,reasons}){
+    // A building or a floor is saved by its form, which holds its name.
+    const saved=row.named?{values:{name:row.named.name}}:{...queue.unsaved(row),typed:typedValues.texts(row)};
+    const label=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
+    return unsavedText({item:row.item,kind,name,place,reasons,...saved},label);
+  }
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
     const {floorId,select,at,inList}=placeOf(row,project);
@@ -1123,7 +1131,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <div className="breadcrumb"><span>Projects</span><span className="slash">/</span><strong>{project.name}</strong><CaretDown size={13}/></div>
       <span className="stage-badge">Concept design</span>
       {!mayEdit&&<span ref={viewOnlyMark} tabIndex={-1} className="ui-chip ui-focus-target view-only-mark">{SHARED_PROJECT_MESSAGES.viewOnly}</span>}
-      {shared&&<SaveStatus shown={saveStatusShown} status={projectState(unsavedItems)} list={()=>listed(unsavedItems,project)} onGo={goToUnsaved} onGone={()=>viewOnlyMark.current?.focus()}/>}
+      {shared&&<SaveStatus shown={saveStatusShown} status={projectState(unsavedItems)} list={()=>listed(unsavedItems,project)} textOf={textOfUnsaved} onGo={goToUnsaved} onGone={()=>viewOnlyMark.current?.focus()}/>}
       {!shared&&<span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>}
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>

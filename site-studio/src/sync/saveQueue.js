@@ -80,7 +80,7 @@ function changeOf({ item, id, floorId, wanted, held, sentBefore }) {
 const GONE = ['deleted', 'deletedSince', 'used'];
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: [], openAdditions: [], kept: null, comingBack: false, coming: null, sending: null, wait: null, isRestarted: false });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, sentBefore: [], openAdditions: [], kept: null, comingBack: false, coming: null, sending: null, wait: null, isRestarted: false, tried: new Set() });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -109,6 +109,10 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * show. A device's row, and a note's, has `unsent` while the store has nothing of it and none of its additions may still arrive, so that
  * the page may offer to remove it (E01-REQ-36), and `isUnsent(item)` answers the same as it stands now.
  *
+ * `unsaved(item)` answers what of an item in the list the store does not have as the page has it (E03-REQ-16):
+ * `{ isDeleted: true }` for a deletion, else `{ values, page, deletionNotSaved }`, `values` being those values, all of them
+ * for an item that the store is not known to hold, and `page` all that the page has. It answers null for one not listed.
+ *
  * `later(run, ms)` is the clock.
  */
 export function createSaveQueue({ items, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onStates, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms), onNumbered }) {
@@ -135,7 +139,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    * - `openAdditions`, the values of each of its additions left without an answer: any may arrive at any later time, also
    *   after the store has refused it;
    * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again;
-   * - `coming`, the store's own that the page has yet to show in place of `object`.
+   * - `coming`, the store's own that the page has yet to show in place of `object`;
+   * - `tried`, the names of the values of each change sent since the store last saved the item: the page may have put
+   *   one back, and the store is not known to have it so.
    *
    * They stay in the order of their floors' lists, to which the page adds at the end.
    */
@@ -397,6 +403,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (saved) {
       // A refusal leaves the version as it was, and a change sent before may still arrive on it; a save moves it on.
       Object.assign(entry, { held, refused: undefined, sentBefore: [] });
+      entry.tried.clear();
     } else if (outcome.code === 'item_changed') {
       entry.stuck = 'changed';
     } else if (outcome.code === 'item_not_found' && change.action === 'delete') {
@@ -444,6 +451,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     Object.assign(answered(entry), { triesBefore: 0, wasUnreadable: false, sentBefore: [] });
     if (isBefore && became !== 'made') {
       Object.assign(entry, { held: now, refused: undefined });
+      entry.tried.clear();
       waiting.add(key);
       return;
     }
@@ -468,17 +476,18 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const isLater = !sameValue(entry.wanted, sent) || (became === 'madeThenChanged' && (isInUse(entry) || entry.openAdditions.some(values => !sameValue(values, sent))));
     Object.assign(entry, { held: now, refused: undefined });
     if (isLater) {
-      if (isOwn) waiting.add(key);
+      if (isOwn) { entry.tried.clear(); waiting.add(key); }
       // What is on the page may be what one of the additions left open saved.
       else entry.stuck = !isInUse(entry) && entry.openAdditions.some(values => sameValue(values, entry.wanted)) ? 'changedSince' : 'changed';
     } else if (became === 'madeThenChanged' && namesMissing(entry.item, now.values)) {
       // The store's own names a device that the page does not have: it is not shown in place of the page's.
       entry.stuck = 'changedSince';
     } else if (became === 'madeThenChanged') {
+      entry.tried.clear();
       const object = ITEM_KINDS[entry.item].shown(found);
       takenIn.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object, before: entry.object });
       Object.assign(entry, { coming: object, wanted: now.values });
-    }
+    } else entry.tried.clear();
   }
 
   /** The keys of the items to look for in the project now: once each when the person may no longer edit. */
@@ -552,6 +561,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       // The store's answer to this sending counts from now on, not why a deletion was taken back.
       entry.kept = null;
       waiting.delete(itemKey(entry));
+      if (change.action === 'change') for (const name of Object.keys(change.values)) entry.tried.add(name);
     }
     onItsWay = entry;
     entry.sending = sending;
@@ -663,6 +673,16 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const entry = entries.get(itemKey(item));
       if (isUnsent(entry)) return null;
       return keptValues(entry);
+    },
+    unsaved(item) {
+      const key = itemKey(item);
+      const entry = entries.get(key);
+      if (!entry || !unsettled.has(key)) return null;
+      const { object, wanted, held, stuck, kept, tried } = entry;
+      if (object === null) return { isDeleted: true };
+      const values = held === null || GONE.includes(stuck) ? wanted
+        : Object.fromEntries(Object.entries(wanted).filter(([name, value]) => tried.has(name) || !sameValue(value, held.values[name])));
+      return { values, page: wanted, deletionNotSaved: Boolean(kept) };
     },
     /** Whether `reason`, one of the names in `REASONS`, is what stopped it. */
     isStopped: reason => stopped === reason,

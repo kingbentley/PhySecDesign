@@ -326,3 +326,16 @@ describe("a slider", () => {
     assert.deepEqual([letGo, page.sent], [true, ["40"]]);
   });
 });
+
+test("the texts typed for an item are answered as they are now, those in use and those kept (version 6 story 2.3, E03-REQ-16)", async () => {
+  const page = await field();
+  const of = { item: "device", id: "d" };
+  assert.deepEqual(page.typed.texts(of), []);
+  await page.type("ab");
+  await page.type("abc");
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "abc" }]);
+  assert.deepEqual(page.typed.texts({ item: "device", id: "other" }), []);
+  page.role.mayEdit = false;
+  await page.remove();
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "abc" }]);
+});
