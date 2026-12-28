@@ -294,7 +294,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     // The one that the form was opened with before any other.
     for (const one of out.toSorted((first) => (first === mine ? -1 : 0))) {
       const before = one.marked ? one : one.held;
-      if (before && !record.held) Object.assign(record, { held: before, wasOpened: one === mine || one.wasOpened });
+      // A marked one that the form was not opened with was never shown in it, whatever its own `wasOpened` says.
+      if (before && !record.held) Object.assign(record, { held: before, wasOpened: one === mine || (!one.marked && one.wasOpened) });
       records.delete(one.key);
     }
     opened = null;
@@ -574,13 +575,15 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       }
       const saved = looks ? looked.found : outcome.kind === 'saved';
       open.delete(form);
-      // What a closed form sent is settled by this form's reading.
-      if (left.closed) settleFound(left, looked);
+      // What a closed form sent is settled by this form's reading, but not the record that this save is for, unless marked:
+      // its request may be sent yet, and a held name is not to come back before it is known how that ends.
+      if (left.closed && (record.marked || record.change !== change)) settleFound(left, looked);
       if (looked?.hasName !== undefined) letGoHad(change, looked.hasName);
       if (looked) settleHeld(change, looked.became);
-      if (!looks && change.name === name) return finished(left.request, outcome);
       if (saved && change.action === 'add' && !left.closed) open.set(form, { added: change });
       else if (left.added) open.set(form, { added: left.added });
+      // After those: a refusal throws, and the form is still that of what it added.
+      if (!looks && change.name === name) return finished(left.request, outcome);
       if (looks && saved) {
         const now = held.get(change.id);
         // Also when it was added under this name, and renamed by someone else before the page could look.

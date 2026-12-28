@@ -721,6 +721,65 @@ describe("a name of a building or a floor refused for access", () => {
     expect(await renaming).toBe("not saved: access changed");
     expect([page.sent.length, page.rows()]).toEqual([0, [["Lobby", UNSAVED, REASONS.accessInForm, false]]]);
   });
+
+  it("asked for again from its kind of form, while the first request is looked for and then found not made, goes once it is saved", async () => {
+    const page = saverWith();
+    page.role.may = false;
+    await page.failed(page.saver.addFloor(page.building, "Basement"));
+    page.saver.formClosed();
+    page.role.may = true;
+    page.saver.resume();
+    page.saver.reopen(page.forms()[0]!.key);
+    const first = page.failed(page.saver.addFloor(page.building, "Basement"));
+    await settled();
+    await page.sent[0]!.answer(NO_ANSWER);
+    await first;
+    page.saver.formClosed();
+    await settled();
+    page.stored("Ground floor", 2);
+    const second = page.failed(page.saver.addFloor(page.building, "Basement"));
+    await settled();
+    await page.saved(1);
+    expect(await second).toBe("saved");
+    expect(page.rows()).toEqual([]);
+  });
+
+  it("is not given up by the Cancel of an ordinary form that never showed it", async () => {
+    const page = await chosen();
+    page.role.may = false;
+    page.saver.resume();
+    await page.failed(page.saver.renameFloor(page.floor, "Hall"));
+    page.saver.formClosed();
+    page.role.may = true;
+    page.saver.resume();
+    // The floor's form is opened from its pencil.
+    page.saver.formClosed();
+    const saving = page.failed(page.saver.renameFloor(page.floor, "Foyer"));
+    await settled();
+    await page.sent[0]!.answer(refused("item_name_taken"));
+    await saving;
+    page.saver.discard();
+    page.saver.formClosed();
+    await settled();
+    expect(page.rows().map(([name]) => name)).toEqual(["Hall"]);
+  });
+
+  it("from a form whose floor turned out to be added stays that floor's form where the rename is refused, so it adds no second one", async () => {
+    const page = await unanswered(true);
+    const id = page.sent[0]!.body.changes[0].id;
+    const second = page.failed(page.saver.addFloor(page.building, "BBB"));
+    await settled();
+    await page.saved(1);
+    await page.sent[2]!.answer(NO_ANSWER);
+    await second;
+    const third = page.failed(page.saver.addFloor(page.building, "BBB"));
+    await settled();
+    await page.sent[3]!.answer(refused("item_changed", { current: [] }));
+    await third;
+    void page.failed(page.saver.addFloor(page.building, "BBB"));
+    await settled();
+    expect(page.sent[4]!.body.changes[0]).toMatchObject({ action: "rename", id });
+  });
 });
 
 const randomFrom = (seed: number) => () => {
@@ -969,7 +1028,8 @@ describe("names at random in two tabs, as the role goes and comes and someone el
     const tabs = [tab("one"), tab("two")];
     const step = async () => {
       await settled();
-      for (const one of tabs) { await one.learn(); one.check(); }
+      // A page does not take up at once what it has heard: a form may stay open while its name is already held.
+      for (const one of tabs) { if (random() < 0.6) await one.learn(); else await settled(); one.check(); }
     };
     const acts = [["process", 14], ["deliver", 14], ["read", 9], ["timer", 5], ["open", 6], ["save", 24], ["choose", 8], ["close", 3], ["cancel", 2], ["saveAgain", 4], ["hear", 6], ["resume", 3]] as const;
     const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
@@ -1001,8 +1061,9 @@ describe("names at random in two tabs, as the role goes and comes and someone el
     for (const one of tabs) expect(one.rows().filter(({ state }) => state === SAVING), said("saving for ever")).toEqual([]);
   }
 
-  it("300 runs of 90 steps, and one that found a name dropped as another item was saved", async () => {
+  it("300 runs of 90 steps, and two that found a held name kept or dropped wrongly", async () => {
     for (let seed = 1; seed <= RUNS; seed += 1) await run(seed);
     await run(2159);
+    await run(890);
   }, 600_000);
 });
