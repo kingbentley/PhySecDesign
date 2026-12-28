@@ -10,6 +10,8 @@
 export const LATE_INVITATION_MESSAGES = {
   made: (who) => `The invitation for ${who} was created, but the invite panel was closed before its link could be shown.`,
   mayBeMade: (who) => `The invitation for ${who} may have been created: the invite panel was closed before the outcome was known. Its link cannot be shown. Look in Unused links, under Users: if it is there, cancel it and invite again.`,
+  // For one that may have been made after an invitation whose link was held: "cancel it" could mean the good one.
+  mayBeMadeAfterLink: (who) => `A later invitation for ${who} may have been created: the invite panel was closed before the outcome was known. Its link cannot be shown. If it was made, the earlier link no longer works. The one in Unused links may be either, so to be sure of a working link, invite the person again and send the new one.`,
   gone: (who) => `The invitation for ${who} is no longer waiting: it was accepted, cancelled or replaced. Its link would not work.`,
   show: 'Show the link',
   dismiss: 'Dismiss',
@@ -74,18 +76,41 @@ export function noteInvited({ accountId, email, sentAt, expiresAt = null }) {
 }
 
 /**
- * Holds a late result of the invite sent at `sentAt`; `link` null for one that may have been made. One
- * entry an account and email: of two, the one that `outlives` the other stays, whichever ends first.
+ * Holds a late result of the invite sent at `sentAt`; `link` null for one that may have been made. An
+ * account and email hold at most one entry with a link and one without (an entry marked gone counts as
+ * one with a link until a later one without takes its place). Of two of a kind, the one that
+ * `outlives` the other stays, whichever ends first. One that may have been made never takes a link's
+ * place, as it may never have been: the Users read that follows drops the link if its invitation is
+ * gone. `besideLink` marks one without a link that was held beside one.
  */
 export function addLateInvitation({ accountId, name, email, link = null, expiresAt = null, sentAt = lateStamp() }) {
   // For a reply also given to `noteInvited` this stamp is the higher of the two; neither outlives the other.
   const told = { sentAt, expiresAt, answeredAt: lateStamp() };
   const success = invited.get(invitedKey(accountId, email));
   if (success && outlives(success, told)) return;
-  const held = entries.find((entry) => sameInvitee(entry, accountId, email));
-  if (held && outlives(held, told)) return;
+  const held = entries.filter((entry) => sameInvitee(entry, accountId, email));
+  if (held.some((entry) => (!link || entry.link || entry.gone) && outlives(entry, told))) return;
+  const replaced = new Set(held.filter((entry) => (link ? !outlives(entry, told) : !entry.link)));
+  const kept = held.filter((entry) => !replaced.has(entry));
+  const besideLink = !link && (kept.some((entry) => entry.link) || [...replaced].some((entry) => entry.besideLink));
   const id = lateStamp();
-  set([...entries.filter((entry) => entry !== held), { id, sentAt, answeredAt: told.answeredAt, accountId, name, email, link, expiresAt, gone: false }]);
+  set([
+    ...entries.filter((entry) => !replaced.has(entry)).map((entry) => (link && kept.includes(entry) ? { ...entry, besideLink: true } : entry)),
+    { id, sentAt, answeredAt: told.answeredAt, accountId, name, email, link, expiresAt, gone: false, besideLink },
+  ]);
+}
+
+/** `list` with no entry still speaking of the link of one of `ended`: that invitation waits no more. */
+function forgetLinks(list, ended) {
+  const over = ended.filter((entry) => entry.link);
+  return list.map((entry) => (entry.besideLink && over.some((each) => sameInvitee(entry, each.accountId, each.email))
+    ? { ...entry, besideLink: false } : entry));
+}
+
+/** Removes the entries whose invitations are no longer waiting. */
+export function endLateInvitations(matches) {
+  const ended = entries.filter(matches);
+  if (ended.length) set(forgetLinks(entries.filter((entry) => !ended.includes(entry)), ended));
 }
 
 export function removeLateInvitations(matches) {
@@ -95,7 +120,19 @@ export function removeLateInvitations(matches) {
 
 /** A press found the invitation no longer waiting: the notice says so, and the link is dropped. */
 export function markLateInvitationGone(id) {
-  set(entries.map((entry) => (entry.id === id ? { ...entry, link: null, gone: true } : entry)));
+  const ended = entries.filter((entry) => entry.id === id);
+  set(forgetLinks(entries, ended).map((entry) => (entry.id === id ? { ...entry, link: null, gone: true } : entry)));
+}
+
+/**
+ * Whether the Cancel of the invitation `row`, pressed at `pressedAt`, stands for the entry, of the same
+ * account: a link by its email and expiry, as `goneByRead` matches; without one, only a notice already
+ * held at the press (`id`, of the same count). One held later may be of an invite that reached the
+ * server after the Cancel, though sent before it, and so be live.
+ */
+export function cancelledBy(entry, row, pressedAt) {
+  if (!sameEmail(entry.email, row.email)) return false;
+  return entry.link ? Date.parse(entry.expiresAt) === Date.parse(row.expiresAt) : entry.id < pressedAt;
 }
 
 /**

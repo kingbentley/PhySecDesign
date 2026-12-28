@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, test } from "node:test";
 
 const {
-  addLateInvitation, goneByRead, lateStamp, markLateInvitationGone, noteInvited, readLateInvitations, removeLateInvitations, subscribeLateInvitations,
+  addLateInvitation, cancelledBy, endLateInvitations, goneByRead, lateStamp, markLateInvitationGone, noteInvited, readLateInvitations, removeLateInvitations,
+  subscribeLateInvitations,
 } = await import("../src/admin/lateInvitations.js");
 
 const EXPIRES = "2027-01-05T10:00:00.000Z";
@@ -36,12 +37,11 @@ describe("the entries held in memory", () => {
     assert.equal(calls, 2);
   });
 
-  test("a later entry for the same account and email replaces the earlier one; another account's stays", () => {
+  test("a later link for the same account and email replaces the earlier one; another account's stays", () => {
     addLateInvitation(made());
     addLateInvitation(made({ accountId: "acct-bob" }));
-    addLateInvitation({ accountId: "acct-ann", name: "Sam F", email: " SAM@harbourside.example " });
+    addLateInvitation(made({ name: "Sam F", email: " SAM@harbourside.example " }));
     assert.deepEqual(readLateInvitations().map((entry) => [entry.accountId, entry.name]), [["acct-bob", "Sam Field"], ["acct-ann", "Sam F"]]);
-    assert.equal(readLateInvitations()[1].link, null);
   });
 
   test("an entry marked gone keeps its id and has no link", () => {
@@ -92,7 +92,7 @@ describe("overlapping invitations of one email", () => {
     removeLateInvitations(() => true);
     addLateInvitation(unknown(next.second));
     addLateInvitation(next.first);
-    assert.deepEqual(held(), [["Second", null]]);
+    assert.deepEqual(held(), [["Second", null], ["First", next.first.link]]);
     addLateInvitation(next.second);
     assert.deepEqual(held(), [["Second", next.second.link]]);
   });
@@ -175,6 +175,92 @@ describe("a later invitation with a shorter life", () => {
     late(earlier("acct-s3"));
     noteInvited(later("acct-s3"));
     assert.deepEqual(held(), []);
+  });
+});
+
+// A later invite that may never have been made does not take the earlier link away: it may still work.
+describe("a link and a later invitation that may have been made", () => {
+  const held = () => readLateInvitations().map((entry) => [entry.name, entry.link, entry.besideLink]);
+  const sent = (accountId) => {
+    const first = made({ accountId, name: "First", link: "http://site.example/invite#first", sentAt: lateStamp() });
+    const second = { ...made({ accountId, name: "Second", link: null, expiresAt: null }), sentAt: lateStamp() };
+    return { first, second };
+  };
+  const both = (first) => [["First", first.link, false], ["Second", null, true]];
+
+  test("both are held, and the one without a link knows of the other, whichever reply comes first", () => {
+    const { first, second } = sent("acct-t1");
+    addLateInvitation(first);
+    addLateInvitation(second);
+    assert.deepEqual(held(), both(first));
+    removeLateInvitations(() => true);
+    const next = sent("acct-t2");
+    addLateInvitation(next.second);
+    addLateInvitation(next.first);
+    assert.deepEqual(held(), [["Second", null, true], ["First", next.first.link, false]]);
+  });
+
+  test("of two without a link, the later one is held, and it still knows of the link", () => {
+    const { first, second } = sent("acct-t3");
+    const third = { ...second, name: "Third", sentAt: lateStamp() };
+    addLateInvitation(first);
+    addLateInvitation(third);
+    addLateInvitation(second);
+    assert.deepEqual(held(), [["First", first.link, false], ["Third", null, true]]);
+    removeLateInvitations(() => true);
+    const next = sent("acct-t4");
+    addLateInvitation(next.first);
+    addLateInvitation(next.second);
+    addLateInvitation({ ...next.second, name: "Third", sentAt: lateStamp() });
+    assert.deepEqual(held(), [["First", next.first.link, false], ["Third", null, true]]);
+  });
+
+  test("the link dismissed or shown: the other still knows of it", () => {
+    const { first, second } = sent("acct-t5");
+    addLateInvitation(first);
+    addLateInvitation(second);
+    removeLateInvitations((entry) => entry.link);
+    assert.deepEqual(held(), [["Second", null, true]]);
+  });
+
+  test("the link's invitation ended (read, cancelled, expired or found gone): the other no longer speaks of it", () => {
+    const { first, second } = sent("acct-t6");
+    addLateInvitation(first);
+    addLateInvitation(second);
+    endLateInvitations((entry) => entry.link);
+    assert.deepEqual(held(), [["Second", null, false]]);
+    removeLateInvitations(() => true);
+    const next = sent("acct-t7");
+    addLateInvitation(next.first);
+    addLateInvitation(next.second);
+    markLateInvitationGone(readLateInvitations()[0].id);
+    assert.deepEqual(held(), [["First", null, false], ["Second", null, false]]);
+  });
+});
+
+describe("what a Cancel in Unused links stands for", () => {
+  const row = { email: "Sam@harbourside.example", expiresAt: EXPIRES };
+  const entryOf = (extra) => {
+    removeLateInvitations(() => true);
+    addLateInvitation({ ...made({ accountId: "acct-c1" }), sentAt: lateStamp(), ...extra });
+    return readLateInvitations()[0];
+  };
+
+  test("a link: the one with the row's email and expiry, whenever it was sent", () => {
+    const pressedAt = lateStamp();
+    assert.equal(cancelledBy(entryOf(), row, pressedAt), true);
+    assert.equal(cancelledBy(entryOf({ expiresAt: "2027-02-01T00:00:00.000Z" }), row, pressedAt), false, "another invitation");
+    assert.equal(cancelledBy(entryOf({ email: "other@harbourside.example" }), row, pressedAt), false);
+  });
+
+  test("no link: only a notice already held when the Cancel was pressed", () => {
+    const earlier = entryOf({ link: null, expiresAt: null });
+    const pressedAt = lateStamp();
+    assert.equal(cancelledBy(earlier, row, pressedAt), true);
+    // Sent before the press, answered after it: it may have reached the server after the Cancel and be live.
+    const sentAt = lateStamp();
+    const laterPress = lateStamp();
+    assert.equal(cancelledBy(entryOf({ link: null, expiresAt: null, sentAt }), row, laterPress), false);
   });
 });
 

@@ -8,7 +8,8 @@ import { UsersTable } from './UsersTable.jsx';
 import { UnusedLinks } from './UnusedLinks.jsx';
 import { LateInvitationNotices } from './LateInvitationNotices.jsx';
 import {
-  goneByRead, lateStamp, markLateInvitationGone, readLateInvitations, removeLateInvitations, sameEmail, subscribeLateInvitations,
+  addLateInvitation, cancelledBy, endLateInvitations, goneByRead, lateStamp, markLateInvitationGone, noteInvited, readLateInvitations, removeLateInvitations,
+  subscribeLateInvitations,
 } from './lateInvitations.js';
 import { UserDetail } from './UserDetail.jsx';
 import { ProjectsAdmin } from './ProjectsAdmin.jsx';
@@ -92,6 +93,13 @@ import './administration.css';
 // answer the line clears if that read shows the row gone, as the cancel then landed); access
 // changed reads the session (the latch keeps the rows, D-17); a lost session goes to story 1.6's
 // dialog; any other refusal is "Not saved: " and its message (story 1.10's D-17, D-18).
+
+/**
+ * What the invite panel tells the late invitations with. Handed to it, not imported by it: its chunk
+ * would then import this page's, which the retry of a failed load asks for under another address
+ * (main.jsx's `retryPage`), and the build would give this chunk no default export.
+ */
+const LATE = { stamp: lateStamp, noteInvited, add: addLateInvitation };
 
 /** What Users says when the invite panel's code could not be loaded (the menu's text, story 1.4). */
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
@@ -262,7 +270,7 @@ export default function AdministrationPage({
       // The entry as it is now: a read meanwhile may have taken it away.
       const held = readLateInvitations().find((each) => each.id === entry.id);
       if (!held?.link) return;
-      if (Date.parse(held.expiresAt) <= Date.now()) { removeLateInvitations((each) => each.id === entry.id); return; }
+      if (Date.parse(held.expiresAt) <= Date.now()) { endLateInvitations((each) => each.id === entry.id); return; }
       // A read that did not answer shows nothing of it: the link is offered as it is.
       if (outcome.kind === 'users' && goneByRead(held, outcome, Infinity)) { markLateInvitationGone(entry.id); return; }
       removeLateInvitations((each) => each.id === entry.id);
@@ -294,7 +302,7 @@ export default function AdministrationPage({
     if (outcome.kind === 'users') {
       const { kind, ...loaded } = outcome;
       loadedNow.current = loaded;
-      removeLateInvitations((entry) => entry.accountId === shownAccount.current && goneByRead(entry, loaded, startedAt));
+      endLateInvitations((entry) => entry.accountId === shownAccount.current && goneByRead(entry, loaded, startedAt));
       setUsers({ state: 'loaded', ...loaded });
       return kind;
     }
@@ -378,7 +386,7 @@ export default function AdministrationPage({
     if (expiries.length === 0) return undefined;
     // A timer takes at most 2^31 - 1 ms; a longer wait is taken up again.
     const timer = setTimeout(() => {
-      removeLateInvitations((entry) => entry.link && Date.parse(entry.expiresAt) <= Date.now());
+      endLateInvitations((entry) => entry.link && Date.parse(entry.expiresAt) <= Date.now());
       setExpiryTick((count) => count + 1);
     }, Math.min(Math.max(Math.min(...expiries) - Date.now(), 0), 2 ** 31 - 1));
     return () => clearTimeout(timer);
@@ -431,6 +439,8 @@ export default function AdministrationPage({
     cancellingNow.current = true;
     setCancelling(row.linkId);
     setLinksMessage('');
+    // Taken at the press: a notice held while the reply is out may not be of the one cancelled (SCRUM-306).
+    const pressedAt = lateStamp();
     try {
       let lost = null;
       const result = await sendSecurityChange(cancelChangeFor(row.kind), { accountId: account.accountId, linkId: row.linkId });
@@ -443,9 +453,9 @@ export default function AdministrationPage({
       else if (result.kind === 'noAnswer') message = UNUSED_LINKS_MESSAGES.noAnswer;
       else message = result.message;
       setLinksMessage(message);
-      // A cancelled invitation leaves nothing to say of one that may have been made (SCRUM-306).
+      // What the cancelled row stands for has nothing more to tell (SCRUM-306).
       if (result.kind === 'cancelled' && row.kind === 'invitation') {
-        removeLateInvitations((entry) => entry.accountId === account.accountId && sameEmail(entry.email, row.email));
+        endLateInvitations((entry) => entry.accountId === account.accountId && cancelledBy(entry, row, pressedAt));
       }
       // With no message (a refusal whose session read set none), focus goes to the Users heading, so
       // it is never left on nothing (whole-story review, finding 8).
@@ -614,7 +624,7 @@ export default function AdministrationPage({
       {InvitePanel && (
         <InvitePanel
           accountId={account.accountId} administrator={isAdministrator} onClose={closeInvite}
-          onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read} initialResult={panelResult}
+          onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read} initialResult={panelResult} late={LATE}
         />
       )}
     </div>

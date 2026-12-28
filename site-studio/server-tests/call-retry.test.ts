@@ -238,6 +238,21 @@ describe("the wait before the second sending", () => {
     expect(await eventsOf("setupState", updatingReply, updatingReply)).toEqual(["sent", "waited", "sent"]);
   });
 
+  it("is awaited: the second sending does not go before the wait has ended", async () => {
+    let end!: () => void;
+    const paused = new Promise<void>((resolve) => (end = resolve));
+    let waiting = false;
+    const fake = inOrder(updatingReply, answered);
+    const call = callObject(fake.namespace, id, "setupState", {}, { pause: () => ((waiting = true), paused) });
+    await until(() => waiting, "the wait to begin");
+    // A moment in which a sending that did not wait would go.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fake.calls()).toBe(1);
+    end();
+    expect(await call).toEqual(DONE);
+    expect(fake.calls()).toBe(2);
+  });
+
   it("is not made where the call is not sent again", async () => {
     expect(await eventsOf("setupState", answered)).toEqual(["sent"]);
     expect(await eventsOf("createProject", otherStop)).toEqual(["sent"]);

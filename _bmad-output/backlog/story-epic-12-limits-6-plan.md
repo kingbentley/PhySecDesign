@@ -5,7 +5,7 @@ type: 'bugfix'
 created: '2026-12-28'
 status: 'done'
 route: 'orchestrated'
-review_loop_iteration: 3
+review_loop_iteration: 4
 baseline_revision: 'bdcd5bb'
 context: []
 ---
@@ -97,6 +97,16 @@ The separate review also ran a random test of overlapping two-step sign-ins (163
 `bmad-code-review`, medium depth, by an agent that wrote none of it. One finding, low, fixed and looked at again by the same reviewer:
 
 - When the invitation life was shortened in Settings after an invitation had been answered, a newer one for the same email was dropped without a word. Expiries are now compared only for two that overlapped. A life shortened between two overlapping ones still misleads the page; Unused links lists the live one.
+
+### The pull request, round 1, 2026-12-28
+
+CodeRabbit's review (two minor, one trivial) and the first CI run, fixed in one commit by `bmad-agent-dev`, BUILD (Sonnet 5.6, medium), and reviewed by a fresh agent with `bmad-code-review`, medium depth (Opus 5.6, high). All real:
+
+- A Cancel's reply that came late removed the notice, and the only link, of a newer invitation for the same email. It now removes only what its row stands for.
+- An invitation that may have been made took the place of an earlier one whose link was still good. Both are now held, and the second notice says to invite again, not to cancel.
+- No test showed that the second sending of an object call waits for the pause.
+- CI: "Chunk retry" failed in both browsers, by this round's fault. The invite panel imported the late-invitation functions, the build therefore put them into the Administration page's file, and that file lost its `default` export, which the one retry of a failed load needs: after a failed load the page never came. The page now hands the functions to the panel. The machine that built this did not show it, because its browser asks for a failed file again by itself; a test now forces the retry's address, and another checks the exports of every page file that has the retry.
+- The review of that commit: a Cancel could still remove the notice of an invitation sent before it and made after it. Low; fixed as that review asked, test first. Exception: this one line was changed by an agent that did not run the `bmad-agent-dev` workflow.
 
 ## Checks
 

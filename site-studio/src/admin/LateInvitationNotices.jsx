@@ -50,7 +50,7 @@ const pressed = (event, act) => {
 function Notice({ entry, opening, onShow, onDismiss }) {
   const textId = useId();
   const who = `${entry.name} (${entry.email})`;
-  let text = TEXT.mayBeMade(who);
+  let text = entry.besideLink ? TEXT.mayBeMadeAfterLink(who) : TEXT.mayBeMade(who);
   if (entry.gone) text = TEXT.gone(who);
   else if (entry.link) text = TEXT.made(who);
   return (

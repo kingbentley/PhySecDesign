@@ -23,6 +23,7 @@ const APP = { "x-site-survey-design": "1" };
 const PASSWORD = "a users-invite tester's long passphrase";
 const SESSION_PATH = "/api/v1/session";
 const INVITE_PATH = "/api/v1/invitations";
+const CANCEL_PATH = "/api/v1/invitations/cancel";
 const PROJECTS_PATH = "/api/v1/projects";
 const ACCOUNTS_PATH = "/api/v1/accounts";
 const MAY_BE_INVITED = "The invitation may have been made, but its link cannot be shown. Make a new one.";
@@ -612,6 +613,7 @@ test("Copy result order (deferred row 1375, story 1.17 spec 9): a copy whose res
 
 const LATE_MADE = (name, email) => `The invitation for ${name} (${email}) was created, but the invite panel was closed before its link could be shown.`;
 const LATE_MAYBE = (name, email) => `The invitation for ${name} (${email}) may have been created: the invite panel was closed before the outcome was known. Its link cannot be shown. Look in Unused links, under Users: if it is there, cancel it and invite again.`;
+const LATE_MAYBE_LATER = (name, email) => `A later invitation for ${name} (${email}) may have been created: the invite panel was closed before the outcome was known. Its link cannot be shown. If it was made, the earlier link no longer works. The one in Unused links may be either, so to be sure of a working link, invite the person again and send the new one.`;
 const LATE_GONE = (name, email) => `The invitation for ${name} (${email}) is no longer waiting: it was accepted, cancelled or replaced. Its link would not work.`;
 /** The status region the notices are put in: always in the page of an administrator. */
 const lateRegion = (page) => page.locator(".late-invitations");
@@ -779,6 +781,68 @@ test("Late link cancelled meanwhile: cancelling it in Unused links takes the not
   await expectAccessible(page);
   await dismiss(page).click();
   await expect(lateNotices(page)).toHaveCount(0);
+});
+
+test("Late link, a slow Cancel: a newer invitation of the same email, made while the cancel's reply is held, keeps its notice and link (SCRUM-306)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const invitee = { email: emailFor("lateslowcancel", testInfo), name: "Slo Cancel" };
+  await lateInvite(page, invitee);
+  await expect(lateNotices(page)).toHaveCount(1);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let cancelled = false;
+  await page.route(pathIs(CANCEL_PATH), async (route) => {
+    const response = await route.fetch();
+    cancelled = true;
+    await gate;
+    await route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: `Cancel the invitation for ${invitee.name} (${invitee.email})`, exact: true }).click();
+  await expect.poll(() => cancelled, { message: "the server has cancelled" }).toBe(true);
+  const newer = { email: invitee.email, name: "Newer Cancel" };
+  await lateInvite(page, newer);
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(newer.name, newer.email)]);
+  release();
+  await expect(page.getByText("Cancelled. The link no longer works.")).toBeVisible();
+  await expect(rowFor(page, invitee.email)).toHaveCount(1);
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(newer.name, newer.email)]);
+  await showLink(page).click();
+  await expect(invitePanel(page).getByLabel(`Invitation link for ${newer.name}`)).toBeVisible();
+});
+
+test("Late link and a later invitation that never reached the server: both are told, the second without the advice to cancel, and the first link is still offered (SCRUM-306)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const invitee = { email: emailFor("latetwo", testInfo), name: "Two Notes" };
+  await lateInvite(page, invitee);
+  await expect(lateNotices(page)).toHaveCount(1);
+  await lateInvite(page, invitee, (route) => route.abort("connectionreset"));
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(invitee.name, invitee.email), LATE_MAYBE_LATER(invitee.name, invitee.email)]);
+  await dismiss(page).last().click();
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(invitee.name, invitee.email)]);
+  await expect(showLink(page), "focus on the notice left").toBeFocused();
+  await showLink(page).click();
+  await expect(invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`)).toBeVisible();
+});
+
+// The page's code is then a module at another address: the panel must hand a late reply to that one.
+test("Late link after the page's code was asked for with ?retry: the notice comes and Show the link works (SCRUM-306)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  // Every request for the plain address fails, as in a browser that keeps a failed import; only the query gets through.
+  let retried = 0;
+  await page.route((url) => /\/assets\/AdministrationPage-[^/]*\.js$/.test(new URL(url).pathname), (route) => {
+    if (new URL(route.request().url()).search === "") return route.abort("failed");
+    retried += 1;
+    return route.fallback();
+  });
+  await openUsers(page, origin);
+  expect(retried, "the page's code came from the address with a query").toBe(1);
+  const invitee = { email: emailFor("lateretried", testInfo), name: "Ret Ried" };
+  await lateInvite(page, invitee);
+  await expect(lateNotices(page).locator("p")).toHaveText([LATE_MADE(invitee.name, invitee.email)]);
+  await showLink(page).click();
+  await expect(invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`)).toBeVisible();
 });
 
 test("Late, may have been made: a reply that says so, or a lost one, is told without a link; a late refusal tells nothing (SCRUM-306; story 12.1)", async ({ page }, testInfo) => {

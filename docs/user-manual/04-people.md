@@ -49,6 +49,7 @@ The link works once, and lasts 7 days unless you changed this in [Settings](05-p
 
 - "The invitation for … was created, but the invite panel was closed before its link could be shown." Select **Show the link**. The link is shown once, as before.
 - "The invitation for … may have been created: the invite panel was closed before the outcome was known. …" Its link cannot be shown. Look in **Unused links**, under **Users**: if the invitation is there, cancel it and invite the person again.
+- "A later invitation for … may have been created: …" You see this when the page also had the link of an earlier invitation to the same person. Its link cannot be shown. If it was made, the earlier link no longer works. The invitation in **Unused links** may be either one, so to be sure of a working link, invite the person again and send the new link.
 - "The invitation for … is no longer waiting: it was accepted, cancelled or replaced. Its link would not work." You see this after **Show the link**, in place of the first note.
 
 Select **Dismiss** to remove a note. The notes are not saved: if you reload the page or follow a link that loads a new one, they are gone, and **Unused links** still lists the invitation if it was made.
