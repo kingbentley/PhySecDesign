@@ -1,0 +1,56 @@
+---
+ticket: "story-epic-12-limits-6"
+title: 'Epic 12 limits, round 6: SCRUM-286, 287, 288, 292, 306, 322 and 345'
+type: 'bugfix'
+created: '2026-12-28'
+status: 'in-progress'
+route: 'orchestrated'
+review_loop_iteration: 0
+baseline_revision: 'bdcd5bb'
+context: []
+---
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
+
+## Intent
+
+**Problem:** Seven accepted limits of Epic 12, chosen by the product owner on 2026-12-27.
+
+1. SCRUM-345, limit 20: a correct password on an account with two-step verification whose second step never comes leaves no entry in the activity log.
+2. SCRUM-345, limit 19: a spreadsheet that splits the exported comma file on `;` can start a cell in the middle of a value, past the formula guard.
+3. SCRUM-306, story 1.9 row 11: an invitation whose reply arrives after its panel was closed is ignored, and its link is never shown.
+4. SCRUM-322: (a) after a lost reply to issuing a reset link, the page shows a waiting link without saying that its address was never received; (b) two reset links waiting for one account have the same name on their Cancel buttons.
+5. SCRUM-287, story 1.2 rows 13 and 14: a set-up code of only spaces or dashes counts as a wrong attempt; `setup_code_replaced` is never pruned.
+6. SCRUM-286, story 1.1 rows 6, 8, 12 and 13 (`data/do`): HEAD on a GET route answers 405; a repeated query parameter keeps only its last value; the second try of an object call follows at once; the self-hosted data folder is not ignored by git.
+7. SCRUM-288, story 1.2 row 21, and SCRUM-292's two small items: the deploy command refuses `--name=value`, a repeated option keeps its last value, and the hidden prompt ignores Ctrl-D and takes an arrow key's characters.
+
+**Approach:** One branch from `develop`, one or more commits for each item with its Jira key first, one pull request into `develop`. Files of story 2.3, built at the same time elsewhere, are not touched: `site-studio/src/main.jsx`, `App.jsx`, `AccountMenu.jsx`, `FloorManager.jsx`, `SurveyInspector.jsx`, `pageCode.js`, `src/sync/`, `src/projects/`, `src/account/`, `src/admin/SignInPage.jsx`, `postJson.js`, `setupState.js`, `membersClient.js`, the function `sessionInfo` in `server/installation/signInStore.ts`, and manual chapters 06, 07 and 09.
+
+</frozen-after-approval>
+
+## Workflows (BMAD 7.3.0)
+
+| Step | Workflow | Model and effort |
+|---|---|---|
+| Plan | `bmad-agent-dev`, ORCHESTRATE | the session's |
+| Build A, item 1 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Build B, items 5 and 6 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Build C, items 2, 3 and 4 | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Build D, item 7 and `data/do` | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+
+The four builds touch different files, so each has its own git worktree and writer.
+
+## Rulings (Claude, accepted on the product owner's instruction, 2026-12-28)
+
+1. **When a sign-in counts as not completed (item 1).** Whenever its pending second step ends without a session, whatever ended it: left, expired, replaced by a new attempt in the same browser, ended by a wait after wrong codes, or ended by a change of the account (password, two-step verification, deactivation) or a sign-out. One rule with no exceptions gives exactly one count for each such sign-in. After wrong codes it stands beside them: they count codes, this counts the sign-in.
+2. **How it is recorded.** As one more reason of the existing "Failed sign-in" entry, naming the account and the network address of the password step, in the step that deletes the pending row. It is thus under the same grouping by minute and address and the same cap, and shows under the same group and person filters and in the export. It needs a correct password, and passwords already meet waits, so it cannot be used to fill the log.
+3. **Expiry is recorded by the object's alarm**, and by the pruning if that comes first, because a quiet installation has no later sign-in to do it. The log's read writes nothing, as before.
+4. The network address is kept in a new table beside the pending row, not in a new column (standing rule 8). A pending row left by an earlier build is recorded with an unknown address.
+5. The person signing in is told nothing new: every reply is as it was.
+6. **Item 2:** within a value, a formula character that follows a `;` or a line break, with only white space or quotes between, gets the apostrophe of the present guard. A reader that splits on commas sees the same cells with that apostrophe, as it does today at a cell's start. A first line `sep=,` was rejected: only Excel knows it, others read it as a row, and it makes Excel ignore the byte-order mark.
+7. **Item 3:** the link is held in the page's memory only, for the account that sent the invitation, and offered in a notice in Administration with "Show the link", at whatever Administration address the person is then, until it is shown or dismissed. It is not offered once the person is no longer an administrator, as a demotion cancels the invitation. An invitation that may have been made is told too, without a link. After a full page load nothing can be told: the reply is lost with the page, and Unused links lists the invitation.
+8. **Item 3, a created project:** nothing to build. The form's Cancel is disabled while it sends, a project has no one-time link, and the list is read again.
+9. **Item 4a:** a waiting link always says that its address cannot be shown again, which is true also after a reload; right after a lost reply the line says that the link was made, that its address was not received and that a new one must be issued.
+10. **Item 4b:** when two waiting links have the same name, each Cancel also names who issued it and its expiry.
+11. **Item 5:** a blank code is refused `invalid_input` for the field `code`, before the counting. The replaced fingerprints are deleted when set-up is completed, and at the start of an object already set up. Until then they stay: only a deployment adds one, never a visitor, and dropping one earlier would let that code work again after a rollback. After set-up every attempt is refused `setup_closed` before a fingerprint is looked at.
+12. **Item 6:** HEAD runs the GET route's whole path, access checks included, and answers its status and headers without a body. A repeated parameter is refused `invalid_input` on every route that reads the query. The wait before the second try of an object call is a tenth of a second with a little chance added.
