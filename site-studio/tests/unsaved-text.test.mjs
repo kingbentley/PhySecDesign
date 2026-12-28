@@ -29,6 +29,8 @@ const WHOLE = {
     ["The title: Door", "The installation notes:\na\nb", "The measurements:\n  Width: 0.90000001 m\n  (no label): 2 ft", "The place of the note: device C-01"]],
   analysis: [{ area: { points: points.slice(1) }, targetHeight: 1.25 }, ["The analysis area:\n  41.8899, -87.63661234567", "The target height: 1.25"]],
   capacity: [{ retentionDays: 31 }, ["The retention: 31"]],
+  building: [{ name: "Annex" }, ["The name: Annex"]],
+  floor: [{ name: "Level 2" }, ["The name: Level 2"]],
 };
 
 test("each of the eight kinds, with every value of it, by the name the list uses, unrounded and with no identifier", () => {
@@ -53,11 +55,14 @@ const PAGE_OBJECTS = {
   note: [anything({ anchor: { kind: "point", lat: 1, lng: 2 }, measurements: [] })],
   analysis: [anything({ area: { points } })],
   capacity: [anything({})],
+  building: [anything({})],
+  floor: [anything({})],
 };
 
 test("every value that the page saves of a kind has a name in the list, so that the text cannot leave it out", () => {
   for (const [item, { values, fields }] of Object.entries(ITEM_KINDS)) {
-    const saved = new Set(PAGE_OBJECTS[item].flatMap((object) => Object.keys(values(object))));
+    // A new floor's building is where it goes, which the list says as its place: no value of the person's.
+    const saved = new Set(PAGE_OBJECTS[item].flatMap((object) => Object.keys(values(object))).filter((name) => name !== "buildingId"));
     assert.deepEqual([...saved].filter((name) => !Object.hasOwn(fields, name)), [], `${item}: a value without a name`);
     const written = new Set([...Object.keys(WHOLE[item][0]), ...(item === "device" ? [...Object.keys(SWITCH), "networked"] : [])]);
     assert.deepEqual([...written].sort(), Object.keys(fields).sort(), `${item}: every name is in the expected texts`);

@@ -762,7 +762,7 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
     answer(member.handle(body));
     await settled();
     expect(member.rows().map(({ reason }) => reason)).toEqual([REASONS.signedOut]);
-    member.settings({ name: "Ground" } as never);
+    member.settings({ elevation: 3 } as never);
     await settled();
     expect(member.requests).toEqual([]);
   });

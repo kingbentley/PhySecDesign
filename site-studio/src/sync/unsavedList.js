@@ -1,24 +1,25 @@
 // What the list of the save status shows of each item that is not saved (story 2.2, E01-REQ-21; UX section 5.1, S-01),
 // worked out from the rows of `notSaved` (saveState.js), one for one: a row is never left out, as the header counts it.
-import { ITEM_KINDS, isOnlyOne, itemOf, itemsIn } from './itemKinds.js';
+import { ITEM_KINDS, everyItemIn, isOnlyOne, itemOf } from './itemKinds.js';
 import { itemKey, standingReasons } from './saveState.js';
 
 /**
  * Each of `rows` as the list shows it, in their order: `{ key, row, kind, name, place, state, typed, reasons }`. `kind` and
- * `name` are the item's own, a deleted one's from before and a building's or a floor's from its form; `place` is its building
- * and floor.
+ * `name` are the item's own, a deleted one's from before; `place` is its building and floor, and of a building's or a
+ * floor's name the building and the name that the store holds.
  */
 export function listed(rows, project) {
-  const items = new Map(itemsIn(project).map(found => [itemKey(found), found]));
+  const items = new Map(everyItemIn(project).map(found => [itemKey(found), found]));
   const floors = new Map(project.floors.map(floor => [floor.id, floor]));
   const buildings = new Map(project.buildings.map(building => [building.id, building]));
   return [...rows].map(([key, row]) => {
     const { kind, name, spoken } = row.deleted ?? row.named ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
     const floor = floors.get(row.floorId);
+    const building = buildings.get(floor?.buildingId)?.name;
     return {
       key, row, kind, spoken, state: row.state, typed: row.typed, reasons: row.reasons,
       name: (name?.trim() || kind) + (row.deleted ? ' (deleted)' : ''),
-      place: row.named ? row.named.place : floor ? [buildings.get(floor.buildingId)?.name, floor.name].filter(Boolean).join(' · ') : '',
+      place: row.named ? row.named.place : (ITEM_KINDS[row.item].place?.(row, building) ?? [building, floor?.name]).filter(Boolean).join(' · '),
     };
   });
 }
@@ -34,10 +35,11 @@ export function newsText(news) {
  * map. Both are undefined for one that is not there any more: its floor alone is shown. A floor's analysis settings are
  * shown also before they are an item, while a value of them is typed, and have a place only with an area of their own;
  * the capacity settings likewise, on no floor. A building or a floor has `inList`
- * instead: it is edited in the list of buildings and floors, and `floorId` is undefined for a building not there yet.
+ * instead, with `buildingId`: it is edited in the list of buildings and floors.
  */
 export function placeOf(row, project) {
   if (row.named) return { floorId: row.floorId, inList: true };
+  if (ITEM_KINDS[row.item].isName) return { inList: true, buildingId: row.item === 'building' ? row.id : project.floors.find(floor => floor.id === row.id)?.buildingId };
   const found = itemOf(project, row);
   const { select, at } = ITEM_KINDS[row.item];
   if (!found) return isOnlyOne(row.item) ? { floorId: row.floorId, select: select(row.id) } : { floorId: row.floorId };

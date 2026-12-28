@@ -20,7 +20,7 @@
 // Every other item is saved by a queue (story 2.2; ../sync/saveQueue.js), which is given its requests and outcomes here.
 //
 // No message repeats what was typed. The names' rules are the server's own (shared/projectItems.ts).
-import { changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey } from '../../shared/projectItems.ts';
+import { BUILDINGS_MAX, FLOORS_MAX, changedItems, cleanItemName, ITEM_NAME_MAX, itemNameField, itemNameKey } from '../../shared/projectItems.ts';
 import { operationIdAge } from '../../shared/accessTokens.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, postJson } from '../admin/postJson.js';
@@ -28,6 +28,7 @@ import { joinSessionRead } from '../admin/setupState.js';
 import { randomUuid } from '../projectModel.js';
 import { whatBecame } from '../sync/arrived.js';
 import { noteNoAnswer } from '../sync/connection.js';
+import { ITEM_KINDS, everyItemIn } from '../sync/itemKinds.js';
 import { createSaveQueue } from '../sync/saveQueue.js';
 import { SAVING, UNSAVED } from '../sync/saveState.js';
 import { REASONS, stopReason } from '../sync/unsavedReasons.js';
@@ -85,12 +86,40 @@ function nameProblem(name) {
   return itemNameField.safeParse(name.replace(HIDDEN_CHARACTERS, '')).success ? CHANGE_MESSAGES.hidden : CHANGE_MESSAGES.empty;
 }
 
+/** What a form says of a name that the page has shown only since the form was opened; a second Save replaces it. */
+export const CHANGED_SINCE_OPENED = 'someone else changed this.';
+const STILL_SAVED = {
+  building: 'another building is still saved under this name. Use it once that building’s new name is saved.',
+  floor: 'another floor in this building is still saved under this name. Use it once that floor’s new name is saved.',
+};
+
+/**
+ * Why the form of a building or a floor refuses `draft` (E03-REQ-43), or ''. `editor` is `{ kind, id, buildingId, opened }`:
+ * `kind` 'building' or 'floor', `id` undefined for a new one, `buildingId` a floor's, and `opened` the name that the page
+ * showed as the form was opened. `mayHold(item, id)` answers what the store holds of an item, or may come to (saveQueue.js).
+ */
+function formProblem({ kind, id, buildingId, opened }, draft, { buildings, floors }, mayHold) {
+  const name = cleanItemName(draft);
+  const problem = nameProblem(name);
+  if (problem) return problem;
+  const list = kind === 'building' ? buildings : floors.filter((floor) => floor.buildingId === buildingId);
+  const now = id && list.find((one) => one.id === id)?.name;
+  const same = (other) => typeof other === 'string' && itemNameKey(other) === itemNameKey(name);
+  if (id && now !== opened && !same(now)) return CHANGED_SINCE_OPENED;
+  const others = list.filter((one) => one.id !== id);
+  if (others.some((one) => same(one.name))) return kind === 'building' ? CHANGE_MESSAGES.buildingTaken : CHANGE_MESSAGES.floorTaken;
+  if (others.some((one) => mayHold(kind, one.id).some((values) => same(values.name)))) return STILL_SAVED[kind];
+  const isFull = !id && (floors.length >= FLOORS_MAX || (kind === 'building' && buildings.length >= BUILDINGS_MAX));
+  return isFull ? `a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.` : '';
+}
+
 /** The form's rules for a name in a shared project, as FloorManager.jsx takes them: the server's. */
 export const SHARED_NAME_RULES = {
   clean: cleanItemName,
   same: (a, b) => itemNameKey(a) === itemNameKey(b),
   problem: nameProblem,
   refused: (reason) => `${NOT_SAVED} ${reason}`,
+  form: formProblem,
 };
 
 /**
@@ -724,8 +753,30 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   };
 }
 
+// The queue has one shape for every item. A building's or a floor's is put into it, and taken out of it, here alone: the
+// route answers them beside the other items, adds one without `values`, and changes one by `rename`.
+
+/** `answer`, a reading's or a change's, with its buildings and floors among its items. */
+function asItems({ buildings = [], floors = [], items = [] }) {
+  const named = (item, { id, version, name, buildingId }, floorId) => ({ item, id, version, floorId, values: { name, buildingId } });
+  return [
+    ...buildings.map(building => named('building', building, floors.find(floor => floor.buildingId === building.id)?.id)),
+    ...floors.map(floor => named('floor', floor, floor.id)),
+    ...items,
+  ];
+}
+
+/** A change of the queue's as the route takes it. A new building's first floor has the identifier that the queue has as its floor. */
+function asRouteChange(change) {
+  const { action, item, id, floorId, version, values } = change;
+  if (!ITEM_KINDS[item].isName) return change;
+  if (action === 'change') return { action: 'rename', item, id, version, name: values.name };
+  const { name, buildingId } = values;
+  return item === 'floor' ? { action, item, id, buildingId, name } : { action, item, id, name, floor: { id: floorId, name: FIRST_FLOOR_NAME } };
+}
+
 /**
- * The queue that saves the project's other items (../sync/saveQueue.js), for the project `contents` and the account the
+ * The queue that saves the project's items (../sync/saveQueue.js), for the project `contents` and the account the
  * page shows. `onSignedOut` and `onRole` are told what `createItemSaver`'s are when a refusal stops the queue.
  * `onSignedOut` may resolve to another line than the reason it was given when the same person turns out to be signed in
  * still (`readAfterRefusal` in main.jsx): the queue then goes on by itself, at once the first time, and after a while when it
@@ -767,7 +818,8 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   async function lookFor() {
     const read = await look();
     if (read.kind === 'found') {
-      const { role, items, serverTime: time } = read.project;
+      const { role, serverTime: time } = read.project;
+      const items = asItems(read.project);
       clock.set(time);
       if (role !== 'editor') { onRole?.(role); return { items, isBarred: true }; }
       if (!roleLost && mayEdit?.() !== false) return { items };
@@ -787,7 +839,8 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   }
 
   const queue = createSaveQueue({
-    items: contents.items,
+    items: asItems(contents),
+    itemsOf: everyItemIn,
     mayEdit,
     onStates,
     onPutBack,
@@ -797,10 +850,13 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     later,
     look: lookFor,
     isTooOld: ({ operationId }) => operationIdAge(operationId, clock.now() ?? clock.guess()) === 'operation_expired',
-    requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [change] }),
+    requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [asRouteChange(change)] }),
     send: async (request, { item }) => {
       const outcome = changeOutcome(await ask(request), item);
-      if (outcome.kind === 'saved') { [wentOn, waited, wentAtOnce, roleBack] = [0, 0, false, false]; }
+      if (outcome.kind === 'saved') {
+        outcome.items = { ...outcome.items, items: asItems(outcome.items) };
+        [wentOn, waited, wentAtOnce, roleBack] = [0, 0, false, false];
+      }
       if (outcome.noAnswer && repeats()) onNoAnswer();
       return outcome;
     },

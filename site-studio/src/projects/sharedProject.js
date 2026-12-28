@@ -97,3 +97,40 @@ export function withSavedItems(project, items, plan) {
     floors: merged(project.floors, items.floors, ({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan, devices: [], routes: [], barriers: [] })),
   };
 }
+
+// What a shared project's page does with its buildings and floors (version 6 story 2.3, story 8): the change is made here,
+// and the queue saves it as any other (../sync/saveQueue.js).
+
+/** `project` with `name` on the building or floor `id`. */
+export function withName(project, item, id, name) {
+  const list = `${item}s`;
+  return { ...project, [list]: project[list].map(one => (one.id === id ? { ...one, name } : one)) };
+}
+
+/**
+ * `project` with a new floor, or a new building with its first floor, `floorId`, added at the end. A floor has `plan` and
+ * nothing on it.
+ */
+export function withAdded(project, { item, id, buildingId, floorId = id, name }, plan) {
+  const floor = { id: floorId, buildingId: item === 'building' ? id : buildingId, name: item === 'building' ? 'Ground floor' : name, plan, devices: [], routes: [], barriers: [] };
+  return { ...project, buildings: item === 'building' ? [...project.buildings, { id, name }] : project.buildings, floors: [...project.floors, floor] };
+}
+
+/** `project` without a building or a floor that the store has nothing of (E03-REQ-51): a building goes with its floors. */
+export function withoutPlace(project, item, id) {
+  return {
+    ...project,
+    buildings: item === 'building' ? project.buildings.filter(building => building.id !== id) : project.buildings,
+    floors: project.floors.filter(floor => (item === 'building' ? floor.buildingId : floor.id) !== id),
+  };
+}
+
+/**
+ * Save in the form of a building or a floor, with the name it has accepted: the queue hears of the press, so that a name
+ * it holds goes, also unchanged (E03-REQ-46), and the page gets the name. `change(update)` changes the project.
+ */
+export function nameSaved(queue, project, change, item, id, name) {
+  queue.pressed({ item, id });
+  if (project[`${item}s`].find(one => one.id === id)?.name === name) queue.resume();
+  else change(before => withName(before, item, id, name));
+}

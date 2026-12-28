@@ -17,6 +17,8 @@ export const REASONS = {
   accessInForm: 'not saved: access changed. Choose this to save it in its form.',
   /** A name typed over one that has no answer: it was not sent. */
   earlierUnconfirmed: 'not saved: an earlier name has not been confirmed yet.',
+  /** A building or a floor whose form is still open. */
+  mayBeInForm: 'This may have been saved. Save again in its form to check.',
   otherAccount: 'not saved: another account is signed in in this browser',
   signedOut: 'not saved: you were signed out. This is sent when you sign in again with the same account.',
   twoStep: 'not saved: set up two-step verification first. This is sent when you have.',
@@ -27,8 +29,6 @@ export const REASONS = {
   mayBeAccess: 'This may have been saved. Your access has changed.',
   mayBeNoMember: 'This may have been saved. Ask someone who can open the project to check.',
   mayBeReload: 'This may have been saved. Reload the page to check.',
-  /** A building or a floor whose form is still open. */
-  mayBeInForm: 'This may have been saved. Save again in its form to check.',
   // What a reading of the project found.
   changedSince: 'This may have been saved, and was changed since. Reload the page to see the latest.',
   deletedSince: 'This may have been saved, and was deleted since.',
@@ -38,7 +38,7 @@ export const REASONS = {
   refused: 'not saved: the server did not accept this change.',
 };
 
-/** An edit that names a device whose addition is not saved (E01-REQ-28). */
+/** An edit that names an item whose addition is not saved (E01-REQ-28). */
 export const waitingFor = name => `Waiting for ${name} to be saved.`;
 
 /** The refusals that come before the project's store has looked, by their code; any other is `refused`. */
@@ -56,7 +56,8 @@ export const stopReason = ({ code }) => STOPPED[code] ?? 'refused';
 
 /** Why the project's store refused `change`, one of an item's changes, whose outcome is `{ code, field }`. */
 export function refusalReason({ code, field = '' }, { item, values }) {
-  const { fields, limit } = ITEM_KINDS[item];
+  const { fields, limit, refusals } = ITEM_KINDS[item];
+  if (refusals?.[code]) return refusals[code];
   if (code === 'item_limit') return `not saved: this ${limit.per} already has ${limit.max} ${limit.called}, the most it can hold.`;
   const key = field.match(/^changes\.0\.values\.(\w+)/)?.[1];
   if (key === undefined || !Object.hasOwn(fields, key)) return REASONS.refused;

@@ -149,9 +149,9 @@ export function pageWith(...items: Wall[]) {
       void queue.take(project);
       await settled();
     },
-    /** One more floor, with nothing on it. */
+    /** One more floor, with nothing on it: one the store is taken to have, so it has no name here, which would be an addition. */
     addFloor: async (id: string) => {
-      project = { ...project, floors: [...project.floors, { id, buildingId: BUILDING, name: "Level 2", barriers: [] }] };
+      project = { ...project, floors: [...project.floors, { id, buildingId: BUILDING, barriers: [] } as unknown as Project["floors"][number]] };
       void queue.take(project);
       await settled();
     },
