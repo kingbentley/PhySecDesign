@@ -1743,3 +1743,54 @@ test("Role back: Show older entries is held while the read in place is out", asy
   await expect(older).not.toHaveAttribute("aria-disabled", "true");
   await expect(older).toBeFocused();
 });
+
+test("Role back: the line of a cancel that got no answer goes when the read shows the link gone", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await asSecond(playwright, origin, (api) => api.post("/api/v1/invitations", { email: emailFor("goneline", testInfo), name: "Una Gone", role: "standard", projects: [] }));
+  const admin = await openAsAdministrator(page, playwright, testInfo, "goneusers");
+  const cancel = page.getByRole("button", { name: /Cancel.*Una Gone/ });
+  await expect(cancel).toBeVisible();
+  // The cancel lands and its reply is lost.
+  await page.route(pathIs("/api/v1/invitations/cancel"), async (route) => {
+    await route.fetch();
+    await route.abort("failed");
+  });
+  await page.route(pathIs("/api/v1/accounts"), (route) => route.abort("failed"));
+  await cancel.click();
+  const retry = page.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeFocused();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await page.unroute(pathIs("/api/v1/accounts"));
+  await promote(page, playwright, admin);
+  await expect(page.getByRole("heading", { name: "Users", level: 2 })).toBeFocused();
+  await expect(cancel).toHaveCount(0);
+  await expect(page.locator("main [role=status]").filter({ hasText: "no answer" })).toHaveCount(0);
+});
+
+test("Role back: a focused no-answer line whose link has gone since gives focus to the Users heading", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await asSecond(playwright, origin, (api) => api.post("/api/v1/invitations", { email: emailFor("laterline", testInfo), name: "Una Later", role: "standard", projects: [] }));
+  const admin = await openAsAdministrator(page, playwright, testInfo, "laterusers");
+  const cancel = page.getByRole("button", { name: /Cancel.*Una Later/ });
+  await expect(cancel).toBeVisible();
+  // The cancel does not reach the server: the read after it still lists the link.
+  let linkId;
+  await page.route(pathIs("/api/v1/invitations/cancel"), (route) => {
+    linkId = route.request().postDataJSON().linkId;
+    return route.abort("failed");
+  });
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/accounts");
+  await cancel.click();
+  await read;
+  await settle(page);
+  const line = page.locator("main [role=status]").filter({ hasText: "no answer" });
+  await expect(line).toBeFocused();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.post("/api/v1/invitations/cancel", { linkId }));
+  await promote(page, playwright, admin);
+  await expect(cancel).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Users", level: 2 })).toBeFocused();
+});
