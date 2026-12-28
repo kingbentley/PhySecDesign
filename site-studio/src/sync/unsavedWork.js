@@ -52,6 +52,7 @@ export function createHeldWork(page) {
   let lost = NOTHING_LOST;
   let asking = false;
   let gone = false;
+  let source = null;
   const listeners = new Set();
   const ask = (event) => {
     event.preventDefault();
@@ -65,6 +66,17 @@ export function createHeldWork(page) {
   }
   return {
     now: () => lost,
+    /**
+     * The workspace says how its unsaved edits are had, for when the page goes for another account
+     * (account/pageAccount.js): `{ gather, release }`. Answers what ends that.
+     */
+    provide(next) {
+      source = next;
+      return () => {
+        if (source === next) source = null;
+      };
+    },
+    source: () => source,
     holds: () => holdsWork(lost),
     report(next) {
       if (next.edits === lost.edits && next.unfinished === lost.unfinished) return;

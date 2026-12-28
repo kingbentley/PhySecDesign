@@ -30,12 +30,13 @@ import './project-page.css';
  * `onRetryClaim` runs it again. `ended` is whether the session-ended dialog is drawn over the page,
  * `confined` whether the session must set up two-step verification first: the set-up-only dialog is
  * drawn, except while the offer's own set-up is held (story 1.11, D-17; story 1.16, D-15).
- * `onWork` hears from the workspace what leaving it would lose, each time that changes (main.jsx, `workChanged`).
+ * `onWork` hears from the workspace what leaving it would lose, each time that changes (main.jsx, `workChanged`), and
+ * `onKeeper` how its unsaved edits are had when the page goes for another account (unsavedWork.js, `provide`).
  * The rest are the props `App` and the account menu are given (main.jsx's `Signed`).
  */
 export default function ProjectPage({
   path, account, claim, onRetryClaim, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost,
-  onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+  onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const canonical = canonicalProjectPath(path, PROJECT_ID_PATTERN);
   const id = canonical === null ? null : canonical.slice(LIST_PATH.length + 1);
@@ -97,7 +98,8 @@ export default function ProjectPage({
       else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, project: { ...kept.project, role: null } }));
       // Under the session-ended dialog nothing goes on, a refused change least of all.
       else if (!endedNow.current) setReadInVain((count) => count + 1);
-      if (outcome.kind === 'signedOut' && !endedNow.current) sessionLostNow.current?.(outcome.message);
+      // Another account's reading has the session read too (version 6 story 2.3, E03-REQ-24).
+      if ((outcome.kind === 'signedOut' || outcome.otherAccount) && !endedNow.current) sessionLostNow.current?.(outcome.message);
       return outcome;
     }
     if (outcome.kind === 'notFound') { setRecord({ state: 'notFound', message: outcome.message }); return; }
@@ -171,7 +173,7 @@ export default function ProjectPage({
         shared={record.project} readInVain={readInVain} saving={ITEM_SAVING} account={account}
         ended={ended} confined={confined} deactivated={record.deactivated === true} onReadRole={readRole}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork}
+        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork} onKeeper={onKeeper}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
       />
     );

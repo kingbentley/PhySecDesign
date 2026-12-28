@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useId, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
 import { AccountMenu, PendingNotice } from './AccountMenu.jsx';
@@ -20,7 +20,7 @@ import { AccessListHost } from './sync/accessListHost.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
-import { NOTHING_LOST, wouldBeLost } from './sync/unsavedWork.js';
+import { NOTHING_LOST, editsToKeep, wouldBeLost } from './sync/unsavedWork.js';
 import { createConnection, onBack, watchUnanswered } from './sync/connection.js';
 import { createWait, waitAfter } from './sync/waits.js';
 import { loadPage } from './pageCode.js';
@@ -188,7 +188,7 @@ function SharedWorkspace({ shared, ...props }){
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
     onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -962,6 +962,17 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
+  // How the page's unsaved edits are had as it goes for another account (version 6 story 2.3, E03-REQ-22): the queue stops
+  // first, so that nothing more is sent, then each typed value is taken as if its field were left, and the queue and the
+  // typed values say what they hold. `release` has the page go on, the account being back.
+  useEffect(()=>shared?onKeeper?.({
+    gather(){
+      queue.close();
+      flushSync(()=>typedValues.leaveAll());
+      return {projectId:shared.id,edits:editsToKeep(queue,typedValues)};
+    },
+    release(){queue.open();queue.resume()},
+  }):undefined,[queue]);
   // Whether the page is connected (version 6 story 2.3, E03-REQ-06 to 09), and what waits is tried at once when the network
   // is back or the page is shown again. A shared project's alone: the other has no server to reach.
   const [connection]=useState(()=>shared?createConnection(window):null);

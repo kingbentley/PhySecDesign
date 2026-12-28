@@ -139,9 +139,10 @@ function signedInInfo(result) {
  * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether something would be
  * lost, the account's pending input or what the workspace holds (`has()`; version 6 story 2.3): its
  * "Sign out" then shows the warning first, and confirming it removes the pending input (`remove()`)
- * before the sign-out request is sent.
+ * before the sign-out request is sent. With `hasNoSignOut` it has none: the session may be another account's, and the
+ * warning would say how much is unsaved (version 6 story 2.3, E03-REQ-23).
  */
-export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, onMaybeSignedIn, variant = 'page' }) {
+export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, hasNoSignOut = false, onMaybeSignedIn, variant = 'page' }) {
   const inDialog = variant === 'dialog';
   usePageTitle('Sign in · Site Survey Design', 'signin-open', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
@@ -596,7 +597,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   let dialogSignOut = null;
   if (inDialog && signOutWarning) {
     dialogSignOut = <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut} onNothingLeft={takeBackWarning}/>;
-  } else if (inDialog) {
+  } else if (inDialog && !hasNoSignOut) {
     dialogSignOut = <button ref={signOutButton} type="button" className="ui-button ui-button-link signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
   }
   const Shell = inDialog ? DialogBody : Frame;

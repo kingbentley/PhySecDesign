@@ -29,6 +29,10 @@ const editsText = (edits) => (edits === 1
   ? '1 edit of this project may not be saved. If you sign out, this page forgets it.'
   : `${edits} edits of this project may not be saved. If you sign out, this page forgets them.`);
 const UNFINISHED_TEXT = 'What you have begun and not finished is lost';
+// The edits kept in this browser as the page went for another account (version 6 story 2.3, E03-REQ-29).
+const keptText = (kept) => (kept === 1
+  ? '1 edit kept in this browser may not be saved. Signing out removes it.'
+  : `${kept} edits kept in this browser may not be saved. Signing out removes them.`);
 // Of a warning taken back: nothing left to lose does not say that everything was saved.
 const NOTHING_WAITING = 'Nothing on this page is waiting to be saved.';
 // The notice offering pending input again (CA-20).
@@ -38,7 +42,7 @@ const DIALOG = '[aria-modal="true"], dialog[open]';
 
 /**
  * The warning before a deliberate sign-out while something would be lost: the account's pending input (story 1.6, spec 8;
- * E7, E8), or what the workspace holds (version 6 story 2.3). In the account menu and in the dialogs that sign out alike:
+ * E7, E8), what the workspace holds or the edits kept in this browser (version 6 story 2.3). In the account menu and in the dialogs that sign out alike:
  * its heading takes focus as it appears. `pendingSignOut` is the page's: what is held is read from it as it changes.
  * `onConfirm` removes the input and signs out; `onCancel` keeps everything. `onNothingLeft({ hadFocus })` takes the
  * warning back once nothing is left to lose: `hadFocus`, focus was inside it.
@@ -50,19 +54,22 @@ export function SignOutWarning({ pendingSignOut, onConfirm, onCancel, onNothingL
   const Heading = `h${headingLevel}`;
   const { edits, unfinished } = useSyncExternalStore(pendingSignOut.subscribe, pendingSignOut.work);
   const hasName = useSyncExternalStore(pendingSignOut.subscribe, pendingSignOut.hasName);
+  const kept = useSyncExternalStore(pendingSignOut.subscribe, pendingSignOut.kept);
   const hasWork = edits > 0 || unfinished;
+  const hasEdits = hasWork || kept > 0;
   // Before the page is painted with a warning of nothing.
   useLayoutEffect(() => {
-    if (!hasWork && !hasName) onNothingLeft({ hadFocus: group.current.contains(document.activeElement) });
-  }, [hasWork, hasName]);
+    if (!hasEdits && !hasName) onNothingLeft({ hadFocus: group.current.contains(document.activeElement) });
+  }, [hasEdits, hasName]);
   return (
     <div ref={group} className="signout-warning" role="group" aria-labelledby={headingId}>
-      <Heading id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target signout-warning-heading">{hasWork ? WORK_HEADING : WARNING_HEADING}</Heading>
+      <Heading id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target signout-warning-heading">{hasEdits ? WORK_HEADING : WARNING_HEADING}</Heading>
       {edits > 0 && <p className="signout-warning-text">{editsText(edits)}</p>}
       {unfinished && <p className="signout-warning-text">{`${UNFINISHED_TEXT}${edits > 0 || hasName ? ' too' : ''}.`}</p>}
+      {kept > 0 && <p className="signout-warning-text">{keptText(kept)}</p>}
       {hasName && <p className="signout-warning-text">{WARNING_TEXT}</p>}
       <div className="signout-warning-actions">
-        <button type="button" className="ui-button ui-button-danger ui-button-compact signout-warning-confirm" onClick={onConfirm}>{hasWork ? 'Sign out' : 'Sign out and remove it'}</button>
+        <button type="button" className="ui-button ui-button-danger ui-button-compact signout-warning-confirm" onClick={onConfirm}>{hasEdits ? 'Sign out' : 'Sign out and remove it'}</button>
         <button type="button" className="ui-button ui-button-quiet ui-button-compact signout-warning-cancel" onClick={onCancel}>Cancel</button>
       </div>
     </div>

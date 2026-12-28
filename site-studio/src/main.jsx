@@ -21,6 +21,8 @@ import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
 import { createConfirmHold } from "./confirmHold.js";
 import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
+import { keptCount, purgeKept, removeKept, writeKept } from "./account/keptEdits.js";
+import { createPageAccount } from "./account/pageAccount.js";
 import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
 import { createWait, waitAfter } from "./sync/waits.js";
 import { AccessListHost } from "./sync/accessListHost.js";
@@ -116,6 +118,10 @@ const TwoStepOfferDialog = lazy(() => loadTwoStepDialogs().then((module) => ({ d
 
 const SESSION_ENDED_HEADING = "Your session has ended";
 const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
+// In the place of that line, where another account is signed in and this browser keeps none of the page's edits (version 6
+// story 2.3, E03-REQ-23): it says that there are edits, and nothing of them.
+const EDITS_NOT_KEPT = "This page still holds edits of the account that was signed in here before. They are not kept in this browser.";
+const DISCARD_EDITS = "Discard them and go on";
 const SIGN_IN_FORM_NOT_LOADED = "The sign-in form could not be loaded. Check the connection and try again.";
 // Shown by a form whose request was refused as not signed in while this browser is still signed in
 // as the same account (story 1.6, E1, finding 16).
@@ -123,9 +129,6 @@ const SESSION_RENEWED = "That did not go through because your session was renewe
 // What `readAfterRefusal` answers when its session read could not be checked: `sessionLost` puts the
 // refusal's own message in its place for each caller (story 1.9's D-10, review finding E14).
 const SESSION_UNCHECKED = Symbol("session unchecked");
-// What `readAfterRefusal` answers when a reading made again finds another account and leaves a page with work as it is:
-// nothing more is read for it, and each caller gets its own refusal's message.
-const SESSION_ANOTHER = Symbol("another account");
 // A refused request's session read retired by a newer change of session is read again, this often
 // at most, before it is taken as one that cannot be checked.
 const SESSION_LOST_READS = 3;
@@ -153,7 +156,7 @@ function strongerSource(a, b) {
  * sign-in) and putting focus back on the element that had it before the dialog opened, when it
  * closes.
  */
-function SessionEndedDialog({ listRef, onMaybeSignedIn, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+function SessionEndedDialog({ listRef, onMaybeSignedIn, unkept = 0, onDiscard, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -171,6 +174,11 @@ function SessionEndedDialog({ listRef, onMaybeSignedIn, notice = null, installat
     if (module) return;
     loadSignIn().then((loaded) => { if (live.current) setModule(loaded); }, () => { if (live.current) setLoadFailed(true); });
   }, [module]);
+
+  // Covered for want of keeping (E03-REQ-23): the line is new, and the form that may have been typed in starts again.
+  useEffect(() => {
+    if (unkept) heading.current?.focus();
+  }, [unkept]);
 
   async function retryLoad() {
     if (loading) return;
@@ -191,7 +199,7 @@ function SessionEndedDialog({ listRef, onMaybeSignedIn, notice = null, installat
   } else if (module) {
     body = (
       <module.default
-        variant="dialog" installationName={installationName} passwordResetByEmail={passwordResetByEmail} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
+        key={unkept} hasNoSignOut={unkept > 0} variant="dialog" installationName={installationName} passwordResetByEmail={passwordResetByEmail} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
         onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight} pendingSignOut={pendingSignOut} onMaybeSignedIn={onMaybeSignedIn}
       />
     );
@@ -221,11 +229,12 @@ function SessionEndedDialog({ listRef, onMaybeSignedIn, notice = null, installat
       onClosed={({ previous }) => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); }}
     >
       <h2 id="session-ended-heading" ref={heading} tabIndex={-1} className="ui-focus-target">{SESSION_ENDED_HEADING}</h2>
-      <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
+      <p className="signin-lead" aria-live="polite">{unkept ? EDITS_NOT_KEPT : SESSION_ENDED_TEXT}</p>
       {notice && <p className="ui-notice signin-status">{notice}</p>}
       {/* The workspace's own place in the dialog: the unsaved edits of a deactivated person (version 6 story 2.3). */}
       <div ref={listRef} className="access-list-host"/>
       {body}
+      {unkept > 0 && <button type="button" className="ui-button ui-button-danger signin-discard" onClick={onDiscard}>{DISCARD_EDITS}</button>}
     </ModalDialog>
   );
 }
@@ -361,7 +370,7 @@ function wellFormedReviewLink(hash) {
 // over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
 // and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
 // does, since its reads were refused `two_step_setup_required` while it was true.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onWork, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
+function Signed({ onKeeper, session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onWork, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   const [accessListHost, setAccessListHost] = useState(null);
@@ -389,7 +398,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork}
+            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork} onKeeper={onKeeper}
           />
         </Lazy>
       );
@@ -602,6 +611,8 @@ function Start() {
       const now = Date.now();
       // The purge reads the clock after each entry it reads (pull request 14, review round 1).
       purgePending({ storage: pageStorage(), now: () => Date.now() });
+      // Version 6 story 2.3 (E03-REQ-28): and the edits kept for any account.
+      purgeKept({ storage: pageStorage(), now: () => Date.now() });
       if (pendingNow.current && pendingExpired(pendingNow.current.changedAt, now)) holdPending(null);
       if (offerNow.current && pendingExpired(offerNow.current.changedAt, now)) holdOffer(null);
     }
@@ -688,8 +699,41 @@ function Start() {
   const setupUndrawnNow = useRef(false);
   const [setupUndrawn, setSetupUndrawn] = useState(false);
   const setupShownNow = useRef(false);
+  // Version 6 story 2.3 (E03-REQ-20 to 24): what the page does when its session is another account's. Every way by which
+  // it goes for one ends here (`reloadAs`), so the unsaved edits are kept in one place. `unkept` counts the times the page
+  // was covered for want of keeping them, and is 0 while it is not.
+  const [unkept, setUnkept] = useState(0);
+  const unkeptTimes = useRef(0);
+  const pageAccount = useRef(null);
+  if (pageAccount.current === null) {
+    pageAccount.current = createPageAccount({
+      gather: () => heldWork.source()?.gather() ?? null,
+      keep: (accountId, { projectId, edits }) => writeKept({ storage: pageStorage(), accountId, entry: { v: 1, projectId, keptAt: Date.now(), edits } }),
+      // Under the session-ended dialog, which shows none of the page and offers the account's sign-in.
+      cover: () => {
+        const previous = sessionNow.current;
+        if (previous?.kind === "signedIn") applySession(endedAs(previous, {}));
+        setEndedCheckFailed(false);
+        setUnkept(unkeptTimes.current += 1);
+      },
+      uncover: () => {
+        setUnkept(0);
+        heldWork.source()?.release();
+      },
+      leave: (otherId, { isKept }) => leaveFor(otherId, isKept),
+    });
+  }
+  /** A reading of the session, told to `pageAccount` with when it was sent. */
+  const readMarked = useCallback(async (read) => {
+    const mark = pageAccount.current.mark();
+    const next = await read();
+    if (next.kind === "signedIn") pageAccount.current.saw(next.accountId, mark);
+    return next;
+  }, []);
   const applySession = useCallback((next) => {
     if (!live.current) return;
+    // A covered page goes on once its own account is back.
+    if (next.kind === "signedIn") pageAccount.current.shows(next.accountId);
     if (next.installationName !== undefined) installationName.current = next.installationName;
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
@@ -782,8 +826,18 @@ function Start() {
     if (signInInfo.current && signInInfo.current.accountId !== accountId) dropSignInInfo();
   }
 
-  /** The session is now `accountId`'s: the page reloads, taking that account's notice and offer with it. */
+  /**
+   * The session is now `accountId`'s, another than the page's: the page goes, its unsaved edits kept first, or stays
+   * covered when they cannot be (account/pageAccount.js). Every way to another account's page is this one.
+   */
   function reloadAs(accountId) {
+    pageAccount.current.another(accountId);
+  }
+
+  /** The page reloads as `accountId`, taking that account's notice and offer with it. */
+  function leaveFor(accountId, isKept) {
+    // What was kept is this account's alone, so no more of it is shown while the next page comes.
+    if (isKept) document.documentElement.style.visibility = "hidden";
     const held = signInInfo.current;
     if (held?.accountId === accountId) writeSignInHandover({ storage: tabStorage(), ...held, now: Date.now() });
     // The browser must not ask here: a person who stayed would keep one account's page under another's session.
@@ -793,7 +847,7 @@ function Start() {
 
   /** A session read under the generation rule (`confirmedRead`, sessionRead.js). `first` may join a read under way. */
   const readConfirmed = useCallback((first = readSession) => confirmedRead({
-    first, again: readSession, hold: confirmHold.current, generation: sessionCheck,
+    first: () => readMarked(first), again: () => readMarked(readSession), hold: confirmHold.current, generation: sessionCheck,
     messages: () => ({ count: changedMessages.current, lastAt: lastChangedAt.current }),
     isLive: () => live.current, isSignedIn: () => sessionNow.current?.kind === "signedIn",
   }), []);
@@ -899,9 +953,6 @@ function Start() {
       if (next.kind === "signedIn") {
         // The app is never shown at /invite or /reset (story 1.4's D-4), so another account always reloads.
         if (next.accountId !== previous.accountId) {
-          // Version 6 story 2.3 (E03-REQ-10): a reading made again tells the page only of nobody signed in and of
-          // set-up owed. It does not take a page with work away for another account, which the next request will say.
-          if (isAgain && heldWork.holds()) return SESSION_ANOTHER;
           reloadAs(next.accountId);
           return null;
         }
@@ -950,7 +1001,7 @@ function Start() {
       }).finally(() => { lostRead.current = null; });
     }
     const own = typeof message === "string" && message.length > 0 ? message : REFUSALS.not_signed_in.message;
-    return lostRead.current.then((line) => (line === SESSION_UNCHECKED || line === SESSION_ANOTHER ? own : line));
+    return lostRead.current.then((line) => (line === SESSION_UNCHECKED ? own : line));
   }, [readAfterRefusal, lostSettled]);
 
   sessionLostAgain.current = (ms) => lostWait.current.after(ms, () => {
@@ -1135,10 +1186,16 @@ function Start() {
       const accountId = shownAccountId();
       return accountId !== null && readPendingName({ storage: pageStorage(), accountId, now: Date.now() }) !== null;
     };
+    const kept = () => {
+      const accountId = shownAccountId();
+      return accountId === null ? 0 : keptCount({ storage: pageStorage(), accountId, now: Date.now() });
+    };
     signOutPending.current = {
-      // Version 6 story 2.3 (E03-REQ-04): the warning names My account's unsaved name and what the workspace holds.
-      has: () => hasName() || heldWork.holds(),
+      // Version 6 story 2.3 (E03-REQ-04, 29): the warning names My account's unsaved name, what the workspace holds and the
+      // edits kept in this browser.
+      has: () => hasName() || heldWork.holds() || kept() > 0,
       hasName,
+      kept,
       work: heldWork.now,
       // Each change of the workspace's answer, and of the name, here or in another tab.
       subscribe: (listener) => {
@@ -1155,6 +1212,8 @@ function Start() {
       remove: () => {
         const accountId = shownAccountId();
         if (accountId !== null) removePending({ storage: pageStorage(), accountId });
+        // E03-REQ-29: this account's kept edits, and no other's.
+        if (accountId !== null) removeKept({ storage: pageStorage(), accountId });
         holdPending(null);
         holdOffer(null);
       },
@@ -1237,7 +1296,7 @@ function Start() {
     const signedOutBefore = signedOutMessages.current;
     try {
       const mine = ++sessionCheck.current;
-      const next = await readSession();
+      const next = await readMarked(readSession);
       if (!live.current || mine !== sessionCheck.current) return;
       const previous = sessionNow.current;
       if (previous?.kind !== "ended") return;
@@ -1326,7 +1385,7 @@ function Start() {
     sessionChanging();
     const appliedBefore = sessionApplied.current;
     const observedBefore = sessionObserved.current;
-    const next = await readSession();
+    const next = await readMarked(readSession);
     if (!live.current || sessionApplied.current !== appliedBefore || sessionObserved.current !== observedBefore) return;
     applySession(withLanding(next, landing));
   }, [applySession, sessionChanging]);
@@ -1705,7 +1764,7 @@ function Start() {
         // newer one. So is one that finishes after the page changed kind.
         const sent = confirmHold.current.mark();
         const mine = ++sessionCheck.current;
-        const next = await readSession();
+        const next = await readMarked(readSession);
         if (!live.current || checkRun.current !== run) return;
         // Story 1.16, spec 4 (ruling 3): an answer to a read that crossed a set-up's confirm may come
         // from the cookie the confirm replaced, so it is never applied. While the confirm is still in
@@ -1827,6 +1886,10 @@ function Start() {
     // once, before the read and whatever it finds; it is never written back.
     if (kind === "signed-out") {
       signedOutMessages.current += 1;
+      // Version 6 story 2.3 (E03-REQ-23): the page's account may have chosen to sign out, so nothing of its edits is written
+      // until a reading sent after this finds it signed in. One under way is not joined.
+      pageAccount.current.signedOutElsewhere();
+      forgetSessionRead();
       dropPending();
     }
     if (kind === "session-changed") {
@@ -1889,6 +1952,7 @@ function Start() {
       onSessionLost={sessionLost}
       onWork={workChanged}
       onRetry={retriedFromPage}
+      onKeeper={heldWork.provide}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.
       onDeliberateOpening={deliberateOpening}
@@ -1897,7 +1961,9 @@ function Start() {
       ended={{
         notice: setupLine,
         checkFailed: endedCheckFailed,
-        hasNoList: isListSignedIn || isListUnread || endedCheckFailed,
+        hasNoList: isListSignedIn || isListUnread || endedCheckFailed || unkept > 0,
+        unkept,
+        onDiscard: () => pageAccount.current.discard(),
         onRecheck: signedInAgain,
         onSignedIn: signedInAgainFromDialog,
         onMaybeSignedIn: maybeSignedIn,
@@ -1952,6 +2018,8 @@ function Start() {
 // Story 1.6, spec 8 (D-14): pending-input entries 7 days old or more, malformed or dated in the
 // future are removed at every page load, whatever the session, before anything is read or drawn.
 purgePending({ storage: pageStorage(), now: () => Date.now() });
+// Version 6 story 2.3 (E03-REQ-28): so are the kept edits of any account.
+purgeKept({ storage: pageStorage(), now: () => Date.now() });
 // SCRUM-321: the notice and offer handed across a reload leave storage at every page load too.
 const handedOver = takeSignInHandover({ storage: tabStorage(), now: Date.now() });
 
