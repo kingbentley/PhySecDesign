@@ -326,6 +326,36 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
   });
 });
 
+// Why the page may say "Never" for a date that is not there: every new session writes it (the tests above;
+// the two here hold the rest).
+describe("an account with no last sign-in has never signed in (story 1.10, row 4)", { timeout: 300_000 }, () => {
+  it("has no way to a session but writeSession, which writes the date, and rotateSession, which moves a session that exists", () => {
+    const sources = import.meta.glob<string>(["../server/**/*.ts"], { query: "?raw", import: "default", eager: true });
+    const insert = /INSERT[^`]*INTO\s+(?:\$\{SESSIONS_TABLE\}|sessions\b)/g;
+    const found = Object.entries(sources).flatMap(([path, text]) => {
+      const lines = text.replace(/\r\n/g, "\n").split("\n");
+      return lines.flatMap((line, index) => {
+        if (!line.match(insert)) return [];
+        // The method the line stands in: the nearest line above at a class member's indent that opens one.
+        const method = lines.slice(0, index + 1).reverse().map((above) => /^  (?:private |async )*(\w+)\(/.exec(above)?.[1]).find(Boolean);
+        return [`${path}:${method}`];
+      });
+    });
+    expect(found.sort()).toEqual(["../server/installation/signInStore.ts:rotateSession", "../server/installation/signInStore.ts:writeSession"]);
+  });
+
+  it("fails the Users read and a sign-in, rather than showing no date, on an accounts table from before the column", async () => {
+    const admin = await gateAdministrator("users-read:no-column");
+    await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
+    const sessions = () => runInDurableObject(admin.installed.stub, (_instance, state) => state.storage.sql.exec("SELECT token_hash FROM sessions").toArray().length);
+    const before = await sessions();
+    await runInDurableObject(admin.installed.stub, (_instance, state) => void state.storage.sql.exec(`ALTER TABLE ${USERS_TABLE} DROP COLUMN last_signed_in_at`));
+    expect(await answer(await accounts(admin))).toEqual({ status: 500, code: "internal_error" });
+    expect((await signIn(admin.installed.env, "sam@acme.test", GATE_PASSWORD)).status).toBe(500);
+    expect(await sessions()).toBe(before);
+  });
+});
+
 describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
   it("answers each account with exactly its entry fields, the live invitations, the active administrators and both flags, and nothing else", async () => {
     const admin = await gateAdministrator("users-read:shape");
