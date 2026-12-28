@@ -153,7 +153,9 @@ test("Save name: a stored name that differs from the one sent drops an edit that
   await expect(notSaved(page)).toHaveCount(0);
   await expect(nameField(page)).toHaveValue("Trimmed Name");
   await accountRead;
-  // The menu's name is read once. Left to the next read of the account, the edit would have asked for a second one.
+  // The menu's name is read once. Left to the next read of the account, the edit would have asked for a second one:
+  // nothing to wait for by name, so the first is waited for and a second given time.
+  await expect.poll(() => sessionReads.length).toBe(1);
   await page.waitForTimeout(500);
   expect(sessionReads).toHaveLength(1);
 });
