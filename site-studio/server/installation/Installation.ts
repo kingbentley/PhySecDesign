@@ -994,8 +994,8 @@ export class Installation extends ObjectBase<Env> {
 
     // Story 1.10 (D-10, D-11, D-12, D-16): the administrator's rename, email change and sign out
     // everywhere, each a write, never retried after a bare reset. The email change makes the new
-    // address's failure key in the gate's one await (it depends on the input only), then decides,
-    // checks the version and writes in the one step; for an active account it ends everything the
+    // and the old address's failure keys in the gate's one await (the old one from the stored email,
+    // which the step checks again), then decides, checks the version and writes in the one step; for an active account it ends everything the
     // account had in flight in that step, as sign out everywhere does.
     this.ops.set("renameAccount", {
       run: (raw): Promise<AccountEntry> => {
@@ -1009,12 +1009,12 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changeAccountEmail", {
       run: (raw): Promise<AccountEntryEnding> => {
         const input = parseOperationInput(changeAccountEmailInput, raw);
-        const newEmailKey = () => this.signIn.emailKey(input.email);
-        const change = (admitted: Admitted, decideAt: number, emailKey: string) => {
-          const entry = this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
+        const failureKeys = () => this.emailChangeKeys(input.userId, input.email);
+        const change = (admitted: Admitted, decideAt: number, keys: Awaited<ReturnType<typeof failureKeys>>) => {
+          const entry = this.accountAdmin.changeEmail(input.userId, input.email, keys.newKey, keys.old, input.version, admitted.actor, decideAt);
           return this.withEndedSession(admitted, decideAt, entry);
         };
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, newEmailKey);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, failureKeys);
       },
     });
 
@@ -1704,7 +1704,8 @@ export class Installation extends ObjectBase<Env> {
    *
    * `prepare`, when given, runs in the same await as `identify`, and `work` receives its result, so
    * the operation still has one await before its one synchronous step. Story 1.10's email change
-   * makes the new address's failure key, cryptography that depends on the input only. The Maps save
+   * makes the two addresses' failure keys, reading the account's stored email for the old one; the step
+   * checks that email again. The Maps save
    * (story 1.15, D-9) encrypts the key through `KeyGuard`, which also reads the stored deployment-key
    * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. The Email save
    * (story 1.17, D-12) does the same with its service's key, and the test message (spec 2) and "Email it" (spec 6) decrypt it. `prepare`
@@ -1725,6 +1726,17 @@ export class Installation extends ObjectBase<Env> {
       const admitted = this.gate.decide(caller, decideAt, accepts);
       return work(admitted, decideAt, prepared);
     });
+  }
+
+  /**
+   * The failure keys an email change clears, for the new address and for the one stored now, with the
+   * email the old key was made for. An unknown account costs the same two keys, so the work does not
+   * tell a caller whether it exists.
+   */
+  private async emailChangeKeys(userId: string, email: string) {
+    const oldEmail = this.accountAdmin.storedEmail(userId);
+    const [newKey, oldKey] = await Promise.all([this.signIn.emailKey(email), this.signIn.emailKey(oldEmail ?? email)]);
+    return { newKey, old: { email: oldEmail, key: oldKey } };
   }
 
   /**

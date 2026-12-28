@@ -64,8 +64,9 @@ import { ACCESS_TOKENS_TABLE, activeTokenCondition, type AccessTokenAnswered, ty
 //     writes nothing; `account_email_taken` when another account holds it, active or deactivated;
 //     `account_email_invited` when a live invitation (not expired at the deciding time, not
 //     cancelled) is waiting for it; both name the field `email`. Then the email is written with the
-//     version raised (D-12) and the new address's failure count cleared (its key made before the
-//     step); for an active account `SignInStore.endAllSessions` ends everything it had in flight,
+//     version raised (D-12) and the new and the old address's failure counts cleared (both keys made
+//     before the step; `user_changed` when the stored email is not the one the old key was made for);
+//     the network address's and marker's counts stay. For an active account `SignInStore.endAllSessions` ends everything it had in flight,
 //     keeping no hash. A deactivated account's kept hashes stay, so its old cookies still answer
 //     `access_changed`. Two-step, recovery codes, the password, memberships, the invitations the
 //     account sent and markers are unchanged (D-14). Story 1.10's D-13 left the change's activity entry
@@ -419,15 +420,21 @@ export class AccountAdminStore {
     return this.stored(userId);
   }
 
+  /** The stored email of `userId`, null for an unknown account: for making its failure key before the step. */
+  storedEmail(userId: string): string | null {
+    return this.row(userId)?.email ?? null;
+  }
+
   /**
    * Sets `userId`'s email to `email` (already normalised by the route's field), given `baseVersion`
    * (story 1.10, D-11, D-12); answers the account as stored. `emailKey` is the new address's failure
-   * key, made before the deciding step; `now` the deciding time, for whether an invitation is live.
+   * key and `old` the old one's with the email it was made for, both made before the deciding step; `now` the deciding time, for whether an invitation is live.
    * Refuses, writing nothing, in the order at the top of this file. Synchronous: call it in the
    * operation's deciding step, after the gate admitted it.
    */
-  changeEmail(userId: string, email: string, emailKey: string, baseVersion: number, actor: Actor, now: number): AccountEntry {
+  changeEmail(userId: string, email: string, emailKey: string, old: { email: string | null; key: string }, baseVersion: number, actor: Actor, now: number): AccountEntry {
     const current = this.checked(userId, baseVersion);
+    if (current.email !== old.email) throw new OperationRefusal("user_changed");
     if (current.email === email) return entryOf(current);
     const taken = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE email = ? AND id != ? LIMIT 1`, email, userId).toArray().length > 0;
     if (taken) throw new OperationRefusal("account_email_taken", "email");
@@ -438,6 +445,7 @@ export class AccountAdminStore {
     const sessionsLive = current.active === 1 ? this.liveSessions(userId, now) : 0;
     this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
     this.signIn.clearEmailCount(emailKey);
+    this.signIn.clearEmailCount(old.key);
     if (current.active === 1) this.signIn.endAllSessions(userId, now);
     // Story 1.11 (D-21, deferred row R2): the account's live reset links, active or deactivated. Story
     // 1.17 (D-26): with the requests waiting for the old email as well as the new one, stored above.
