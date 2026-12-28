@@ -253,7 +253,7 @@ describe("refusals", () => {
   it("refuses a declared address with the wrong method", async () => {
     const response = await get("/api/v1/status", { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
     expect(response.status).toBe(405);
-    expect(response.headers.get("allow")).toBe("GET");
+    expect(response.headers.get("allow")).toBe("GET, HEAD");
     expect((await refusalOf(response)).code).toBe("method_not_allowed");
   });
 

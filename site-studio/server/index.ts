@@ -47,6 +47,21 @@ function hasTokenInQuery({ pathname, searchParams }: URL): boolean {
 const LINK_PAGE_PATHS: ReadonlySet<string> = new Set(["/invite", "/invite/", "/reset", "/reset/", "/recover", "/recover/"]);
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
+  const response = await answer(request, env);
+  return request.method === "HEAD" ? withoutBody(response) : response;
+}
+
+/**
+ * The same status and headers with no body, for every answer to HEAD, refusals too (SCRUM-286). No `content-length`
+ * is added: the runtime would not have it right for a body it never sees.
+ */
+function withoutBody(response: Response): Response {
+  // Nothing waits for the body, so a failure to let it go changes nothing.
+  void response.body?.cancel().catch(() => undefined);
+  return new Response(null, response);
+}
+
+async function answer(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   // An access token sent in the address, before anything else is asked or answered: addresses are kept in logs.
