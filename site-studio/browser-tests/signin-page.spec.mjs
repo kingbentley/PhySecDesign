@@ -54,17 +54,21 @@ async function doubleTextSize(page) {
 /** No sideways scroll, no text cut off inside `within`, and each control can be scrolled to and pressed. */
 async function expectAllThere(page, within, controls) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "sideways scroll").toBeLessThanOrEqual(0);
-  const cut = await page.evaluate((selector) => [...document.querySelector(selector).querySelectorAll("h1, h2, p, label, button, a")]
-    .filter((element) => element.clientWidth > 0)
+  // Polled, as a change of size or of font is laid out after the call that made it.
+  const cut = () => page.evaluate((selector) => [...document.querySelector(selector).querySelectorAll("h1, h2, p, label, button, a")]
+    // The drawn box, so that links and labels, which have no client width while inline, count too.
+    .filter((element) => element.getBoundingClientRect().width > 0)
     .filter((element) => {
       const box = element.getBoundingClientRect();
       // Letters reach a little below a line box of 1.2: only a quarter of the font size or more is a line that does not fit.
       const lower = element.scrollHeight - element.clientHeight > parseFloat(getComputedStyle(element).fontSize) / 4;
-      return element.scrollWidth > element.clientWidth + 1 || lower
+      // An inline box has no client or scroll size of its own to compare.
+      const clipped = element.clientWidth > 0 && (element.scrollWidth > element.clientWidth + 1 || lower);
+      return clipped
         || box.left < -1 || box.right > document.documentElement.clientWidth + 1;
     })
     .map((element) => element.textContent), within);
-  expect(cut, "text cut off").toEqual([]);
+  await expect.poll(cut, { message: "text cut off" }).toEqual([]);
   for (const control of controls) {
     await control.scrollIntoViewIfNeeded();
     const reached = await control.evaluate((element) => {
