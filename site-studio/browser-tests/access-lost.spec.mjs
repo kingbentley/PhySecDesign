@@ -298,23 +298,35 @@ test("While edits are held, the page reads the project once each time it is show
 });
 
 test("A removed member with an edit without an answer: each return reads the project once, and its line stays as it is (E03-REQ-39)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedreads", [{ name: "North" }]);
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedreads", [{ name: "North" }, { name: "South" }]);
   await heldRepeats(page);
   await chooseWall(page, "North");
   const drop = await heldBack(changes, () => setHeight(page, "4"));
-  await setRole(playwright, origin, project, member, null);
   await drop((route) => route.abort("connectionreset"));
+  await chooseWall(page, "South");
+  const go = await heldBack(changes, () => setHeight(page, "5"));
+  await setRole(playwright, origin, project, member, null);
+  await go();
+  await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
-  // The page hears of the removal as it is shown: the edit is without an answer, and the queue looks once.
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(rowNamed(page, "North").locator(".save-reason")).toHaveText(NO_MEMBER);
   const readings = readingsOf(page);
   const focused = async () => {
+    const reply = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await page.evaluate(() => fetch("/api/v1/setup/state", { headers: { "x-site-survey-design": "1" } }));
+    await reply;
+    // What the reading brought about has been done, a look for the edit included. There is nothing to wait for where
+    // there is none, so it is given a second: a slower computer can only let a second reading go unseen.
+    await sentBy(page, changes);
+    await page.waitForTimeout(1000);
   };
+  // The first says that there is no such project for the person; after it nothing on the page changes.
+  await focused();
+  const first = readings.length;
   for (let n = 0; n < 2; n += 1) await focused();
-  expect(readings.length).toBeLessThanOrEqual(2);
-  expect(changes.sent).toHaveLength(1);
+  expect(readings.length - first).toBe(2);
+  await expect(rowNamed(page, "North").locator(".save-reason")).toHaveText(NO_MEMBER);
+  expect(changes.sent).toHaveLength(2);
 });
 
 test("The focus on View only goes to the save status as the role comes back (E03-REQ-13)", async ({ page, playwright }, testInfo) => {
