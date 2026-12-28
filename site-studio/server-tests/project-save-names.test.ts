@@ -461,6 +461,52 @@ describe("removed (E03-REQ-51)", () => {
   });
 });
 
+describe("found by the build's review", () => {
+  it("Remove pressed as the floor's own sending has begun takes nothing: it is saved, and stays on the page (E03-REQ-51)", async () => {
+    const { page, store, building } = opened();
+    page.addFloor(building, "Level 2");
+    await settled();
+    const queued = page.addFloor(building, "Level 3");
+    await settled();
+    // The first is saved and the second goes at once, before the page has drawn that.
+    await page.save(0);
+    expect([page.sent.length, page.remove("floor", queued)]).toEqual([2, false]);
+    await page.save(1);
+    expect([page.floorNames(), store.read().floors.length]).toEqual([["Ground floor", "Level 1", "Level 2", "Level 3"], 4]);
+  });
+
+  it("a held name whose request is still open, saved unchanged in its form, goes by itself once it is found not made (E03-REQ-46)", async () => {
+    const { page, store, ground } = opened();
+    page.rename("floor", ground, "Lobby");
+    await settled();
+    await page.lose(0, false);
+    await page.role("none");
+    await page.read("none");
+    page.editing.may = true;
+    void page.queue.resume();
+    await settled();
+    page.rename("floor", ground, "Lobby");
+    await settled();
+    await page.pass();
+    expect(page.sent).toHaveLength(2);
+    await page.save(1);
+    expect([nameInStore(store, ground), page.header()]).toEqual(["Lobby", [SAVED, 0]]);
+  });
+
+  it("no saved name is given for an item whose request is on its way or without an answer (INV-5)", async () => {
+    const { page, ground } = opened();
+    expect(page.queue.saved({ item: "floor", id: ground })).toMatchObject({ name: "Ground floor" });
+    page.rename("floor", ground, "Lobby");
+    await settled();
+    expect(page.queue.saved({ item: "floor", id: ground })).toBeNull();
+    await page.lose(0);
+    expect(page.queue.saved({ item: "floor", id: ground })).toBeNull();
+    await page.pass();
+    await page.save(1);
+    expect(page.queue.saved({ item: "floor", id: ground })).toMatchObject({ name: "Lobby" });
+  });
+});
+
 describe("held when the right to edit is lost, and Save again (E03-REQ-11 to 13)", () => {
   /** A rename, a new building and a floor in it, none saved, as the role goes. */
   async function held(code: "access_changed" | "project_not_found") {

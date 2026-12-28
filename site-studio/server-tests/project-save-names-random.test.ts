@@ -67,6 +67,7 @@ async function run(seed: number, under: Store) {
         log.push(`${who} sends ${change.action} "${change.name}"@${change.version} ${operationId.slice(-4)}`);
         if (!saved.has(change.name)) wrong.push(`"${change.name}" was sent and nobody saved it here`);
         if (marked.has(change.id)) wrong.push(`"${change.name}" was sent by itself while held`);
+        if (removed.has(change.id)) wrong.push(`"${change.name}" was sent after it was removed`);
         if (!page.editing.may) wrong.push(`"${change.name}" was sent by one who may not edit`);
         if (change.action === "add" && !(added.has(change.id) && (!change.floor || added.has(change.floor.id)))) wrong.push(`"${change.name}" was added under an identifier no press made`);
         lastSent.set(change.id, { name: change.name, isMade: lastSent.get(change.id)?.name === change.name && lastSent.get(change.id)!.isMade });
@@ -189,8 +190,8 @@ async function run(seed: number, under: Store) {
         if (!page.editing.may || !offered.length) return;
         const { item, id } = pick(offered);
         log.push(`${who} removes ${item}`);
-        for (const one of [id, ...page.project().floors.filter((floor) => floor.buildingId === id).map((floor) => floor.id)]) removed.add(one);
-        page.remove(item as "floor", id);
+        const gone = [id, ...page.project().floors.filter((floor) => floor.buildingId === id).map((floor) => floor.id)];
+        if (page.remove(item as "floor", id)) for (const one of gone) removed.add(one);
       },
       check() {
         expect(wrong, said("sent")).toEqual([]);

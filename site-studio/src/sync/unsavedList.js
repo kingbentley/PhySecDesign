@@ -6,7 +6,7 @@ import { itemKey, standingReasons } from './saveState.js';
 /**
  * Each of `rows` as the list shows it, in their order: `{ key, row, kind, name, place, state, typed, reasons }`. `kind` and
  * `name` are the item's own, a deleted one's from before; `place` is its building and floor, and of a building's or a
- * floor's name the building and the name that the store holds.
+ * floor's name the building and the name that the store last had.
  */
 export function listed(rows, project) {
   const items = new Map(everyItemIn(project).map(found => [itemKey(found), found]));

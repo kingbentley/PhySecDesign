@@ -5,7 +5,7 @@
 //
 // The header's count, the list and the marks all read the one answer of `notSaved`, so that none can disagree with
 // another. A row may also hold `reason`, a line of unsavedReasons.js, `deleted`, the kind and name of an item that the
-// page has deleted, `saved`, the name that the store holds of a building or a floor, `typed`, `{ field, text }` for a text that is kept without its field, and `marked` and `again` (saveQueue.js) for one held since the right to edit was lost.
+// page has deleted, `saved`, the name that the store last had of a building or a floor, `typed`, `{ field, text }` for a text that is kept without its field, and `marked` and `again` (saveQueue.js) for one held since the right to edit was lost.
 import { REASONS } from './unsavedReasons.js';
 
 export const SAVED = 'saved';

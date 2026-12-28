@@ -109,6 +109,16 @@ export function withoutPlace(project, item, id) {
 }
 
 /**
+ * Remove in the list of floors (E03-REQ-51): takes the building or floor from the page, unless by now the store may have
+ * it, which the list as last drawn may not show yet. Answers whether it did.
+ */
+export function nameRemoved(queue, change, item, id) {
+  if (!queue.isUnsent({ item, id })) return false;
+  change(before => withoutPlace(before, item, id));
+  return true;
+}
+
+/**
  * Save in the form of a building or a floor, with the name it has accepted: the queue hears of the press, so that a name
  * it holds goes, also unchanged (E03-REQ-46), and the page gets the name. `change(update)` changes the project.
  */

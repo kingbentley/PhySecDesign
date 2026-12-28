@@ -12,7 +12,7 @@ import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
-import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameSaved, sharedProjectModel, withAdded, withoutPlace } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
@@ -452,29 +452,32 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     },
   }));
   const [typedValues]=useState(()=>shared?createTypedValues({mayEdit:()=>working.current.mayEdit,onRows:setTypedRows}):null);
-  // The item last added whose floor is to be shown once it is saved (E03-REQ-50), with what was begun as Add was pressed;
+  // What was added and is yet to be told of as saved, each with what was begun as Add was pressed, the last pressed last;
   // and how many forms of buildings and floors have been opened since the page was.
-  const added=useRef(null),formsOpened=useRef(0);
+  const added=useRef([]),formsOpened=useRef(0);
   /** A shared project's new building or floor goes on the page at once, and is saved as any item (version 6 story 2.3). */
   function addShared(item,buildingId,name){
     const id=randomUuid(),floorId=item==='building'?randomUuid():id,blank=createBlankPlan(mapApi.current?.getCenter()||plan);
-    added.current={item,id,floorId,name,begun:working.current,forms:formsOpened.current};
+    added.current.push({item,id,floorId,begun:working.current,forms:formsOpened.current});
     setProject(p=>withAdded(p,{item,id,buildingId,floorId,name},blank));
   }
-  // The floor added is shown once the store has it, unless something else was begun, or another floor chosen, while it
-  // was saved. The addition itself changes none of what is compared: the floor shown stays the object it was.
+  // The floor added last is shown once the store has it, unless something else was begun, or another floor chosen, while it
+  // was saved (E03-REQ-50). The addition itself changes none of what is compared: the floor shown stays the object it was.
   useEffect(()=>{
-    const last=added.current;
-    if(!last||!queue.isHeld(last))return;
-    added.current=null;
-    const {floorId,name,begun,forms,item}=last,now=working.current;
-    // None where someone else has deleted the new building's floor already.
-    if(!project.floors.some(each=>each.id===floorId)){toast(name+' added.');return}
-    // A field with the focus may hold a value not taken in yet.
-    const typing=document.activeElement?.matches('input, textarea, select');
-    if(!now.mayEdit||now.busy||pointerHeld.current||typing||forms!==formsOpened.current||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key]&&!(key==='floor'&&sameDesignValue(unnumbered(now.work[key]),unnumbered(begun.work[key]))))){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));return}
-    cancelImport();setActiveFloor(floorId);resetEditing();
-    toast(name+' added. '+(item==='building'?'Import a drawing for its ground floor.':'Import its drawing to begin.'));
+    const last=added.current.at(-1),saved=added.current.filter(each=>queue.isHeld(each));
+    added.current=added.current.filter(each=>!saved.includes(each));
+    for(const each of saved){
+      const {floorId,begun,forms,item,id}=each,now=working.current;
+      // By the name it has now, which may have been corrected since Add.
+      const name=project[item+'s'].find(one=>one.id===id)?.name;
+      // None where someone else has deleted the new building's floor already.
+      if(each!==last||!project.floors.some(floor=>floor.id===floorId)){toast(name+' added.');continue}
+      // A field with the focus may hold a value not taken in yet.
+      const typing=document.activeElement?.matches('input, textarea, select');
+      if(!now.mayEdit||now.busy||pointerHeld.current||typing||forms!==formsOpened.current||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key]&&!(key==='floor'&&sameDesignValue(unnumbered(now.work[key]),unnumbered(begun.work[key]))))){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));continue}
+      cancelImport();setActiveFloor(floorId);resetEditing();
+      toast(name+' added. '+(item==='building'?'Import a drawing for its ground floor.':'Import its drawing to begin.'));
+    }
   },[queueRows,project]);
   function addBuilding(name){
     if(shared){addShared('building',undefined,name);return}
@@ -507,8 +510,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     canRemove:(item,id)=>Boolean(queueRows.find(row=>row.item===item&&row.id===id)?.unsent),
     remove(item,id){
       const name=project[item+'s'].find(one=>one.id===id).name;
-      setProject(p=>withoutPlace(p,item,id));
+      if(!nameRemoved(queue,setProject,item,id))return false;
       toast(name+' removed.');
+      return true;
     },
     saved:(item,id)=>queue.saved({item,id}),
     mayHold:(item,id)=>queue.mayHold({item,id}),

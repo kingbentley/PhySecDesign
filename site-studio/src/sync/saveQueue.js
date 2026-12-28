@@ -113,8 +113,8 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * `stored(item)` answers the values that the store holds of an item, or may come to hold by what is on its way or without
  * an answer, and null for one that it has nothing of. A route's and a note's devices go back to those when a device they
  * were pointed at is removed (E01-REQ-58). `mayHold(item)` answers every value that the store holds of an item, or may come
- * to, as far as the page knows: none of what is known to be out of date. `saved(item)` answers what it holds, unless that
- * is out of date, and `isHeld(item)` whether it has the item at all.
+ * to, as far as the page knows: none of what is known to be out of date. `saved(item)` answers what it holds, where the page
+ * knows that: not where it is out of date or a request for the item is open. `isHeld(item)` is whether it has the item.
  *
  * `pressed(item)` hears that the person pressed Save for the item in a form (version 6 story 2.3, E03-REQ-46): what the
  * store refused of it, or is held for having lost the right to edit, is to go, unchanged too. Nothing goes before the next
@@ -125,7 +125,7 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * then do something for it: send its edit, or take away the line of a deletion that was refused for access. The row of a
  * kind that `isRemovable` has `unsent` while the store has nothing of it and none of its additions may still arrive, so that
  * the page may offer to remove it (E01-REQ-36), and `isUnsent(item)` answers the same as it stands now. The row of a kind
- * with a `place` has `saved`, the name that the store holds.
+ * with a `place` has `saved`, the name that the store held when last heard of, which says which item it is.
  *
  * `unsaved(item)` answers what of an item in the list the store does not have as the page has it (E03-REQ-16):
  * `{ isDeleted: true }` for a deletion, else `{ values, page, deletionNotSaved }`, `values` being those values, all of them
@@ -753,8 +753,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (!unsettled.has(key) || !mayEdit()) return;
       const entry = entries.get(key);
       entry.refused = undefined;
-      // One whose request is open is looked for, as any marked one.
-      if (!entry.asked) entry.isMarked = false;
+      // Also one whose request is open: the press is the person's, as a new value would be.
+      entry.isMarked = false;
       waiting.add(key);
       goOn();
     },
@@ -766,10 +766,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       // Once it holds the item, no earlier addition of it can arrive.
       return [OUTDATED.includes(entry.stuck) ? null : entry.held?.values, sent, ...(entry.held ? [] : entry.openAdditions), ...entry.sentBefore].filter(Boolean);
     },
-    /** What the store holds of the item, unless the page knows that to be out of date, or null. */
+    /** What the store holds of the item, or null where the page does not know that: out of date, or a request for it open. */
     saved(item) {
       const entry = entries.get(itemKey(item));
-      return (!OUTDATED.includes(entry?.stuck) && entry?.held?.values) || null;
+      if (!entry || entry === onItsWay || entry.asked || OUTDATED.includes(entry.stuck)) return null;
+      return entry.held?.values ?? null;
     },
     isHeld: item => Boolean(entries.get(itemKey(item))?.held),
     /** Goes on after a refusal that stopped it. */

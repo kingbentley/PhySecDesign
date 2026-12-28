@@ -21,9 +21,12 @@
 .item-values dt{color:var(--color-text-muted)}
 .item-values dd{margin:0;min-width:0;color:var(--color-text);font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
 /* A name in the list of floors that the store does not hold as shown, and a floor that it does not have yet. */
-.floor-building-toggle>.save-state{flex:none;font-weight:400}
+/* A building's mark has a line of its own, under the name, which keeps the room it had. */
+.floor-building-toggle:has(>.save-state){flex-wrap:wrap}
+.floor-building-toggle>.save-state{order:1;flex:none;margin:0 100% 0 18px;font-weight:400}
 .floor-row-copy>.save-state{margin-top:3px}
 .floor-select[aria-disabled=true]{cursor:default}
+.floor-inline-form .floor-saved-name{font-size:var(--text-xs);color:var(--color-text-muted);overflow-wrap:anywhere}
 .floor-waiting-line{margin:0 5px 4px 32px;font-size:var(--text-xs);line-height:1.4;color:var(--color-text-muted)}
 .view-only-note{margin:0 0 14px;color:var(--color-text-muted);font-size:var(--text-xs);line-height:1.5}
 .survey-measurements{display:grid;gap:6px;margin:0 0 14px;padding:0;list-style:none;color:var(--color-text);font-size:var(--text-sm)}

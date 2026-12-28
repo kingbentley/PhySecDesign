@@ -113,7 +113,8 @@ export default function FloorManager({
   });
   useLayoutEffect(() => {
     if (!focusNext.current) return;
-    section.current.querySelector(`[data-focus="${focusNext.current}"]`)?.focus();
+    // A button that a form stands in place of: the form's field.
+    (section.current.querySelector(`[data-focus="${focusNext.current}"]`) ?? input.current)?.focus();
     focusNext.current = null;
   });
 
@@ -164,10 +165,10 @@ export default function FloorManager({
 
   /** Takes a building or a floor that the store has nothing of from the page. */
   function removeUnsaved(item, one) {
+    if (!names.remove(item, one.id)) return;
     // A form of what goes with it is closed; any other keeps what was typed in it.
     if (editor && (editor.id === one.id || editor.buildingId === one.id || floors.some((floor) => floor.id === editor.id && floor.buildingId === one.id))) closeEditor();
     focusNext.current = item === 'floor' ? `add floor ${one.buildingId}` : 'add building';
-    names.remove(item, one.id);
   }
 
   const removeButton = (item, one) => names?.canRemove(item, one.id) && <button className="floor-icon-button floor-remove-button" aria-label={`Remove ${one.name}`} title="Remove" disabled={locked} onClick={() => removeUnsaved(item, one)}><Trash size={13} /></button>;
@@ -183,13 +184,14 @@ export default function FloorManager({
 
   function editorForm(label, placeholder, isNew = false) {
     const saved = editor.id && names?.saved(editor.kind, editor.id)?.name;
+    // Where the store holds another name than the page shows, or has given the page another since the form opened.
+    const isSavedShown = Boolean(saved) && (saved !== presentName || presentName !== editor.name);
     return <form className="floor-inline-form" onSubmit={saveName} onKeyDown={(event) => {
       if (event.key === 'Escape') { event.stopPropagation(); leaveEditor(); }
     }}>
       <label htmlFor={inputId}>{label}</label>
-      <input ref={input} id={inputId} autoFocus autoComplete="off" maxLength={nameRules.maxLength} value={draft} placeholder={placeholder} disabled={locked} aria-invalid={Boolean(error)} aria-describedby={error ? `${inputId}-error` : undefined} onChange={(event) => { setDraft(event.target.value); setError(''); }} />
-      {/* Where the store holds another name than the page shows, or has given the page another since the form opened. */}
-      {saved && (saved !== presentName || presentName !== editor.name) && <p className="floor-form-help">Saved name: {saved}</p>}
+      <input ref={input} id={inputId} autoFocus autoComplete="off" maxLength={nameRules.maxLength} value={draft} placeholder={placeholder} disabled={locked} aria-invalid={Boolean(error)} aria-describedby={[isSavedShown && `${inputId}-saved`, error && `${inputId}-error`].filter(Boolean).join(' ') || undefined} onChange={(event) => { setDraft(event.target.value); setError(''); }} />
+      {isSavedShown && <p id={`${inputId}-saved`} className="floor-form-help floor-saved-name">Saved name: {saved}</p>}
       {editor?.kind === 'newFloor' && <p className="floor-form-help">Import a drawing after adding the floor.</p>}
       {error && <p id={`${inputId}-error`} className="floor-form-error" role="alert">{error}</p>}
       <div className="floor-form-actions">

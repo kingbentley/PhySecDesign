@@ -2,7 +2,7 @@ import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey } from "../shared/projectItems";
 import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue, SHARED_NAME_RULES } from "../src/projects/projectChanges.js";
-import { nameSaved, sharedProjectModel, withAdded, withoutPlace } from "../src/projects/sharedProject.js";
+import { nameRemoved, nameSaved, sharedProjectModel, withAdded } from "../src/projects/sharedProject.js";
 import { withTakenIn } from "../src/sync/itemKinds.js";
 import { notSaved, projectState } from "../src/sync/saveState.js";
 import { listed } from "../src/sync/unsavedList.js";
@@ -177,7 +177,8 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
       change((before) => withAdded(before as never, { item: "building", id, floorId, name } as never, PLAN));
       return { id, floorId };
     },
-    remove(item: "building" | "floor", id: string) { change((before) => withoutPlace(before as never, item, id)); },
+    /** Remove in the list of floors: whether it was taken from the page. */
+    remove: (item: "building" | "floor", id: string): boolean => nameRemoved(queue, change, item, id),
     /** Any other change of the page's. */
     change,
     /** Why the form `editor` refuses `draft`, or "". */
