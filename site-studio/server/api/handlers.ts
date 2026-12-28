@@ -528,7 +528,8 @@ export const HANDLERS: RouteHandlers = {
 
   // The set-up request (story 1.2). The router has already checked the origin and the app's header
   // (standing rule 13) and the input. Order: the configured code must exist; a full hash queue is
-  // refused as busy; a password too easy to guess is refused, or a completed set-up told instead,
+  // refused as busy; a code of nothing but spaces and dashes is refused, or a completed set-up told
+  // instead, with nothing counted (SCRUM-287); a password too easy to guess is refused, or a completed set-up told instead,
   // with nothing counted (story 12.2); the installation
   // object raises the wrong-code counts (or refuses: closed, or a wait); the entered code is
   // compared with the configured one here, in constant time; only an accepted code costs a
@@ -545,6 +546,14 @@ export const HANDLERS: RouteHandlers = {
 
     // A full hash queue is refused as busy before the attempt is counted, as at sign-in (D-5 amended).
     if (!hashQueue.hasRoom()) return refused("signin_busy");
+
+    // A code of nothing but spaces and dashes is no guess, so it is refused before the attempt is counted
+    // (SCRUM-287). A completed set-up is told instead; reading the state counts nothing.
+    if (normaliseSetupCode(input.code).length === 0) {
+      const state = await callObject<{ state: SetupState }>(namespace, id, "setupState");
+      if (!state.ok) return state;
+      return state.value.state === "closed" ? refused("setup_closed") : invalidField("code");
+    }
 
     // A password too easy to guess is refused before the attempt is counted, so that it spends nothing of the
     // code (story 12.2). The refusal says nothing about the code: the list is public. A completed set-up is
