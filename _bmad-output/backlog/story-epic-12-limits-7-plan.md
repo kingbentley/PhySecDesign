@@ -40,6 +40,8 @@ context: []
 | Sweep after those fixes | `bmad-agent-dev`, the high level's gap sweep | Opus 5.6, high |
 | Separate review of the whole round, by an agent that wrote none of it | `bmad-code-review`, high depth, all passes by one agent | Opus 5.6, high |
 | Fixes of the sweep and the separate review, one writer | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Review of those fixes | `bmad-code-review`, medium depth, the fixes alone | Opus 5.6, high |
+| Fixes of that review, and a second look by the same reviewer | `bmad-agent-dev`, BUILD; `bmad-code-review` | Sonnet 5.6, medium; Opus 5.6, high |
 
 The builds touch different files, so each has its own git worktree and writer.
 
@@ -54,7 +56,7 @@ The builds touch different files, so each has its own git worktree and writer.
 7. **Item 4, the words:** "You are no longer an administrator. Nothing on this page can be changed. You can still copy text from the fields." The page does not say that everything typed is still there, because a secret field is emptied as it is sent and a closed invite panel drops its fields.
 8. **Item 4, typed text against a refused read.** Story 1.10's D-18 puts the standard user's text in place of a section whose read is refused `administrator_only`. That stays where nothing was entered, and the notice is then not shown as well. A section holding something entered is now kept. Activity's filters, a person chosen in Members and an open Create project form count as entered.
 9. **Item 4, Create project is held** also where the installation lets standard users create projects: the notice says that nothing on this page can be changed, and the projects list offers it.
-10. **Item 4, the role given back:** the page starts no read while the role is lost, and reads once when it returns, in every section.
+10. **Item 4, the role given back:** the page starts no read while the role is lost. When it returns, each section reads once, without a loading line where it shows something. Activity is the exception: a log already loaded is not read again, so its older pages, focus and place stay; after a dialog that closed while the role was lost it is read in place, and goes back to its newest page. In Members, a change to a row that is answered after the loss takes the old rows away until the return; adding a person has no old row to take away.
 11. **Item 4, older lines** that name a control now held ("Reload to check before saving again.") are left: the notice stands over them, and the control works again when the role returns.
 12. **Item 5:** the line takes focus, as the other alerts of the two-step pages do. No code loads a stylesheet again, because the set-up's are loaded with the offer; a test of the built files fails if that changes. After a sign-in the set-up's code is loaded with the offer's, so the failure is met on the invitation page.
 13. **Item 6** found no fault in the product. Two parts of its rows stay open, both in `signin.spec.mjs`, which story 2.3 changes (`deferred-work.md`).
@@ -84,3 +86,12 @@ No high finding. All real, all fixed together:
 - A Reload in Settings refused late showed an administrator the standard user's text. Medium, narrow timing, older than this round.
 - Create project's description lost a field's error; Members left the old row under a line saying that it was changed; Activity's rows and focus were lost, and pages read twice, when the role returned. Low.
 - Untrue comments, one missing sentence in the manual, a test's last check that could not fail, left-overs. Low.
+
+### The review of those fixes, 2026-12-28
+
+`bmad-code-review`, medium depth, by an agent that wrote none of it. Seven findings, all low, six seen in the running page. All fixed:
+
+- The invite panel kept a standard user's project list when the read on the role's return failed.
+- Activity: an older page refused late ended without a word; focus was lost from two Try again buttons on the return; a read in place was not made up after a second loss.
+- Members: a read begun before a change could put the old row back under the line that says it was changed.
+- Ruling 10 said less than the page does, and a comment in a test was wrong.
