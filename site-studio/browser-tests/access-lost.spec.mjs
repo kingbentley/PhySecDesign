@@ -287,8 +287,9 @@ test("While edits are held, the page reads the project once each time it is show
   ]) {
     const reply = answered();
     await back();
-    await reply;
-    await page.evaluate(() => fetch("/api/v1/setup/state", { headers: { "x-site-survey-design": "1" } }));
+    // The page takes no other way back while its reading is under way, so the next waits until this one is done with.
+    await (await reply).finished();
+    await sentBy(page, changes);
     expect(readings, `the way back number ${times}`).toHaveLength(times);
   }
   await expect(rows(page).locator(".save-reason")).toHaveText(ACCESS);
@@ -314,7 +315,7 @@ test("A removed member with an edit without an answer: each return reads the pro
   const focused = async () => {
     const reply = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await reply;
+    await (await reply).finished();
     // What the reading brought about has been done, a look for the edit included. There is nothing to wait for where
     // there is none, so it is given a second: a slower computer can only let a second reading go unseen.
     await sentBy(page, changes);
