@@ -13,9 +13,9 @@
 // - For each item the latest name that the person asked to have saved, and that is not known to be saved, is kept in one
 //   record, from before anything is sent (version 6 story 2.3, E03-REQ-11 to 13). What is listed of names, and copied, is
 //   those records. One goes when the store is known to have the name, when the person asks for another of the same item or
-//   in the same form, or when an Editor's save is refused or found not made for a reason that is not access, which the
-//   form then says. When the right to edit is lost every record is marked: it stays, and is sent only when the person
-//   chooses it (`sendAgain`), on the version it was made on.
+//   in the same form, when an Editor's save is refused or found not made for a reason that is not access, which the form
+//   then says, or when the person opens the form with it (`reopen`). When the right to edit is lost every record is marked,
+//   and stays. A name is sent by its form alone: never by "Save again".
 //
 // Every other item is saved by a queue (story 2.2; ../sync/saveQueue.js), which is given its requests and outcomes here.
 //
@@ -193,15 +193,12 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   const renamedSince = new Set();
   /**
    * The records, by the form that asked, and for an addition whose form has closed by its item: `{ key, change, marked,
-   * line, over, note, before }`, `over` being the addition without an answer that the name was typed over, `note` the form's
-   * words for a name that was not sent as an earlier one is without an answer, and `before` that one's record. `change` is what would be sent, with the name
-   * asked for and the version it was made on; `marked` since the right to edit was lost; `line` why the store refused it
-   * when "Save again" sent it, or what a look found that "Save again" may not write over.
+   * line, over, unsent, before }`. `change` has the name asked for; `marked` since the right to edit was lost; `line` what a
+   * look found, where "not saved" would not be true; `over` the addition without an answer that the name was typed over;
+   * `unsent` while the name was not sent as an earlier one is without an answer, and `before` that one's record.
    */
   const records = new Map();
-  /** How often the right to edit was found lost. */
-  let losses = 0;
-  let [isLive, isSendingAgain] = [true, false];
+  let isLive = true;
   let toldRows = '[]';
 
   /** The row of `change` (`onStates`): an addition is shown at its building, with the name that was typed. */
@@ -223,7 +220,6 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 
   /** The right to edit is lost: every record is marked, whatever its requests are doing. */
   function lose() {
-    losses += 1;
     for (const record of records.values()) record.marked = true;
   }
 
@@ -232,18 +228,40 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   const openOf = (record) => [...open.values()].filter(isOfRecord(record));
   const isOnItsWay = (record) => [...onTheirWay].some((request) => isOfRecord(record)({ of: request.of, request }));
   const isBusy = (record) => openOf(record).length > 0 || isOnItsWay(record);
-  /** Whether "Save again" would send it. */
-  const isOffered = (record) => record.marked && !record.line && !isBusy(record);
+  /** Whether a request for the item `id` is without an answer or on its way, from whatever form. */
+  const isAsked = (id) => [...open.values()].some(({ request }) => request?.change.id === id) || [...onTheirWay].some(({ change }) => change.id === id);
+
+  /**
+   * The form that the name of a marked record is saved in, `{ key, kind, id, buildingId, name }`, or null while there is
+   * none to open: for one who may not edit, and while its request, or that of the addition it was typed over, has no
+   * answer. Where that addition turned out to be made, it is the form that renames what it added.
+   */
+  function formOf(record) {
+    const { key, change, marked, over } = record;
+    if (!marked || !mayEdit()) return null;
+    const isWaiting = openOf(record).some(({ request }) => request.change === change || request.change === over);
+    if (isWaiting) return null;
+    const target = change.action === 'rename' ? change.id : over && held.has(over.id) ? over.id : null;
+    const form = { key, name: change.name };
+    if (target === null) return { ...form, kind: change.item === 'building' ? 'newBuilding' : 'newFloor', buildingId: change.buildingId };
+    const item = held.get(target);
+    return item ? { ...form, kind: change.item, id: target, buildingId: change.item === 'floor' ? item.buildingId : target } : null;
+  }
 
   /** The row of a record: "may have been saved" while a request with its name is open. */
   function recordRow(record) {
-    const { change, marked, line, note } = record;
-    const same = openOf(record).find(({ request }) => request.change.name === change.name);
+    const { change, marked, line, unsent } = record;
+    const same = openOf(record).find(({ request }) => request.change === change);
+    const form = formOf(record);
     let state = UNSAVED;
-    let reason = line ?? (same?.closed ? lineOf(same.line) : same ? (marked ? REASONS.mayBeAccess : REASONS.mayBeInForm) : marked ? REASONS.access : note ?? null);
+    let reason = line;
+    if (!reason && same) reason = same.closed ? lineOf(same.line) : marked ? REASONS.mayBeAccess : REASONS.mayBeInForm;
+    if (!reason && marked) reason = form ? REASONS.accessInForm : REASONS.access;
+    if (!reason && unsent) reason = REASONS.earlierUnconfirmed;
     // On its way, or about to be.
-    if (reason === null || (!line && isOnItsWay(record))) [state, reason] = [SAVING, undefined];
-    return { ...rowOf(change, state, reason), ...(marked && !line ? { marked: true, ...(isOffered(record) ? { again: true } : {}) } : {}) };
+    if (!reason || (!line && isOnItsWay(record))) [state, reason] = [SAVING, undefined];
+    const row = rowOf(change, state, reason);
+    return { ...row, ...(marked ? { marked: true } : {}), ...(form ? { named: { ...row.named, form } } : {}) };
   }
 
   /** Tells the page how the records stand, when that has changed. */
@@ -292,42 +310,16 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     return clock.now() ?? clock.guess();
   }
 
-  /** Takes in what the store holds, and lets the records go that it is now known to have. */
+  /** Takes in what the store answered, and lets the records of those items go that it is now known to have. */
   function takeIn(items) {
-    for (const item of [...items.buildings, ...items.floors]) held.set(item.id, item);
+    const answered = [...items.buildings, ...items.floors];
+    for (const item of answered) held.set(item.id, item);
     for (const [key, { change }] of records) {
-      const now = held.get(change.id);
+      const now = answered.find(({ id }) => id === change.id);
       // An addition that is there is saved, also when someone has renamed it since.
       if (now && (change.action === 'add' || now.name.value === change.name)) records.delete(key);
     }
     onSaved(items);
-  }
-
-  /**
-   * The person's own `change` is saved: a record of a rename of the same item made on the version it was made on goes on
-   * the one that this save made, as it would otherwise be refused as someone else's.
-   */
-  function rebase({ id, version = 0 }) {
-    for (const record of records.values()) {
-      const { change } = record;
-      if (change.id === id && change.action === 'rename' && change.version === version && held.get(id)?.version === version + 1) record.change = { ...change, version: version + 1 };
-    }
-  }
-
-  /**
-   * The addition `first`, sent by the form `key`, turns out to be there: a name asked for in that form since is then its
-   * rename, under the rename form's key.
-   */
-  function renameAdded(key, first) {
-    const record = records.get(key);
-    // Only a name typed over it in the form that sent it: one from a form opened since is another item (story 2.2).
-    if (!record || record.over !== first) return;
-    records.delete(key);
-    if (held.get(first.id)?.name.value === record.change.name) return;
-    const form = `rename ${first.id}`;
-    // A record of that item is there already: it was asked for since.
-    if (records.has(form)) return;
-    records.set(form, { ...record, key: form, change: { action: 'rename', item: first.item, id: first.id, version: held.get(first.id).version, name: record.change.name } });
   }
 
   /**
@@ -347,7 +339,6 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const became = whatBecame(change, now?.version ?? null, now?.name.value === change.name);
     const found = Boolean(now) && became !== 'notMade';
     if (found) takeIn(items);
-    if (became === 'made') rebase(change);
     return { found, became, barred: read.barred };
   }
 
@@ -361,10 +352,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       throw new NotSaved(CHANGE_MESSAGES.access);
     }
     const outcome = changeOutcome(await ask(request.body), request.change.item);
-    if (outcome.kind === 'saved') {
-      takeIn(outcome.items);
-      rebase(request.change);
-    }
+    if (outcome.kind === 'saved') takeIn(outcome.items);
     if (isBarring(outcome)) lose();
     return outcome;
   }
@@ -427,27 +415,15 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     tell();
   }
 
-  /**
-   * A look that finds the item changed by someone else says so of a name asked for on an earlier version, which is never
-   * written over theirs: `sent` is what was looked for.
-   */
-  function noteTheirs(record, sent, looked) {
-    if (!looked.found || looked.became === 'made' || record.change.id !== sent.id || record.change.action !== 'rename') return;
-    if (record.change.version >= held.get(sent.id).version) return;
-    if (record.change.name !== sent.name) record.line = REASONS.changed;
-    else if (looked.became !== 'madeThenChanged') record.line = LOOKED[looked.became];
-  }
-
   /** What a look for the closed `left` says of the record it was sent for. */
   function settleFound({ of, request: { change } }, looked) {
-    if (looked.found && change.action === 'add') renameAdded(of, change);
     const record = records.get(of);
-    if (record) noteTheirs(record, change, looked);
-    // Another name asked for since is not settled by this.
-    if (!record || record.change.id !== change.id || record.change.name !== change.name) return;
+    // Another name asked for since is not settled by this; nor is one while another request of the item is open.
+    if (!record || record.change !== change || isBusy(record)) return;
     // An Editor's form that was closed and did not get its name saved: the record goes (E01-REQ-55).
-    if (!record.marked) records.delete(of);
-    else if (looked.became === 'madeThenChanged') records.delete(of);
+    if (!record.marked || looked.became === 'madeThenChanged') records.delete(of);
+    // It may have been saved, and was changed since: "not saved" is not known.
+    else if (looked.became === 'changedSince' || looked.became === 'deletedSince') record.line = LOOKED[looked.became];
   }
 
   /** The identifier saved, or the reason thrown. */
@@ -471,6 +447,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const change = left?.request && left.request.change.name === name ? left.request.change : left?.added ? renamed(left.added.item, left.added.id, name) : make();
     const record = write(form, change);
     if (left?.request && !left.closed && change.action === 'add' && change !== left.request.change) record.over = left.request.change;
+    // The list shows the name asked for from now, also while what the form left open is being settled.
+    tell();
     try {
       const id = await saveName(form, name, record, make);
       if (records.get(form) === record) records.delete(form);
@@ -480,7 +458,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       const still = open.get(form)?.request;
       if (records.get(form) === record && !record.marked && still?.change.name !== record.change.name) {
         // Not sent, as an earlier one is still without an answer: nothing has refused it, so it stays.
-        if (still && before?.change === still.change) Object.assign(record, { note: error.message, before });
+        if (still && before?.change === still.change) Object.assign(record, { unsent: true, before });
         else records.delete(form);
       }
       throw error;
@@ -503,6 +481,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       // No answer again, or refused before the project's store looked: whether the first was saved is still not known.
       if (!looks && outcome.kind !== 'saved' && !outcome.settled) {
         const isOwn = change.name === name;
+        // Asked to send it again, as while it updates, the server says nothing of the first sending: "not saved:" is not said.
+        if (isOwn && outcome.again) throw Object.assign(mayBeSaved(outcome.reason, change), { message: REASONS.mayBeInForm });
         if (isOwn && outcome.kind === 'unanswered') return finished(left.request, outcome);
         if (outcome.signedOut) onSignedOut?.(outcome.reason);
         // Of a name that may have been saved, "not saved:" is not said: the form says what the list does.
@@ -512,7 +492,6 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       }
       left.isTaken = true;
       const looked = left.closed ? await lookedFor(left) : looks ? await arrived(change) : null;
-      if (looked && looked.unread === undefined && !left.closed) noteTheirs(record, change, looked);
       if (looked?.unread !== undefined) {
         if (left.closed) stillOpen(form, left, looked.read);
         const own = change.name === name;
@@ -555,8 +534,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     // What would be sent may have changed since the record was written: an addition that was found is renamed.
     // A rename is made on the version held by now, and an addition is the one the record has, unless that went unanswered.
     const change = added ? renamed(added.item, added.id, name) : record.change.action === 'add' && record.change !== left?.request?.change ? record.change : make();
-    // A rename that was closed and never arrived, and now the name it has: there is nothing to save.
-    if (change.action === 'rename' && held.get(change.id).name.value === name) {
+    // A rename that was closed and never arrived, and now the name it has: there is nothing to save. A name held for the
+    // right to edit is not said to be saved: the page may not have the item's name of now.
+    if (change.action === 'rename' && held.get(change.id).name.value === name && !isAsked(change.id) && !record.marked) {
       open.delete(form);
       return change.id;
     }
@@ -575,8 +555,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 
   const rename = (item) => async (id, name) => {
     const form = `rename ${id}`;
-    // Nothing to save, unless an earlier rename may have been saved.
-    if (held.get(id).name.value === name && !open.has(form)) {
+    // Nothing to save, unless an earlier request for the item may still be saved.
+    if (held.get(id).name.value === name && !open.has(form) && !isAsked(id)) {
       drop(id);
       tell();
       return id;
@@ -602,7 +582,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       renamedSince.clear();
       // An Editor who closes the form gives up the name that was not sent: the one without an answer is the record again.
       for (const [key, record] of [...records]) {
-        if (!record.note || record.marked || !mayEdit()) continue;
+        if (!record.unsent || record.marked || !mayEdit()) continue;
         records.delete(key);
         if (open.get(key)?.request?.change === record.before.change) records.set(key, record.before);
       }
@@ -621,41 +601,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       }
       tell();
     },
-    /**
-     * The person chooses to send the names that are marked (E03-REQ-13), those marked at the press, one after another.
-     * Once the right to edit is lost again no more is sent without a new press.
-     */
-    async sendAgain() {
-      if (isSendingAgain || !mayEdit()) return;
-      isSendingAgain = true;
-      const lossesBefore = losses;
-      try {
-        for (const record of [...records.values()].filter(isOffered)) {
-          if (!isLive || !mayEdit() || losses !== lossesBefore) return;
-          const { key, change } = record;
-          // Gone meanwhile, or another name of it was asked for.
-          if (records.get(key) !== record || !isOffered(record)) continue;
-          try {
-            const { request, outcome } = await sentFirst(change, key, () => losses === lossesBefore);
-            // Looked for, whatever has been asked for since: the page learns the version from it.
-            if (outcome.kind === 'unanswered') {
-              const form = `again ${key}`;
-              open.set(form, { request, of: key, closed: true });
-              void lookForClosed(form, open.get(form));
-            } else if (outcome.kind === 'refused') {
-              if (isBarring(outcome)) onRole?.(null);
-              else if (outcome.signedOut) onSignedOut?.(outcome.reason);
-              else if (outcome.settled && records.get(key) === record) record.line = `${NOT_SAVED} ${outcome.reason}`;
-            }
-          } catch {
-            // Not sent: it stays as it is.
-          } finally {
-            tell();
-          }
-        }
-      } finally {
-        isSendingAgain = false;
-      }
+    /** The person opens the form with the name of the record `key` in it (`named.form` of its row): the form holds it now. */
+    reopen(key) {
+      if (records.delete(key)) tell();
     },
     /** The person can use the page again, or no longer edit: what closed forms left open is looked for now. */
     resume() {

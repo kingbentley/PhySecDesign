@@ -29,7 +29,7 @@ A person whose access was taken away keeps what they typed, and nothing goes out
 
 - **E03-REQ-11 — Kept and marked (parent R26):** IF a save is refused because the person was made a Viewer, was removed from the project or was deactivated, THEN the app shall keep every unsaved edit on the page, each known not to be saved marked "not saved: access changed".
 - **E03-REQ-12 — Not sent again (parent R26):** The app shall send no edit so marked by itself, also when the person may edit again.
-- **E03-REQ-13 — Save again (parent R26):** WHEN the person may edit again while the page holds edits so marked, the app shall offer "Save again" in the list, which sends them on the versions they were made on.
+- **E03-REQ-13 — Save again (parent R26):** WHEN the person may edit again while the page holds edits so marked, the app shall offer "Save again" in the list, which sends them on the versions they were made on. This is of an item on the map or its settings; a name is saved in its form.
 - **E03-REQ-18 — Deactivated (parent R26):** WHEN the session was ended by deactivating the account while the page holds unsaved edits, the session-ended dialog shall say that access has changed and offer the list with Copy.
 - **E03-REQ-39 — Hearing that access is back (parent R26):** WHEN the page is shown again, gets the focus or has its network back while it holds edits so marked, the app shall read the project for the person's role.
 

@@ -284,7 +284,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       signInRun.current = newSignInRun();
       // An earlier run put back stays in `unconfirmedRuns` only: left as this page goes, it would reload the app.
       unansweredRun.current = null;
-      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current }, undefined, { onUnsure: onMaybeSignedIn });
+      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current }, undefined, { onBegun: onSignInBegun, onUnsure: mayBeSignedIn });
     } finally {
       setInFlight(false);
       setSending(false);
@@ -302,6 +302,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     }
     setValues((current) => ({ ...current, password: '' }));
     if (result.kind === 'secondStep') {
+      // No session was made: what the reply's beginning put away comes back with the reading.
+      onMaybeSignedIn?.();
       // The password is no longer needed: dropped from state, the email kept (D-3).
       setCodes(EMPTY_CODES);
       setErrors({});
@@ -335,6 +337,17 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
    * submit waits (`finishLeftSignIn`; each try is bounded by its own 15-second deadline). Nothing is
    * shown about it.
    */
+  /** A success whose body is still to come: the page this is on says nothing of the edits from here (version 6 story 2.3). */
+  function onSignInBegun() {
+    onMaybeSignedIn?.({ isBegun: true });
+  }
+
+  /** A sign-in or second step that may have made a session: the other tabs are told, and the page this is on. */
+  function mayBeSignedIn() {
+    postSessionChange('session-changed');
+    onMaybeSignedIn?.();
+  }
+
   function backToSignIn() {
     secondStepRun.current += 1;
     const request = secondStepRequest.current;
@@ -344,7 +357,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     if (request && inFlight.current) {
       request.abandon();
       unansweredRun.current = signInRun.current;
-      onMaybeSignedIn?.();
+      mayBeSignedIn();
     }
     leaveUnansweredRun();
     // The abandoned request no longer holds the page: the password form can be sent at once.
@@ -629,7 +642,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       // Back to sign in, or the page going, while that ran: the code is not sent.
       if (run !== secondStepRun.current || !mounted.current) return;
       onSessionChanging?.();
-      request = createSecondStepRun();
+      request = createSecondStepRun(undefined, { onBegun: onSignInBegun });
       secondStepRequest.current = request;
       // With the run (SCRUM-293): another tab's later password step has replaced the pending cookie.
       result = await request.send({ method, code: checked.code, run: signIn });
@@ -652,7 +665,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     if (request.unanswered) {
       unansweredRun.current = signIn;
       // The browser may hold a session by now, which need not be this person's (version 6 story 2.3, INV-1).
-      onMaybeSignedIn?.();
+      mayBeSignedIn();
     }
     if (result.kind === 'signedIn') {
       unansweredRun.current = null;

@@ -953,7 +953,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // 2.3, E03-REQ-12, 13).
   useEffect(()=>{if(!queue)return;if(mayEdit){queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,mayEdit]);
   // The typed values first: the queue then sends each item once, with them.
-  function saveAgain(){typedValues.takeUp();queue.sendAgain();saver.sendAgain()}
+  function saveAgain(){typedValues.takeUp();queue.sendAgain()}
   // While edits are held so, nothing tells the page that the role is back: it reads it when it is shown, gets the focus or
   // has its network back (E03-REQ-39). Under a dialog over the page its reads are refused.
   const holdsMarked=[...unsavedItems.values()].some(row=>row.marked),isCovered=ended||confined;
@@ -983,7 +983,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   },[isAskingWhy,onReadRole]);
   const {host:accessListHost,isBarred}=useContext(AccessListHost);
   // What was told of an edit goes from the dialog with the list, as it names the item (INV-1).
-  useEffect(()=>{if(isBarred)setUnsavedNews(null)},[isBarred]);
+  // And when the list is back, what was told before it went is not said again.
+  useEffect(()=>{setUnsavedNews(null)},[isBarred]);
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
   // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
@@ -996,7 +997,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // is no longer so.
   useEffect(()=>{
     // One that the list of floors shows in an alert of its own is told there, and so is a name refused for access.
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&((row.marked&&row.reasons.includes(REASONS.access))||row.id===saidInList.current)?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&((row.marked&&row.reasons.some(line=>line.startsWith(REASONS.access)))||row.id===saidInList.current)?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
@@ -1030,7 +1031,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     if(!select)setCompactPanel(inList?'project':null);
     else if(at)mapApi.current?.goTo(at.lat,at.lng,19);
     if(select)setWentTo({});
-    if(inList)setWentTo({reveal:{buildingId:row.named.buildingId,isInForm:row.reasons.includes(REASONS.mayBeInForm)}});
+    // A held name is saved in its form (version 6 story 2.3, E03-REQ-13): choosing its row opens that with the name in it.
+    const held=row.named?.form;
+    if(inList)setWentTo({reveal:{buildingId:row.named.buildingId,isInForm:row.reasons.includes(REASONS.mayBeInForm),form:held&&{...held,taken:()=>saver.reopen(held.key),spent:()=>setWentTo(now=>now?.reveal?.form?{reveal:{...now.reveal,form:undefined,isInForm:false}}:now)}}});
   }
   useEffect(()=>{if(wentTo&&!wentTo.reveal)document.querySelector('.inspector :is(h1,h2)[tabindex]')?.focus()},[wentTo]);
 

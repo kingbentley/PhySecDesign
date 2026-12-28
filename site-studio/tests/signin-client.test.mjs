@@ -635,3 +635,42 @@ describe("leaving a second step (SCRUM-293)", () => {
     assert.equal(await requestLeaveSignIn("ab", async () => { throw new TypeError("offline"); }, loaded), null);
   });
 });
+
+// Version 6 story 2.3 (INV-1): the dialog hears of every sign-in that may have made a session.
+describe("a sign-in that may have made a session", () => {
+  const loadHeaders = async () => ({});
+  const reply = (status, body) => async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const heard = async (fetcher) => {
+    let times = 0;
+    await submitSignIn({ email: "r@example.com", password: "p" }, fetcher, { loadHeaders, timeoutMs: 20, onUnsure: () => { times += 1; } });
+    return times;
+  };
+
+  test("is told of once: no answer, a success, or a refusal that is not the server's own; not of one of its own, nor of a second step asked for", async () => {
+    assert.equal(await heard(() => new Promise(() => {})), 1);
+    assert.equal(await heard(reply(200, { name: "Robin" })), 0);
+    assert.equal(await heard(reply(200, { unknown: true })), 1);
+    assert.equal(await heard(reply(502, {})), 1);
+    assert.equal(await heard(reply(500, { error: { code: "internal_error" } })), 1);
+    assert.equal(await heard(reply(401, { error: { code: "signin_failed", message: "No." } })), 0);
+    assert.equal(await heard(reply(200, { secondStep: true })), 0);
+  });
+
+  test("is told of as a success begins, before a body that never comes", async () => {
+    let told = false;
+    const stalled = async () => ({ status: 200, ok: true, headers: new Headers(), json: () => new Promise(() => {}), text: () => new Promise(() => {}) });
+    const sent = submitSignIn({ email: "r@example.com", password: "p" }, stalled, { loadHeaders, timeoutMs: 200, onBegun: () => { told = true; } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(told, true);
+    await sent;
+  });
+
+  test("a second step says so as its success begins, and not of a wrong code", async () => {
+    for (const [status, times] of [[200, 1], [401, 0]]) {
+      let begun = 0;
+      const run = createSecondStepRun(reply(status, status === 200 ? { name: "Robin" } : { error: { code: "second_step_code_wrong" } }), { loadHeaders, onBegun: () => { begun += 1; } });
+      await run.send({ method: "code", code: "123456" });
+      assert.equal(begun, times);
+    }
+  });
+});

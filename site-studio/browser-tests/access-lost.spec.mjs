@@ -20,6 +20,7 @@ test.describe.configure({ timeout: 120_000 });
 test.use({ actionTimeout: 20_000 });
 
 const ACCESS = "not saved: access changed";
+const ACCESS_IN_FORM = "not saved: access changed. Choose this to save it in its form.";
 const MAY_BE = "This may have been saved. Your access has changed.";
 const NO_MEMBER = "This may have been saved. Ask someone who can open the project to check.";
 const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
@@ -343,7 +344,7 @@ test("The focus on View only goes to the save status as the role comes back (E03
   await expect(statusButton(page)).toBeFocused();
 });
 
-test("A floor's name refused as the role goes is counted and listed, and is added by Save again once the role is back (E03-REQ-11, 13)", async ({ page, playwright }, testInfo) => {
+test("A floor's name refused as the role goes is counted and listed with no Save again, and once the role is back its row opens the form with the name in it, which saves it (E03-REQ-11, 13, 37)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "floorname", [{ name: "North" }]);
   const log = logOf(project.id);
   const before = log().length;
@@ -361,10 +362,19 @@ test("A floor's name refused as the role goes is counted and listed, and is adde
   await expect(rowNamed(page, "Basement").getByRole("button", { name: "Copy", exact: true })).toBeVisible();
   await setRole(playwright, origin, project, member, "editor");
   await shownAgain(page);
-  await expect(saveAgain(page)).toBeVisible();
-  expect(await sentBy(page, changes)).toBe(1);
-  await saveAgain(page).click();
+  await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(ACCESS_IN_FORM);
+  await expect(saveAgain(page)).toHaveCount(0);
+  await rowNamed(page, "Basement").locator(".save-list-item").click();
+  const field = buildings(page).getByLabel("New floor in Building A");
+  await expect(field).toHaveValue("Basement");
+  await expect(field).toBeFocused();
+  // The form holds the name now, and nothing has been sent.
   await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(1);
+  await buildings(page).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(field).toHaveCount(0);
+  await expect(buildings(page).getByRole("button", { name: /^Basement/ })).toBeVisible();
   expect(logged(log, before).map(([action]) => action)).toEqual(["add"]);
 });
 
@@ -536,11 +546,30 @@ test("Another member signs in in the dialog: the list and every word of the edit
   expect(await saidInDialog(page)).not.toContain("North");
 });
 
-test("A sign-in in the dialog whose reply is lost takes the list away until the session is read as signed out (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+test("The dialog with the list, and another member signs in in it: the list goes with the page, and nothing of it is on the other's page (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, changes, go } = await deactivatedWithTwo(page, playwright, testInfo, "another");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const other = await otherMember(playwright, testInfo, origin, project, "Other");
+  await signInAgain(page, other);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(page.locator(".access-list")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  await openList(page);
+  await expect(rows(page)).toHaveCount(0);
+  expect(changes.sent).toHaveLength(1);
+});
+
+test("A sign-in in the dialog whose reply is lost takes the list away until the session is read as signed out, and tells the other tabs (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
   const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "lostsignin");
   await go();
   await expect(accessList(page).locator("strong")).toHaveCount(2);
   const other = await otherMember(playwright, testInfo, origin, project, "Unheard");
+  // What another tab of this browser hears.
+  await page.evaluate(() => {
+    window.heard = [];
+    new BroadcastChannel("site-survey-design-session").onmessage = ({ data }) => window.heard.push(data.kind);
+  });
   await page.route((url) => url.pathname === "/api/v1/session/sign-in", (route) => route.abort("connectionreset"));
   let answer;
   await page.route(sessionRead, (route) => new Promise((resolve) => { answer = async () => { await route.continue(); resolve(); }; }));
@@ -548,12 +577,53 @@ test("A sign-in in the dialog whose reply is lost takes the list away until the 
   await expect.poll(() => Boolean(answer)).toBe(true);
   expect(await accessList(page).count()).toBe(0);
   expect(await saidInDialog(page)).not.toMatch(/North|South/);
+  await expect.poll(() => page.evaluate(() => window.heard)).toContain("session-changed");
   await page.unroute(sessionRead);
   await answer();
   await expect(accessList(page).locator("strong")).toHaveCount(2);
 });
 
-test("After a sign-in in the dialog, a later reading that says nobody is signed in brings the list back (E03-REQ-18)", async ({ page, playwright }, testInfo) => {
+test("A second step in the dialog whose reply is lost takes the list away until the session is read (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { go } = await deactivatedWithTwo(page, playwright, testInfo, "laststep");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  // The password step answers that a code is wanted, and the code's reply is lost: nothing of it reaches the server.
+  await page.route((url) => url.pathname === "/api/v1/session/sign-in", (route) => route.fulfill({ json: { secondStep: true } }));
+  await page.route((url) => url.pathname === "/api/v1/session/second-step", (route) => route.abort("connectionreset"));
+  await sendSignIn(page, { email: "second@example.test", password: "any words at all" });
+  await expect(dialogOf(page).getByLabel("Code")).toBeVisible();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  let answer;
+  await page.route(sessionRead, (route) => new Promise((resolve) => { answer = async () => { await route.continue(); resolve(); }; }));
+  await dialogOf(page).getByLabel("Code").fill("123456");
+  await dialogOf(page).getByLabel("Code").press("Enter");
+  await expect.poll(() => Boolean(answer)).toBe(true);
+  expect(await accessList(page).count()).toBe(0);
+  await page.unroute(sessionRead);
+  await answer();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+});
+
+test("Under the dialog, a reading of the session that was not answered is made again at once as the network is back (E03-REQ-18)", async ({ page, playwright }, testInfo) => {
+  const { go } = await deactivatedWithTwo(page, playwright, testInfo, "networkback");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  // The page's own wait for the next reading never ends.
+  await page.evaluate(() => {
+    window.waited = 0;
+    const later = window.setTimeout;
+    window.setTimeout = (run, delay, ...rest) => (run?.waitFor === "session" ? ((window.waited += 1), 0) : later(run, delay, ...rest));
+  });
+  let reads = 0;
+  await page.route(sessionRead, (route) => { reads += 1; return route.abort("connectionreset"); });
+  await page.evaluate(() => new BroadcastChannel("site-survey-design-session").postMessage({ kind: "session-changed" }));
+  await expect.poll(() => page.evaluate(() => window.waited)).toBe(1);
+  expect(reads).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => reads).toBe(2);
+});
+
+test("A sign-in in the dialog whose reading says that nobody is signed in leaves the list there (E03-REQ-18)", async ({ page, playwright }, testInfo) => {
   const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "laterout");
   await go();
   await expect(accessList(page).locator("strong")).toHaveCount(2);
@@ -562,8 +632,6 @@ test("After a sign-in in the dialog, a later reading that says nobody is signed 
   const read = page.waitForResponse((response) => sessionRead(new URL(response.url())));
   await sendSignIn(page, other);
   await read;
-  await expect(accessList(page)).toHaveCount(0);
-  await shownAgain(page);
   await expect(accessList(page).locator("strong")).toHaveCount(2);
 });
 

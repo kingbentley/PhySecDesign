@@ -190,7 +190,8 @@ export const SIGN_OUT_TIMEOUT_MS = 15000;
 
 /**
  * Whether the reply to a sign-in, `reply`, leaves open that it made a session: it is neither a completed sign-in, nor
- * the asking for a second step, nor a refusal of the server's own. `onUnsure()` of `submitSignIn` hears of one.
+ * the asking for a second step, nor a refusal of the server's own. `onUnsure()` of `submitSignIn` hears of one, and
+ * `onBegun()` of a success as soon as its headers are there.
  */
 function mayHaveSignedIn(reply) {
   if (reply === NO_ANSWER) return true;
@@ -204,8 +205,9 @@ function mayHaveSignedIn(reply) {
  * Sends the sign-in request; resolves as `signInOutcome` does, or refused with the network message
  * when there is no answer within the deadline (a stalled header load included).
  */
-export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders, onUnsure } = {}) {
-  const reply = await postJson(fetcher, SIGN_IN_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
+export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders, onBegun, onUnsure } = {}) {
+  // A reply that succeeds may have set its cookie before its body is read, and the body may not come.
+  const reply = await postJson(fetcher, SIGN_IN_URL, JSON.stringify(input), { timeoutMs, loadHeaders, onResponse: ({ status }) => { if (status >= 200 && status < 300) onBegun?.(); } });
   if (mayHaveSignedIn(reply)) onUnsure?.();
   if (reply === NO_ANSWER) return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
   return signInOutcome(reply.status, reply.body, reply.retryAfter);
@@ -222,7 +224,7 @@ export async function submitSignIn(input, fetcher = fetch, { timeoutMs = SIGN_IN
  * session the server set, which the page must end). A request that has already settled is not
  * abandoned (false).
  */
-export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders, sessionReader = readSession } = {}) {
+export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders, sessionReader = readSession, onBegun } = {}) {
   const controller = new AbortController();
   let status = null;
   let settled = false;
@@ -232,7 +234,11 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
       timeoutMs,
       loadHeaders,
       signal: controller.signal,
-      onResponse: (response) => { status = response.status; },
+      onResponse: (response) => {
+        status = response.status;
+        // A success may have set its cookie before its body is read (version 6 story 2.3, INV-1).
+        if (status >= 200 && status < 300) onBegun?.();
+      },
     });
     const bodyMissing = reply === NO_ANSWER ? status === 200 && !controller.signal.aborted : reply.status === 200 && reply.bodyUnreadable;
     // No answer to go by: the server may have done the step all the same.

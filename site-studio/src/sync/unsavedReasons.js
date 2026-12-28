@@ -13,6 +13,10 @@ export const REASONS = {
   changed: 'not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.',
   deleted: 'not saved: someone else deleted this.',
   access: 'not saved: access changed',
+  /** A building's or floor's name held since the right to edit was lost, once the person may edit again: a form saves it. */
+  accessInForm: 'not saved: access changed. Choose this to save it in its form.',
+  /** A name typed over one that has no answer: it was not sent. */
+  earlierUnconfirmed: 'not saved: an earlier name has not been confirmed yet.',
   otherAccount: 'not saved: another account is signed in in this browser',
   signedOut: 'not saved: you were signed out. This is sent when you sign in again with the same account.',
   twoStep: 'not saved: set up two-step verification first. This is sent when you have.',

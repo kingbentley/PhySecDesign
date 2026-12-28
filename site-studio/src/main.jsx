@@ -969,7 +969,11 @@ function Start() {
     const leave = onBack((source) => {
       lostTries.current = 0;
       // The reading of what another tab said, under the dialog, is made at once too.
-      if (source === "online") endedReread.current?.now();
+      if (source === "online") {
+        // As the other waits, this one begins again at its shortest.
+        endedRereads.current = 0;
+        endedReread.current?.now();
+      }
       if (!lostWait.current.isWaiting()) return;
       if (source === "online") lostWait.current.now();
       else sessionLostAgain.current(waitAfter(lostTries.current++));
@@ -1249,7 +1253,12 @@ function Start() {
       }
       // A conclusive signed-out answer drops the dialog's sign-in's notice and offer (pull request 23,
       // review round 1).
-      if (next.kind === "signedOut") dropSignInInfo();
+      if (next.kind === "signedOut") {
+        dropSignInInfo();
+        // Nobody is signed in, whatever the sign-in here or another tab's change made before.
+        setListSignedIn(false);
+        setListUnread(false);
+      }
       setEndedCheckFailed(next.kind !== "signedOut");
     } finally {
       endedReading.current = false;
@@ -1334,10 +1343,11 @@ function Start() {
   }, [signedInAgain]);
   // Version 6 story 2.3 (INV-1): a sign-in or second step in the dialog that was not answered, or not so that it says it
   // made no session. The unsaved edits are offered no more until a reading says that nobody is signed in.
-  const maybeSignedIn = useCallback(() => {
+  const maybeSignedIn = useCallback(({ isBegun = false } = {}) => {
     if (sessionNow.current?.kind !== "ended") return;
     setListUnread(true);
-    checkSessionNow.current?.("session-changed");
+    // With the reply still arriving, its own end says what comes next.
+    if (!isBegun) checkSessionNow.current?.("session-changed");
   }, []);
   const dismissResetNotice = useCallback(() => setResetNotice(null), []);
   const dismissSetupNotice = useCallback(() => setSetupNotice(null), []);

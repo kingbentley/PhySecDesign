@@ -20,8 +20,10 @@ const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's
 //
 // Of a save that may have been made (story 2.2): `openReason(id)` is why the change to that item is not known to be saved, or
 // not saved, null once it is there and undefined when nothing more is known; `onRefused(id)` hears whose line this list
-// shows, or null; and `reveal`, `{ buildingId, isInForm }`, is the building to unfold, with the open form's field in focus
-// when `isInForm`. `onTyped(typed)` hears of the name the open form holds that it did not open with,
+// shows, or null; and `reveal`, `{ buildingId, isInForm, form }`, is the building to unfold, with the open form's field in
+// focus when `isInForm`. With `form`, `{ kind, id, buildingId, name, taken }`, that form is opened with `name` typed in it,
+// a name held since the right to edit was lost (version 6 story 2.3): `taken()` hears that the form holds it now, and
+// `spent()` that the request to open it is done with, so that a list drawn anew does not open it again. `onTyped(typed)` hears of the name the open form holds that it did not open with,
 // `{ kind, name, buildingId }` with no `buildingId` for a new building, or of null (version 6 story 2.3).
 export default function FloorManager({
   project,
@@ -98,6 +100,7 @@ export default function FloorManager({
   useEffect(() => {
     if (!reveal) return;
     setCollapsed((state) => ({ ...state, [reveal.buildingId]: false }));
+    if (reveal.form) { openHeld(reveal.form); reveal.form.spent(); }
     // A form in a building that was folded takes the focus as it is drawn again.
     if (reveal.isInForm) input.current?.focus();
   }, [reveal]);
@@ -110,6 +113,29 @@ export default function FloorManager({
     setRemoving(null);
     if (buildingId) setCollapsed((state) => ({ ...state, [buildingId]: false }));
   }
+
+  /** Opens the form of a held name with it typed in, unless a save is under way: the name then stays in the list. */
+  function openHeld({ kind, id, buildingId, name, taken }) {
+    const item = kind === 'floor' ? floors.find((floor) => floor.id === id) : kind === 'building' ? buildings.find((building) => building.id === id) : null;
+    // Without a place for the form, the name stays in the list.
+    if (locked || !mayEdit || (id && !item) || (kind.toLowerCase().endsWith('floor') && !buildings.some((building) => building.id === buildingId))) return;
+    taken();
+    onEditorClosed?.();
+    setManaging(true);
+    setEditor({ kind, id, buildingId: kind === 'building' ? undefined : buildingId, name: item?.name ?? '' });
+    setDraft(name);
+    setError('');
+    setRemoving(null);
+    if (buildingId) setCollapsed((state) => ({ ...state, [buildingId]: false }));
+    toFocus.current = true;
+  }
+  // A form that was open already keeps its field, which does not take the focus again by itself.
+  const toFocus = useRef(false);
+  useEffect(() => {
+    if (!toFocus.current || !input.current) return;
+    toFocus.current = false;
+    input.current.focus();
+  });
 
   function closeEditor() {
     onEditorClosed?.();
