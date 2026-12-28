@@ -780,6 +780,46 @@ describe("a name of a building or a floor refused for access", () => {
     await settled();
     expect(page.sent[4]!.body.changes[0]).toMatchObject({ action: "rename", id });
   });
+
+  it("stays listed as the Cancel of a later form gives up nothing that it never showed, where its own form's save had no answer", async () => {
+    for (const again of ["Foyer", "Hall"]) {
+      const page = await chosen();
+      const saving = page.failed(page.saver.renameFloor(page.floor, "Hall"));
+      await settled();
+      await page.sent[0]!.answer(NO_ANSWER);
+      await saving;
+      page.saver.formClosed();
+      await settled();
+      // The floor's form is opened from its pencil. The first request is found not made, or the floor changed since.
+      page.saver.formClosed();
+      await settled();
+      if (again === "Foyer") page.stored("Ground floor", 2);
+      else page.stored("Theirs", 9);
+      const next = page.failed(page.saver.renameFloor(page.floor, again));
+      await settled();
+      if (again === "Foyer") await page.sent[1]!.answer(refused("item_name_taken"));
+      await next;
+      page.saver.discard();
+      page.saver.formClosed();
+      await settled();
+      expect(page.rows().map(([name]) => name), again).toEqual(["Lobby"]);
+    }
+  });
+
+  it("asked for again while the first request is looked for, by one who has lost the role by then, says that it may have been saved and was changed since", async () => {
+    const page = await unanswered();
+    page.reading.waiting = [];
+    page.saver.formClosed();
+    await settled();
+    const again = page.failed(page.saver.renameFloor(page.floor, "AAA"));
+    await settled();
+    page.role.may = false;
+    page.saver.resume();
+    page.stored("Theirs", 9, "viewer");
+    page.reading.waiting[0]!(page.reading.answer);
+    await again;
+    expect(page.rows()).toEqual([["AAA", UNSAVED, REASONS.changedSince, false]]);
+  });
 });
 
 const randomFrom = (seed: number) => () => {

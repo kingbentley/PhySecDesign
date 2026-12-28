@@ -680,6 +680,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
         if (!left.closed) open.set(form, { request: left.request, of: left.of ?? form, closed: true });
         void lookForClosed(form, open.get(form));
       }
+      // No form is open now, so none holds a name: a later Cancel gives up only what its own form shows.
+      for (const record of records.values()) record.wasOpened = false;
       tell();
     },
     /**
