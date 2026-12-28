@@ -550,6 +550,40 @@ describe("the deploy command's options", () => {
       assert.ok(typeof parseDeployArgs(argv).error === "string", argv.join(" "));
     }
   });
+
+  it("takes --name=value and --url=value, and keeps the whole value after the first = (SCRUM-288)", () => {
+    assert.deepEqual(parseDeployArgs(["--name=site-studio-test-b"]), { url: undefined, name: "site-studio-test-b" });
+    assert.deepEqual(parseDeployArgs(["--url=https://survey.example.com/?a=b=c", "--name", "w"]), { url: "https://survey.example.com/?a=b=c", name: "w" });
+    assert.deepEqual(parseDeployArgs(["--url", "https://survey.example.com", "--name=a=b"]), { url: "https://survey.example.com", name: "a=b" });
+  });
+
+  it("refuses an option given twice, in either form or both (SCRUM-288)", () => {
+    for (const [argv, flag] of [
+      [["--name", "a", "--name", "b"], "--name"],
+      [["--name=a", "--name=a"], "--name"],
+      [["--name", "a", "--name=b"], "--name"],
+      [["--name=a", "--name", "b"], "--name"],
+      [["--url=https://a.test", "--url", "https://b.test"], "--url"],
+      [["--name", "a", "--name"], "--name"],
+    ]) {
+      assert.deepEqual(parseDeployArgs(argv), { error: `${flag} was given more than once.` }, argv.join(" "));
+    }
+  });
+
+  it("refuses an empty value in either form, naming the option (SCRUM-288)", () => {
+    for (const [argv, flag] of [[["--name="], "--name"], [["--name= "], "--name"], [["--url="], "--url"], [["--url", ""], "--url"], [["--name", ""], "--name"]]) {
+      assert.deepEqual(parseDeployArgs(argv), { error: `${flag} needs a value.` }, JSON.stringify(argv));
+    }
+    // An unknown option is named without its value.
+    assert.deepEqual(parseDeployArgs(["--nmae=w"]), { error: "Unknown option --nmae. Use --url <https address> or --name <worker>." });
+  });
+
+  it("refuses a Worker name Wrangler could read as a flag, or with spaces around it, as the recovery command does (SCRUM-288)", () => {
+    const error = 'The --name value cannot start with "-" or have spaces around it.';
+    for (const argv of [["--name=-x"], ["--name=--dry-run"], ["--name", "-x"], ["--name", " w"], ["--name=w "]]) {
+      assert.deepEqual(parseDeployArgs(argv), { error }, JSON.stringify(argv));
+    }
+  });
 });
 
 describe("starting Wrangler", () => {
@@ -1641,13 +1675,21 @@ describe("the activity seed guard (story 1.14, finding B9)", () => {
     assert.equal(isSeedTestWorker(undefined), false, "no name is the configuration's default");
   });
 
-  it("judges the name the deploy really uses: the last --name given", async () => {
-    const run = await guardRun({ argv: ["--name", TEST_WORKER, "--name", "site-studio"], env: { [ACTIVITY_SEED_ENV]: "1" } });
-    assert.equal(run.exitCode, 1);
-    assert.equal(run.build, 0);
-    const allowed = await guardRun({ argv: ["--name", "site-studio", "--name", TEST_WORKER], env: { [ACTIVITY_SEED_ENV]: "1" } });
+  it("judges the name the deploy really uses, and builds nothing for a name given twice (SCRUM-288)", async () => {
+    for (const argv of [["--name", TEST_WORKER, "--name", "site-studio"], ["--name", "site-studio", `--name=${TEST_WORKER}`]]) {
+      const run = await guardRun({ argv, env: { [ACTIVITY_SEED_ENV]: "1" } });
+      assert.equal(run.exitCode, 1, argv.join(" "));
+      assert.deepEqual(run.err, ["--name was given more than once."]);
+      assert.equal(run.build, 0);
+      assert.deepEqual(run.deploy, []);
+    }
+    const refused = await guardRun({ argv: ["--name=site-studio"], env: { [ACTIVITY_SEED_ENV]: "1" } });
+    assert.equal(refused.exitCode, 1);
+    assert.equal(refused.build, 0);
+    const allowed = await guardRun({ argv: [`--name=${TEST_WORKER}`], env: { [ACTIVITY_SEED_ENV]: "1" } });
     assert.equal(allowed.exitCode, 0);
     assert.deepEqual(allowed.deploy, [{ url: undefined, name: TEST_WORKER }]);
+    assert.deepEqual(wranglerDeployArgs(allowed.deploy[0].name), ["deploy", "--name", TEST_WORKER]);
   });
 
   it("with the variable set to 1 and site-studio-test-114 (the export run), builds then deploys that Worker", async () => {
