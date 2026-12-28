@@ -987,8 +987,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // An item is told of once for each reason it has, with the number that the header shows then; the line goes when either
   // is no longer so.
   useEffect(()=>{
-    // One that the list of floors shows in an alert of its own is told there.
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&row.id===saidInList.current?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    // One that the list of floors shows in an alert of its own is told there, and so is a name refused for access.
+    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&(row.marked||row.id===saidInList.current)?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));

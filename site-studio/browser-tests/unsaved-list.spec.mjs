@@ -369,8 +369,9 @@ test("The role goes while a height alone is half typed: that is told too, once",
   await refuse(refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
-  await expect(rows(page)).toContainText(["Height above floor: “0”"]);
-  await expect(told(page)).toHaveText(`Unsaved 1. North: ${LINE.access}`);
+  // The refused name is in the list too (version 6 story 2.3), and is told by the list of floors alone.
+  await expect(rows(page)).toContainText(["Height above floor: “0”", "Level 3"]);
+  await expect(told(page)).toHaveText(`Unsaved 2. North: ${LINE.access}`);
 });
 
 test("Focus: the list comes after the status in the Tab order; when the row with the focus goes, the next one has it, then the one before, then the status (E01-REQ-21)", async ({ page, playwright }, testInfo) => {
