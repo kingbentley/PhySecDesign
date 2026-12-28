@@ -2,7 +2,7 @@
 // server's identifiers, with nothing of the demo project or of a browser's stored draft.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { editedFields, keptLabels, sharedProjectModel, withSavedItems } from "../src/projects/sharedProject.js";
+import { editedFields, keptLabels, sharedProjectModel, withAdded, withName, withoutPlace } from "../src/projects/sharedProject.js";
 
 const id = (last) => `00000000-0000-4000-8000-00000000000${last}`;
 const name = (value) => ({ value, source: "member", ref: id(9) });
@@ -28,21 +28,22 @@ test("the model holds the server's buildings and floors in order, each floor emp
   }
 });
 
-test("what a change answers goes into the model: a new name on the item, a new building and floor at the end, and everything on a floor kept", () => {
+test("an added floor or building goes on the page with a floor's plan and nothing on it, a name is replaced, and one removed takes its floors", () => {
   const opened = sharedProjectModel({
     id: id(1), name: "Head office", buildings: [{ id: id(3), version: 1, name: name("Building A") }],
     floors: [{ id: id(5), buildingId: id(3), version: 1, name: name("Ground floor") }], items: [],
   });
-  const model = { ...opened, floors: [{ ...opened.floors[0], devices: ["a camera"] }] };
   const plan = { url: null };
-  const after = withSavedItems(model, {
-    buildings: [{ id: id(4), version: 1, name: name("Annexe") }],
-    floors: [{ id: id(6), buildingId: id(4), version: 1, name: name("Lower") }, { id: id(5), buildingId: id(3), version: 2, name: name("Lobby") }],
-  }, plan);
-  assert.deepEqual(after.buildings, [{ id: id(3), name: "Building A" }, { id: id(4), name: "Annexe" }]);
-  assert.deepEqual(after.floors, [{ ...model.floors[0], name: "Lobby" }, { id: id(6), buildingId: id(4), name: "Lower", plan, devices: [], routes: [], barriers: [] }]);
-  assert.equal(after.activeFloorId, model.activeFloorId);
-  assert.deepEqual(withSavedItems(after, { buildings: [], floors: [] }, plan), after);
+  const empty = { plan, devices: [], routes: [], barriers: [] };
+  const added = withAdded(withAdded(opened, { item: "building", id: id(4), floorId: id(6), name: "Annexe" }, plan), { item: "floor", id: id(7), buildingId: id(4), name: "Level 1" }, plan);
+  assert.deepEqual(added.buildings, [{ id: id(3), name: "Building A" }, { id: id(4), name: "Annexe" }]);
+  assert.deepEqual(added.floors.slice(1), [{ id: id(6), buildingId: id(4), name: "Ground floor", ...empty }, { id: id(7), buildingId: id(4), name: "Level 1", ...empty }]);
+  assert.equal(added.activeFloorId, opened.activeFloorId);
+  assert.deepEqual(withName(added, "floor", id(5), "Lobby").floors.map((floor) => floor.name), ["Lobby", "Ground floor", "Level 1"]);
+  assert.deepEqual(withName(added, "building", id(4), "Store").buildings.map((building) => building.name), ["Building A", "Store"]);
+  assert.deepEqual(withoutPlace(added, "floor", id(7)).floors.map((floor) => floor.id), [id(5), id(6)]);
+  const without = withoutPlace(added, "building", id(4));
+  assert.deepEqual([without.buildings, without.floors], [opened.buildings, opened.floors]);
 });
 
 test("a form writes back what was changed since it began, not what another person changed meanwhile", () => {

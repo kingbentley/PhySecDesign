@@ -10,13 +10,10 @@ export const NOTHING_LOST = Object.freeze({ edits: 0, unfinished: false });
 /**
  * `unsaved` is the rows of `notSaved`. `drawing`: a shape, a path or an area is being drawn, or an alignment made.
  * `noteChanged`: a survey note's form holds a change. `typedName`: the name the form of a building or a floor holds
- * that it did not open with, `{ kind, name, buildingId }`, or null. `formRows` is the rows of those forms: a name that
- * one of them has, sent and not known to be saved, is counted there and is not unfinished too.
+ * that it did not open with, or null. A name saved in such a form closes it, and is counted as an edit.
  */
-export function wouldBeLost({ unsaved, drawing = false, noteChanged = false, typedName = null, formRows = [] }) {
-  const nameTyped = typedName !== null && !formRows.some(({ named }) => named.kind === typedName.kind && named.name === typedName.name
-    && (typedName.buildingId === undefined || named.buildingId === typedName.buildingId));
-  return { edits: unsaved.size, unfinished: drawing || noteChanged || nameTyped };
+export function wouldBeLost({ unsaved, drawing = false, noteChanged = false, typedName = null }) {
+  return { edits: unsaved.size, unfinished: drawing || noteChanged || typedName !== null };
 }
 
 export const holdsWork = ({ edits, unfinished }) => edits > 0 || unfinished;

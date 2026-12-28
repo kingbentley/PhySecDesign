@@ -13,13 +13,13 @@ export function listed(rows, project) {
   const floors = new Map(project.floors.map(floor => [floor.id, floor]));
   const buildings = new Map(project.buildings.map(building => [building.id, building]));
   return [...rows].map(([key, row]) => {
-    const { kind, name, spoken } = row.deleted ?? row.named ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
+    const { kind, name, spoken } = row.deleted ?? ITEM_KINDS[row.item].about(items.get(key)?.object ?? {});
     const floor = floors.get(row.floorId);
     const building = buildings.get(floor?.buildingId)?.name;
     return {
       key, row, kind, spoken, state: row.state, typed: row.typed, reasons: row.reasons,
       name: (name?.trim() || kind) + (row.deleted ? ' (deleted)' : ''),
-      place: row.named ? row.named.place : (ITEM_KINDS[row.item].place?.(row, building) ?? [building, floor?.name]).filter(Boolean).join(' · '),
+      place: (ITEM_KINDS[row.item].place?.(row, building) ?? [building, floor?.name]).filter(Boolean).join(' · '),
     };
   });
 }
@@ -38,7 +38,6 @@ export function newsText(news) {
  * instead, with `buildingId`: it is edited in the list of buildings and floors.
  */
 export function placeOf(row, project) {
-  if (row.named) return { floorId: row.floorId, inList: true };
   if (ITEM_KINDS[row.item].isName) return { inList: true, buildingId: row.item === 'building' ? row.id : project.floors.find(floor => floor.id === row.id)?.buildingId };
   const found = itemOf(project, row);
   const { select, at } = ITEM_KINDS[row.item];

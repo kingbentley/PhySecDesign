@@ -12,14 +12,13 @@ import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
-import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, sharedProjectModel, withSavedItems } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameSaved, sharedProjectModel, withAdded, withoutPlace } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
 import { AccessListHost } from './sync/accessListHost.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
-import { REASONS } from './sync/unsavedReasons.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
 import { NOTHING_LOST, wouldBeLost } from './sync/unsavedWork.js';
 import { createConnection, onBack, watchUnanswered } from './sync/connection.js';
@@ -153,15 +152,15 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // shows the notice offering pending input again under the header (spec 8, D-14).
 //
 // `shared` is the project the server answered for this address (story 2.1), or null where there is no
-// server. A shared project shows the server's name, scope, buildings and floors, saves an added or renamed
-// building or floor on the server, outside undo and redo (story 2.1, story 3), sends every other item, the capacity
-// settings among them, as it is drawn or placed, changed or deleted (story 2.2), and says in the header, in the list that
+// server. A shared project shows the server's name, scope, buildings and floors, sends every item, the capacity
+// settings and the names of buildings and floors among them, as it is drawn or placed, added, changed or deleted
+// (story 2.2; version 6 story 2.3, story 8), outside undo and redo, and says in the header, in the list that
 // its status opens and on the item whether the server holds it and, if not, why (sync/).
 // It offers no undo and redo, which would change the page and not the server. Of what is in the project, a drawing's
 // image alone stays in this page's memory, and the browser's stored project is never read or written. It says so in a
 // notice, and says "not available yet" for what would replace the whole project: named revisions, review
-// and opening a project file. `saving` comes with it: how its items are saved and its buildings' and floors' names'
-// rules (projects/projectChanges.js), passed in so that a page with no server does not load them; and `readInVain`, a count
+// and opening a project file. `saving` comes with it: how its items are saved and the rules for its buildings' and
+// floors' names (projects/projectChanges.js), passed in so that a page with no server does not load them; and `readInVain`, a count
 // of the times the project was read again and could not be, after which what is unsaved goes on too. Without `shared` the project is the browser's own, with every control.
 //
 // `mayEdit` is the one place that says whether the person may edit: always, but for a Viewer of a shared project
@@ -216,15 +215,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const planHeading=shared?plan.name.trim()||plan.filename:plan.name;
   const missingLine=drawing=>(drawing&&!drawing.url&&hasPlacement(drawing)?SHARED_PROJECT_MESSAGES[mayEdit?'drawingMissing':'drawingMissingViewOnly'](drawing.filename):null);
   // How the project's items stand in its store (sync/saveState.js): those that the queue has not saved, and those of the
-  // fields that hold a typed value; and the buildings and floors that their form saves. An item in none of them is saved.
+  // fields that hold a typed value. An item in neither is saved.
   const [queueRows,setQueueRows]=useState([]);
   const [typedRows,setTypedRows]=useState([]);
-  const [formRows,setFormRows]=useState([]);
-  // What became of a closed form's change once it was looked for, by its item, and the item whose line the list of floors shows.
-  const [lookedFor,setLookedFor]=useState(new Map());
-  const saidInList=useRef(null);
-  const formReason=id=>formRows.find(row=>row.id===id)?.reason??lookedFor.get(id);
-  const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows,formRows),[queueRows,typedRows,formRows]);
+  const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
   // Begun and not finished, which the header does not count: what the note's form and a building's or a floor's say.
   const [noteChanged,setNoteChanged]=useState(false),[typedName,setTypedName]=useState(null);
   // While a sign-out is on its way, nothing beside the account menu takes anything: what were begun then would be lost
@@ -394,7 +388,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   function resetEditing(){setNewSurvey(null);clearZoneDraft();setActiveZoneId(null);setCoverageAreaDraft(null);setCoverageAreaError('');setBarrierDraft(null);setBarrierError('');setAnalysisCameraId(null);setAlignment(null);setAlignmentError('');setAlignmentUndo(null);setRouteDraft(null);setSelected({kind:'plan'});setTool('select');setMeasurement(null);setPlacementItem(null);}
   /** With `placed`, the caller takes the map to a place on the floor itself: a fit of its items would come after that. */
   function selectFloor(id,{placed=false}={}){
-    if(id===floor.id)return;
+    // A shared project's floor is opened only once the store has it (E03-REQ-47).
+    if(id===floor.id||(shared&&!queue.isHeld({item:'floor',id})))return;
     cancelImport();setModal(null);resetEditing();setCompactPanel(null);
     setActiveFloor(id);
     const next=project.floors.find(f=>f.id===id);if(next&&!placed)openAt(next);
@@ -422,10 +417,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     hasOpened.current=true;
     if(shared)openAt(floor);
   }
-  // A shared project's buildings and floors are saved on the server (story 2.1). What it holds after each save goes
-  // into the page at once, outside undo and redo; a save that is refused throws, and the form shows why. The floor
-  // added is then shown, unless something else was begun, or another floor chosen, while it was saved. The save itself
-  // changes none of what `saveAdded` compares: it adds its items and leaves the floor shown as the object it was.
+  // What the page has begun, which an added floor waits to see unchanged before it is shown (`addShared`).
   const working=useRef(null);
   // A pointer held down is a drag or a drawing under way, which nothing else says until it ends.
   const pointerHeld=useRef(false);
@@ -436,19 +428,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     for(const [name,handler] of events)window.addEventListener(name,handler,true);
     return()=>{for(const [name,handler] of events)window.removeEventListener(name,handler,true)};
   },[shared]);
-  // Made for a Viewer too, and idle: the role may change, and what it holds must be what the page first showed.
-  const [saver]=useState(()=>shared&&saving.createSaver({
-    contents:shared,accountId:account?.accountId,
-    onSaved:items=>{const blank=createBlankPlan(mapApi.current?.getCenter()||working.current.plan);takeSaved(p=>withSavedItems(p,items,blank));},
-    onSignedOut:reason=>working.current.onSessionLost?.(reason),
-    onRole:role=>working.current.onRole?.(role),
-    mayEdit:()=>working.current.mayEdit,
-    onStates:setFormRows,
-    onLooked:(id,reason)=>setLookedFor(before=>new Map(before).set(id,reason)),
-  }));
-  // Everything else the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
+  // What the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
   // each time it changes, and says how each item stands (`queueRows`). A project read again, after the person signed in
   // again say, or the Editor's role given back lets it go on after a refusal; the reading itself goes nowhere.
+  // Made for a Viewer too, and idle: the role may change, and what it holds must be what the page first showed.
   const [queue]=useState(()=>shared&&saving.createQueue({
     contents:shared,accountId:account?.accountId,
     onSignedOut:reason=>working.current.onSessionLost?.(reason),
@@ -457,7 +440,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     onStates:setQueueRows,
     onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
     onNumbered:devices=>{takeLabels(takenLabels.current,devices);const taken=[...takenLabels.current.values()];takeSaved(p=>withNumbers(p,devices,taken));},
-    isInUse:item=>typedValues.holds(item)||working.current.openIds.includes(item.id)||editedNote.current===item.id||heldOnMap.current===(item.item==='analysis'||item.item==='placement'?item.item:item.id),
+    // A building's or a floor's name is compared by its form, and held in none of these.
+    isInUse:item=>!ITEM_KINDS[item.item].isName&&(typedValues.holds(item)||working.current.openIds.includes(item.id)||editedNote.current===item.id||heldOnMap.current===(item.item==='analysis'||item.item==='placement'?item.item:item.id)),
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
       const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
@@ -468,30 +452,68 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     },
   }));
   const [typedValues]=useState(()=>shared?createTypedValues({mayEdit:()=>working.current.mayEdit,onRows:setTypedRows}):null);
-  async function saveAdded(added,name,hint){
-    const begun=working.current;
-    const id=await added;
-    if(!id){toast(name+' added.');return}
-    const now=working.current;
-    // A field with the focus may hold a value not taken in yet; the form of the floor itself is not one.
-    const typing=document.activeElement?.matches('input, textarea, select')&&!document.activeElement.closest('.floor-manager');
-    if(!now.mayEdit||now.busy||pointerHeld.current||typing||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key]&&!(key==='floor'&&sameDesignValue(unnumbered(now.work[key]),unnumbered(begun.work[key]))))){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));return;}
-    cancelImport();setActiveFloor(id);resetEditing();toast(name+' added. '+hint);
+  // The item last added whose floor is to be shown once it is saved (E03-REQ-50), with what was begun as Add was pressed;
+  // and how many forms of buildings and floors have been opened since the page was.
+  const added=useRef(null),formsOpened=useRef(0);
+  /** A shared project's new building or floor goes on the page at once, and is saved as any item (version 6 story 2.3). */
+  function addShared(item,buildingId,name){
+    const id=randomUuid(),floorId=item==='building'?randomUuid():id,blank=createBlankPlan(mapApi.current?.getCenter()||plan);
+    added.current={item,id,floorId,name,begun:working.current,forms:formsOpened.current};
+    setProject(p=>withAdded(p,{item,id,buildingId,floorId,name},blank));
   }
+  // The floor added is shown once the store has it, unless something else was begun, or another floor chosen, while it
+  // was saved. The addition itself changes none of what is compared: the floor shown stays the object it was.
+  useEffect(()=>{
+    const last=added.current;
+    if(!last||!queue.isHeld(last))return;
+    added.current=null;
+    const {floorId,name,begun,forms,item}=last,now=working.current;
+    // None where someone else has deleted the new building's floor already.
+    if(!project.floors.some(each=>each.id===floorId)){toast(name+' added.');return}
+    // A field with the focus may hold a value not taken in yet.
+    const typing=document.activeElement?.matches('input, textarea, select');
+    if(!now.mayEdit||now.busy||pointerHeld.current||typing||forms!==formsOpened.current||Object.keys(now.work).some(key=>now.work[key]!==begun.work[key]&&!(key==='floor'&&sameDesignValue(unnumbered(now.work[key]),unnumbered(begun.work[key]))))){toast(name+' added.'+(now.mayEdit?'':' '+SHARED_PROJECT_MESSAGES.becameViewOnly));return}
+    cancelImport();setActiveFloor(floorId);resetEditing();
+    toast(name+' added. '+(item==='building'?'Import a drawing for its ground floor.':'Import its drawing to begin.'));
+  },[queueRows,project]);
   function addBuilding(name){
-    if(shared)return saveAdded(saver.addBuilding(name),name,'Import a drawing for its ground floor.');
+    if(shared){addShared('building',undefined,name);return}
     const id=makeId('building'),floorId=makeId('floor'),center=mapApi.current?.getCenter()||plan;
     cancelImport();setModal(null);
     setProject(p=>({...p,buildings:[...p.buildings,{id,name}],floors:[...p.floors,{id:floorId,buildingId:id,name:'Ground floor',plan:createBlankPlan(center),devices:[],routes:[],barriers:[]}],activeFloorId:floorId}));
     resetEditing();toast(name+' added. Import a drawing for its ground floor.');
   }
   function addFloor(buildingId,name){
-    if(shared)return saveAdded(saver.addFloor(buildingId,name),name,'Import its drawing to begin.');
+    if(shared){addShared('floor',buildingId,name);return}
     const id=makeId('floor'),center=mapApi.current?.getCenter()||plan;
     cancelImport();setModal(null);
     setProject(p=>({...p,floors:[...p.floors,{id,buildingId,name,plan:createBlankPlan(center),devices:[],routes:[],barriers:[]}],activeFloorId:id}));
     resetEditing();toast(name+' added. Import its drawing to begin.');
   }
+  function renameBuilding(id,name){
+    if(shared)nameSaved(queue,project,setProject,'building',id,name);
+    else setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}));
+  }
+  function renameFloor(id,name){
+    if(shared)nameSaved(queue,project,setProject,'floor',id,name);
+    else updateFloor(id,f=>({...f,name}));
+  }
+  /** What the list of floors asks of a shared project about each name (FloorManager.jsx). */
+  const namesInList=shared&&{
+    stateOf:(item,id)=>unsavedItems.get(itemKey({item,id}))?.state,
+    isHeld:id=>queue.isHeld({item:'floor',id}),
+    // Not the first floor of a building that is not saved: it has no addition of its own to carry its new name.
+    canRename:id=>queue.isHeld({item:'floor',id})||unsavedItems.has(itemKey({item:'floor',id})),
+    canRemove:(item,id)=>Boolean(queueRows.find(row=>row.item===item&&row.id===id)?.unsent),
+    remove(item,id){
+      const name=project[item+'s'].find(one=>one.id===id).name;
+      setProject(p=>withoutPlace(p,item,id));
+      toast(name+' removed.');
+    },
+    saved:(item,id)=>queue.saved({item,id}),
+    mayHold:(item,id)=>queue.mayHold({item,id}),
+    formOpened(){formsOpened.current+=1},
+  };
   function removeFloor(id){
     if(project.floors.length<2)return;
     cancelImport();setModal(null);
@@ -932,10 +954,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // with it, so that no page reads "Saved" beside an edit that is not.
   useLayoutEffect(()=>{queue?.take(project)},[queue,project]);
   // What leaving a shared project's page would lose (version 6 story 2.3), told as the page is painted with it.
-  const lost=wouldBeLost({unsaved:unsavedItems,drawing,noteChanged,typedName,formRows});
+  const lost=wouldBeLost({unsaved:unsavedItems,drawing,noteChanged,typedName});
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
-  useEffect(()=>{if(!queue)return;queue.open();saver.open();return()=>{queue.close();saver.close()}},[queue,saver]);
+  useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
   // Whether the page is connected (version 6 story 2.3, E03-REQ-06 to 09), and what waits is tried at once when the network
   // is back or the page is shown again. A shared project's alone: the other has no server to reach.
   const [connection]=useState(()=>shared?createConnection(window):null);
@@ -943,16 +965,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useEffect(()=>{
     if(!queue)return undefined;
     connection.open();
-    const ends=[watchUnanswered(queue.isUnanswered),watchUnanswered(saver.isUnanswered),onBack(()=>{
+    const ends=[watchUnanswered(queue.isUnanswered),onBack(()=>{
       // In a task of its own, so that the page's own reading of the session, which the same event starts, is under way for
       // the queue to join (E03-REQ-09).
-      setTimeout(()=>{queue.tryNow();saver.tryNow()});
+      setTimeout(()=>queue.tryNow());
     })];
     return()=>{for(const end of ends)end();connection.close()};
-  },[queue,saver,connection]);
+  },[queue,connection]);
   // What was not saved when the role went stays as it is when the role is back: it waits for "Save again" (version 6 story
   // 2.3, E03-REQ-12, 13).
-  useEffect(()=>{if(!queue)return;if(mayEdit){queue.resume();saver.resume()}else{queue.mayEditChanged();saver.resume()}},[queue,saver,mayEdit]);
+  useEffect(()=>{if(!queue)return;if(mayEdit)queue.resume();else queue.mayEditChanged()},[queue,mayEdit]);
   // The typed values first: the queue then sends each item once, with them.
   function saveAgain(){typedValues.takeUp();queue.sendAgain()}
   // While edits are held so, nothing tells the page that the role is back: it reads it when it is shown, gets the focus or
@@ -989,7 +1011,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
   // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
-  useEffect(()=>{queue?.resume();saver?.resume()},[queue,saver,shared,readInVain]);
+  useEffect(()=>{queue?.resume()},[queue,shared,readInVain]);
   // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
   // open window or dialog makes the page behind it silent, so the line goes into the one on top then: a window of this page
   // (`Modal`), or a dialog over it, such as My account (modalLayer.js). It stays there, and is not said again on the page.
@@ -997,8 +1019,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // An item is told of once for each reason it has, with the number that the header shows then; the line goes when either
   // is no longer so.
   useEffect(()=>{
-    // One that the list of floors shows in an alert of its own is told there, and so is a name refused for access.
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,row.named&&((row.marked&&row.reasons.some(line=>line.startsWith(REASONS.access)))||row.id===saidInList.current)?'':standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
@@ -1010,17 +1031,22 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   },[unsavedItems]);
   // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
   function textOfUnsaved({row,kind,name,place,reasons}){
-    // A building or a floor is saved by its form, which holds its name.
-    const saved=row.named?{values:{name:row.named.name}}:{...queue.unsaved(row),typed:typedValues.texts(row)};
+    const saved={...queue.unsaved(row),typed:typedValues.texts(row)};
     const label=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
     return unsavedText({item:row.item,kind,name,place,reasons,...saved},label);
   }
   // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for a
-  // building or a floor its form, with its field in focus when it is open; for one that is deleted its floor alone. The focus
-  // else stays on the status.
+  // building's or a floor's name the list of floors with its form, the floor shown staying, so that a drawing under way
+  // goes on (E03-REQ-45); for one that is deleted its floor alone. The focus else stays on the status.
   const [wentTo,setWentTo]=useState(null);
   function goToUnsaved(row){
-    const {floorId,select,at,inList}=placeOf(row,project);
+    const {floorId,select,at,inList,buildingId}=placeOf(row,project);
+    if(inList){
+      setCompactPanel('project');
+      // While an alignment is being made the list of floors takes nothing.
+      setWentTo({reveal:{buildingId,form:mayEdit&&!alignment?{item:row.item,id:row.id}:undefined}});
+      return;
+    }
     // The capacity settings are edited in their window.
     if(select?.kind==='capacity'){openNav('Capacity');return}
     if(floorId)selectFloor(floorId,{placed:Boolean(at)});
@@ -1029,12 +1055,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     if(select?.kind==='coverage')openCombinedCoverage();
     // Of another floor, `choose` does not know yet that it is a camera.
     if(select?.kind==='device')setAnalysisCameraId(select.id);
-    if(!select)setCompactPanel(inList?'project':null);
+    if(!select)setCompactPanel(null);
     else if(at)mapApi.current?.goTo(at.lat,at.lng,19);
     if(select)setWentTo({});
-    // A held name is saved in its form (version 6 story 2.3, E03-REQ-13): choosing its row opens that with the name in it.
-    const held=row.named?.form;
-    if(inList)setWentTo({reveal:{buildingId:row.named.buildingId,isInForm:row.reasons.includes(REASONS.mayBeInForm),form:held&&{...held,taken:()=>saver.reopen(held.key),spent:()=>setWentTo(now=>now?.reveal?.form?{reveal:{...now.reveal,form:undefined,isInForm:false}}:now)}}});
   }
   useEffect(()=>{if(wentTo&&!wentTo.reveal)document.querySelector('.inspector :is(h1,h2)[tabindex]')?.focus()},[wentTo]);
 
@@ -1204,7 +1227,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <aside className="sidebar" inert={alignment?true:undefined}>
         <div className="sidebar-main">
           {shared && <p className="shared-project-scope"><span>{SHARED_PROJECT_MESSAGES.scopeLabel}</span> {scopeText(shared.scope)}</p>}
-          <FloorManager onEditorDiscarded={shared?saver.discard:undefined} project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={(id,name)=>shared?saver.renameBuilding(id,name):setProject(p=>({...p,buildings:p.buildings.map(b=>b.id===id?{...b,name}:b)}))} onAddFloor={addFloor} onRenameFloor={(id,name)=>shared?saver.renameFloor(id,name):updateFloor(id,f=>({...f,name}))} nameRules={shared?saving.nameRules:undefined} onEditorClosed={shared?saver.formClosed:undefined} onTyped={setTypedName} openReason={shared?formReason:undefined} missingLine={shared?missingLine:undefined} onRefused={id=>{saidInList.current=id}} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
+          <FloorManager project={project} onSelectFloor={selectFloor} onAddBuilding={addBuilding} onRenameBuilding={renameBuilding} onAddFloor={addFloor} onRenameFloor={renameFloor} nameRules={shared?saving.nameRules:undefined} names={shared?namesInList:undefined} onTyped={setTypedName} missingLine={shared?missingLine:undefined} reveal={wentTo?.reveal} onRemoveFloor={shared?undefined:removeFloor} onRenameProject={shared?undefined:name=>setProject(p=>({...p,name}))} disabled={Boolean(alignment)} mayEdit={mayEdit}/>
           <div className="side-divider"/>
           {(mayEdit||isPlaced)&&<><div className="section-heading"><h2>Floor drawing</h2><span className="count">{isPlaced?1:0}</span></div>
           <div className={'plan-row '+(selected.kind==='plan'?'selected':'')}>

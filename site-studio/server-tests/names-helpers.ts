@@ -102,7 +102,8 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
   const sent: { body: Body; change: NameChange; reply?: unknown; answer: (reply: unknown) => Promise<void> }[] = [];
   const readings: ((read: unknown) => void)[] = [];
   const editing = { may: true };
-  const clock = { now: Date.parse(SERVER_TIME) };
+  /** `lost` has the page ask the server for the time, which `read` then answers. */
+  const clock = { now: Date.parse(SERVER_TIME), lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }) };
   const roles: unknown[] = [];
   let rows: Row[] = [];
   let putOff: (() => void)[] = [];
@@ -124,9 +125,9 @@ export function namesPage(store: Store, { heard = () => {} }: { heard?: (change:
     onTakeIn: (items: unknown[]) => change((before) => withTakenIn(before as never, items as never)),
     later: (run: () => void) => void putOff.push(run),
     look: () => new Promise((resolve) => void readings.push(resolve)),
-    lookAtClock: async () => ({ kind: "failed" }),
+    lookAtClock: () => clock.read(),
     session: async () => ({ kind: "unknown" }),
-    clock: { now: () => clock.now, guess: () => clock.now, set: () => {} },
+    clock: { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: () => {} },
     ask: (body: Body) => new Promise((resolve) => {
       const [asked] = body.changes;
       heard(asked, body.operationId);

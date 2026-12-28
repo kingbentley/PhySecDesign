@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHANGE_MESSAGES, changeOutcome, createItemSaver, sendChange } from "../src/projects/projectChanges.js";
+import { CHANGE_MESSAGES, changeOutcome, sendChange } from "../src/projects/projectChanges.js";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createConnection, noteAnswered, watchUnanswered } from "../src/sync/connection.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
@@ -8,7 +8,7 @@ import { REFUSALS } from "../shared/refusal";
 import { BUILDING, FLOOR, OTHER, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, settled, uuid, wallOf } from "./save-queue-helpers";
 
 // The connection, the tries made at once and the session a page hears of (version 6 story 2.3, story 2; E03-REQ-06 to 10),
-// with the queue and the saver as the page has them.
+// with the queue as the page has it.
 
 /** The page's window: the events that the queue and the request layer raise, and a connection that hears them. */
 let target: EventTarget;
@@ -82,24 +82,6 @@ describe("nothing that is not made again brings the banner (E03-REQ-06)", () => 
       expect(connection.isDown()).toBe(false);
       ends.pop()!();
     }
-  });
-
-  it("a closed form's look that ends without an answer after the page was left", async () => {
-    let unheard = 0;
-    let go: (read: unknown) => void = () => undefined;
-    const contents = { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }] };
-    const saver = createItemSaver({
-      contents, accountId: "account-1", onSaved: () => undefined, ask: async () => NO_ANSWER,
-      look: () => new Promise((resolve) => void (go = resolve)),
-      later: () => undefined,
-      onNoAnswer: () => { unheard += 1; },
-    } as never);
-    await expect(saver.addFloor(BUILDING, "Level 2")).rejects.toThrow();
-    saver.formClosed();
-    saver.close();
-    go({ kind: "failed", noAnswer: true });
-    await settled();
-    expect([unheard, saver.isUnanswered()]).toEqual([0, false]);
   });
 
   it("a reading of the project that is not made again, for a person who may no longer edit", async () => {
@@ -310,28 +292,6 @@ describe("at once (E03-REQ-08, 09)", () => {
     expect(page.sent).toHaveLength(5);
   });
 
-  it("a closed form's waits begin again too", async () => {
-    const waits: { run: () => void; ms: number }[] = [];
-    let looks = 0;
-    const contents = { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }] };
-    const saver = createItemSaver({
-      contents, accountId: "account-1", onSaved: () => undefined, ask: async () => NO_ANSWER,
-      look: async () => { looks += 1; return { kind: "failed" }; },
-      later: (run: () => void, ms: number) => void waits.push({ run, ms }),
-    } as never);
-    await expect(saver.addFloor(BUILDING, "Level 2")).rejects.toThrow();
-    saver.formClosed();
-    await settled();
-    for (let n = 0; n < 3; n += 1) {
-      waits.at(-1)!.run();
-      await settled();
-    }
-    expect(waits.at(-1)!.ms).toBe(30000);
-    saver.tryNow();
-    await settled();
-    expect([looks, waits.at(-1)!.ms]).toEqual([5, 2000]);
-  });
-
   it("offline and online ten times: one request at a time, each edit under one identifier, in the order made", async () => {
     const page = watched(wallOf(WALL, 1), wallOf(OTHER, 1));
     const drawn = uuid();
@@ -361,40 +321,6 @@ describe("at once (E03-REQ-08, 09)", () => {
     expect([page.header(), page.sent.length]).toEqual([["saved", 0], 4]);
   });
 
-  it("a closed form's look for its change is made at once, not twice, and with no answer counts as not connected", async () => {
-    const waits: (() => void)[] = [];
-    let looks = 0;
-    let unheard = 0;
-    let go: (read: unknown) => void = () => undefined;
-    const contents = { id: PROJECT, serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }] };
-    const saver = createItemSaver({
-      contents,
-      accountId: "account-1",
-      onSaved: () => undefined,
-      ask: async () => NO_ANSWER,
-      look: () => { looks += 1; return new Promise((resolve) => void (go = resolve)); },
-      later: (run: () => void) => void waits.push(run),
-      onNoAnswer: () => { unheard += 1; },
-    } as never);
-    await expect(saver.addFloor(BUILDING, "Level 2")).rejects.toThrow("may have been saved");
-    // A form that is open repeats nothing by itself.
-    expect([saver.isUnanswered(), unheard]).toEqual([false, 0]);
-    saver.formClosed();
-    go({ kind: "failed", noAnswer: true });
-    await settled();
-    expect([looks, saver.isUnanswered(), unheard]).toEqual([1, true, 1]);
-    saver.tryNow();
-    saver.tryNow();
-    await settled();
-    expect(looks).toBe(2);
-    go({ kind: "found", project: { ...contents, role: "editor" } });
-    await settled();
-    expect(saver.isUnanswered()).toBe(false);
-    for (const run of waits) run();
-    saver.tryNow();
-    await settled();
-    expect(looks).toBe(2);
-  });
 });
 
 describe("the page hears of the session (E03-REQ-10)", () => {

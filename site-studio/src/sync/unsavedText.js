@@ -96,8 +96,7 @@ const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
 
 /** The lines of the values `values` of an item of the kind `item`, in the order the list names them. */
 function valueLines(item, values, page, device) {
-  // A building or a floor, saved by its form, has its name alone.
-  const fields = ITEM_KINDS[item]?.fields ?? { name: { called: 'the name' } };
+  const { fields } = ITEM_KINDS[item];
   const done = new Set();
   return Object.entries(fields).flatMap(([name, { called }]) => {
     if (done.has(name) || values[name] === undefined) return [];

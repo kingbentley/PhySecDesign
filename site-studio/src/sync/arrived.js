@@ -1,5 +1,5 @@
 // What a reading of the project says of a change that got no answer (story 2.2, E01-REQ-53, 55): the one place that decides
-// it, for the queue (saveQueue.js) and for the forms of buildings and floors (../projects/projectChanges.js).
+// it, for the queue (saveQueue.js).
 
 /**
  * What became of `change` ({ action, version }) when the project now holds `version` of its item, or null for none.

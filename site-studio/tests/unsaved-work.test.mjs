@@ -17,19 +17,6 @@ test("every item not saved counts, on its way or not; unfinished work is said ap
   assert.equal(holdsWork({ edits: 0, unfinished: true }), true);
 });
 
-test("a name whose own save is counted is not called unfinished too, and another name typed over it is", () => {
-  const named = (kind, name, buildingId) => ({ state: "unsaved", named: { kind, name, buildingId } });
-  const unfinished = (typedName, ...formRows) => wouldBeLost({ unsaved: rows("unsaved"), typedName, formRows }).unfinished;
-  const floor = { kind: "Floor", name: "Basement", buildingId: "a" };
-  assert.equal(unfinished(floor, named("Floor", "Basement", "a")), false, "sent, and counted");
-  assert.equal(unfinished({ ...floor, name: "Cellar" }, named("Floor", "Basement", "a")), true, "typed over");
-  assert.equal(unfinished(floor, named("Floor", "Basement", "b")), true, "another building's floor");
-  assert.equal(unfinished(floor, named("Building", "Basement", "a")), true, "a building of that name");
-  // A new building's identifier is not known to its form.
-  assert.equal(unfinished({ kind: "Building", name: "Annex" }, named("Building", "Annex", "new")), false);
-  assert.equal(unfinished(floor), true, "refused, so no row is left");
-});
-
 const note = { title: "", notes: "", measurements: [], photos: [] };
 /** A note as its form holds it: the value of a measurement as text, and row identifiers of its own. */
 const draft = (more) => ({ ...note, ...more });
