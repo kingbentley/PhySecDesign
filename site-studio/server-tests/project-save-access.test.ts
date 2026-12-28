@@ -307,9 +307,10 @@ describe("a name of a building or a floor refused for access", () => {
       await settled();
       expect([page.sent.length, page.forms()], code).toEqual([1, [{ key: `rename ${page.floor}`, name: "Lobby", kind: "floor", id: page.floor, buildingId: page.building }]]);
       page.saver.reopen(page.forms()[0]!.key);
-      expect([page.sent.length, page.rows()], code).toEqual([1, []]);
+      expect([page.sent.length, page.rows().length], code).toEqual([1, 1]);
       void page.saver.renameFloor(page.floor, "Lobby");
       await settled();
+      expect(page.rows(), code).toEqual([["Lobby", SAVING, undefined, false]]);
       expect(page.sent[1]!.body.changes[0]).toMatchObject({ action: "rename", id: page.floor, version: 2, name: "Lobby" });
     }
   });
@@ -325,6 +326,123 @@ describe("a name of a building or a floor refused for access", () => {
     expect([page.sent.length, page.rows().map(([name, , reason]) => [name, reason]), page.forms().map((form) => [form?.kind, form?.id, form?.buildingId])]).toEqual([
       0, [["Basement", REASONS.accessInForm], ["Annex", REASONS.accessInForm]], [["newFloor", undefined, page.building], ["newBuilding", undefined, undefined]],
     ]);
+  });
+
+  it("stays listed while its form is open: closed for a lost role or for another, it is still there, and only one who may edit and cancels gives it up", async () => {
+    for (const add of [false, true]) {
+      const page = saverWith();
+      page.role.may = false;
+      await page.failed(add ? page.saver.addFloor(page.building, "Basement") : page.saver.renameFloor(page.floor, "Basement"));
+      page.saver.formClosed();
+      page.role.may = true;
+      page.saver.resume();
+      const open = () => page.saver.reopen(page.forms()[0]!.key);
+      open();
+      // Another row chosen, or another form.
+      page.saver.formClosed();
+      expect(page.rows().map(([name]) => name), String(add)).toEqual(["Basement"]);
+      open();
+      page.role.may = false;
+      page.saver.resume();
+      page.saver.discard();
+      page.saver.formClosed();
+      expect(page.rows().map(([name]) => name), String(add)).toEqual(["Basement"]);
+      page.role.may = true;
+      page.saver.resume();
+      open();
+      page.saver.discard();
+      expect(page.rows(), String(add)).toEqual([]);
+    }
+  });
+
+  it("is replaced by what its form saves, also a new one in place of an addition", async () => {
+    const page = saverWith();
+    page.role.may = false;
+    await page.failed(page.saver.addFloor(page.building, "Basement"));
+    page.saver.formClosed();
+    page.role.may = true;
+    page.saver.resume();
+    page.saver.reopen(page.forms()[0]!.key);
+    const adding = page.failed(page.saver.addFloor(page.building, "Cellar"));
+    await settled();
+    expect(page.rows().map(([name]) => name)).toEqual(["Cellar"]);
+    await page.saved(0);
+    expect([await adding !== "", page.rows()]).toEqual([true, []]);
+  });
+
+  it("is offered no form while the request for it, or the addition it was typed over, has no answer", async () => {
+    for (const over of [false, true]) {
+      const page = saverWith();
+      const asked = page.failed(page.saver.addFloor(page.building, "AAA"));
+      await settled();
+      await page.sent[0]!.answer(NO_ANSWER);
+      await asked;
+      if (over) {
+        const second = page.failed(page.saver.addFloor(page.building, "BBB"));
+        await settled();
+        await page.sent[1]!.answer(refusal("access_changed"));
+        await second;
+      } else {
+        page.role.may = false;
+        page.saver.resume();
+        page.role.may = true;
+      }
+      page.saver.resume();
+      expect([page.rows().map(([name]) => name), page.marked(), page.forms()], String(over)).toEqual([[over ? "BBB" : "AAA"], [true], [undefined]]);
+    }
+  });
+
+  it("asked for twice over in two forms, with both looked for, is not left on its way once both readings have come", async () => {
+    const page = saverWith();
+    const first = page.failed(page.saver.addFloor(page.building, "N1"));
+    await settled();
+    await page.sent[0]!.answer(NO_ANSWER);
+    await first;
+    const second = page.failed(page.saver.addFloor(page.building, "N2"));
+    await settled();
+    await page.saved(1);
+    await settled();
+    await page.sent[2]!.answer(NO_ANSWER);
+    await second;
+    const id = page.sent[0]!.body.changes[0].id;
+    page.saver.formClosed();
+    await settled();
+    const third = page.failed(page.saver.renameFloor(id, "N3"));
+    await settled();
+    await page.sent[3]!.answer(NO_ANSWER);
+    await third;
+    page.stored("Ground floor", 2, "editor", [{ id, version: 3, name: "N3" }]);
+    page.saver.formClosed();
+    await settled();
+    expect([page.rows().filter(([, state]) => state === SAVING), page.rows()]).toEqual([[], []]);
+  });
+
+  it("goes when an Editor's look finds the same name asked for again not made", async () => {
+    const page = await unanswered();
+    page.saver.formClosed();
+    await settled();
+    const again = page.failed(page.saver.renameFloor(page.floor, "AAA"));
+    await settled();
+    page.stored("Ground floor", 2);
+    page.saver.formClosed();
+    page.saver.resume();
+    await settled();
+    await again;
+    page.saver.resume();
+    await settled();
+    expect(page.rows().filter(([, state]) => state === SAVING)).toEqual([]);
+  });
+
+  it("that is the name the item has goes once the reading shows it, and not as access was what refused it", async () => {
+    const page = await unanswered();
+    const back = page.failed(page.saver.renameFloor(page.floor, "Ground floor"));
+    await settled();
+    page.stored("Ground floor", 2, "viewer");
+    page.role.may = false;
+    await page.sent[1]!.answer(refusal("access_changed"));
+    await back;
+    await settled();
+    expect(page.rows()).toEqual([]);
   });
 
   /** A floor's addition or rename without an answer. */
@@ -506,7 +624,7 @@ const RUNS = 300;
 describe("names at random in two tabs, as the role goes and comes and someone else renames (INV-2, E03-REQ-11 to 13, 37)", () => {
   type Change = { action: "add" | "rename"; item: "building" | "floor"; id: string; name: string; version?: number; buildingId?: string; floor?: { id: string; name: string } };
   type Stored = { id: string; item: "building" | "floor"; version: number; name: string; buildingId?: string; by: string };
-  type Form = { kind: string; id?: string; buildingId?: string; number: number; made: Set<string> };
+  type Form = { kind: string; id?: string; buildingId?: string; number: number; made: Set<string>; from?: string };
   type Shown = { id: string; state: string; reason?: string; marked?: boolean; named: { name: string; form?: { key: string; kind: string; id?: string; buildingId?: string } } };
 
   /**
@@ -551,8 +669,9 @@ describe("names at random in two tabs, as the role goes and comes and someone el
       /** The names listed as held, each with its item and since when it has been asked for. */
       const held = new Map<string, { id: string; at: number }>();
       const asked = new Map<string, number>();
-      /** The form that added under each name, by its number. */
+      /** The form that added under each name, by its number, and the items each name's forms have made. */
       const addedBy = new Map<string, number>();
+      const madeFor = new Map<string, Set<string>>();
       const saver = createItemSaver({
         contents: contents(),
         accountId: "account-1",
@@ -653,6 +772,15 @@ describe("names at random in two tabs, as the role goes and comes and someone el
         timer() { const now = putOff; putOff = []; for (const callback of now) callback(); },
         resume: () => void saver.resume(),
         close() { if (form && !pending) { saver.formClosed(); log.push(`${who} closes`); form = null; } },
+        /** "Cancel": a held name that the form was opened with goes with it, for one who may edit. */
+        cancel() {
+          if (!form || pending || !may) return;
+          if (form.from) held.delete(form.from);
+          saver.discard();
+          saver.formClosed();
+          log.push(`${who} cancels`);
+          form = null;
+        },
         /** As the list is pressed: names have no "Save again", and pressing it for other items leaves them as they are. */
         saveAgain: () => void (saver as { sendAgain?: () => Promise<void> }).sendAgain?.(),
         open() {
@@ -672,8 +800,8 @@ describe("names at random in two tabs, as the role goes and comes and someone el
           const { key, kind, id, buildingId } = row.named.form!;
           expect(row.marked, said("a form is offered for a name that is not held")).toBe(true);
           saver.formClosed();
-          form = { kind, id, buildingId, number: (forms += 1), made: new Set() };
-          held.delete(row.named.name);
+          // A form for a new item in the place of one that asked for this name makes no second one.
+          form = { kind, id, buildingId, number: (forms += 1), made: (!id && madeFor.get(row.named.name)) || new Set(), from: row.named.name };
           log.push(`${who} chooses ${row.named.name}`);
           saver.reopen(key);
         },
@@ -685,6 +813,10 @@ describe("names at random in two tabs, as the role goes and comes and someone el
           // The name asked for takes the place of those held of the same item.
           for (const [old, { id: item }] of held) if (id ? item === id : addedBy.get(old) === form!.number) held.delete(old);
           if (!id) addedBy.set(name, form!.number);
+          if (!id) madeFor.set(name, form!.made);
+          // A save from a form opened with a held name takes that one's place.
+          if (form!.from) held.delete(form!.from);
+          form!.from = undefined;
           asked.set(name, clock);
           const mine = { name, saw: new Map([...shown].map(([one, { version }]) => [one, version])), isLost: false };
           pending = mine;
@@ -714,7 +846,7 @@ describe("names at random in two tabs, as the role goes and comes and someone el
       await settled();
       for (const one of tabs) { await one.learn(); one.check(); }
     };
-    const acts = [["process", 14], ["deliver", 14], ["read", 9], ["timer", 5], ["open", 6], ["save", 24], ["choose", 8], ["close", 3], ["saveAgain", 4], ["hear", 6], ["resume", 3]] as const;
+    const acts = [["process", 14], ["deliver", 14], ["read", 9], ["timer", 5], ["open", 6], ["save", 24], ["choose", 8], ["close", 3], ["cancel", 2], ["saveAgain", 4], ["hear", 6], ["resume", 3]] as const;
     const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
     for (let turn = 0; turn < 90; turn += 1) {
       const how = random();

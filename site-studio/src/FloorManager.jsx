@@ -23,7 +23,8 @@ const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's
 // shows, or null; and `reveal`, `{ buildingId, isInForm, form }`, is the building to unfold, with the open form's field in
 // focus when `isInForm`. With `form`, `{ kind, id, buildingId, name, taken }`, that form is opened with `name` typed in it,
 // a name held since the right to edit was lost (version 6 story 2.3): `taken()` hears that the form holds it now, and
-// `spent()` that the request to open it is done with, so that a list drawn anew does not open it again. `onTyped(typed)` hears of the name the open form holds that it did not open with,
+// `spent()` that the request to open it is done with, so that a list drawn anew does not open it again;
+// `onEditorDiscarded()` hears that the person cancelled a form. `onTyped(typed)` hears of the name the open form holds that it did not open with,
 // `{ kind, name, buildingId }` with no `buildingId` for a new building, or of null (version 6 story 2.3).
 export default function FloorManager({
   project,
@@ -36,6 +37,7 @@ export default function FloorManager({
   onRenameProject,
   nameRules = OWN_NAME_RULES,
   onEditorClosed,
+  onEditorDiscarded,
   onTyped,
   openReason,
   onRefused,
@@ -67,7 +69,9 @@ export default function FloorManager({
 
   // While it is being saved too: the page counts it as an edit then, not twice (`wouldBeLost`), and a refusal takes
   // that edit away before this form is told, with the name still here to be lost.
-  const typed = editor && nameRules.clean(draft) !== nameRules.clean(editor.name) ? nameRules.clean(draft) : null;
+  // With the name the item has by now, which may not be the one the form began with.
+  const presentName = editor?.kind === 'floor' ? floors.find((floor) => floor.id === editor.id)?.name : editor?.kind === 'building' ? buildings.find((building) => building.id === editor.id)?.name : undefined;
+  const typed = editor && nameRules.clean(draft) !== nameRules.clean(presentName ?? editor.name) ? nameRules.clean(draft) : null;
   const typedKind = editor?.kind === 'building' || editor?.kind === 'newBuilding' ? 'Building' : 'Floor';
   const typedIn = editor?.kind === 'building' ? editor.id : editor?.buildingId;
   useLayoutEffect(() => { onTyped?.(typed === null ? null : { kind: typedKind, name: typed, buildingId: typedIn }); }, [typed, typedKind, typedIn]);
@@ -119,8 +123,9 @@ export default function FloorManager({
     const item = kind === 'floor' ? floors.find((floor) => floor.id === id) : kind === 'building' ? buildings.find((building) => building.id === id) : null;
     // Without a place for the form, the name stays in the list.
     if (locked || !mayEdit || (id && !item) || (kind.toLowerCase().endsWith('floor') && !buildings.some((building) => building.id === buildingId))) return;
-    taken();
+    // The form that was open lets go first; then this one holds the name.
     onEditorClosed?.();
+    taken();
     setManaging(true);
     setEditor({ kind, id, buildingId: kind === 'building' ? undefined : buildingId, name: item?.name ?? '' });
     setDraft(name);
@@ -136,6 +141,12 @@ export default function FloorManager({
     toFocus.current = false;
     input.current.focus();
   });
+
+  /** The person cancels the form: a held name that it was opened with is given up with it. */
+  function cancelEditor() {
+    onEditorDiscarded?.();
+    closeEditor();
+  }
 
   function closeEditor() {
     onEditorClosed?.();
@@ -182,14 +193,14 @@ export default function FloorManager({
 
   function editorForm(label, placeholder, isNew = false) {
     return <form className="floor-inline-form" onSubmit={saveName} onKeyDown={(event) => {
-      if (event.key === 'Escape' && !pending) { event.stopPropagation(); closeEditor(); }
+      if (event.key === 'Escape' && !pending) { event.stopPropagation(); cancelEditor(); }
     }}>
       <label htmlFor={inputId}>{label}</label>
       <input ref={input} id={inputId} autoFocus autoComplete="off" maxLength={nameRules.maxLength} value={draft} placeholder={placeholder} disabled={locked} aria-invalid={Boolean(error)} aria-describedby={error ? `${inputId}-error` : undefined} onChange={(event) => { setDraft(event.target.value); setError(''); }} />
       {editor?.kind === 'newFloor' && <p className="floor-form-help">Import a drawing after adding the floor.</p>}
       {error && <p id={`${inputId}-error`} className="floor-form-error" role="alert">{error}</p>}
       <div className="floor-form-actions">
-        <button className="floor-action-muted" type="button" disabled={pending} onClick={closeEditor}>Cancel</button>
+        <button className="floor-action-muted" type="button" disabled={pending} onClick={cancelEditor}>Cancel</button>
         <button className="floor-action-primary" type="submit" disabled={locked || !cleanName(draft)}>{pending ? 'Saving…' : isNew ? 'Add' : 'Save'}<Check size={13} weight="bold" /></button>
       </div>
     </form>;

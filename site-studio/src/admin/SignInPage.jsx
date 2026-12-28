@@ -233,6 +233,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       if (request && inFlight.current) {
         request.abandon();
         unansweredRun.current = signInRun.current;
+        // The server may have made the session: the other tabs are told (version 6 story 2.3, INV-1).
+        postSessionChange('session-changed');
       }
       if (unansweredRun.current) endLeftSession(unansweredRun.current);
     };
@@ -328,15 +330,6 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     }
   }
 
-  /**
-   * "Back to sign in": the pending cookie simply expires or is replaced (D-3). A second step in
-   * flight is abandoned: aborted, so a reply whose headers have not arrived cannot land a cookie
-   * later (findings 1 and 2 of review round 2). Whatever that sign-in made or would still make is then
-   * ended (SCRUM-293), as it is after a second step that went unanswered: its pending sign-in and its
-   * session, never one from another sign-in; the next
-   * submit waits (`finishLeftSignIn`; each try is bounded by its own 15-second deadline). Nothing is
-   * shown about it.
-   */
   /** A success whose body is still to come: the page this is on says nothing of the edits from here (version 6 story 2.3). */
   function onSignInBegun() {
     onMaybeSignedIn?.({ isBegun: true });
@@ -348,6 +341,15 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     onMaybeSignedIn?.();
   }
 
+  /**
+   * "Back to sign in": the pending cookie simply expires or is replaced (D-3). A second step in
+   * flight is abandoned: aborted, so a reply whose headers have not arrived cannot land a cookie
+   * later (findings 1 and 2 of review round 2). Whatever that sign-in made or would still make is then
+   * ended (SCRUM-293), as it is after a second step that went unanswered: its pending sign-in and its
+   * session, never one from another sign-in; the next
+   * submit waits (`finishLeftSignIn`; each try is bounded by its own 15-second deadline). Nothing is
+   * shown about it.
+   */
   function backToSignIn() {
     secondStepRun.current += 1;
     const request = secondStepRequest.current;

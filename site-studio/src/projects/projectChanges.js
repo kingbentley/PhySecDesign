@@ -198,6 +198,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
    * `unsent` while the name was not sent as an earlier one is without an answer, and `before` that one's record.
    */
   const records = new Map();
+  /** The key of the record whose name a form was opened with (`reopen`), until it is saved, discarded or closed. */
+  let opened = null;
   let isLive = true;
   let toldRows = '[]';
 
@@ -275,9 +277,16 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     onStates?.(rows);
   }
 
+  /** The name that the open form was opened with is replaced by what the form does now, or given up with it. */
+  function dropOpened() {
+    records.delete(opened);
+    opened = null;
+  }
+
   /** The person asks for a name, from the form `key`: it takes the place of any asked for in that form or of that item. */
   function write(key, change) {
     for (const [other, record] of records) if (record.change.id === change.id) records.delete(other);
+    dropOpened();
     const record = { key, change, marked: !mayEdit(), line: null };
     records.delete(key);
     records.set(key, record);
@@ -339,7 +348,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const became = whatBecame(change, now?.version ?? null, now?.name.value === change.name);
     const found = Boolean(now) && became !== 'notMade';
     if (found) takeIn(items);
-    return { found, became, barred: read.barred };
+    return { found, became, barred: read.barred, hasName: now?.name.value };
   }
 
   /**
@@ -409,21 +418,35 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       const { change } = left.request;
       open.delete(form);
       settleFound(left, looked);
+      if (looked.hasName !== undefined) letGoHad(change, looked.hasName);
       if (looked.found && looked.became !== 'made' && change.action === 'rename') renamedSince.add(change.id);
       if (isLive) onLooked?.(change.id, LOOKED[looked.became]);
     }
     tell();
   }
 
-  /** What a look for the closed `left` says of the record it was sent for. */
-  function settleFound({ of, request: { change } }, looked) {
-    const record = records.get(of);
-    // Another name asked for since is not settled by this; nor is one while another request of the item is open.
-    if (!record || record.change !== change || isBusy(record)) return;
+  /** What a look for the closed `left` says of the record it was sent for, whatever key that has by now. */
+  function settleFound({ request: { change } }, looked) {
+    // Another name asked for since has a change of its own, which this does not settle.
+    const [of, record] = [...records].find(([, one]) => one.change === change) ?? [];
+    if (!record) return;
     // An Editor's form that was closed and did not get its name saved: the record goes (E01-REQ-55).
     if (!record.marked || looked.became === 'madeThenChanged') records.delete(of);
     // It may have been saved, and was changed since: "not saved" is not known.
     else if (looked.became === 'changedSince' || looked.became === 'deletedSince') record.line = LOOKED[looked.became];
+  }
+
+  /**
+   * The look for `change` has read its item as `name`: a name asked for since that is just that goes, as the store is
+   * known to have it, unless another request for the item may still change it.
+   */
+  function letGoHad(change, name) {
+    for (const [key, record] of records) {
+      const { action, id } = record.change;
+      if (action !== 'rename' || id !== change.id || record.change.name !== name) continue;
+      const others = [...openOf(record), ...[...onTheirWay].map((request) => ({ request }))].some(({ request }) => request.change !== change && request.change.id === id);
+      if (!others) records.delete(key);
+    }
   }
 
   /** The identifier saved, or the reason thrown. */
@@ -508,8 +531,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       }
       const saved = looks ? looked.found : outcome.kind === 'saved';
       open.delete(form);
-      // What a closed form sent is settled by this form's reading: an addition's record is by its own item by now.
+      // What a closed form sent is settled by this form's reading.
       if (left.closed) settleFound(left, looked);
+      if (looked?.hasName !== undefined) letGoHad(change, looked.hasName);
       if (!looks && change.name === name) return finished(left.request, outcome);
       if (saved && change.action === 'add' && !left.closed) open.set(form, { added: change });
       else if (left.added) open.set(form, { added: left.added });
@@ -555,16 +579,19 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 
   const rename = (item) => async (id, name) => {
     const form = `rename ${id}`;
+    const forget = () => {
+      drop(id);
+      dropOpened();
+      tell();
+    };
     // Nothing to save, unless an earlier request for the item may still be saved.
     if (held.get(id).name.value === name && !open.has(form) && !isAsked(id)) {
-      drop(id);
-      tell();
+      forget();
       return id;
     }
     // The page has shown their name only since this form was opened.
     if (renamedSince.delete(id)) {
-      drop(id);
-      tell();
+      forget();
       throw new NotSaved(CHANGE_MESSAGES.changed);
     }
     return save(form, name, () => renamed(item, id, name));
@@ -579,6 +606,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     renameFloor: rename('floor'),
     /** The form was closed or another opened: what it sent is not sent again but looked for, and another name is another item. */
     formClosed() {
+      opened = null;
       renamedSince.clear();
       // An Editor who closes the form gives up the name that was not sent: the one without an answer is the record again.
       for (const [key, record] of [...records]) {
@@ -601,9 +629,17 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       }
       tell();
     },
-    /** The person opens the form with the name of the record `key` in it (`named.form` of its row): the form holds it now. */
+    /**
+     * The person opens the form with the name of the record `key` in it (`named.form` of its row). The record stays: the
+     * form's save takes its place, and `discard` gives it up.
+     */
     reopen(key) {
-      if (records.delete(key)) tell();
+      opened = key;
+    },
+    /** The person cancels the open form, before `formClosed`. One who may not edit gives up nothing. */
+    discard() {
+      if (mayEdit() && records.delete(opened)) tell();
+      opened = null;
     },
     /** The person can use the page again, or no longer edit: what closed forms left open is looked for now. */
     resume() {

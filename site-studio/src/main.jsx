@@ -1255,9 +1255,12 @@ function Start() {
       // review round 1).
       if (next.kind === "signedOut") {
         dropSignInInfo();
-        // Nobody is signed in, whatever the sign-in here or another tab's change made before.
-        setListSignedIn(false);
-        setListUnread(false);
+        // Nobody is signed in, whatever the sign-in here or another tab's change made before; not where a change told
+        // of while this read ran is still to be read, which may be another's sign-in (INV-1).
+        if (!deferredCheck.current) {
+          setListSignedIn(false);
+          setListUnread(false);
+        }
       }
       setEndedCheckFailed(next.kind !== "signedOut");
     } finally {
@@ -1343,8 +1346,13 @@ function Start() {
   }, [signedInAgain]);
   // Version 6 story 2.3 (INV-1): a sign-in or second step in the dialog that was not answered, or not so that it says it
   // made no session. The unsaved edits are offered no more until a reading says that nobody is signed in.
+  /** Whether the dialog that is over the page has offered unsaved edits, which may be away just now. */
+  const hasHadList = useRef(false);
   const maybeSignedIn = useCallback(({ isBegun = false } = {}) => {
     if (sessionNow.current?.kind !== "ended") return;
+    // Only where there is a list to protect: a dialog without one is left to its own course (story 1.6, SCRUM-293).
+    if (document.querySelector(".access-list-host")?.hasChildNodes()) hasHadList.current = true;
+    if (!hasHadList.current) return;
     setListUnread(true);
     // With the reply still arriving, its own end says what comes next.
     if (!isBegun) checkSessionNow.current?.("session-changed");
@@ -1590,6 +1598,7 @@ function Start() {
     setEndedCheckFailed(false);
     setListSignedIn(false);
     setListUnread(false);
+    hasHadList.current = false;
     endedReread.current.drop();
     endedRereads.current = 0;
   }, [endedNow]);

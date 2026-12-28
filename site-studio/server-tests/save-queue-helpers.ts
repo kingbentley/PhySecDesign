@@ -164,4 +164,4 @@ export function pageWith(...items: Wall[]) {
     refuse: (n: number, code: RefusalCode, more = {}) => sent[n]!.answer(refused(code, more)),
   };
 }
-export const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const settled = () => new Promise((resolve) => setImmediate(resolve));
