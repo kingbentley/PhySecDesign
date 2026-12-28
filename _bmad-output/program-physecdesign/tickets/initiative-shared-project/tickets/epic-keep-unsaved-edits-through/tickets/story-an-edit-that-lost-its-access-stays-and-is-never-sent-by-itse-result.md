@@ -72,7 +72,14 @@ The browser tests read the project's `change_log` from the test server's store a
 
 ## Runs
 
-RUNS_PLACEHOLDER
+On the code of `8a49caa`, on the Windows workstation:
+
+- `npm run typecheck` passes; `npm test`, 1,984 pass.
+- Server tests of the saver and the queue, four processes at once, 287 pass: `project-save-access` and `project-changes-client` 100, `project-save-queue` and `project-save-settles` 122, `project-save-devices` and `project-save-connection` 37, `project-save-drawn` and `project-save-unsaved` 28.
+- `npm run build` ends without an error.
+- `access-lost.spec.mjs` and `project-changes.spec.mjs`, on the build of this code: Chromium, 46 pass; WebKit (`webkit-iphone`), 46 pass.
+
+Earlier, as recorded above: 10,000 seeds of the names' random run of the third review, and more than 15,000 of the one written after the fourth, passed once.
 
 ## Review
 
@@ -127,9 +134,37 @@ Fourth review, of `ebc1925..e66fd92`, by a fresh agent on Opus 5.6, started by t
 - D1, other tabs are told of an unsure sign-in; D2, the removed browser test is back; D3, a reading that says signed out clears both flags; D4, the waits begin again as the network is back; D5, the list goes as a success begins; D6, the line told of an edit is cleared whenever the list goes or comes; D7, tests added; D8, the fixed wait had been replaced in `3016e10`, after the commit reviewed.
 - The names' random run was written anew after the reviewer's: two tabs, a colleague's renames, a role learned late, and nothing sent without a form's Save. More than 15,000 seeds passed once (see "Runs"); 300 kept.
 
-The names are to be looked at once more by a fresh agent that the agent that runs the story starts.
+A fifth and a sixth check followed. Their findings were fixed in `9e43587` and `cbe3996`.
+
+Seventh check, of `9e43587..cbe3996`: three medium faults in `createItemSaver`, each reproduced. All fixed in `747627c`, each with a fixed test in `U` seen to fail without its fix.
+
+- M1, a saved name stayed listed as not saved: the same name added again while the closed form's look found the first request not made took that for the end of the save under way and gave the held name back. The look no longer settles the record that the save is for, unless it is marked.
+- M2, the Cancel of an ordinary form threw away a held name that it never showed. A marked record hands on no `wasOpened` of its own.
+- M3 (older), one form added a second floor: a re-sent addition turned out saved and the rename after it was refused, so the form forgot what it had added. It is kept before the refusal is thrown.
+
+The random run takes up what a page has heard late at times, and runs seed 890 too; that seed fails on the module of `748c623`.
+
+Build review of `747627c`, one reviewer on Opus 5.6 (`claude-opus-5-6`), started with effort high (the reviewer cannot see its effort): 1 medium, 3 low.
+
+1. Medium, M2 remained where the held form's own save got no answer, and M1's fix opened one more way into it. Fixed in `8a49caa`: a form that closes holds no name. A test seen to fail without it. With it, M2's own test passes by either line.
+2. Low (older), a name the store has had is listed as not saved for an addition that someone else then renamed: accepted limit, below.
+3. Low, seed 890 guards none of the three fixes; the fixed tests do. No change.
+4. Low, the "marked" half of M1's condition had no test: added in `8a49caa`, seen to fail without it.
+
+`8a49caa` has had no review of its own. The reviewer had tried the same line in a copy, with the test file as it then was and 7,000 biased seeds.
+
+A browser test added in `cbe3996`, "The dialog goes while a second step is on its way", failed every time, also with the saver of `cbe3996`. It could not pass: while a second step is on its way the dialog holds back every reading of the session, and it is drawn beside the page, so a reviewer link does not close it either. The test now shows the same promise, that the other tabs are told, from the full sign-in page, which a reviewer link does replace (`1d2abcd`; seen to fail without the line in `SignInPage.jsx`). Nothing the app does was found to reach that line from the dialog.
 
 ## Left over
+
+Accepted limits of story 2.3, in `accepted-limits.md` (Claude, accepted on the product owner's instruction, 2026-12-28):
+
+- A second Cancel is needed where a save was refused for access while the role went and came back and the form stayed open.
+- A request that arrives after its time-out can let a held name go when it equals the name the item had then.
+- Two tabs that give one floor the same name at once can take each other's save for their own.
+- A name the store has had can be listed as not saved, for an addition that someone else then renamed.
+
+Also:
 
 - A dialog for a deactivated person in a browser with no tab channel: `accepted-limits.md`.
 - With an edit without an answer and the role lost, a network's return can read the project twice at once: once by the queue and once for the role.
@@ -143,5 +178,6 @@ The names are to be looked at once more by a fresh agent that the agent that run
 
 ## Not verified
 
+- Whether seed 2159 of the names' random run still reaches the fault it was kept for: the run's sequences changed. A fixed test holds that case ("stays listed as another floor is saved").
 - A real iPhone or iPad, and a screen reader.
-- The whole browser and server suites (CI). `every-control.spec.mjs`, see "Runs".
+- The whole browser and server suites (CI). `every-control.spec.mjs` was not run on this code.
