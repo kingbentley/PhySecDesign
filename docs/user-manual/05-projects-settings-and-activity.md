@@ -166,6 +166,6 @@ Entries cannot be changed or removed. Passwords, codes and links are never writt
 
 To look for password guessing, choose **Failed sign-ins** under **Kind**. The **Who** column shows the network address the attempts came from. The **Detail** column shows how many there were, why they failed, and which accounts were tried.
 
-"Second step not completed after a correct password" means that someone entered the right password of an account with two-step verification, but did not sign in: no code was entered in time, or the attempt ended first. Starting a sign-in again before entering the code leaves one too. If the person did not try to sign in, someone else knows their password: [issue them a reset link](04-people.md#issue-a-reset-link).
+"second step not completed after a correct password" means that someone entered the right password of an account with two-step verification, but did not sign in: no code was entered in time, or the attempt ended first. Starting a sign-in again before entering the code leaves one too. The entry is made when the attempt ends, which can be up to about 5 minutes after the password was entered. It is counted besides any wrong codes of the same attempt. If the person did not try to sign in, someone else knows their password: [issue them a reset link](04-people.md#issue-a-reset-link).
 
 If you see '"To" must be on or after "From".', correct the dates.
