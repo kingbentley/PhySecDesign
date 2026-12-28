@@ -45,6 +45,13 @@ On a small screen, scroll the table sideways to see every column.
 
 The link works once, and lasts 7 days unless you changed this in [Settings](05-projects-settings-and-activity.md#change-how-people-sign-in). If you did not copy the link, invite the same person again. The new invitation replaces the old one. Fill in the whole form again, with the role and projects: nothing is carried over.
 
+**If you close the panel before the invitation is ready,** a note appears under the **Administration** heading when the server answers:
+
+- "The invitation for … was created after the invite panel was closed, and its link has not been shown." Select **Show the link**. The link is shown once, as before.
+- "The invitation for … may have been created …" Its link cannot be shown. Look under **Unused links**: if the invitation is there, cancel it and invite the person again.
+
+Select **Dismiss** to remove a note. The notes are not saved: if you reload the page or follow a link that loads a new one, they are gone, and **Unused links** still lists the invitation.
+
 | Message | What it means and what to do |
 | --- | --- |
 | "That email already has an account." | Look for the person in the list. They may only need a reset link. |
