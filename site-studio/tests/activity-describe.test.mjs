@@ -31,7 +31,7 @@ const {
   FAILURE_REASONS,
   marksOf,
 } = await import("../shared/activity.ts");
-const { csvFile } = await import("../src/admin/activityExport.js");
+const { csvCell, csvFile } = await import("../src/admin/activityExport.js");
 const { ACCESS_TOKEN_KINDS, ACCESS_TOKEN_REVOKED_REASONS } = await import("../shared/accessTokens.ts");
 
 const AT = "2026-12-09T14:03:22.000Z";
@@ -936,6 +936,14 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
       assert.equal(csvFile([withId]), csvFile([value]), name);
       assert.equal(JSON.stringify(words).includes(tokenId) || csvFile([withId]).includes(tokenId), false, name);
     }
+  });
+
+  it("give the export no apostrophe in an ordinary Detail or time (SCRUM-345: the guard after \";\" and line breaks)", () => {
+    for (const [name, value] of CASES) {
+      const { detail } = describeEntry(value, (iso) => iso);
+      assert.equal(csvCell(detail).replace(/^"|"$/g, "").replaceAll("\"\"", "\""), detail, name);
+    }
+    assert.equal(csvCell(AT), AT);
   });
 
   it("label the marks as wording.md does", () => {
