@@ -5,7 +5,7 @@ type: 'bugfix'
 created: '2026-12-28'
 status: 'in-progress'
 route: 'orchestrated'
-review_loop_iteration: 1
+review_loop_iteration: 2
 baseline_revision: 'bdcd5bb'
 context: []
 ---
@@ -39,6 +39,10 @@ context: []
 | Build D, item 7 and `data/do` | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
 | The builds' own review, once on the four together | `bmad-agent-dev`, review level high: control flow, cross-file, test gaps, contract | Opus 5.6, high |
 | Fixes of that review, two writers (server tests; pages and manual) | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Sweep after those fixes | `bmad-agent-dev`, the high level's gap sweep | Opus 5.6, high |
+| Separate review of the whole round, by an agent that wrote none of it | `bmad-code-review`, high depth, all passes by one agent | Opus 5.6, high |
+| Fixes of the sweep and the separate review | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
+| Review of those fixes | `bmad-code-review`, the fixes alone | Opus 5.6, high |
 
 The four builds touch different files, so each has its own git worktree and writer.
 
@@ -52,7 +56,7 @@ The four builds touch different files, so each has its own git worktree and writ
 6. **Item 2:** within a value, a formula character that follows a `;` or a line break, with only white space or quotes between, gets the apostrophe of the present guard. A reader that splits on commas sees the same cells with that apostrophe, as it does today at a cell's start. A first line `sep=,` was rejected: only Excel knows it, others read it as a row, and it makes Excel ignore the byte-order mark.
 7. **Item 3:** the link is held in the page's memory only, for the account that sent the invitation, and offered in a notice in Administration with "Show the link", at whatever Administration address the person is then, until it is shown or dismissed or the page is loaded again (most links in Administration load it; opening a person from the table does not). It is not offered once the person is no longer an administrator, as a demotion cancels the invitation. An invitation that may have been made is told too, without a link. After a full page load nothing can be told: the reply is lost with the page, and Unused links lists the invitation.
 8. **Item 3, a created project:** nothing to build. The form's Cancel is disabled while it sends, a project has no one-time link, and the list is read again.
-9. **Item 4a:** a waiting link always says that its address cannot be shown again, which is true also after a reload; right after a lost reply, when the waiting link is a new one under the administrator's own name, the line says that a link was made, that its address was not received and that a new one must be issued. Under another name it could be a colleague's good link, so nothing of the kind is said.
+9. **Item 4a:** a waiting link always says that its address cannot be shown again, which is true also after a reload; right after a lost reply, when the waiting link is a new one under the administrator's own name, the line says that a link is waiting under that name, that this page did not receive its address and that a new one must be issued. Under another name it could be a colleague's good link, so nothing of the kind is said.
 10. **Item 4b:** when two waiting links have the same name, each Cancel also names who issued it and its expiry.
 11. **Item 5:** a blank code is refused `invalid_input` for the field `code`, before the counting. The replaced fingerprints are deleted when set-up is completed, and at the start of an object already set up. Until then they stay: only a deployment adds one, never a visitor, and dropping one earlier would let that code work again after a rollback. After set-up every attempt is refused `setup_closed` before a fingerprint is looked at.
 12. **Item 6:** HEAD runs the GET route's whole path, access checks included, and answers its status and headers without a body. A repeated parameter is refused `invalid_input` on every route that reads the query. The wait before the second try of an object call is a tenth of a second with a little chance added.
@@ -74,3 +78,16 @@ Four fresh, read-only reviewers on the whole diff. No high finding. Fixed in one
 - The manual: the message really shown after a lost connection, when the new entry is made, how it is counted, when two reset links wait. Low.
 
 Accepted as it is: after a wrong code that starts a wait, one sign-in shows as two attempts, one for the code and one for the sign-in (ruling 1; the manual says so). An older build shows an entry with the new reason as an unknown entry.
+
+### The sweep and the separate review, 2026-12-28
+
+No high or medium finding. All real, all fixed together:
+
+- "Sign in to do this." stayed under a notice after the person had signed in again. Low.
+- F1: at a hidden prompt, an Escape followed by certain characters took Enter with it, so the prompt seemed to hang. Low.
+- F2: of two invitations for one email, the page judged by the order of sending, not by the server's. The later expiry now tells which link lives. Low.
+- F3: manual chapter 4 gave a message as the last one that the page usually replaces. Low.
+- F4: the count of open CI rows in `accepted-limits.md` was one too high, from before this round. Low.
+- This plan and `accepted-limits.md` still said "a link was made" where the page no longer claims it. Low.
+
+The separate review also ran a random test of overlapping two-step sign-ins (163 password steps, each ending in exactly one session, waiting row or recorded failure), and read 60,000 hostile rows with two real readers that split on `;`, neither of which started a formula.
