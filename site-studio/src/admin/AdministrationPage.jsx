@@ -232,6 +232,8 @@ export default function AdministrationPage({
   const usersHeading = useRef(null);
   const retryButton = useRef(null);
   const linksStatus = useRef(null);
+  // The link of the Cancel whose no-answer line stands; a read without it shows the cancel landed.
+  const unansweredLink = useRef(null);
   // The lists of the latest read that answered, for Unused links' check after no answer.
   const loadedNow = useRef(null);
   const listId = useId();
@@ -288,7 +290,7 @@ export default function AdministrationPage({
     setPanelResult(null);
     setOpeningLate(null);
     // Unused links' line about an earlier Cancel does not stay over the list the invitation changes.
-    setLinksMessage('');
+    showLinksMessage('');
     const mine = ++inviteRequest.current;
     try {
       // Loaded only when chosen, as from the menu before (story 1.4, review finding 27).
@@ -308,7 +310,7 @@ export default function AdministrationPage({
   // whether the invitation still waits. The notice goes as the panel opens: the link is shown once.
   async function showLate(entry) {
     setInviteError('');
-    setLinksMessage('');
+    showLinksMessage('');
     setLateError(null);
     setOpeningLate(entry.id);
     const mine = ++inviteRequest.current;
@@ -360,6 +362,16 @@ export default function AdministrationPage({
     if (outcome.kind === 'users') {
       const { kind, ...loaded } = outcome;
       loadedNow.current = loaded;
+      // After no answer, a read that answers without the row shows the cancel landed: the line clears
+      // (the orchestrator's ruling of 2026-12-05, as spec 5's R12).
+      if (unansweredLink.current && !listsHold(loaded, unansweredLink.current)) {
+        unansweredLink.current = null;
+        // A focused line about to empty gives focus to the Users heading first, so focus is never left
+        // on a line clipped from view (pull request 23, review round 1).
+        const status = linksStatus.current;
+        if (status && document.activeElement === status && status.textContent === UNUSED_LINKS_MESSAGES.noAnswer) usersHeading.current?.focus();
+        setLinksMessage((shown) => (shown === UNUSED_LINKS_MESSAGES.noAnswer ? '' : shown));
+      }
       endLateInvitations((entry) => entry.accountId === shownAccount.current && goneByRead(entry, loaded, startedAt));
       setUsers({ state: 'loaded', ...loaded });
       return kind;
@@ -486,6 +498,11 @@ export default function AdministrationPage({
   // Unused links' status line and the link id being cancelled (null when none is out).
   const [linksMessage, setLinksMessage] = useState('');
   const [cancelling, setCancelling] = useState(null);
+  /** Sets the line; `linkId` is the link of a Cancel that got no answer, which any other line forgets. */
+  function showLinksMessage(message, linkId = null) {
+    unansweredLink.current = linkId;
+    setLinksMessage(message);
+  }
   const cancellingNow = useRef(false);
 
   async function cancelLink(row) {
@@ -494,7 +511,7 @@ export default function AdministrationPage({
     // cancelled cannot be pressed again before it goes (review, edge case 1).
     cancellingNow.current = true;
     setCancelling(row.linkId);
-    setLinksMessage('');
+    showLinksMessage('');
     // Taken at the press: a notice held while the reply is out may not be of the one cancelled (SCRUM-306).
     const pressedAt = lateStamp();
     try {
@@ -508,7 +525,7 @@ export default function AdministrationPage({
       else if (result.kind === 'signedOut') message = lost ?? '';
       else if (result.kind === 'noAnswer') message = UNUSED_LINKS_MESSAGES.noAnswer;
       else message = result.message;
-      setLinksMessage(message);
+      showLinksMessage(message, result.kind === 'noAnswer' ? row.linkId : null);
       // What the cancelled row stands for has nothing more to tell (SCRUM-306).
       if (result.kind === 'cancelled' && row.kind === 'invitation') {
         endLateInvitations((entry) => entry.accountId === account.accountId && cancelledBy(entry, row, pressedAt));
@@ -524,16 +541,6 @@ export default function AdministrationPage({
       if (kind !== 'users' && kind !== 'adminOnly') {
         requestFocus({ retry: true });
         return;
-      }
-      // After no answer, a read that answers without the row shows the cancel landed: the line clears
-      // (the orchestrator's ruling of 2026-12-05, as spec 5's R12). If the row is still there, or the
-      // read did not answer, the line stays.
-      if (result.kind === 'noAnswer' && kind === 'users' && !listsHold(loadedNow.current, row.linkId)) {
-        // A focused line about to empty gives focus to the Users heading first, so focus is never left
-        // on a line clipped from view (pull request 23, review round 1).
-        const status = linksStatus.current;
-        if (status && document.activeElement === status && status.textContent === UNUSED_LINKS_MESSAGES.noAnswer) usersHeading.current?.focus();
-        setLinksMessage((shown) => (shown === UNUSED_LINKS_MESSAGES.noAnswer ? '' : shown));
       }
     } finally {
       cancellingNow.current = false;
@@ -555,7 +562,7 @@ export default function AdministrationPage({
     const holder = usersHeading.current;
     holder?.focus();
     // A line about an earlier Cancel does not stay over what is read now.
-    if (!keepLine) setLinksMessage('');
+    if (!keepLine) showLinksMessage('');
     setUsers({ state: 'loading' });
     const kind = await read();
     // Focus goes to the Users heading over what was read, or to the failure's Try again, which
