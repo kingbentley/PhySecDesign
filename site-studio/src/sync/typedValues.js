@@ -71,13 +71,37 @@ export function createTypedValues({ mayEdit, onRows }) {
       pressedOn = page;
       for (const name of ENDS) page.addEventListener(name, letGo, true);
     },
-    /** `field` (any object that stands for it) holds a typed value of the item `of`; `read()` answers it, `{ field, text }`. */
-    hold(field, of, read) {
+    /**
+     * `field` (any object that stands for it) holds a typed value of the item `of`; `read()` answers it, `{ field, text }`,
+     * and `leave()` commits it as leaving the field would, when the text is a value.
+     */
+    hold(field, of, read, leave) {
       if (fields.has(field)) return;
       // Typed anew: the text kept earlier of this value is not wanted any more.
       dropKept(of, read().field);
-      fields.set(field, { of, read });
+      fields.set(field, { of, read, leave });
       tell();
+    },
+    /**
+     * The page is about to go for another account (version 6 story 2.3, story 5): each typed text that is a value is
+     * committed. The others, and those kept without their field, stay.
+     */
+    leaveAll() {
+      for (const { leave } of [...fields.values()]) leave?.();
+    },
+    /** Each item of which a text is typed and not committed, `{ of, texts, isKept }`, `isKept` for one kept without its field. */
+    typed() {
+      const items = new Map();
+      for (const { of, typed, read } of fields.values()) {
+        const text = typed ?? read();
+        if (text.text === null) continue;
+        const key = `${of.item} ${of.id}`;
+        const item = items.get(key) ?? { of, texts: [], isKept: false };
+        items.set(key, item);
+        item.texts.push(text);
+        item.isKept ||= Boolean(typed);
+      }
+      return [...items.values()];
     },
     /** The texts typed for the item and not committed, as they are now, `{ field, text }` each, also those kept. */
     texts: ({ item, id }) => [...fields.values()].filter(({ of }) => of.item === item && of.id === id)
@@ -175,6 +199,15 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
   useLayoutEffect(() => { now.current = { of, name, value, read, timed, onCommit }; });
   /** What is typed, `{ field, text }`; `isUnreadable` where the browser gives no text for what the field shows. */
   const typedNow = () => ({ field: now.current.name, text: pending.current, ...(element.current?.validity?.badInput ? { isUnreadable: true } : {}) });
+  /** As if the field had been left, for a text that is a value: one that is not stays, and is kept as typed. */
+  function leaveNow() {
+    if (pending.current === null) return;
+    const next = now.current.read(pending.current, sent.current !== null);
+    if (next === undefined) return;
+    commit(next);
+    setDraft(null);
+    sent.current = null;
+  }
   function stopWaiting() {
     waits.current?.next.removeEventListener('blur', waits.current.onBlur);
     waits.current = null;
@@ -233,7 +266,7 @@ export function useTypedValue({ of, name, value, show = String, read, leave = re
       const text = event.target.value;
       setDraft(text);
       pending.current = text;
-      typed.hold(field.current, of, typedNow);
+      typed.hold(field.current, of, typedNow, leaveNow);
       clearTimeout(timer.current);
       if (held.current) return;
       timer.current = setTimeout(() => typed.whenNotPressed(field.current, () => {

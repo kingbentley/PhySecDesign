@@ -5,6 +5,8 @@
 // Saving or Unsaved, a half-typed value included (saveState.js), and `unfinished` whether work is begun that the header
 // does not count. `createHeldWork` holds the page's latest answer, and has the browser warn while it is not empty.
 
+import { itemKey } from './saveState.js';
+
 export const NOTHING_LOST = Object.freeze({ edits: 0, unfinished: false });
 
 /**
@@ -17,6 +19,24 @@ export function wouldBeLost({ unsaved, drawing = false, noteChanged = false, typ
 }
 
 export const holdsWork = ({ edits, unfinished }) => edits > 0 || unfinished;
+
+/**
+ * The page's unsaved edits as they are kept for another account (version 6 story 2.3, story 5): what `queue`
+ * (saveQueue.js) says of each item, with the texts that `typedValues` (typedValues.js) holds of it.
+ */
+export function editsToKeep(queue, typedValues) {
+  const edits = new Map(queue.kept().map(edit => [itemKey(edit), edit]));
+  for (const { of, texts, isKept } of typedValues.typed()) {
+    const key = itemKey(of);
+    const edit = edits.get(key) ?? { ...queue.describe(of), action: 'typed', sent: [] };
+    // A text that stayed as the right to edit went is never sent by itself.
+    edits.set(key, {
+      ...edit, ...(isKept && !edit.why ? { why: 'access' } : {}),
+      typed: texts.map(({ field, text, isUnreadable }) => ({ field, text, ...(isUnreadable ? { isUnreadable: true } : {}) })),
+    });
+  }
+  return [...edits.values()];
+}
 
 /** Whether a survey note's form, `draft`, holds other values than `note`, which it began with (empty for a new one). */
 export function noteDiffers(draft, note) {
