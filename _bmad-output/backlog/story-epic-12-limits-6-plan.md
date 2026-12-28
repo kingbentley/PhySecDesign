@@ -3,9 +3,9 @@ ticket: "story-epic-12-limits-6"
 title: 'Epic 12 limits, round 6: SCRUM-286, 287, 288, 292, 306, 322 and 345'
 type: 'bugfix'
 created: '2026-12-28'
-status: 'in-progress'
+status: 'done'
 route: 'orchestrated'
-review_loop_iteration: 2
+review_loop_iteration: 3
 baseline_revision: 'bdcd5bb'
 context: []
 ---
@@ -91,3 +91,18 @@ No high or medium finding. All real, all fixed together:
 - This plan and `accepted-limits.md` still said "a link was made" where the page no longer claims it. Low.
 
 The separate review also ran a random test of overlapping two-step sign-ins (163 password steps, each ending in exactly one session, waiting row or recorded failure), and read 60,000 hostile rows with two real readers that split on `;`, neither of which started a formula.
+
+### The review of those fixes, 2026-12-28
+
+`bmad-code-review`, medium depth, by an agent that wrote none of it. One finding, low, fixed and looked at again by the same reviewer:
+
+- When the invitation life was shortened in Settings after an invitation had been answered, a newer one for the same email was dropped without a word. Expiries are now compared only for two that overlapped. A life shortened between two overlapping ones still misleads the page; Unused links lists the live one.
+
+## Checks
+
+- Type check; `npm test`; the whole server suite (137 files, 3,091 passed, 7 skipped as before, run before the last fixes, which changed no server code); `npm run build`; `npm run smoke:selfhost`.
+- Browser, Chromium only: the files of every page changed. WebKit is not on the machine that built this; CI runs it.
+- `two-step-required.spec.mjs`, "Dialogs not loaded", fails on that machine and fails there on `develop` too (four loads of a file where two are expected). CI passes it on `develop`.
+- Looked at in the running app at 1280 and 375 wide: the notices, Unused links and a person's page.
+- Not checked: a deployed installation, a real phone, a screen reader, a real terminal for the hidden prompts.
+- Due: the PDF of the user manual (`deferred-work.md`).
