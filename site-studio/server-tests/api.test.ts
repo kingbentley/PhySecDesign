@@ -257,6 +257,23 @@ describe("refusals", () => {
     expect((await refusalOf(response)).code).toBe("method_not_allowed");
   });
 
+  // SCRUM-286: a repeated parameter would keep only its last value, so it is refused whatever the values are.
+  it("refuses a repeated query parameter on a GET or DELETE route, naming it only when the route declares it", async () => {
+    const declared = z.object({ id: z.string(), limit: z.string().optional() }).strict();
+    const read = (query: string, method: "GET" | "DELETE" = "GET") =>
+      readInput(new Request(ORIGIN + "/api/v1/example"), new URL(ORIGIN + "/api/v1/example" + query), { method, input: declared });
+    for (const method of ["GET", "DELETE"] as const) {
+      expect(await read("?id=a&id=b", method)).toEqual({ ok: false, field: "id" });
+      expect(await read("?id=a&id=a", method)).toEqual({ ok: false, field: "id" });
+      expect(await read("?id=a&limit=1&id=a", method)).toEqual({ ok: false, field: "id" });
+      // Written two ways, the same name.
+      expect(await read("?id=a&i%64=b", method)).toEqual({ ok: false, field: "id" });
+      expect(await read("?password=a&password=b", method)).toEqual({ ok: false });
+      expect(await read("?=a&=b", method)).toEqual({ ok: false });
+      expect(await read("?id=a&limit=1", method)).toEqual({ ok: true, value: { id: "a", limit: "1" } });
+    }
+  });
+
   it("refuses review links on the deployed Worker with not_available", async () => {
     for (const path of ["/api/reviews/0123456789abcdef0123456789abcdef", "/api/reviews"]) {
       const response = await get(path, { method: "GET" });

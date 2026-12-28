@@ -119,3 +119,19 @@ describe("HEAD on a GET route", () => {
     expect([put.status, put.headers.get("allow")]).toEqual([405, "GET, HEAD"]);
   });
 });
+
+// SCRUM-286: one of the routes that reads the query, with a parameter it declares.
+describe("a repeated query parameter", () => {
+  it("is refused for the declared field, though either value alone is read", async () => {
+    const admin = await gateAdministrator("head:repeated");
+    const cookie = Object.entries(admin.cookies)
+      .map(([name, value]) => `${name}=${value}`)
+      .join("; ");
+    const ask = (query: string, method: "GET" | "HEAD" = "GET") => request(`${ROUTES.accountDetail.path}${query}`, { method, headers: { cookie } }, admin.installed.env);
+    expect((await ask(`?userId=${admin.accountId}`)).status).toBe(200);
+    const twice = await ask(`?userId=${admin.accountId}&userId=${admin.accountId}`);
+    expect(twice.status).toBe(400);
+    expect(((await twice.json()) as { error: { code: string; field?: string } }).error).toMatchObject({ code: "invalid_input", field: "userId" });
+    expect((await ask(`?userId=${admin.accountId}&userId=other`, "HEAD")).status).toBe(400);
+  });
+});

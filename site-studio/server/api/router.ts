@@ -3,6 +3,7 @@ import {
   APP_HEADER_VALUE,
   checkInput,
   getsSessionCookie,
+  inputKeys,
   isGatedClass,
   isOriginChecked,
   PAGE_BINDING_FIELD,
@@ -64,7 +65,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const raw = await readInput(request, url, route);
   const input = raw.ok ? checkInput(route.input, raw.value) : null;
   if (!input || !input.ok) {
-    const field = input?.ok === false ? input.field : undefined;
+    const field = !raw.ok ? raw.field : input?.ok === false ? input.field : undefined;
     // The two sign-in steps also clear a pending sign-in cookie that names nothing usable (SCRUM-297).
     const cookies = route.id === "signIn" || route.id === "secondStep" ? await unusablePendingLines(env, requestContext(request, url, route)) : [];
     return refusalBodyResponse(refusalBody("invalid_input", { field }), {}, cookies);
@@ -149,13 +150,23 @@ export function isFromAppOrigin(request: Request, url: URL): boolean {
   return origin !== null && origin === url.origin && request.headers.get(APP_HEADER) === APP_HEADER_VALUE;
 }
 
+/**
+ * A route's input: the query of a GET or DELETE route, else the JSON body. A query that names a parameter twice is
+ * refused whatever the two values are, rather than read as the last of them (SCRUM-286); the refusal names it only
+ * when the route declares it, so that no entered text is ever repeated.
+ */
 export async function readInput(
   request: Request,
   url: URL,
-  route: Pick<RouteDeclaration, "method">,
+  route: Pick<RouteDeclaration, "method"> & Partial<Pick<RouteDeclaration, "input">>,
   maxBodyBytes: number = MAX_BODY_BYTES,
-): Promise<{ ok: true; value: unknown } | { ok: false }> {
+): Promise<{ ok: true; value: unknown } | { ok: false; field?: string }> {
   if (route.method === "GET" || route.method === "DELETE") {
+    const seen = new Set<string>();
+    for (const name of url.searchParams.keys()) {
+      if (seen.has(name)) return { ok: false, field: route.input && inputKeys(route.input).includes(name) ? name : undefined };
+      seen.add(name);
+    }
     return { ok: true, value: Object.fromEntries(url.searchParams) };
   }
   const type = request.headers.get("content-type") ?? "";
