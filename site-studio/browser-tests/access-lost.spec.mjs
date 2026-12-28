@@ -369,13 +369,46 @@ test("A floor's name refused as the role goes is counted and listed with no Save
   const field = buildings(page).getByLabel("New floor in Building A");
   await expect(field).toHaveValue("Basement");
   await expect(field).toBeFocused();
-  // The form holds the name now, and nothing has been sent.
-  await expect(status(page)).toHaveText("Saved");
+  // The form holds the name, which stays listed until it is saved, and nothing has been sent.
+  await expect(status(page)).toHaveText("Unsaved 1");
   expect(await sentBy(page, changes)).toBe(1);
+  // The role goes again before Save: the form closes, and the name is still there.
+  await setRole(playwright, origin, project, member, "viewer");
+  await shownAgain(page);
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  await expect(field).toHaveCount(0);
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await setRole(playwright, origin, project, member, "editor");
+  await shownAgain(page);
+  await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await openList(page);
+  await rowNamed(page, "Basement").locator(".save-list-item").click();
+  await expect(field).toHaveValue("Basement");
   await buildings(page).getByRole("button", { name: "Add", exact: true }).click();
   await expect(field).toHaveCount(0);
   await expect(buildings(page).getByRole("button", { name: /^Basement/ })).toBeVisible();
+  await expect(status(page)).toHaveText("Saved");
   expect(logged(log, before).map(([action]) => action)).toEqual(["add"]);
+});
+
+test("A form opened with a held name and cancelled gives the name up, and nothing of it is sent (E03-REQ-37)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "givenup", [{ name: "North" }]);
+  await showBuildings(page);
+  await buildings(page).getByRole("button", { name: "Manage" }).click();
+  await buildings(page).getByRole("button", { name: "Add floor" }).first().click();
+  await buildings(page).getByRole("textbox").fill("Basement");
+  const go = await heldBack(changes, () => buildings(page).getByRole("button", { name: "Add", exact: true }).click());
+  await setRole(playwright, origin, project, member, "viewer");
+  await go();
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  await setRole(playwright, origin, project, member, "editor");
+  await shownAgain(page);
+  await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await openList(page);
+  await rowNamed(page, "Basement").locator(".save-list-item").click();
+  await buildings(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(status(page)).toHaveText("Saved");
+  expect(await sentBy(page, changes)).toBe(1);
 });
 
 /** The page's clipboard, replaced by one that keeps the text. */
@@ -633,6 +666,87 @@ test("A sign-in in the dialog whose reading says that nobody is signed in leaves
   await sendSignIn(page, other);
   await read;
   await expect(accessList(page).locator("strong")).toHaveCount(2);
+});
+
+/** Records what another tab of this browser hears, into `window.heard`. */
+const listen = (page) => page.evaluate(() => {
+  window.heard = [];
+  new BroadcastChannel("site-survey-design-session").onmessage = ({ data }) => window.heard.push(data.kind);
+});
+
+test("Under the dialog, an older answer of signed out does not bring the list back while another tab's sign-in is still to be read (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "olderanswer");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const other = await otherMember(playwright, testInfo, origin, project, "Elsewhere");
+  const held = [];
+  await page.route(sessionRead, (route) => void held.push(route));
+  await sendSignIn(page, other);
+  await expect.poll(() => held.length).toBe(1);
+  await page.evaluate(() => new BroadcastChannel("site-survey-design-session").postMessage({ kind: "session-changed" }));
+  await sentBy(page, { sent: [] });
+  await held[0].fulfill({ json: { signedIn: false, installationName: "Second", passwordResetByEmail: false } });
+  await expect.poll(() => held.length).toBe(2);
+  await sentBy(page, { sent: [] });
+  expect(await accessList(page).count()).toBe(0);
+});
+
+test("Under the dialog, a page shown again while an answer of signed out is on its way does not keep the list away (E03-REQ-18)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "shownmeanwhile");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const other = await otherMember(playwright, testInfo, origin, project, "Meanwhile");
+  const held = [];
+  await page.route(sessionRead, (route) => void held.push(route));
+  await sendSignIn(page, other);
+  await expect.poll(() => held.length).toBe(1);
+  await shownAgain(page);
+  await held[0].fulfill({ json: { signedIn: false, installationName: "Second", passwordResetByEmail: false } });
+  await expect.poll(() => held.length).toBe(2);
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+});
+
+test("The list goes from the dialog as a sign-in's success begins, before its body is there (E03-REQ-18; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, go } = await deactivatedWithTwo(page, playwright, testInfo, "begins");
+  await go();
+  await expect(accessList(page).locator("strong")).toHaveCount(2);
+  const other = await otherMember(playwright, testInfo, origin, project, "Stalled");
+  // The reply's headers reach the page at once, and its body never.
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const reply = await real(input, init);
+      if (!String(input).endsWith("/api/v1/session/sign-in")) return reply;
+      window.begun = true;
+      return new Response(new ReadableStream({}), { status: reply.status, headers: reply.headers });
+    };
+  });
+  await sendSignIn(page, other);
+  await page.waitForFunction(() => window.begun);
+  await sentBy(page, { sent: [] });
+  expect(await accessList(page).count()).toBe(0);
+});
+
+test("The dialog goes while a second step is on its way: the other tabs are told (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, member, changes } = await withWalls(page, playwright, testInfo, "stepleft", [{ name: "North" }]);
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
+  await context.clearCookies();
+  await go();
+  await expect(dialogOf(page)).toBeVisible();
+  await page.route((url) => url.pathname === "/api/v1/session/sign-in", (route) => route.fulfill({ json: { secondStep: true } }));
+  let step;
+  await page.route((url) => url.pathname === "/api/v1/session/second-step", (route) => void (step = route));
+  await sendSignIn(page, { email: member.email, password: "any words at all" });
+  await dialogOf(page).getByLabel("Code").fill("123456");
+  await dialogOf(page).getByLabel("Code").press("Enter");
+  await expect.poll(() => Boolean(step)).toBe(true);
+  await listen(page);
+  // The person signs in elsewhere, so the page finds its session again and the dialog goes.
+  await signInThroughApi(context, origin, member);
+  await shownAgain(page);
+  await expect(dialogOf(page)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.heard)).toContain("session-changed");
 });
 
 test("A removed member who signs in again in the dialog is told what a look finds now, not that it waits for the sign-in (E03-REQ-39; E01-REQ-55)", async ({ page, context, playwright }, testInfo) => {

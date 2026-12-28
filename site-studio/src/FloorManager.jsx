@@ -71,7 +71,7 @@ export default function FloorManager({
   // that edit away before this form is told, with the name still here to be lost.
   // With the name the item has by now, which may not be the one the form began with.
   const presentName = editor?.kind === 'floor' ? floors.find((floor) => floor.id === editor.id)?.name : editor?.kind === 'building' ? buildings.find((building) => building.id === editor.id)?.name : undefined;
-  const typed = editor && nameRules.clean(draft) !== nameRules.clean(presentName ?? editor.name) ? nameRules.clean(draft) : null;
+  const typed = editor && [editor.name, presentName ?? editor.name].every((name) => nameRules.clean(draft) !== nameRules.clean(name)) ? nameRules.clean(draft) : null;
   const typedKind = editor?.kind === 'building' || editor?.kind === 'newBuilding' ? 'Building' : 'Floor';
   const typedIn = editor?.kind === 'building' ? editor.id : editor?.buildingId;
   useLayoutEffect(() => { onTyped?.(typed === null ? null : { kind: typedKind, name: typed, buildingId: typedIn }); }, [typed, typedKind, typedIn]);
@@ -123,8 +123,7 @@ export default function FloorManager({
     const item = kind === 'floor' ? floors.find((floor) => floor.id === id) : kind === 'building' ? buildings.find((building) => building.id === id) : null;
     // Without a place for the form, the name stays in the list.
     if (locked || !mayEdit || (id && !item) || (kind.toLowerCase().endsWith('floor') && !buildings.some((building) => building.id === buildingId))) return;
-    // The form that was open lets go first; then this one holds the name.
-    onEditorClosed?.();
+    // The form that was open lets go as this one takes the name.
     taken();
     setManaging(true);
     setEditor({ kind, id, buildingId: kind === 'building' ? undefined : buildingId, name: item?.name ?? '' });

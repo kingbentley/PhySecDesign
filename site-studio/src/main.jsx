@@ -1257,7 +1257,8 @@ function Start() {
         dropSignInInfo();
         // Nobody is signed in, whatever the sign-in here or another tab's change made before; not where a change told
         // of while this read ran is still to be read, which may be another's sign-in (INV-1).
-        if (!deferredCheck.current) {
+        // A reading put off because the page was shown again tells of no change.
+        if (!deferredCheck.current || deferredCheck.current === "visibility") {
           setListSignedIn(false);
           setListUnread(false);
         }

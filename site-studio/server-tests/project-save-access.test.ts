@@ -261,7 +261,8 @@ function saverWith() {
   const roles: unknown[] = [];
   let shown: (Row & { named: { name: string; form?: { key: string; kind: string; id?: string; buildingId?: string } } })[] = [];
   const contents = () => ({ id: project, serverTime: "2026-12-23T12:00:00.000Z", buildings: [{ id: building, version: 3, name: named("Building A") }], floors: [{ id: floor, version: 2, name: named("Ground floor"), buildingId: building }] });
-  const reading = { answer: { kind: "failed" } as unknown };
+  /** `waiting`, once set, holds each reading until the test answers it. */
+  const reading = { answer: { kind: "failed" } as unknown, waiting: null as ((read: unknown) => void)[] | null };
   const clock = { off: false };
   const stored = (name: string, version = 3, role = "editor", more: { id: string; version: number; name: string }[] = []) => {
     const floors = [{ id: floor, version, name }, ...more].map((one) => ({ ...one, name: named(one.name), buildingId: building }));
@@ -274,7 +275,7 @@ function saverWith() {
     onSaved: () => undefined,
     onRole: (next: unknown) => void roles.push(next),
     onStates: (states: typeof shown) => void (shown = states),
-    look: async () => reading.answer,
+    look: () => (reading.waiting ? new Promise((resolve) => void reading.waiting!.push(resolve)) : Promise.resolve(reading.answer)),
     later: () => undefined,
     clock: { now: () => (clock.off ? null : Date.parse("2026-12-23T12:00:00.000Z")), guess: () => Date.parse("2026-12-23T12:00:00.000Z"), set: () => undefined },
     ask: (body: (typeof sent)[number]["body"]) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
@@ -392,8 +393,13 @@ describe("a name of a building or a floor refused for access", () => {
     }
   });
 
-  it("asked for twice over in two forms, with both looked for, is not left on its way once both readings have come", async () => {
+  it("asked for twice over in two forms, both looked for and the readings answered in the other order, is not left on its way", async () => {
     const page = saverWith();
+    page.reading.waiting = [];
+    const answer = async (n: number) => {
+      page.reading.waiting![n]!(page.reading.answer);
+      await settled();
+    };
     const first = page.failed(page.saver.addFloor(page.building, "N1"));
     await settled();
     await page.sent[0]!.answer(NO_ANSWER);
@@ -401,7 +407,6 @@ describe("a name of a building or a floor refused for access", () => {
     const second = page.failed(page.saver.addFloor(page.building, "N2"));
     await settled();
     await page.saved(1);
-    await settled();
     await page.sent[2]!.answer(NO_ANSWER);
     await second;
     const id = page.sent[0]!.body.changes[0].id;
@@ -411,26 +416,26 @@ describe("a name of a building or a floor refused for access", () => {
     await settled();
     await page.sent[3]!.answer(NO_ANSWER);
     await third;
-    page.stored("Ground floor", 2, "editor", [{ id, version: 3, name: "N3" }]);
     page.saver.formClosed();
     await settled();
-    expect([page.rows().filter(([, state]) => state === SAVING), page.rows()]).toEqual([[], []]);
+    // Neither of the later two arrived.
+    page.stored("Ground floor", 2, "editor", [{ id, version: 1, name: "N1" }]);
+    // The name asked for last goes by its own look, though the earlier one of the floor is still looked for.
+    await answer(1);
+    expect(page.rows()).toEqual([]);
+    await answer(0);
+    expect(page.rows()).toEqual([]);
   });
 
-  it("goes when an Editor's look finds the same name asked for again not made", async () => {
-    const page = await unanswered();
+  it("asked for again in a new form, by the same name, while the first is looked for, goes once that is found not made", async () => {
+    const page = await unanswered(true);
     page.saver.formClosed();
     await settled();
-    const again = page.failed(page.saver.renameFloor(page.floor, "AAA"));
-    await settled();
+    expect(await page.failed(page.saver.addFloor(page.building, "AAA"))).not.toBe("saved");
     page.stored("Ground floor", 2);
-    page.saver.formClosed();
     page.saver.resume();
     await settled();
-    await again;
-    page.saver.resume();
-    await settled();
-    expect(page.rows().filter(([, state]) => state === SAVING)).toEqual([]);
+    expect(page.rows()).toEqual([]);
   });
 
   it("that is the name the item has goes once the reading shows it, and not as access was what refused it", async () => {
@@ -443,6 +448,112 @@ describe("a name of a building or a floor refused for access", () => {
     await back;
     await settled();
     expect(page.rows()).toEqual([]);
+  });
+
+  it("of an addition, chosen while the form that asked for it is still open, goes with that form's Cancel and with its Save", async () => {
+    for (const how of ["cancel", "save"]) {
+      const page = saverWith();
+      const adding = page.failed(page.saver.addFloor(page.building, "Basement"));
+      await settled();
+      await page.sent[0]!.answer(refusal("access_changed"));
+      await adding;
+      page.saver.resume();
+      page.saver.reopen(page.forms()[0]!.key);
+      if (how === "cancel") page.saver.discard();
+      else {
+        const saving = page.failed(page.saver.addFloor(page.building, "Basement"));
+        await settled();
+        await page.saved(1);
+        await saving;
+      }
+      expect(page.rows(), how).toEqual([]);
+    }
+  });
+
+  /** A floor's name, "Lobby", held since the role was lost, with its form opened now that the role is back. */
+  async function chosen() {
+    const page = saverWith();
+    page.role.may = false;
+    await page.failed(page.saver.renameFloor(page.floor, "Lobby"));
+    page.saver.formClosed();
+    page.role.may = true;
+    page.saver.resume();
+    page.saver.reopen(page.forms()[0]!.key);
+    return page;
+  }
+  const stillHeld = [["Lobby", UNSAVED, REASONS.accessInForm, false]];
+
+  it("stays listed as another name from its form is refused, or has no answer and is then not made; Cancel still gives it up", async () => {
+    for (const answer of [refused("item_changed", { current: [] }), refused("item_name_taken"), refusal("two_step_setup_required"), refusal("not_signed_in"), NO_ANSWER]) {
+      const page = await chosen();
+      const saving = page.failed(page.saver.renameFloor(page.floor, "Hall"));
+      await settled();
+      await page.sent[0]!.answer(answer);
+      await saving;
+      if (answer === NO_ANSWER) {
+        expect(page.rows().map(([name]) => name)).toEqual(["Hall"]);
+        page.stored("Ground floor", 2);
+        page.saver.formClosed();
+        await settled();
+      }
+      expect(page.rows(), JSON.stringify(answer)).toEqual(stillHeld);
+      if (answer !== NO_ANSWER) {
+        page.saver.discard();
+        expect(page.rows(), JSON.stringify(answer)).toEqual([]);
+      }
+    }
+  });
+
+  it("goes once another name from its form is saved, also where only a later look shows that", async () => {
+    for (const lost of [false, true]) {
+      const page = await chosen();
+      const saving = page.failed(page.saver.renameFloor(page.floor, "Hall"));
+      await settled();
+      if (lost) {
+        await page.sent[0]!.answer(NO_ANSWER);
+        await saving;
+        page.stored("Hall", 3);
+        page.saver.formClosed();
+        await settled();
+      } else await page.saved(0);
+      expect(page.rows(), String(lost)).toEqual([]);
+    }
+  });
+
+  it("stays listed where the form says that someone else changed the item, which a look found while the form was open", async () => {
+    const page = saverWith();
+    page.reading.waiting = [];
+    const first = page.failed(page.saver.addFloor(page.building, "AAA"));
+    await settled();
+    await page.sent[0]!.answer(NO_ANSWER);
+    await first;
+    const second = page.failed(page.saver.addFloor(page.building, "BBB"));
+    await settled();
+    await page.saved(1);
+    await page.sent[2]!.answer(NO_ANSWER);
+    await second;
+    const id = page.sent[0]!.body.changes[0].id;
+    page.saver.formClosed();
+    await settled();
+    const third = page.failed(page.saver.renameFloor(id, "CCC"));
+    await settled();
+    await page.sent[3]!.answer(refusal("access_changed"));
+    await third;
+    page.saver.resume();
+    page.saver.reopen(page.forms()[0]!.key);
+    page.stored("Ground floor", 2, "editor", [{ id, version: 5, name: "Theirs" }]);
+    page.reading.waiting[0]!(page.reading.answer);
+    await settled();
+    expect(await page.failed(page.saver.renameFloor(id, "CCC"))).toContain("someone else changed this");
+    expect(page.rows().map(([name]) => name)).toEqual(["CCC"]);
+  });
+
+  it("of a building is saved also where its floor has been deleted by the time it is found", async () => {
+    const page = saverWith();
+    const adding = page.failed(page.saver.addBuilding("Annex"));
+    await settled();
+    await page.saved(0);
+    expect(await adding).toBe("saved");
   });
 
   /** A floor's addition or rename without an answer. */
@@ -666,9 +777,11 @@ describe("names at random in two tabs, as the role goes and comes and someone el
       let pending: { name: string; saw: Map<string, number>; isLost: boolean } | null = null;
       const shown = new Map([...store.values()].map(({ id, name, version }) => [id, { name, version }]));
       const sentBefore = new Set<string>();
-      /** The names listed as held, each with its item and since when it has been asked for. */
-      const held = new Map<string, { id: string; at: number }>();
+      /** The names listed as held, each with its item, since when it has been asked for, and those saved over it since. */
+      const held = new Map<string, { id: string; at: number; heirs: string[] }>();
       const asked = new Map<string, number>();
+      /** What was found wrong as a save ended, where the run cannot stop. */
+      const faults: string[] = [];
       /** The form that added under each name, by its number, and the items each name's forms have made. */
       const addedBy = new Map<string, number>();
       const madeFor = new Map<string, Set<string>>();
@@ -775,9 +888,11 @@ describe("names at random in two tabs, as the role goes and comes and someone el
         /** "Cancel": a held name that the form was opened with goes with it, for one who may edit. */
         cancel() {
           if (!form || pending || !may) return;
-          if (form.from) held.delete(form.from);
+          const { from } = form;
+          if (from) held.delete(from);
           saver.discard();
           saver.formClosed();
+          if (from) expect(rows.some(({ named }) => named.name === from), said(`"${from}" was cancelled and is listed`)).toBe(false);
           log.push(`${who} cancels`);
           form = null;
         },
@@ -799,7 +914,6 @@ describe("names at random in two tabs, as the role goes and comes and someone el
           const row = pick(offered);
           const { key, kind, id, buildingId } = row.named.form!;
           expect(row.marked, said("a form is offered for a name that is not held")).toBe(true);
-          saver.formClosed();
           // A form for a new item in the place of one that asked for this name makes no second one.
           form = { kind, id, buildingId, number: (forms += 1), made: (!id && madeFor.get(row.named.name)) || new Set(), from: row.named.name };
           log.push(`${who} chooses ${row.named.name}`);
@@ -810,32 +924,43 @@ describe("names at random in two tabs, as the role goes and comes and someone el
           if (!form) this.open();
           const { kind, id, buildingId } = form!;
           const name = id && random() < 0.3 ? shown.get(id)!.name : `Name ${(typed += 1)}`;
-          // The name asked for takes the place of those held of the same item.
-          for (const [old, { id: item }] of held) if (id ? item === id : addedBy.get(old) === form!.number) held.delete(old);
+          // The name asked for takes the place of those held of the same item, and of the form's own, once it is saved or
+          // held in its turn: refused, unanswered or found not made, it lets nothing go.
+          for (const [old, entry] of held) if (old !== name && (old === form!.from || (id ? entry.id === id : addedBy.get(old) === form!.number))) entry.heirs.push(name);
           if (!id) addedBy.set(name, form!.number);
           if (!id) madeFor.set(name, form!.made);
-          // A save from a form opened with a held name takes that one's place.
-          if (form!.from) held.delete(form!.from);
-          form!.from = undefined;
           asked.set(name, clock);
+          const from = form!.from;
           const mine = { name, saw: new Map([...shown].map(([one, { version }]) => [one, version])), isLost: false };
           pending = mine;
           log.push(`${who} saves ${kind} ${name}`);
           const work = kind === "floor" ? saver.renameFloor(id!, name) : kind === "building" ? saver.renameBuilding(id!, name) : kind === "newFloor" ? saver.addFloor(buildingId!, name) : saver.addBuilding(name);
-          void work.then(() => { saver.formClosed(); form = null; }, () => undefined).finally(() => { pending = null; });
+          void work.then(() => {
+            // Saved, or the name its item already has: another name saved in the place of those held.
+            for (const [old, { heirs }] of held) if (heirs.includes(name)) held.delete(old);
+            saver.formClosed();
+            form = null;
+            // Another name saved from the form that a held one was in: that one is listed no more.
+            if (from && from !== name && rows.some(({ named }) => named.name === from)) faults.push(`"${from}" was replaced and is listed`);
+          }, () => undefined).finally(() => { pending = null; });
         },
         check() {
+          expect(faults, said("after a save")).toEqual([]);
           const listed = new Set(rows.map(({ named }) => named.name));
           for (const row of rows) {
             const { name } = row.named;
             const isMineStored = history.some((one) => one.name === name && one.by === who && one.at > (asked.get(name) ?? 0));
             expect(isMineStored && Boolean(row.reason?.startsWith("not saved:")), said(`"${name}" is stored and listed as ${row.reason}`)).toBe(false);
-            if (row.marked) held.set(name, { id: row.id, at: asked.get(name) ?? 0 });
+            if (row.marked) held.set(name, { id: row.id, at: asked.get(name) ?? 0, heirs: held.get(name)?.heirs ?? [] });
             if (!may) expect(row.marked || /changed|deleted|not saved/.test(row.reason ?? ""), said(`"${name}" is not marked`)).toBe(true);
           }
-          for (const [name, { at }] of held) {
-            if (history.some((one) => one.name === name && one.at > at) || [...store.values()].some((item) => item.name === name)) held.delete(name);
-            else expect(listed.has(name), said(`"${name}" was held and has left the list`)).toBe(true);
+          const isStored = (name: string, at: number) => history.some((one) => one.name === name && one.at > at) || [...store.values()].some((item) => item.name === name);
+          for (const [name, { at, heirs }] of held) {
+            // The store has it or a name saved over it; or one of those is held in its place now.
+            const isReplaced = heirs.some((heir) => isStored(heir, asked.get(heir) ?? 0) || rows.some((row) => row.marked && row.named.name === heir));
+            if (isStored(name, at) || isReplaced) held.delete(name);
+            // One on its way stands for it until it is settled.
+            else expect(listed.has(name) || heirs.some((heir) => listed.has(heir)), said(`"${name}" was held and has left the list`)).toBe(true);
           }
         },
       };

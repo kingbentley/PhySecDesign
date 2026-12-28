@@ -198,6 +198,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
    * `unsent` while the name was not sent as an earlier one is without an answer, and `before` that one's record.
    */
   const records = new Map();
+  // A name held since the right to edit was lost, a marked record, goes only when the store has it, or when one who may
+  // edit cancels its form or saves another name in its place. A record that takes its place keeps it as `held`, with
+  // `wasOpened` when the form was opened with it, and gives it back if it goes without the store having its own name.
   /** The key of the record whose name a form was opened with (`reopen`), until it is saved, discarded or closed. */
   let opened = null;
   let isLive = true;
@@ -285,12 +288,30 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
 
   /** The person asks for a name, from the form `key`: it takes the place of any asked for in that form or of that item. */
   function write(key, change) {
-    for (const [other, record] of records) if (record.change.id === change.id) records.delete(other);
-    dropOpened();
+    const mine = records.get(opened);
+    const out = [...records.values()].filter((one) => one === mine || one.change.id === change.id || one.key === key);
     const record = { key, change, marked: !mayEdit(), line: null };
-    records.delete(key);
+    // The one that the form was opened with before any other.
+    for (const one of out.toSorted((first) => (first === mine ? -1 : 0))) {
+      const before = one.marked ? one : one.held;
+      if (before && !record.held) Object.assign(record, { held: before, wasOpened: one === mine || one.wasOpened });
+      records.delete(one.key);
+    }
+    opened = null;
     records.set(key, record);
     return record;
+  }
+
+  /**
+   * `record` goes, and the store is not known to have its name: the held one that it took the place of is listed again, and
+   * answers whether its form is the open one.
+   */
+  function giveBack(record) {
+    if (records.get(record.key) === record) records.delete(record.key);
+    const before = record.held;
+    if (!before || [...records.values()].some((one) => one.change.id === before.change.id)) return false;
+    records.set(before.key, before);
+    return Boolean(record.wasOpened);
   }
 
   /**
@@ -323,10 +344,11 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   function takeIn(items) {
     const answered = [...items.buildings, ...items.floors];
     for (const item of answered) held.set(item.id, item);
-    for (const [key, { change }] of records) {
-      const now = answered.find(({ id }) => id === change.id);
-      // An addition that is there is saved, also when someone has renamed it since.
-      if (now && (change.action === 'add' || now.name.value === change.name)) records.delete(key);
+    /** Whether the answer has the name of `change`; an addition that is there is saved, also when renamed since. */
+    const has = ({ change }) => answered.some((now) => now.id === change.id && (change.action === 'add' || now.name.value === change.name));
+    for (const [key, record] of records) {
+      if (record.held && has(record.held)) record.held = null;
+      if (has(record)) records.delete(key);
     }
     onSaved(items);
   }
@@ -419,6 +441,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       open.delete(form);
       settleFound(left, looked);
       if (looked.hasName !== undefined) letGoHad(change, looked.hasName);
+      settleHeld(change, looked.became);
       if (looked.found && looked.became !== 'made' && change.action === 'rename') renamedSince.add(change.id);
       if (isLive) onLooked?.(change.id, LOOKED[looked.became]);
     }
@@ -430,8 +453,10 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     // Another name asked for since has a change of its own, which this does not settle.
     const [of, record] = [...records].find(([, one]) => one.change === change) ?? [];
     if (!record) return;
-    // An Editor's form that was closed and did not get its name saved: the record goes (E01-REQ-55).
-    if (!record.marked || looked.became === 'madeThenChanged') records.delete(of);
+    // An Editor's form that was closed and did not get its name saved: the record goes (E01-REQ-55), and a held name that
+    // it was to replace is listed again.
+    if (looked.became === 'madeThenChanged') records.delete(of);
+    else if (!record.marked) giveBack(record);
     // It may have been saved, and was changed since: "not saved" is not known.
     else if (looked.became === 'changedSince' || looked.became === 'deletedSince') record.line = LOOKED[looked.became];
   }
@@ -448,6 +473,24 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       if (!others) records.delete(key);
     }
   }
+
+  /**
+   * The look for `change` says whether the store had it: a held name of that very change that a record has taken the place
+   * of is then not given back as not saved.
+   */
+  function settleHeld(change, became) {
+    for (const record of records.values()) {
+      if (record.held?.change !== change) continue;
+      if (became === 'made' || became === 'madeThenChanged') record.held = null;
+      else if (became === 'changedSince' || became === 'deletedSince') record.held.line = LOOKED[became];
+    }
+  }
+
+  /**
+   * Whether `name` of the item `id` is held: the page may not have the item's name of now, so a form that saves it sends
+   * it, and is not answered that there is nothing to save.
+   */
+  const isHeld = (id, name) => [...records.values()].some((record) => [record, record.held].some((one) => one?.marked && one.change.id === id && one.change.name === name));
 
   /** The identifier saved, or the reason thrown. */
   function finished({ change }, outcome) {
@@ -482,7 +525,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       if (records.get(form) === record && !record.marked && still?.change.name !== record.change.name) {
         // Not sent, as an earlier one is still without an answer: nothing has refused it, so it stays.
         if (still && before?.change === still.change) Object.assign(record, { unsent: true, before });
-        else records.delete(form);
+        else if (giveBack(record)) opened = record.held.key;
       }
       throw error;
     } finally {
@@ -534,6 +577,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       // What a closed form sent is settled by this form's reading.
       if (left.closed) settleFound(left, looked);
       if (looked?.hasName !== undefined) letGoHad(change, looked.hasName);
+      if (looked) settleHeld(change, looked.became);
       if (!looks && change.name === name) return finished(left.request, outcome);
       if (saved && change.action === 'add' && !left.closed) open.set(form, { added: change });
       else if (left.added) open.set(form, { added: left.added });
@@ -560,7 +604,7 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     const change = added ? renamed(added.item, added.id, name) : record.change.action === 'add' && record.change !== left?.request?.change ? record.change : make();
     // A rename that was closed and never arrived, and now the name it has: there is nothing to save. A name held for the
     // right to edit is not said to be saved: the page may not have the item's name of now.
-    if (change.action === 'rename' && held.get(change.id).name.value === name && !isAsked(change.id) && !record.marked) {
+    if (change.action === 'rename' && held.get(change.id).name.value === name && !isAsked(change.id) && !isHeld(change.id, name)) {
       open.delete(form);
       return change.id;
     }
@@ -572,9 +616,9 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
     return finished(request, outcome);
   }
 
-  /** The records of the item `id` go: what is asked of it now takes their place. */
-  function drop(id) {
-    for (const [key, { change }] of records) if (change.id === id) records.delete(key);
+  /** The records of the item `id` go: what is asked of it now takes their place. A held one stays with `keepHeld`. */
+  function drop(id, { keepHeld = false } = {}) {
+    for (const [key, { change, marked }] of records) if (change.id === id && !(keepHeld && marked)) records.delete(key);
   }
 
   const rename = (item) => async (id, name) => {
@@ -585,13 +629,15 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       tell();
     };
     // Nothing to save, unless an earlier request for the item may still be saved.
-    if (held.get(id).name.value === name && !open.has(form) && !isAsked(id)) {
+    if (held.get(id).name.value === name && !open.has(form) && !isAsked(id) && !isHeld(id, name)) {
       forget();
       return id;
     }
     // The page has shown their name only since this form was opened.
     if (renamedSince.delete(id)) {
-      forget();
+      // Nothing was saved: a held name stays, and so does the form's hold on it.
+      drop(id, { keepHeld: true });
+      tell();
       throw new NotSaved(CHANGE_MESSAGES.changed);
     }
     return save(form, name, () => renamed(item, id, name));
@@ -599,7 +645,8 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
   return {
     addBuilding: async (name) => {
       const id = await save('add a building', name, () => ({ action: 'add', item: 'building', id: randomUuid(), name, floor: { id: randomUuid(), name: FIRST_FLOOR_NAME } }));
-      return [...held.values()].find((item) => item.buildingId === id).id;
+      // None where someone else has deleted the new building's floor already.
+      return [...held.values()].find((item) => item.buildingId === id)?.id;
     },
     addFloor: (buildingId, name) => save(`add a floor to ${buildingId}`, name, () => ({ action: 'add', item: 'floor', id: randomUuid(), buildingId, name })),
     renameBuilding: rename('building'),
@@ -612,13 +659,16 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
       for (const [key, record] of [...records]) {
         if (!record.unsent || record.marked || !mayEdit()) continue;
         records.delete(key);
-        if (open.get(key)?.request?.change === record.before.change) records.set(key, record.before);
+        if (open.get(key)?.request?.change === record.before.change) records.set(key, Object.assign(record.before, { key, held: record.held }));
+        else giveBack(record);
       }
       // What a form that adds asked for is that form's until it closes: from then on another one there is another item.
+      const closedKey = ({ change }) => (change.action === 'add' ? change.id : `rename ${change.id}`);
       for (const [key, record] of [...records]) {
+        if (record.held?.key.startsWith('add ')) record.held.key = closedKey(record.held);
         if (!key.startsWith('add ')) continue;
         records.delete(key);
-        record.key = record.change.action === 'add' ? record.change.id : `rename ${record.change.id}`;
+        record.key = closedKey(record);
         records.set(record.key, record);
         for (const left of open.values()) if (left.of === key) left.of = record.key;
       }
@@ -634,7 +684,10 @@ export function createItemSaver({ contents, accountId, onSaved, onSignedOut, onR
      * form's save takes its place, and `discard` gives it up.
      */
     reopen(key) {
-      opened = key;
+      // Taken first: the form that was open lets go, which may give the record another key.
+      const record = records.get(key);
+      this.formClosed();
+      opened = record?.key ?? null;
     },
     /** The person cancels the open form, before `formClosed`. One who may not edit gives up nothing. */
     discard() {

@@ -471,6 +471,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   async function saveAdded(added,name,hint){
     const begun=working.current;
     const id=await added;
+    if(!id){toast(name+' added.');return}
     const now=working.current;
     // A field with the focus may hold a value not taken in yet; the form of the floor itself is not one.
     const typing=document.activeElement?.matches('input, textarea, select')&&!document.activeElement.closest('.floor-manager');
