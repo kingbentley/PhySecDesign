@@ -116,6 +116,8 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   // read fail, whichever read it is (a Try again may replace the create's own read; pull request 24,
   // review round 1).
   const pendingCreated = useRef(null);
+  // The latest read that has answered: an earlier number than `generation`'s means it is still out.
+  const answered = useRef(0);
   const headingId = useId();
   const heading = useRef(null);
   const createButton = useRef(null);
@@ -173,19 +175,24 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     // It would be refused (SCRUM-274): a project made by a request already out is shown from its reply.
     if (lostNow.current) {
       if (pendingCreated.current) showCreated(pendingCreated.current);
-      pendingCreated.current = null;
+      // It stays pending only for the answer of a read still out, sent before the loss, which may not
+      // hold it.
+      if (answered.current === generation.current) pendingCreated.current = null;
       return null;
     }
     const mine = ++generation.current;
     const outcome = await readAllProjects();
     if (!live.current || mine !== generation.current) return null;
-    // Every read that answers settles the project just created: a table read holds it; any other
+    answered.current = mine;
+    // Every read that answers settles the project just created: a table read holds it, or is given it
+    // (one sent before the create); any other
     // answer but `administrator_only` or a lost session shows it from the create's reply.
     const added = pendingCreated.current;
     pendingCreated.current = null;
     if (outcome.kind === 'projects') {
       readOnce.current = true;
-      lastLoaded.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
+      const loaded = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
+      lastLoaded.current = added ? withCreatedProject(loaded, added) : loaded;
       setTable({ state: 'loaded', ...lastLoaded.current });
       return outcome;
     }

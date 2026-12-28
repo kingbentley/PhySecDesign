@@ -56,11 +56,24 @@ const isJoin = (node) =>
   (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ["join", "concat", "toLowerCase"].includes(node.expression.name.text));
 const isCookie = (text) => text.toLowerCase() === "cookie";
 
-/** The name of the member `node` reads, when it is a `.name` or a `["name"]`. */
-function memberName(node, values) {
-  if (ts.isPropertyAccessExpression(node)) return node.name.text;
-  if (ts.isElementAccessExpression(node)) return values.of(node.argumentExpression)[0];
-  return undefined;
+/** What stands for a text the source does not fix. */
+const UNKNOWN = "\0";
+/** `Values`, keeping an alternative the source does not fix in sight beside those it does. */
+class AllValues extends Values {
+  of(node) {
+    // What a declaration does not have, such as a `let`'s first value, is no alternative.
+    if (!node) return [];
+    const texts = super.of(node);
+    return texts.length > 0 ? texts : [UNKNOWN];
+  }
+}
+const isFixed = (texts) => texts.length > 0 && texts.every((text) => !text.includes(UNKNOWN));
+
+/** Every name the member `node` reads can have, when it is a `.name` or a `["name"]`; none for another node. */
+function memberNames(node, values) {
+  if (ts.isPropertyAccessExpression(node)) return [node.name.text];
+  if (ts.isElementAccessExpression(node)) return values.of(node.argumentExpression);
+  return [];
 }
 
 /** Whether a `headers` object is used only for one header named in the source. */
@@ -68,21 +81,20 @@ function readsByName(headers, values) {
   const member = headers.parent;
   if (!ts.isPropertyAccessExpression(member) && !ts.isElementAccessExpression(member)) return false;
   if (member.expression !== headers) return false;
-  const name = memberName(member, values);
-  if (name === undefined) return false;
+  const names = memberNames(member, values);
   const call = member.parent;
-  if (HEADER_METHODS.has(name)) {
-    if (!ts.isCallExpression(call) || call.expression !== member) return false;
-    return name === "getSetCookie" || values.of(call.arguments[0]).length > 0;
-  }
-  // A plain object's header, as `request.headers.authorization` in Node. The iterating members are not one.
-  return !["entries", "forEach", "keys", "values"].includes(name) && !(ts.isCallExpression(call) && call.expression === member);
+  const isCalled = ts.isCallExpression(call) && call.expression === member;
+  return isFixed(names) && names.every((name) => {
+    if (HEADER_METHODS.has(name)) return isCalled && (name === "getSetCookie" || (call.arguments.length > 0 && isFixed(values.of(call.arguments[0]))));
+    // A plain object's header, as `request.headers.authorization` in Node. The iterating members are not one.
+    return !["entries", "forEach", "keys", "values"].includes(name) && !isCalled;
+  });
 }
 
 /** Every use against the two rules in `files`, as `{ rule, file, line, text }`. */
 function uses(files) {
   const program = programOf(files);
-  const values = new Values(program.getTypeChecker());
+  const values = new AllValues(program.getTypeChecker());
   return files.flatMap(({ file }) => {
     const source = program.getSourceFile(`/${file}`);
     const [fault] = program.getSyntacticDiagnostics(source);
@@ -90,7 +102,7 @@ function uses(files) {
     const found = [];
     const add = (node, rule) => {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
-      found.push({ rule, file, line: line + 1, text: source.text.split(/\r?\n/)[line].trim() });
+      found.push({ rule, file, line: line + 1, start: node.getStart(source), end: node.end, text: source.text.split(/\r?\n/)[line].trim() });
     };
     const visit = (node) => {
       if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
@@ -99,8 +111,10 @@ function uses(files) {
       // A joined text counts once: not again when a part of it already is one.
       if ((ts.isStringLiteralLike(node) || isJoin(node)) && found.length === before && values.of(node).some(isCookie)) add(node, "cookie");
       // A read through a constant counts where it reads, so that one an allowed file exports opens nothing.
-      const [argument] = (ts.isCallExpression(node) && ["get", "has"].includes(memberName(node.expression, values)) && node.arguments) || [];
-      if (argument && (ts.isIdentifier(argument) || ts.isPropertyAccessExpression(argument)) && values.of(argument).some(isCookie)) add(node, "cookie");
+      // A text written in the argument is counted already.
+      const [argument] = (ts.isCallExpression(node) && memberNames(node.expression, values).some((name) => name === "get" || name === "has") && node.arguments) || [];
+      const isCounted = () => found.some((use) => use.rule === "cookie" && use.start >= argument.getStart(source) && use.end <= argument.end);
+      if (argument && values.of(argument).some(isCookie) && !isCounted()) add(node, "cookie");
       if (ts.isPropertyAccessExpression(node) && isCookie(node.name.text)) add(node, "cookie");
       if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
         const name = values.keyTexts(node.propertyName ?? node.name)[0];
@@ -108,7 +122,7 @@ function uses(files) {
         if (name === "headers") add(node, "headers");
       }
       const isHeaders = ts.isPropertyAccessExpression(node) || (ts.isElementAccessExpression(node) && !ts.isStringLiteralLike(node.parent));
-      if (isHeaders && memberName(node, values) === "headers" && !readsByName(node, values)) add(node, "headers");
+      if (isHeaders && memberNames(node, values).includes("headers") && !readsByName(node, values)) add(node, "headers");
     };
     visit(source);
     return found;
@@ -187,6 +201,11 @@ describe("the Cookie header (story 1.3, row 15)", () => {
       "const found = (Object.fromEntries(new Map()) as Record<string, string>).cookie;",
       'const { cookie } = {} as Record<string, string>;',
       'const found = ({} as Record<string, string>)["cookie"];',
+      // One of the names a member or an argument can be is enough, and one the source does not fix.
+      'request[name ? "url" : "headers"];',
+      'request.headers[name ? "get" : "entries"]("origin");',
+      'request.headers.get(name || "origin");',
+      'request.headers.get(name ? "origin" : name);',
     ];
     const caught = (files) => faults(files).some((fault) => fault.startsWith(`${PLANTED}:`));
     for (const line of lines) assert.ok(caught(planted(line)), line);
@@ -202,6 +221,22 @@ describe("the Cookie header (story 1.3, row 15)", () => {
       return source.file === PLANTED ? { ...source, text: `import { NAME } from "./gate";\n${source.text}` } : source;
     });
     assert.ok(caught(exported), "a constant an allowed file exports");
+
+    // The same whatever shape the argument has.
+    for (const argument of ['TABLE["session"]', "(TABLE.session)", "(NAME)", "NAME as string", "name ? NAME : NAME"]) {
+      const shaped = planted(`request.headers.get(${argument});`).map((source) => {
+        if (source.file === "server/api/gate.ts") {
+          return { ...source, text: `export const NAME = "cookie";\nexport const TABLE = { session: NAME };\n${source.text.replace('request.headers.get("cookie")', "request.headers.get(NAME)")}` };
+        }
+        return source.file === PLANTED ? { ...source, text: `import { NAME, TABLE } from "./gate";\n${source.text}` } : source;
+      });
+      assert.ok(caught(shaped), argument);
+    }
+  });
+
+  it("counts a read beside a text written outside its argument", () => {
+    const found = uses(planted('const NAME = "cookie"; use("cookie", request).headers.get(NAME);')).filter((each) => each.file === PLANTED && each.rule === "cookie");
+    assert.equal(found.length, 3);
   });
 
   it("fails for a second read in a file that may have one", () => {
@@ -217,6 +252,11 @@ describe("the Cookie header (story 1.3, row 15)", () => {
       'request.headers.get("origin");',
       'request.headers.has("accept");',
       'const cookies = [] as string[]; cookies.push("x=1");',
+      // Names the source fixes, however they are declared.
+      'let held: string; if (name) held = "origin"; else held = "accept"; request.headers.get(held);',
+      'const { origin } = { origin: "origin" }; request.headers.get(origin);',
+      'const [first] = ["origin"]; request.headers.get(first);',
+      'const TABLE: { a: string } = { a: "origin" }; request.headers.get(TABLE.a);',
     ];
     for (const line of lines) assert.deepEqual(faults(planted(line)), [], line);
   });

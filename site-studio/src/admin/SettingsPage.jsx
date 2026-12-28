@@ -542,7 +542,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       if (lost) message = lost;
     }
     // A read over groups already shown (after a dialog closed) leaves them as they are.
-    if (merge && groupsNow.current) return outcome;
+    // The standard user's text, from a refusal answered just before this read, gives way to the failure.
+    if (merge && groupsNow.current) {
+      setLoad((shown) => (shown.state === 'adminOnly' ? { state: 'failed', message } : shown));
+      return outcome;
+    }
     setLoad({ state: 'failed', message });
     return outcome;
   }, [sessionLost, setGroups, showAddresses]);

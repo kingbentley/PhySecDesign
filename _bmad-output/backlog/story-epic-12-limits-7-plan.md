@@ -41,7 +41,7 @@ context: []
 | Separate review of the whole round, by an agent that wrote none of it | `bmad-code-review`, high depth, all passes by one agent | Opus 5.6, high |
 | Fixes of the sweep and the separate review, one writer | `bmad-agent-dev`, BUILD | Sonnet 5.6, medium |
 | Review of those fixes | `bmad-code-review`, medium depth, the fixes alone | Opus 5.6, high |
-| Fixes of that review, and two more looks by the same reviewer, with their fixes | `bmad-agent-dev`, BUILD; `bmad-code-review` | Sonnet 5.6, medium; Opus 5.6, high |
+| Fixes of that review, and three more looks by the same reviewer, with their fixes | `bmad-agent-dev`, BUILD; `bmad-code-review` | Sonnet 5.6, medium; Opus 5.6, high |
 
 The builds touch different files, so each has its own git worktree and writer.
 
@@ -107,10 +107,19 @@ The same reviewer, `bmad-code-review`, on the fixes of its own findings. The sev
 
 The third look closed those four and found one more, low, fixed: the line about an unanswered Cancel stayed in Users although a later read showed that the link was gone.
 
+### The pull request, round 1, 2026-12-28
+
+The first CI run passed whole, WebKit included. CodeRabbit's review: seven minor findings, all real, fixed in one commit by `bmad-agent-dev`, BUILD (Sonnet 5.6, medium), and reviewed three times by a fresh agent with `bmad-code-review` (Opus 5.6, high), whose own findings (three medium, ten low) are fixed in the same commit:
+
+- The invite panel could send an invitation without a chosen project when the read on the role's return failed, or answered with the first 2,000 only. Its list now follows one rule: a read that fails takes no row away, a chosen project never goes without a word, and a line says when the list may not be whole.
+- A refusal answered in the moment the role returned left the standard user's text over good lists in Members; Settings had the same fault.
+- A read begun before the role was lost could take a project just created off the table.
+- The check of the `Cookie` header let three contrived spellings by; the check of who starts a session missed a statement written over two lines.
+
 ## Checks
 
-- Type check; `npm test` (1,950 passed); the whole server suite (137 files, 3,097 passed, 7 skipped as before, run on the three builds merged; no server code changed after it); `npm run build`; `npm run smoke:selfhost`.
-- Browser, Chromium only: every browser file this round adds or changes, and the files of the pages it touches. WebKit is not on the machine that built this; CI runs it.
+- Type check; `npm test` (1,951 passed); the whole server suite (137 files, 3,097 passed, 7 skipped as before, run on the three builds merged; no server code changed after it); `npm run build`; `npm run smoke:selfhost`.
+- Browser, Chromium only: every browser file this round adds or changes, and the files of the pages it touches. WebKit is not on the machine that built this; CI ran it, with the whole suite.
 - `two-step-required.spec.mjs`, "Dialogs not loaded", fails on this kind of machine with and without this round (round 6 records the same); the file's other 41 tests pass. `pending-input.spec.mjs`, "another tab signed in as another account", failed here without this round's change too.
 - Looked at in the running app at 1280 and 375 wide: Users, a person's page, Projects, Settings, Activity and the invite panel with the role lost; the offer with its failure line, after a sign-in and on the invitation page.
 - Not checked: a deployed installation, a real phone, a screen reader, a real lost connection.

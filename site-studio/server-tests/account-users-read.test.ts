@@ -331,16 +331,16 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
 describe("an account with no last sign-in has never signed in (story 1.10, row 4)", { timeout: 300_000 }, () => {
   it("has no way to a session but writeSession, which writes the date, and rotateSession, which moves a session that exists", () => {
     const sources = import.meta.glob<string>(["../server/**/*.ts"], { query: "?raw", import: "default", eager: true });
-    const insert = /INSERT[^`]*INTO\s+(?:\$\{SESSIONS_TABLE\}|sessions\b)/g;
-    const found = Object.entries(sources).flatMap(([path, text]) => {
-      const lines = text.replace(/\r\n/g, "\n").split("\n");
-      return lines.flatMap((line, index) => {
-        if (!line.match(insert)) return [];
-        // The method the line stands in: the nearest line above at a class member's indent that opens one.
-        const method = lines.slice(0, index + 1).reverse().map((above) => /^  (?:private |async )*(\w+)\(/.exec(above)?.[1]).find(Boolean);
-        return [`${path}:${method}`];
-      });
-    });
+    const inserting = (text: string): (string | undefined)[] => {
+      const source = text.replace(/\r\n/g, "\n");
+      // Over the whole text, so that an insert split over lines is found.
+      return [...source.matchAll(/INSERT[^`]*?INTO\s+(?:\$\{SESSIONS_TABLE\}|sessions\b)/g)].map((match) =>
+        // The method it stands in: the nearest line above at a class member's indent that opens one.
+        [...source.slice(0, match.index).matchAll(/^  (?:private |async )*(\w+)\(/gm)].at(-1)?.[1]);
+    };
+    const split = "class A {\n  other() {\n    sql.exec(`INSERT\n      INTO ${SESSIONS_TABLE} (token_hash) VALUES (?)`);\n  }\n}\n";
+    expect(inserting(split)).toEqual(["other"]);
+    const found = Object.entries(sources).flatMap(([path, text]) => inserting(text).map((method) => `${path}:${method}`));
     expect(found.sort()).toEqual(["../server/installation/signInStore.ts:rotateSession", "../server/installation/signInStore.ts:writeSession"]);
   });
 

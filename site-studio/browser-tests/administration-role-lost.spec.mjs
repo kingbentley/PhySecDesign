@@ -21,6 +21,7 @@ const SESSION_PATH = "/api/v1/session";
 const NOTICE = "You are no longer an administrator. Nothing on this page can be changed. You can still copy text from the fields.";
 const REASON = "You are no longer an administrator.";
 const STANDARD_ONLY = "Only an administrator can open Administration.";
+const PARTIAL = "This list of projects may not be complete. The ones chosen here will be added.";
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "role-lost");
@@ -1793,4 +1794,413 @@ test("Role back: a focused no-answer line whose link has gone since gives focus 
   await expect(cancel).toHaveCount(0);
   await expect(line).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Users", level: 2 })).toBeFocused();
+});
+
+/** Holds the panel's code until the answered function is called, so that the panel opens after what comes first. */
+async function holdPanelCode(page) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route((url) => /\/assets\/InvitePanel-[^/]*\.js$/.test(url.pathname), async (route) => {
+    await held;
+    await route.continue();
+  });
+  return release;
+}
+
+/** Sends the panel's invitation and answers with the projects it named. */
+async function sendInvitation(page, panel, label, testInfo) {
+  await panel.getByRole("textbox", { name: "Email" }).fill(emailFor(label, testInfo));
+  await panel.getByRole("textbox", { name: "Name" }).fill("Ivy Invited");
+  const sent = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/invitations" && request.method() === "POST");
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  return (await sent).postDataJSON().projects;
+}
+
+test("Role back: a project chosen while the read again is out is kept and sent when that read fails", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [`Role back chosen ${testInfo.project.name}`]);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "chosenown");
+  // A member's project is on the list the person has as a standard user too.
+  await asSecond(playwright, origin, async (api) => api.post("/api/v1/project/members", { projectId: project.id, memberId: (await api.entry(admin.email)).id, role: "viewer" }));
+  const release = await holdPanelCode(page);
+  await inviteButton(page).click();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  release();
+  const panel = invitePanel(page);
+  const editor = panel.getByRole("radiogroup", { name: project.name }).getByRole("radio", { name: "Editor" });
+  await expect(editor).toBeVisible();
+  const held = await holdFirstRead(page, "/api/v1/projects");
+  await promote(page, playwright, admin);
+  const read = await held.arrived();
+  await editor.check();
+  await read.abort("failed");
+  await expect(panel.getByText(PARTIAL)).toBeVisible();
+  await expect(panel.getByText("Projects could not be loaded", { exact: false })).toHaveCount(0);
+  await expect(editor).toBeChecked();
+  expect(await sendInvitation(page, panel, "chosenowninvitee", testInfo)).toEqual([{ projectId: project.id, role: "editor" }]);
+});
+
+test("Role back: a list read while the role is lost does not take a choice made before", async ({ page, playwright }, testInfo) => {
+  const [project] = await secondServerProjects(playwright, server(testInfo).origin, [`Role back before ${testInfo.project.name}`]);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "chosenbefore");
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  const editor = panel.getByRole("radiogroup", { name: project.name }).getByRole("radio", { name: "Editor" });
+  await editor.check();
+  // A send whose refusal, a chosen project gone, has the list read again once the role is lost.
+  await panel.getByRole("textbox", { name: "Email" }).fill(emailFor("beforeinvitee", testInfo));
+  await panel.getByRole("textbox", { name: "Name" }).fill("Ivy Invited");
+  const send = await holdFirstRead(page, "/api/v1/invitations");
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  await send.arrived();
+  await demote(page, playwright, admin);
+  await expect(notice(panel)).toBeVisible();
+  const again = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/projects");
+  await send.answer(refused("project_not_found", "That project was not found.", 404));
+  await again;
+  await settle(page);
+  await expect(editor).toBeChecked();
+  await page.route(pathIs("/api/v1/projects"), (route) => route.abort("failed"));
+  const failed = page.waitForEvent("requestfailed");
+  await promote(page, playwright, admin);
+  await failed;
+  await settle(page);
+  await expect(editor).toBeChecked();
+  await page.unroute(pathIs("/api/v1/invitations"));
+  expect(await sendInvitation(page, panel, "beforeinvitee", testInfo)).toEqual([{ projectId: project.id, role: "editor" }]);
+});
+
+/**
+ * Lets a test hold one of the page's own GETs and answer it, from the page, as React has drawn the
+ * role's return and before its effects run: a MutationObserver is told between the two.
+ */
+async function holdInPage(page) {
+  await page.addInitScript(() => {
+    const send = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const { pathname } = new URL(input instanceof Request ? input.url : input, location.href);
+      if (window.__fail === pathname) return Promise.reject(new TypeError("failed"));
+      if (window.__hold !== pathname || (init?.method ?? "GET") !== "GET") return send(input, init);
+      window.__hold = null;
+      return new Promise((resolve) => {
+        const reply = (status, body) => resolve({
+          ok: status === 200, status, headers: new Headers(),
+          json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)),
+        });
+        window.__refuse = () => reply(403, { error: { code: "administrator_only", message: "Only an administrator can do this." } });
+        window.__answer = (body) => reply(200, body);
+      });
+    };
+  });
+}
+
+/** From now, the held read is refused as the notice goes, and `thenFail`'s later reads fail. */
+const refuseAsTheRoleReturns = (page, thenFail = null) => page.evaluate((path) => {
+  new MutationObserver((_records, observer) => {
+    if (document.querySelector(".role-lost")) return;
+    observer.disconnect();
+    window.__fail = path;
+    window.__refused = true;
+    window.__refuse();
+  }).observe(document.body, { childList: true, subtree: true });
+}, thenFail);
+
+test("Role back: a members refusal answered before the return's reads start does not leave the standard user's text", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [`Role back moment ${testInfo.project.name}`]);
+  await holdInPage(page);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "moment", "/administration");
+  await page.addInitScript(() => { window.__hold = "/api/v1/project/members"; });
+  await page.goto(`${origin}/administration/projects/${project.id}`);
+  await page.waitForFunction(() => Boolean(window.__refuse));
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await refuseAsTheRoleReturns(page);
+  await promote(page, playwright, admin);
+  await page.waitForFunction(() => window.__refused);
+  const section = page.locator(".project-members");
+  await expect(section.getByRole("heading", { name: project.name })).toBeVisible();
+  await expect(section.getByRole("combobox")).toBeVisible();
+  await expect(section.getByText(STANDARD_ONLY)).toHaveCount(0);
+});
+
+test("Role back: a Settings refusal answered before the return's read starts does not stay when that read fails", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await holdInPage(page);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "settingsmoment", "/administration/settings");
+  const section = page.locator(".settings");
+  await expect(section.getByRole("textbox", { name: "Installation name" })).toBeVisible();
+  // A dialog closes: the settings are read again, and that read stays out.
+  await page.evaluate(() => { window.__hold = "/api/v1/settings"; });
+  await dialogWhileLost(page, playwright, { ...admin, origin });
+  await page.waitForFunction(() => Boolean(window.__refuse));
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await refuseAsTheRoleReturns(page, "/api/v1/settings");
+  await promote(page, playwright, admin);
+  await page.waitForFunction(() => window.__refused);
+  await settle(page);
+  await expect(section.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(section.getByText(STANDARD_ONLY)).toHaveCount(0);
+});
+
+test("Role back: a projects read sent before the loss cannot take the project made meanwhile out of the table", async ({ page, playwright }, testInfo) => {
+  const admin = await openAsAdministrator(page, playwright, testInfo, "madekept", "/administration/projects");
+  const section = page.locator(".administration-section");
+  await expect(section.getByRole("table").or(section.getByText("There are no projects", { exact: false }))).toBeVisible();
+  // A dialog closes: the table is read again. That read is made now, and answered later.
+  let arrived;
+  const stale = new Promise((resolve) => { arrived = resolve; });
+  let taken = false;
+  await page.route(pathIs("/api/v1/projects/all"), async (route) => {
+    if (taken) return route.fallback();
+    taken = true;
+    const response = await route.fetch();
+    arrived(() => route.fulfill({ response }));
+    return undefined;
+  });
+  await dialogWhileLost(page, playwright, admin);
+  const answerStale = await stale;
+  await section.getByRole("button", { name: "Create project" }).click();
+  const projectName = `Made kept ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
+  await section.getByRole("textbox", { name: "Project name" }).fill(projectName);
+  const held = await holdSend(page, "/api/v1/projects");
+  await section.locator("button[type=submit]").click();
+  const answer = await held.send();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await answer();
+  await expect(section.getByRole("link", { name: projectName })).toBeVisible();
+  const late = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/projects/all");
+  await answerStale();
+  await late;
+  await settle(page);
+  await expect(section.getByRole("link", { name: projectName })).toBeVisible();
+});
+
+/** A project the administrator is a member of, so that it is on their list as a standard user too; and the panel opened by `open`. */
+async function memberProject(page, playwright, testInfo, label) {
+  const { origin } = server(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [`Role back ${label} ${testInfo.project.name}`]);
+  const admin = await openAsAdministrator(page, playwright, testInfo, label);
+  await asSecond(playwright, origin, async (api) => api.post("/api/v1/project/members", { projectId: project.id, memberId: (await api.entry(admin.email)).id, role: "viewer" }));
+  return { project, admin };
+}
+
+/** The panel, opened as the role goes: its list is the person's own. */
+async function openPanelAsRoleGoes(page, playwright, admin) {
+  const release = await holdPanelCode(page);
+  await inviteButton(page).click();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  release();
+  return invitePanel(page);
+}
+
+test("Role back: a chosen project that a cut list leaves out stays, keeps focus and is sent", async ({ page, playwright }, testInfo) => {
+  const { project, admin } = await memberProject(page, playwright, testInfo, "cutlist");
+  const panel = await openPanelAsRoleGoes(page, playwright, admin);
+  const editor = panel.getByRole("radiogroup", { name: project.name }).getByRole("radio", { name: "Editor" });
+  await expect(editor).toBeVisible();
+  const held = await holdFirstRead(page, "/api/v1/projects");
+  await promote(page, playwright, admin);
+  const read = await held.arrived();
+  await editor.check();
+  await editor.focus();
+  const response = await read.fetch();
+  const body = await response.json();
+  await read.fulfill({ response, json: { ...body, projects: body.projects.filter((each) => each.id !== project.id), projectsTruncated: true } });
+  await expect(panel.getByText("Only the first", { exact: false })).toBeVisible();
+  await expect(editor).toBeChecked();
+  await expect(editor).toBeFocused();
+  expect(await sendInvitation(page, panel, "cutlistinvitee", testInfo)).toEqual([{ projectId: project.id, role: "editor" }]);
+});
+
+test("Role back: a failed read keeps the rows of the standard user's list, and focus on one with nothing chosen", async ({ page, playwright }, testInfo) => {
+  const { project, admin } = await memberProject(page, playwright, testInfo, "unchosen");
+  const panel = await openPanelAsRoleGoes(page, playwright, admin);
+  const row = panel.getByRole("radiogroup", { name: project.name });
+  await expect(row).toBeVisible();
+  const held = await holdFirstRead(page, "/api/v1/projects");
+  await promote(page, playwright, admin);
+  const read = await held.arrived();
+  await row.getByRole("radio", { name: "Editor" }).check();
+  await row.getByRole("radio", { name: "Not added" }).check();
+  await row.getByRole("radio", { name: "Not added" }).focus();
+  await read.abort("failed");
+  await expect(panel.getByText(PARTIAL)).toBeVisible();
+  await expect(row.getByRole("radio", { name: "Not added" })).toBeFocused();
+});
+
+for (const member of [true, false]) {
+  test(`Role back: a list read before the page knew of the loss is not taken as the whole one (${member ? "with a project" : "empty"})`, async ({ page, playwright }, testInfo) => {
+    const { origin } = server(testInfo);
+    const [project] = await secondServerProjects(playwright, origin, [`Role back early ${member} ${testInfo.project.name}`]);
+    const admin = await openAsAdministrator(page, playwright, testInfo, `early${member}`);
+    if (member) await asSecond(playwright, origin, async (api) => api.post("/api/v1/project/members", { projectId: project.id, memberId: (await api.entry(admin.email)).id, role: "viewer" }));
+    // The role is gone on the server; the page has not heard.
+    await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+    await openInvitePanel(page);
+    const panel = invitePanel(page);
+    const shown = member ? panel.getByRole("radiogroup", { name: project.name }) : panel.getByText("There are no projects yet.");
+    await expect(shown).toBeVisible();
+    await reread(page);
+    await expect(notice(panel)).toBeVisible();
+    await page.route(pathIs("/api/v1/projects"), (route) => route.abort("failed"));
+    await promote(page, playwright, admin);
+    if (member) {
+      await expect(panel.getByText(PARTIAL)).toBeVisible();
+      await expect(shown).toBeVisible();
+    } else {
+      await expect(panel.getByText("Projects could not be loaded", { exact: false })).toBeVisible();
+      await expect(shown).toHaveCount(0);
+    }
+  });
+}
+
+for (const answer of ["a list", "a refusal"]) {
+  test(`Role back: the table's first read, answered with ${answer} after the project made as the role is lost, keeps that project`, async ({ page, playwright }, testInfo) => {
+    const [other] = await secondServerProjects(playwright, server(testInfo).origin, [`Already there ${answer} ${testInfo.project.name}`]);
+    let arrived;
+    const first = new Promise((resolve) => { arrived = resolve; });
+    let taken = false;
+    await page.route(pathIs("/api/v1/projects/all"), async (route) => {
+      if (taken) return route.fallback();
+      taken = true;
+      const response = await route.fetch();
+      arrived(() => route.fulfill(answer === "a list" ? { response } : adminOnly()));
+      return undefined;
+    });
+    const admin = await openAsAdministrator(page, playwright, testInfo, `first${answer.length}`, "/administration/projects");
+    const answerFirst = await first;
+    const section = page.locator(".administration-section");
+    await section.getByRole("button", { name: "Create project" }).click();
+    const projectName = `Made first ${answer} ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
+    await section.getByRole("textbox", { name: "Project name" }).fill(projectName);
+    const held = await holdSend(page, "/api/v1/projects");
+    await section.locator("button[type=submit]").click();
+    const create = await held.send();
+    await demote(page, playwright, admin);
+    await expect(notice(page)).toBeVisible();
+    await create();
+    await expect(section.getByRole("link", { name: projectName })).toBeVisible();
+    const late = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/projects/all");
+    await answerFirst();
+    await late;
+    await settle(page);
+    await expect(section.getByRole("link", { name: projectName })).toBeVisible();
+    if (answer === "a list") {
+      await expect(section.getByRole("link", { name: other.name })).toBeVisible();
+      await expect(section.getByText("Projects could not be loaded", { exact: false })).toHaveCount(0);
+    }
+  });
+}
+
+test("Role back: after a chosen project was gone, a cut list read with the role held does not keep it", async ({ page, playwright }, testInfo) => {
+  const [project] = await secondServerProjects(playwright, server(testInfo).origin, [`Gone from cut ${testInfo.project.name}`]);
+  await openAsAdministrator(page, playwright, testInfo, "gonecut");
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  const row = panel.getByRole("radiogroup", { name: project.name });
+  await row.getByRole("radio", { name: "Editor" }).check();
+  await page.route(pathIs("/api/v1/invitations"), (route) => route.fulfill(refused("project_not_found", "That project was not found.", 404)));
+  await page.route(pathIs("/api/v1/projects"), async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, projects: body.projects.filter((each) => each.id !== project.id), projectsTruncated: true } });
+  });
+  expect(await sendInvitation(page, panel, "goneinvitee", testInfo)).toEqual([{ projectId: project.id, role: "editor" }]);
+  await expect(panel.getByText("Only the first", { exact: false })).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test("Role back: a projects read answered between the return's drawing and its reads is not taken as the whole list", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [`Own in the moment ${testInfo.project.name}`]);
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  await signInThroughApi({ request: api }, origin, SECOND);
+  const list = await (await api.get(`${origin}/api/v1/projects`, { headers: APP })).json();
+  await api.dispose();
+  list.projects = list.projects.filter((each) => each.id === project.id);
+  await holdInPage(page);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "ownmoment");
+  await page.evaluate(() => { window.__hold = "/api/v1/projects"; });
+  await openInvitePanel(page);
+  await page.waitForFunction(() => Boolean(window.__answer));
+  await demote(page, playwright, admin);
+  const panel = invitePanel(page);
+  await expect(notice(panel)).toBeVisible();
+  await page.evaluate((body) => {
+    new MutationObserver((_records, observer) => {
+      if (document.querySelector(".role-lost")) return;
+      observer.disconnect();
+      window.__fail = "/api/v1/projects";
+      window.__answer(body);
+    }).observe(document.body, { childList: true, subtree: true });
+  }, list);
+  await promote(page, playwright, admin);
+  await expect(panel.getByRole("radiogroup", { name: project.name })).toBeVisible();
+  await expect(panel.getByText(PARTIAL)).toBeVisible();
+});
+
+test("Role back: a focused row that a cut list leaves out gives its focus to the projects section", async ({ page, playwright }, testInfo) => {
+  const { project, admin } = await memberProject(page, playwright, testInfo, "cutfocus");
+  const panel = await openPanelAsRoleGoes(page, playwright, admin);
+  const row = panel.getByRole("radiogroup", { name: project.name });
+  await expect(row).toBeVisible();
+  const held = await holdFirstRead(page, "/api/v1/projects");
+  await promote(page, playwright, admin);
+  const read = await held.arrived();
+  await row.getByRole("radio", { name: "Not added" }).focus();
+  const response = await read.fetch();
+  const body = await response.json();
+  await read.fulfill({ response, json: { ...body, projects: body.projects.filter((each) => each.id !== project.id), projectsTruncated: true } });
+  await expect(row).toHaveCount(0);
+  await expect(panel.locator(".invite-projects")).toBeFocused();
+});
+
+test("Role back: with no read out when the project is made as the role is lost, a failed read on return says so", async ({ page, playwright }, testInfo) => {
+  const admin = await openAsAdministrator(page, playwright, testInfo, "failedafter", "/administration/projects");
+  const section = page.locator(".administration-section");
+  await expect(section.getByRole("table").or(section.getByText("There are no projects", { exact: false }))).toBeVisible();
+  await section.getByRole("button", { name: "Create project" }).click();
+  const projectName = `Made then failed ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
+  await section.getByRole("textbox", { name: "Project name" }).fill(projectName);
+  const held = await holdSend(page, "/api/v1/projects");
+  await section.locator("button[type=submit]").click();
+  const answer = await held.send();
+  await demote(page, playwright, admin);
+  await expect(notice(page)).toBeVisible();
+  await answer();
+  await expect(section.getByRole("link", { name: projectName })).toBeVisible();
+  await page.route(pathIs("/api/v1/projects/all"), (route) => route.abort("failed"));
+  await promote(page, playwright, admin);
+  await expect(section.getByText("Projects could not be loaded", { exact: false })).toBeVisible();
+  await expect(section.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("Invite panel: a failed read that keeps the list leaves no note to move focus at a later loss", async ({ page, playwright }, testInfo) => {
+  const [project] = await secondServerProjects(playwright, server(testInfo).origin, [`Stale note ${testInfo.project.name}`]);
+  const admin = await openAsAdministrator(page, playwright, testInfo, "stalenote");
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  const editor = panel.getByRole("radiogroup", { name: project.name }).getByRole("radio", { name: "Editor" });
+  await editor.check();
+  await panel.getByRole("textbox", { name: "Email" }).fill(emailFor("stalenoteinvitee", testInfo));
+  await panel.getByRole("textbox", { name: "Name" }).fill("Ivy Invited");
+  await page.route(pathIs("/api/v1/invitations"), (route) => route.fulfill(refused("project_not_found", "That project was not found.", 404)));
+  const held = await holdFirstRead(page, "/api/v1/projects");
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  const read = await held.arrived();
+  await editor.focus();
+  const failed = page.waitForEvent("requestfailed");
+  await read.abort("failed");
+  await failed;
+  await settle(page);
+  await page.evaluate(() => document.activeElement.blur());
+  await demote(page, playwright, admin);
+  await expect(notice(panel)).toBeVisible();
+  await settle(page);
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus stays where it was").toBe(true);
 });

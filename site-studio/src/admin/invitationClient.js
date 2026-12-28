@@ -62,6 +62,7 @@ export const INVITATION_MESSAGES = {
   noProjects: 'There are no projects yet.',
   projectsCapped: 'Only the first 2,000 projects, by name, can be chosen.',
   projectsNotLoaded: 'Projects could not be loaded. You can invite without them, or close and try again.',
+  projectsPartial: 'This list of projects may not be complete. The ones chosen here will be added.',
   // Story 1.17, spec 9 (D-10; wording.md "Invite panel"): "Email it" beside Copy link and its own status
   // line. The accepted line names the invited email (`emailSentLine`). Limit, email off and either
   // deployment key refusal read "Not sent: ", their line and "Copy the link instead."; the key's line is the

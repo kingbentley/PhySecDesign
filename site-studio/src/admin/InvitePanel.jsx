@@ -29,7 +29,8 @@ const COPY_FAILED = 'Select the link and copy it.';
 /**
  * The projects section (D-6): the projects read's list (an administrator's: every
  * project, or the first 2,000 by name with a line saying so, story 2.1), each with Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
- * 'failed' }` or `{ state: 'loaded', list, truncated }`; `choices` maps a project's id to `editor` or `viewer`;
+ * 'failed' }` or `{ state: 'loaded', list, truncated, partial }` (`failed` too: a read again over a
+ * partial list failed, its rows kept); `choices` maps a project's id to `editor` or `viewer`;
  * `line` is a refusal's line (D-18), which the section shows and is described by. While it is shown,
  * each chosen project's choice (Editor or Viewer), a radio group (a role that supports
  * `aria-invalid`, which the section's plain group does not), is marked invalid and described by it
@@ -48,7 +49,9 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef, held }
       <legend>{TEXT.projectsHeading}</legend>
       <p id={hintId} className="ui-field-hint invite-hint">{TEXT.projectsHint}</p>
       {line && <p id={lineId} className="ui-field-error invite-field-error">{line}</p>}
-      {projects.state === 'failed' && <p role="status" className="ui-field-hint invite-projects-note">{TEXT.projectsNotLoaded}</p>}
+      {(projects.state === 'failed' || projects.failed) && (
+        <p role="status" className="ui-field-hint invite-projects-note">{projects.failed ? TEXT.projectsPartial : TEXT.projectsNotLoaded}</p>
+      )}
       {projects.state === 'loaded' && projects.list.length === 0 && <p className="ui-field-hint invite-projects-note">{TEXT.noProjects}</p>}
       {projects.state === 'loaded' && projects.list.length > 0 && (
         <ul className="invite-project-list">
@@ -81,6 +84,21 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef, held }
   );
 }
 
+/**
+ * `answered` with the chosen projects of the list shown that it leaves out, each before the row it
+ * stood before, so that no row moves and focus stays where it is.
+ */
+function withChosen(answered, shown, choices) {
+  const list = [...answered];
+  let next = list.length;
+  for (const project of [...shown].reverse()) {
+    const at = list.findIndex((each) => each.id === project.id);
+    if (at !== -1) next = at;
+    else if (choices[project.id]) list.splice(next, 0, project);
+  }
+  return list;
+}
+
 function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountChanged, loadProjects, late, held }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
@@ -109,14 +127,23 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   useLayoutEffect(() => { if (projectsLine.message) projectsRef.current?.focus(); }, [projectsLine]);
 
   const lostNow = useRef(held.lost);
+  // How often the role has been lost, so that an answer knows of a loss that has ended since.
+  const losses = useRef(0);
+  if (held.lost && !lostNow.current) losses.current += 1;
   lostNow.current = held.lost;
-  // Reads the projects; the list shown stays until the answer, so a read again keeps the choices on
-  // screen. Any answer but a list, on the first read, is the failure line: inviting without projects
-  // stays possible.
-  const readProjectList = useCallback(async () => {
+  // Whether focus was in the list as an answer came, for a row that goes with it.
+  const focusInList = useRef(false);
+  const choicesNow = useRef(choices);
+  choicesNow.current = choices;
+  // Reads the projects; the list shown stays until the answer, and a read that fails takes no row
+  // away, so a read again keeps the choices on screen (D-18). Any answer but a list, on the first
+  // read, is the failure line: inviting without projects stays possible. A list is partial when it was
+  // asked for, answered or shown while the role was lost, a standard user's own then (SCRUM-274).
+  // `gone`: the read after a chosen project was gone.
+  const readProjectList = useCallback(async ({ gone = false } = {}) => {
     const mine = ++projectsRead.current;
-    // A list read or answered while the role is lost is a standard user's own (SCRUM-274).
     const askedLost = lostNow.current;
+    const lossesAtStart = losses.current;
     let outcome;
     try {
       outcome = await loadProjects();
@@ -126,21 +153,36 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // Refused as not signed in: the session is read, as after a refused invite (SCRUM-308).
     if (outcome?.kind === 'signedOut') sessionLostNow.current?.(outcome.message);
     if (!live.current || mine !== projectsRead.current) return;
-    // A read again that fails (after a chosen project was gone) keeps the list already shown, so the
-    // choices made there stay on screen and are sent (D-18: every refusal keeps what was entered).
-    const own = askedLost || lostNow.current;
+    const own = askedLost || lostNow.current || losses.current !== lossesAtStart;
+    const section = projectsRef.current;
+    // Noted for a list alone: only that can take a focused row away.
+    if (outcome?.kind === 'list') focusInList.current = document.activeElement !== section && Boolean(section?.contains(document.activeElement));
     setProjects((current) => {
-      if (outcome?.kind === 'list') return { state: 'loaded', list: outcome.projects, truncated: outcome.projectsTruncated, own };
-      // A standard user's own list is not left as the whole one once the role is back.
-      return current.state === 'loaded' && !(current.own && !lostNow.current) ? current : { state: 'failed' };
+      const shown = current.state === 'loaded' ? current : null;
+      if (outcome?.kind === 'list') {
+        // A list that may not be the whole one does not show that a chosen project is gone: it stays.
+        // Not a cut one read because one was gone: that one would be refused for ever.
+        const list = shown && (own || (outcome.projectsTruncated && !gone)) ? withChosen(outcome.projects, shown.list, choicesNow.current) : outcome.projects;
+        return { state: 'loaded', list, truncated: outcome.projectsTruncated, partial: own };
+      }
+      if (!shown) return { state: 'failed' };
+      if (!shown.partial) return shown;
+      // Over a partial list a line says so; an empty one is not left to say that there are no projects.
+      return shown.list.length > 0 ? { ...shown, failed: true } : { state: 'failed' };
     });
   }, [loadProjects]);
   useEffect(() => { readProjectList(); }, [readProjectList]);
-  // A list read while the role was lost is a standard user's own: it is read again once the role is
-  // given back, the choices kept (SCRUM-274).
+  // A focused row that went leaves focus on the body: the section takes it. Focus elsewhere stays.
+  useLayoutEffect(() => {
+    if (focusInList.current && document.activeElement === document.body) projectsRef.current?.focus();
+    focusInList.current = false;
+  }, [projects]);
+  // The role lost: the list shown may have been a standard user's own already. Given back: it is read
+  // again, the choices kept (SCRUM-274).
   const wasLost = useRef(held.lost);
   useEffect(() => {
-    if (wasLost.current && !held.lost) readProjectList();
+    if (held.lost) setProjects((current) => (current.state === 'loaded' ? { ...current, partial: true } : current));
+    else if (wasLost.current) readProjectList();
     wasLost.current = held.lost;
   }, [held.lost, readProjectList]);
 
@@ -226,7 +268,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
     // other choices stay.
     if (result.kind === 'projectGone') {
       setProjectsLine({ message: result.message });
-      readProjectList();
+      readProjectList({ gone: true });
       return;
     }
     if (result.kind === 'projects') {

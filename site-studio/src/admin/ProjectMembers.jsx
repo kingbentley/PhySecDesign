@@ -90,6 +90,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [adminOnly, setAdminOnly] = useState(false);
+  // As `adminOnly`, but at once: a refusal can be answered before the effect that reads again has run.
+  const adminOnlyNow = useRef(false);
   // How many members and people reads are out, to tell a part that waits for nothing (SCRUM-274).
   const [membersOut, setMembersOut] = useState(0);
   const [peopleOut, setPeopleOut] = useState(0);
@@ -190,6 +192,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const demoted = useCallback(() => {
     accountChangedNow.current?.();
     if (choiceMadeNow.current) return false;
+    adminOnlyNow.current = true;
     setAdminOnly(true);
     setStatus(null);
     closeStep();
@@ -349,7 +352,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    if (adminOnly) {
+    if (adminOnlyNow.current) {
+      adminOnlyNow.current = false;
       setAdminOnly(false);
       setProject({ state: 'loading' });
       setMembers({ state: 'loading' });
@@ -363,7 +367,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       if (button.current && button.current === focused) again();
       else read();
     }
-  }, [refresh, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
+  }, [refresh, readProjectPart, readMembersPart, readPeoplePart]);
 
   // The people the add form offers, once both lists have answered (D-6).
   const offered = members.state === 'loaded' && people.state === 'loaded' ? offeredPeople(people.accounts, members.members) : null;

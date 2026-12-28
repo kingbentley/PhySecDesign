@@ -66,6 +66,7 @@ With the panel open, a lost connection or a server fault can leave the page not 
 | "Enter the person's name, 1 to 80 characters." | Fill in the name. |
 | "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "Not saved: one of the chosen projects is no longer on this installation. The list was read again." | Check your choices and select **Create invitation** again. |
+| "This list of projects may not be complete. The ones chosen here will be added." | The list of projects may be incomplete. Projects you chose are still added. To add another, do it later. |
 | "Select the link and copy it." | Your browser did not allow **Copy link**. The link is already selected: press Ctrl+C (Cmd+C on a Mac). |
 | "2,000 invitations are waiting to be accepted, the most there can be. …" | Cancel some under **Unused links**, or wait until people accept them or they expire. Expired and cancelled invitations do not count. |
 | "Not sent: …" after **Email it** | The invitation exists, but the email did not go. Copy the link instead. |
