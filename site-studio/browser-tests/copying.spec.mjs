@@ -132,7 +132,10 @@ test("A wall and a note refused, a wall changed by someone else, one without an 
   await copy(page, "North").click();
   await expect(said(page)).toHaveCount(1);
   await chooseWall(page, "North");
-  await setHeight(page, "4.5");
+  await holdTimers(page, 2000);
+  await heightShown(page).fill("45");
+  await expect(rows(page).filter({ hasText: "North" })).toContainText("Finish typing to save this.");
+  await expect(copy(page, "North"), "the row and its button stay").toBeVisible();
   await expect(said(page)).toHaveCount(0);
   await save();
 });
