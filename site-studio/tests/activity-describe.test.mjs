@@ -119,6 +119,19 @@ const CASES = [
     ["failed"],
   ],
   [
+    "signin_failed, a second step not completed beside wrong codes",
+    entry(
+      "signin_failed",
+      { reasons: { second_step_not_completed: 1, wrong_code: 2 }, otherAccounts: 0 },
+      { ...network("192.0.2.7"), count: 3, lastAt: LATER, accounts: [{ ...ANA, count: 3 }] },
+    ),
+    "192.0.2.7",
+    "Failed sign-in",
+    "3 failed: wrong two-step code ×2, second step not completed after a correct password ×1. " +
+      `Accounts tried: Ana Admin (ana@acme.test) ×3. 3 attempts, the last at <${LATER}>.`,
+    ["failed"],
+  ],
+  [
     "signin_failed, grouped, accounts named, others counted",
     entry(
       "signin_failed",
@@ -976,6 +989,7 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
         "signin:wrong_code:wrong two-step code",
         "signin:wrong_recovery_code:wrong recovery code",
         "signin:wait:refused while waiting",
+        "signin:second_step_not_completed:second step not completed after a correct password",
         "admin_recovery:wrong_code:wrong administrator recovery code",
         "admin_recovery:wait:refused while waiting",
       ],

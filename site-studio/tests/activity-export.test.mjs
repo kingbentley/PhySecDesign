@@ -161,6 +161,13 @@ describe("File: a byte-order mark, wording.md's header row, a row an entry, CRLF
     assert.equal(second, resetLinkRow);
   });
 
+  test("a second step not completed (SCRUM-345) reads in the file as on the page", () => {
+    const abandoned = { ...failure, networkAddress: "192.0.2.7", count: 1, lastAt: failure.at, detail: { reasons: { second_step_not_completed: 1 }, otherAccounts: 0 }, accounts: [failure.accounts[0]] };
+    assert.equal(activityEntry.safeParse(abandoned).success, true);
+    const [, row] = lines(csvFile([abandoned]));
+    assert.equal(row.includes("1 failed: second step not completed after a correct password ×1. Accounts tried: Ann Able (ann@harbourside.example) ×1."), true, row);
+  });
+
   test("a network address is written as it is; an entry with none leaves the cell empty; an unknown entry has its own words", () => {
     const signedIn = { ...entries(1, 1)[0], kind: "signed_in", networkAddress: "192.0.2.7", detail: { method: "password" } };
     const unknown = { ...entries(2, 2)[0], kind: "unknown", detail: null };

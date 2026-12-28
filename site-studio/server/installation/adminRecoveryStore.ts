@@ -379,8 +379,8 @@ export class AdminRecoveryStore {
       );
       // Read before the reset, for the activity entry: two-step verification was on (story 1.14, D-12).
       const twoStepWasOn = this.twoStep.secretRow(account.id) !== null;
-      this.twoStep.resetForAccount(account.id);
-      this.signIn.endAllSessions(account.id);
+      this.twoStep.resetForAccount(account.id, decideAt);
+      this.signIn.endAllSessions(account.id, decideAt);
       this.signIn.clearEmailCount(emailKey);
       this.signIn.setMarkerFloor(account.id, decideAt);
       // Story 1.14's whole-story review, #5: whether a live reset link was cancelled, for the entry.

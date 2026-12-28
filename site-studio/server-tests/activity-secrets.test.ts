@@ -26,6 +26,7 @@ import {
   MARKER_FAILURES_TABLE,
   MARKER_FLOORS_TABLE,
   PENDING_TABLE,
+  PENDING_ADDRESSES_TABLE,
   SIGNIN_RUNS_TABLE,
   SESSION_DETAILS_TABLE,
   SESSION_ROTATIONS_TABLE,
@@ -55,6 +56,7 @@ import {
   setCookiesOf,
   SETUP_PATH,
   signIn,
+  signOut,
   TWO_STEP_RECOVERY_CODES_PATH,
   turnedOnByRoutes,
   type Installed,
@@ -149,6 +151,7 @@ const SECRET_COLUMNS: Record<string, readonly string[]> = {
   [TICKETS_TABLE]: ["ticket", "email_key", "marker_id", "hash_identity", "presented_session_hash"],
   [PENDING_TABLE]: ["token_hash", "email_key", "marker_id", "hash_identity", "presented_session_hash"],
   [SIGNIN_RUNS_TABLE]: ["run_hash", "pending_hash", "session_hash"],
+  [PENDING_ADDRESSES_TABLE]: ["token_hash"],
   [TWO_STEP_TABLE]: ["secret_ciphertext"],
   [TWO_STEP_SETUPS_TABLE]: ["secret_ciphertext"],
   [RECOVERY_CODES_TABLE]: ["code_hash"],
@@ -259,6 +262,7 @@ const OTHER_COLUMNS: Record<string, string> = {
   [TICKETS_TABLE]: "user_id address_failure_id expires_at",
   [PENDING_TABLE]: "user_id address_failure_id expires_at",
   [SIGNIN_RUNS_TABLE]: "expires_at",
+  [PENDING_ADDRESSES_TABLE]: "address expires_at",
   [PASSWORD_RESETS_TABLE]: "link_id account_id source issuer_id issuer_name issuer_via issued_at expires_at used_at cancelled_at",
   [PROJECTS_TABLE]: "id name created_by created_by_name created_via created_at scope_id scope_name scope_state scope_started_by scope_started_by_name scope_started_at " +
     "last_activity_at",
@@ -613,6 +617,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "Second step with a recovery code",
       post(env, SECOND_STEP_PATH, { method: "recovery", code: enteredRecovery }, { cookies: jarFrom(pendingForRecovery), address: ORIGIN_ADDRESS.twoStep }),
     );
+
+    // A second step that never comes (SCRUM-345): a sign-out on the pending cookie ends it, with its entry.
+    const abandoned = await sent(search, "Two-step sign-in, never completed", signIn(env, DANA.email, danaPassword, { address: ORIGIN_ADDRESS.twoStep }));
+    await sent(search, "Sign-out before the second step", signOut(env, { cookies: jarFrom(abandoned) }));
 
     const renewCode = await on.codes.next();
     await search.addWithHash("two-step code", renewCode);
@@ -1005,7 +1013,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     const reasons = entries.flatMap((entry) =>
       entry.kind === "signin_failed" ? Object.entries(entry.detail.reasons).flatMap(([reason, count]) => ((count ?? 0) > 0 ? [reason] : [])) : [],
     );
-    expect(reasons).toEqual(expect.arrayContaining(["wrong_password", "unknown_address", "wrong_code", "wrong_recovery_code"]));
+    expect(reasons).toEqual(expect.arrayContaining(["wrong_password", "unknown_address", "wrong_code", "wrong_recovery_code", "second_step_not_completed"]));
     const recoveryFailures = entries.flatMap((entry) => (entry.kind === "admin_recovery_failed" ? [entry.detail.reasons.wrong_code ?? 0] : []));
     expect(recoveryFailures.some((count) => count > 0), "an admin_recovery_failed entry counting a wrong code").toBe(true);
     const failure = entries.find((entry) => entry.kind === "signin_failed")!;

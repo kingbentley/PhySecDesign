@@ -9,12 +9,13 @@ import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, toBase64, type Passwor
 import { sha256Hex } from "../server/auth/session";
 import type { Installation } from "../server/installation/Installation";
 import { USERS_TABLE } from "../server/installation/setupStore";
-import { SESSIONS_TABLE, TICKETS_TABLE, type SignInAttemptCounted } from "../server/installation/signInStore";
+import { ADDRESS_FAILURES_TABLE, EMAIL_FAILURES_TABLE, PENDING_ADDRESSES_TABLE, PENDING_TABLE, PRUNE_BATCH, SESSIONS_TABLE, TICKETS_TABLE, type SignInAttemptCounted } from "../server/installation/signInStore";
 import {
   installationFor,
   jarFrom,
   post,
   SECOND_STEP_PATH,
+  SIGN_IN_PATH,
   seedAccount,
   signedIn,
   signIn,
@@ -596,11 +597,12 @@ describe("two-step sign-ins through the routes (D-3; criterion 2, I11)", { timeo
     }
     const entries = failures(await entriesOf(installed.stub));
     expect(entries).toHaveLength(1);
+    // The wait ends the pending sign-in, which counts once more beside the codes (SCRUM-345).
     expect(entries[0]).toMatchObject({
       networkAddress: ADDRESS,
-      count: sent + recoveryCounted,
-      accounts: [{ id, count: sent + recoveryCounted }],
-      detail: { reasons: { wrong_code: sent, wrong_recovery_code: recoveryCounted } },
+      count: sent + recoveryCounted + 1,
+      accounts: [{ id, count: sent + recoveryCounted + 1 }],
+      detail: { reasons: { wrong_code: sent, wrong_recovery_code: recoveryCounted, second_step_not_completed: 1 } },
     });
     expect((entries[0]!.detail as { reasons: Record<string, number> }).reasons.wait).toBeUndefined();
   });
@@ -614,7 +616,7 @@ describe("two-step sign-ins through the routes (D-3; criterion 2, I11)", { timeo
     const response = await secondStep(installed, { method: "code", code: await on.codes.next() }, cookies);
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe("signin_wait");
     const entry = failures(await entriesOf(installed.stub)).find((found) => found.networkAddress === ADDRESS);
-    expect(entry).toMatchObject({ count: 1, accounts: [{ id, count: 1 }], detail: { reasons: { wait: 1 } } });
+    expect(entry).toMatchObject({ count: 2, accounts: [{ id, count: 2 }], detail: { reasons: { wait: 1, second_step_not_completed: 1 } } });
   });
 
   it("Not a failure: second_step_expired writes no entry", async () => {
@@ -623,6 +625,267 @@ describe("two-step sign-ins through the routes (D-3; criterion 2, I11)", { timeo
     const response = await secondStep(installed, { method: "code", code: "123456" }, {});
     expect(((await response.json()) as { error: { code: string } }).error.code).toBe("second_step_expired");
     expect(await entriesOf(installed.stub)).toEqual(before);
+  });
+});
+
+// SCRUM-345 (Epic 12 limit 20): a correct password whose second step never comes is one failure, however it ends.
+describe("a second step that never comes (SCRUM-345)", { timeout: 240_000 }, () => {
+  async function account(name: string) {
+    const { installed, id } = await seeded(`second-never-${name}`);
+    const on = await turnedOnByRoutes(installed.env, await signedIn(installed.env, ANA.email, PASSWORD), PASSWORD);
+    return { installed, id, on };
+  }
+
+  /** The password step from `address`, in the browser holding `cookies`: answers its cookies and the reply. */
+  async function passwordStep(installed: Installed, cookies: Record<string, string> = {}, address = ADDRESS, run?: string) {
+    // A first step counts until a second completes it: cleared, so that many of them meet no wait.
+    await sql(installed, `DELETE FROM ${EMAIL_FAILURES_TABLE}`);
+    await sql(installed, `DELETE FROM ${ADDRESS_FAILURES_TABLE}`);
+    const response = await post(installed.env, SIGN_IN_PATH, { email: ANA.email, password: PASSWORD, ...(run ? { run } : {}) }, { cookies, address });
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await response.json()).toEqual({ secondStep: true });
+    return jarFrom(response, cookies);
+  }
+
+  const pendingOnly = (cookies: Record<string, string>) => Object.fromEntries(Object.entries(cookies).filter(([name]) => name.includes("-p-")));
+  const withoutPending = (cookies: Record<string, string>) => Object.fromEntries(Object.entries(cookies).filter(([name]) => !name.includes("-p-")));
+
+  /** Every count of the reason, over all entries. */
+  async function notCompleted(installed: Installed): Promise<number> {
+    return failures(await entriesOf(installed.stub)).reduce(
+      (total, entry) => total + ((entry.detail as { reasons: Record<string, number> }).reasons.second_step_not_completed ?? 0),
+      0,
+    );
+  }
+
+  const sql = <T extends Record<string, SqlStorageValue>>(installed: Installed, query: string, ...bindings: unknown[]) =>
+    runInDurableObject(installed.stub, (_instance, state) => state.storage.sql.exec<T>(query, ...bindings).toArray());
+
+  /** The pending rows and their address rows, which must match. */
+  async function held(installed: Installed): Promise<[number, number]> {
+    const [pending] = await sql<{ n: number }>(installed, `SELECT COUNT(*) AS n FROM ${PENDING_TABLE}`);
+    const [addresses] = await sql<{ n: number }>(installed, `SELECT COUNT(*) AS n FROM ${PENDING_ADDRESSES_TABLE}`);
+    return [pending!.n, addresses!.n];
+  }
+
+  const inStore = (installed: Installed, work: (instance: Installation) => unknown) =>
+    runInDurableObject(installed.stub, async (instance: Installation) => void (await work(instance)));
+
+  it("Replaced in the same browser: the earlier one is one failure naming the account and the password step's address, and the new one none yet; the reply is as ever", async () => {
+    const { installed, id } = await account("replaced");
+    const cookies = await passwordStep(installed);
+    expect(await notCompleted(installed)).toBe(0);
+    await passwordStep(installed, cookies, OTHER_ADDRESS);
+    const entries = failures(await entriesOf(installed.stub));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      networkAddress: ADDRESS,
+      count: 1,
+      accounts: [{ id, name: ANA.name, email: ANA.email, count: 1 }],
+      detail: { reasons: { second_step_not_completed: 1 }, otherAccounts: 0 },
+    });
+    expect(describeEntry(entries[0]!, plainTime).detail).toBe(
+      "1 failed: second step not completed after a correct password ×1. Accounts tried: Ana Admin (ana@acme.test) ×1.",
+    );
+    expect(await held(installed)).toEqual([1, 1]);
+    // The person filter and the failed sign-ins group find it.
+    const found = await runInDurableObject(installed.stub, (instance: Installation) => instance.activityLog.read({ person: id, group: "failed_sign_ins" }, null, 500).entries);
+    expect(found).toHaveLength(1);
+  });
+
+  it("A completed second step is none, and its address row goes", async () => {
+    const { installed, on } = await account("completed");
+    const cookies = await passwordStep(installed);
+    const done = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies, address: ADDRESS });
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect(await notCompleted(installed)).toBe(0);
+    expect(await held(installed)).toEqual([0, 0]);
+  });
+
+  it("Sign-out: with the pending cookie alone, with the session cookie the password step presented, and the leave of a run, one each and none on a repeat", async () => {
+    const { installed, on } = await account("sign-out");
+    const alone = pendingOnly(await passwordStep(installed));
+    expect((await signOut(installed.env, { cookies: alone })).status).toBe(200);
+    expect((await signOut(installed.env, { cookies: alone })).status).toBe(200);
+    expect(await notCompleted(installed)).toBe(1);
+
+    const bound = withoutPending(await passwordStep(installed, on.cookies));
+    expect((await signOut(installed.env, { cookies: bound })).status).toBe(200);
+    expect(await notCompleted(installed)).toBe(2);
+
+    const run = "7a".repeat(16);
+    await passwordStep(installed, {}, ADDRESS, run);
+    for (let repeat = 0; repeat < 2; repeat += 1) {
+      const left = await post(installed.env, ROUTES.leaveSignIn.path, { run });
+      expect(await left.json()).toEqual({ sessionEnded: false });
+    }
+    expect(await notCompleted(installed)).toBe(3);
+    expect(await held(installed)).toEqual([0, 0]);
+  });
+
+  it("The second step after expiry, or after the password changed, is one each; a request refused as invalid discards only one no second step would take", async () => {
+    const { installed, id, on } = await account("refused");
+    const first = await passwordStep(installed);
+    await sql(installed, `UPDATE ${PENDING_TABLE} SET expires_at = ?`, Date.now() - 1);
+    const code = await on.codes.next();
+    const expired = await post(installed.env, SECOND_STEP_PATH, { method: "code", code }, { cookies: first, address: OTHER_ADDRESS });
+    expect(((await expired.json()) as { error: { code: string } }).error.code).toBe("second_step_expired");
+    expect(await notCompleted(installed)).toBe(1);
+    expect(failures(await entriesOf(installed.stub))[0]).toMatchObject({ networkAddress: ADDRESS });
+
+    const second = await passwordStep(installed);
+    const invalid = () => post(installed.env, SIGN_IN_PATH, { email: ANA.email }, { cookies: second });
+    expect((await invalid()).status).toBe(400);
+    expect(await notCompleted(installed)).toBe(1);
+    await sql(installed, `UPDATE ${USERS_TABLE} SET password_hash = ? WHERE id = ?`, randomBase64(32), id);
+    expect((await invalid()).status).toBe(400);
+    expect(await notCompleted(installed)).toBe(2);
+    expect(await held(installed)).toEqual([0, 0]);
+  });
+
+  it("A change of the account ends it: two-step reset, sign out everywhere, deactivation and sign out elsewhere, one for each pending sign-in, naming the account as it is now", async () => {
+    const { installed, id, on } = await account("account-changes");
+    const endings: [string, (instance: Installation) => unknown][] = [
+      ["two-step reset or turned off", (instance) => instance.signIn.deletePendingSignIns(id, Date.now())],
+      ["sign out everywhere, email change or password reset", (instance) => instance.signIn.endAllSessions(id, Date.now())],
+      ["deactivation", (instance) => instance.signIn.endSessionsForDeactivation(id, Date.now())],
+    ];
+    // First, while the browser that turned verification on still has its session.
+    await passwordStep(installed);
+    const elsewhere = await post(installed.env, ROUTES.signOutOthers.path, { accountId: id }, { cookies: on.cookies });
+    expect(elsewhere.status, await elsewhere.clone().text()).toBe(200);
+    expect(await notCompleted(installed)).toBe(1);
+    let expected = 1;
+    for (const [what, end] of endings) {
+      // Two pending sign-ins of one account, in two browsers.
+      await passwordStep(installed);
+      await passwordStep(installed, {}, OTHER_ADDRESS);
+      await inStore(installed, end);
+      expected += 2;
+      expect(await notCompleted(installed), what).toBe(expected);
+      await inStore(installed, end);
+      expect(await notCompleted(installed), what).toBe(expected);
+      expect(await held(installed), what).toEqual([0, 0]);
+    }
+
+    await passwordStep(installed);
+    await sql(installed, `UPDATE ${USERS_TABLE} SET name = 'Ana Renamed', active = 0 WHERE id = ?`, id);
+    await inStore(installed, (instance) => instance.signIn.deletePendingSignIns(id, Date.now()));
+    const [newest] = failures(await entriesOf(installed.stub));
+    expect(newest!.accounts.map((tried) => tried.id)).toEqual([id]);
+    expect(await notCompleted(installed)).toBe(expected + 1);
+  });
+
+  it("A pending row from an earlier build, with no address row, is recorded as from an address not known", async () => {
+    const { installed, id } = await account("earlier-build");
+    await passwordStep(installed);
+    await sql(installed, `DELETE FROM ${PENDING_ADDRESSES_TABLE}`);
+    await inStore(installed, (instance) => instance.signIn.deletePendingSignIns(id, Date.now()));
+    expect(failures(await entriesOf(installed.stub))[0]).toMatchObject({ networkAddress: "unknown", detail: { reasons: { second_step_not_completed: 1 } } });
+  });
+
+  it("A row goes with its entry or not at all: when the entry cannot be written, the pending sign-in stays", async () => {
+    const { installed, id } = await account("unwritten");
+    await passwordStep(installed);
+    await inStore(installed, (instance) => {
+      const log = instance.activityLog;
+      const original = log.recordFailure.bind(log);
+      log.recordFailure = () => {
+        throw new Error("disk full");
+      };
+      try {
+        expect(() => instance.signIn.deletePendingSignIns(id, Date.now())).toThrow("disk full");
+      } finally {
+        log.recordFailure = original;
+      }
+    });
+    expect(await held(installed)).toEqual([1, 1]);
+    expect(await notCompleted(installed)).toBe(0);
+  });
+
+  it("At the minute's cap it is counted in the overflow entry", async () => {
+    const { installed, id } = await account("cap");
+    await passwordStep(installed);
+    const now = Date.now();
+    await inStore(installed, (instance) => {
+      for (let index = 0; index < 100; index += 1) {
+        instance.activityLog.recordFailure({ event: "signin", networkAddress: `198.51.100.${index}`, reason: "unknown_address", account: null }, now);
+      }
+      instance.signIn.deletePendingSignIns(id, now);
+    });
+    const overflow = (await entriesOf(installed.stub)).filter((entry) => entry.kind === "signin_failed" && entry.networkAddress === null);
+    expect(overflow).toHaveLength(1);
+    expect(overflow[0]).toMatchObject({ detail: { reasons: { second_step_not_completed: 1 } } });
+  });
+
+  const jobsOf = (installed: Installed) =>
+    runInDurableObject(installed.stub, async (_instance, state) => ({
+      jobs: state.storage.sql.exec<{ kind: string; due_at: number }>("SELECT kind, due_at FROM _alarm_schedule WHERE kind = 'pending_sign_ins'").toArray(),
+      alarm: await state.storage.getAlarm(),
+    }));
+  const expiries = async (installed: Installed) =>
+    (await sql<{ expires_at: number }>(installed, `SELECT expires_at FROM ${PENDING_TABLE} ORDER BY expires_at`)).map((row) => row.expires_at);
+  const runAt = (installed: Installed, at: number) =>
+    inStore(installed, async (instance) => {
+      instance.pendingSignInJob.clock = { now: () => at };
+      await instance["runDueWork"](at);
+    });
+
+  it("Expiry on a quiet installation: the alarm records each pending sign-in at its expiry, moves on to the next, cancels itself, and a later sign-in records none again", async () => {
+    const { installed } = await account("alarm");
+    await passwordStep(installed);
+    const [first] = await expiries(installed);
+    expect((await jobsOf(installed)).jobs).toEqual([{ kind: "pending_sign_ins", due_at: first }]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await passwordStep(installed, {}, OTHER_ADDRESS);
+    const [, second] = await expiries(installed);
+    // The later one does not move the earlier due time.
+    expect((await jobsOf(installed)).jobs).toEqual([{ kind: "pending_sign_ins", due_at: first }]);
+
+    await runAt(installed, first!);
+    expect(await notCompleted(installed)).toBe(1);
+    expect(failures(await entriesOf(installed.stub))[0]).toMatchObject({ at: iso(first!), networkAddress: ADDRESS });
+    expect(await jobsOf(installed)).toEqual({ jobs: [{ kind: "pending_sign_ins", due_at: second }], alarm: second });
+
+    await runAt(installed, second!);
+    expect(await notCompleted(installed)).toBe(2);
+    expect(await held(installed)).toEqual([0, 0]);
+    expect(await jobsOf(installed)).toEqual({ jobs: [], alarm: null });
+
+    await signIn(installed.env, "nobody@acme.test", WRONG);
+    expect(await notCompleted(installed)).toBe(2);
+  });
+
+  it("A completed sign-in leaves the alarm to find nothing and cancel itself", async () => {
+    const { installed, on } = await account("alarm-completed");
+    const cookies = await passwordStep(installed);
+    const [expiry] = await expiries(installed);
+    const done = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies, address: ADDRESS });
+    expect(done.status).toBe(200);
+    await runAt(installed, expiry!);
+    expect(await notCompleted(installed)).toBe(0);
+    expect((await jobsOf(installed)).jobs).toEqual([]);
+  });
+
+  it("Expired rows left with no alarm are recorded by the pruning of the next sign-in attempt, more than one batch in several", async () => {
+    const { installed, id } = await account("pruned");
+    await passwordStep(installed);
+    await sql(installed, `UPDATE ${PENDING_TABLE} SET expires_at = ?`, Date.now() - 1);
+    // A sign-in prunes twice, at its attempt and at its completion.
+    for (let index = 0; index < 2 * PRUNE_BATCH; index += 1) {
+      await sql(
+        installed,
+        `INSERT INTO ${PENDING_TABLE} (token_hash, user_id, email_key, hash_identity, expires_at) VALUES (?, ?, 'key', 'identity', ?)`,
+        `old-${index}`,
+        id,
+        Date.now() - 1,
+      );
+    }
+    await signIn(installed.env, "nobody@acme.test", WRONG);
+    expect(await notCompleted(installed)).toBe(2 * PRUNE_BATCH);
+    await signIn(installed.env, "nobody@acme.test", WRONG);
+    expect(await notCompleted(installed)).toBe(2 * PRUNE_BATCH + 1);
+    expect(await held(installed)).toEqual([0, 0]);
   });
 });
 

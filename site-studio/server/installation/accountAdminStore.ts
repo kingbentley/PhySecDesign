@@ -438,7 +438,7 @@ export class AccountAdminStore {
     const sessionsLive = current.active === 1 ? this.liveSessions(userId, now) : 0;
     this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
     this.signIn.clearEmailCount(emailKey);
-    if (current.active === 1) this.signIn.endAllSessions(userId);
+    if (current.active === 1) this.signIn.endAllSessions(userId, now);
     // Story 1.11 (D-21, deferred row R2): the account's live reset links, active or deactivated. Story
     // 1.17 (D-26): with the requests waiting for the old email as well as the new one, stored above.
     const resetLinksCancelled = this.resetLinks.cancelForAccount(userId, now, current.email);
@@ -466,7 +466,7 @@ export class AccountAdminStore {
     // Story 1.14 (spec 3b; D-2): logged as a request made, even when no session was live (a
     // deactivated account's kept hashes are not live sessions).
     const sessionsLive = current.active === 1 ? this.liveSessions(userId, now) : 0;
-    if (current.active === 1) this.signIn.endAllSessions(userId);
+    if (current.active === 1) this.signIn.endAllSessions(userId, now);
     this.record({ kind: "signed_out_everywhere", subject: subjectOf(current), detail: { sessionsEnded: sessionsLive > 0 } }, actor, now);
     return entryOf(current);
   }
@@ -506,7 +506,7 @@ export class AccountAdminStore {
     // requirement, which is removed without a key, the reset goes through.
     const refusal = this.sql.exec<{ required: number }>(TWO_STEP_RULE_ACCOUNT_SQL, userId).one().required === 1 ? keyRefusal(keyStatus) : null;
     if (refusal) throw refusal;
-    this.twoStep.resetForAccount(userId);
+    this.twoStep.resetForAccount(userId, now);
     this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 1 WHERE id = ?`, userId);
     this.record({ kind: "two_step_reset", subject: subjectOf(current), detail: {} }, actor, now);
     return this.detail(userId, now);
