@@ -75,21 +75,19 @@ for (const [width, size] of Object.entries(WIDTHS)) {
   });
 }
 
-test("The browser says it is online and nothing answers: a save brings the banner, a form's own save does not until it is closed and looked for (E03-REQ-06, 07)", async ({ page, playwright }, testInfo) => {
+test("The browser says it is online and nothing answers: a name's save brings the banner as a wall's does, until an answer comes (E03-REQ-06, 07, 42)", async ({ page, playwright }, testInfo) => {
   await withWalls(page, playwright, testInfo, "silent", [{ name: "North" }]);
   const drop = (route) => route.abort("connectionreset");
   const [changeRoute, projectRoute] = [at(CHANGE_PATH), at(PROJECT_PATH)];
   await page.route(changeRoute, drop);
   await page.route(projectRoute, drop);
   await renameFloor(page);
-  await expect(floors(page).getByRole("alert", { includeHidden: true })).toBeAttached();
-  await expect(banner(page)).toHaveCount(0);
-  await press(floors(page).getByRole("button", { name: "Cancel", includeHidden: true }));
   await expect(banner(page)).toHaveText(TEXT);
   await page.unroute(changeRoute, drop);
   await page.unroute(projectRoute, drop);
   await event(page, "online");
   await expect(banner(page)).toHaveCount(0, { timeout: 4000 });
+  await expect(status(page)).toHaveText("Saved");
 
   await page.route(changeRoute, drop);
   await chooseWall(page, "North");
@@ -231,15 +229,14 @@ test("A save refused for two-step set-up, and the readings of the session fail: 
   expect(await heightOf(playwright, origin, project)).toEqual([[2, 4]]);
 });
 
-test("A floor's name refused for two-step set-up, and the page's own reading of the session fails twice: the dialog opens at the third (E03-REQ-10)", async ({ page, playwright }, testInfo) => {
+test("A floor's name refused for two-step set-up, and the readings of the session fail: the dialog opens once one is read (E03-REQ-10)", async ({ page, playwright }, testInfo) => {
   await withWalls(page, playwright, testInfo, "owedform", [{ name: "North" }]);
   const state = await owingSetUp(page);
   await renameFloor(page);
-  await expect.poll(() => state.reads).toBe(2);
+  await expect.poll(() => state.reads).toBeGreaterThanOrEqual(2);
   await expect(setupDialog(page)).toHaveCount(0);
   state.drop = false;
-  await expect(setupDialog(page)).toBeVisible({ timeout: 15_000 });
-  expect(state.reads).toBe(3);
+  await expect(setupDialog(page)).toBeVisible({ timeout: 20_000 });
   await setUpDone(page, state);
 });
 

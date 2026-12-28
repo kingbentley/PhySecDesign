@@ -426,7 +426,7 @@ test("A deletion without an answer says deleted, one the role's loss took back s
   await expect(status(page)).toHaveText("Unsaved 2");
   await openList(page);
   await copy(page, "Basement").click();
-  await expect.poll(clip).toBe(["Floor: Basement", "Building A · Level 2", "This may have been saved. Save again in its form to check.", "The name: Basement"].join("\n"));
+  await expect.poll(clip).toBe(["Floor: Basement", "Building A · Level 2", "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.", "The name: Basement"].join("\n"));
   await copy(page, "North").click();
   await expect.poll(clip).toBe(["Wall: North (deleted)", GROUND, UNANSWERED, "deleted"].join("\n"));
   // The role goes, and a deletion that was never made is taken back.

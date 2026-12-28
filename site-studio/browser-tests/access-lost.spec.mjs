@@ -20,7 +20,6 @@ test.describe.configure({ timeout: 120_000 });
 test.use({ actionTimeout: 20_000 });
 
 const ACCESS = "not saved: access changed";
-const ACCESS_IN_FORM = "not saved: access changed. Choose this to save it in its form.";
 const MAY_BE = "This may have been saved. Your access has changed.";
 const NO_MEMBER = "This may have been saved. Ask someone who can open the project to check.";
 const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
@@ -344,71 +343,95 @@ test("The focus on View only goes to the save status as the role comes back (E03
   await expect(statusButton(page)).toBeFocused();
 });
 
-test("A floor's name refused as the role goes is counted and listed with no Save again, and once the role is back its row opens the form with the name in it, which saves it (E03-REQ-11, 13, 37)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "floorname", [{ name: "North" }]);
+/** An administrator adds the removed person to the project again, as an Editor, or with `userId` reactivates them. */
+async function givenBack(playwright, origin, project, member, take) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await signInThroughApi({ request: admin }, origin, SECOND);
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const { accounts } = await (await admin.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
+    const { id, version } = accounts.find(({ email }) => email === member.email);
+    const reply = take === "deactivated"
+      ? await admin.post(`${origin}/api/v1/accounts/reactivate`, { headers: { origin, ...APP }, data: { accountId, userId: id, version } })
+      : await admin.post(`${origin}/api/v1/project/members`, { headers: { origin, ...APP }, data: { accountId, projectId: project.id, memberId: id, role: "editor" } });
+    expect(reply.status(), "given back").toBe(200);
+  } finally {
+    await admin.dispose();
+  }
+}
+
+for (const [what, take] of [["made a Viewer", "viewer"], ["removed", null], ["deactivated", "deactivated"]]) {
+  test(`A rename, a new building and a floor in it unsaved as the person is ${what}: marked and copied, none sent by itself, and once it is back "Save again" saves each once, the building before its floor (E03-REQ-13, 11, 12)`, async ({ page, playwright }, testInfo) => {
+    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `names${take}`, [{ name: "North" }]);
+    const log = logOf(project.id);
+    const before = log().length;
+    await showBuildings(page);
+    await buildings(page).getByRole("button", { name: "Manage" }).click();
+    await buildings(page).getByRole("button", { name: "Rename floor Ground floor" }).click();
+    await buildings(page).getByRole("textbox").fill("Lobby");
+    const go = await heldBack(changes, () => buildings(page).getByRole("textbox").press("Enter"));
+    await buildings(page).getByRole("button", { name: "Add building" }).click();
+    await buildings(page).getByRole("textbox").fill("Annex");
+    await buildings(page).getByRole("textbox").press("Enter");
+    await buildings(page).getByRole("button", { name: "Add floor" }).last().click();
+    await buildings(page).getByRole("textbox").fill("Level 2");
+    await buildings(page).getByRole("textbox").press("Enter");
+    if (take === "deactivated") await deactivate(playwright, origin, member);
+    else await setRole(playwright, origin, project, member, take);
+    await go();
+    await expect(page.locator(".view-only-mark")).toBeVisible();
+    await expect(status(page)).toHaveText("Unsaved 3");
+    const clip = await clipboard(page);
+    if (take === "deactivated") {
+      await shownAgain(page);
+      await expect(accessList(page).locator("strong")).toHaveText(["Lobby", "Annex", "Level 2"]);
+      await accessList(page).getByRole("button", { name: "Copy all" }).click();
+    } else {
+      await openList(page);
+      await expect(rows(page).locator(".save-reason")).toHaveText(Array(3).fill(ACCESS));
+      await list(page).getByRole("button", { name: "Copy all" }).click();
+    }
+    await expect.poll(clip).toContain("The name: Annex");
+    await expect.poll(clip).toContain("The name: Lobby");
+    expect(changes.sent).toHaveLength(1);
+    expect(logged(log, before)).toEqual([]);
+
+    if (take === "viewer") await setRole(playwright, origin, project, member, "editor");
+    else await givenBack(playwright, origin, project, member, take);
+    if (take === "deactivated") await signInAgain(page, member);
+    await shownAgain(page);
+    await expect(page.locator(".view-only-mark")).toHaveCount(0);
+    if (!(await list(page).isVisible())) await openList(page);
+    await expect(saveAgain(page)).toBeVisible();
+    expect(await sentBy(page, changes), "nothing goes by itself").toBe(1);
+    await saveAgain(page).click();
+    await expect(status(page)).toHaveText("Saved");
+    expect(changes.sent.slice(1).map(({ changes: [{ action, item, version }] }) => [action, item, version])).toEqual([["rename", "floor", 1], ["add", "building", undefined], ["add", "floor", undefined]]);
+    expect(logged(log, before)).toHaveLength(4);
+  });
+}
+
+test("Names unsaved, and another member signs in in the dialog: nothing of them on the other's page, and none in the store (INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, changes } = await withWalls(page, playwright, testInfo, "namesother", [{ name: "North" }]);
+  const other = await person(playwright, origin, { email: `other-names-${testInfo.project.name}@example.test`, name: "Other names", projects: [{ projectId: project.id, role: "editor" }] });
   const log = logOf(project.id);
   const before = log().length;
+  await page.context().clearCookies();
   await showBuildings(page);
   await buildings(page).getByRole("button", { name: "Manage" }).click();
   await buildings(page).getByRole("button", { name: "Add floor" }).first().click();
   await buildings(page).getByRole("textbox").fill("Basement");
-  const go = await heldBack(changes, () => buildings(page).getByRole("button", { name: "Add", exact: true }).click());
-  await setRole(playwright, origin, project, member, "viewer");
-  await go();
-  await expect(page.locator(".view-only-mark")).toBeVisible();
-  await expect(status(page)).toHaveText("Unsaved 1");
-  await openList(page);
-  await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(ACCESS);
-  await expect(rowNamed(page, "Basement").getByRole("button", { name: "Copy", exact: true })).toBeVisible();
-  await setRole(playwright, origin, project, member, "editor");
-  await shownAgain(page);
-  await expect(page.locator(".view-only-mark")).toHaveCount(0);
-  await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(ACCESS_IN_FORM);
-  await expect(saveAgain(page)).toHaveCount(0);
-  await rowNamed(page, "Basement").locator(".save-list-item").click();
-  const field = buildings(page).getByLabel("New floor in Building A");
-  await expect(field).toHaveValue("Basement");
-  await expect(field).toBeFocused();
-  // The form holds the name, which stays listed until it is saved, and nothing has been sent.
-  await expect(status(page)).toHaveText("Unsaved 1");
-  expect(await sentBy(page, changes)).toBe(1);
-  // The role goes again before Save: the form closes, and the name is still there.
-  await setRole(playwright, origin, project, member, "viewer");
-  await shownAgain(page);
-  await expect(page.locator(".view-only-mark")).toBeVisible();
-  await expect(field).toHaveCount(0);
-  await expect(status(page)).toHaveText("Unsaved 1");
-  await setRole(playwright, origin, project, member, "editor");
-  await shownAgain(page);
-  await expect(page.locator(".view-only-mark")).toHaveCount(0);
-  await openList(page);
-  await rowNamed(page, "Basement").locator(".save-list-item").click();
-  await expect(field).toHaveValue("Basement");
-  await buildings(page).getByRole("button", { name: "Add", exact: true }).click();
-  await expect(field).toHaveCount(0);
-  await expect(buildings(page).getByRole("button", { name: /^Basement/ })).toBeVisible();
+  await buildings(page).getByRole("textbox").press("Enter");
+  await expect(dialogOf(page)).toBeVisible();
+  await dialogOf(page).getByLabel("Email").fill(other.email);
+  await dialogOf(page).getByLabel("Password").fill(other.password);
+  await dialogOf(page).getByRole("button", { name: "Sign in" }).click();
+  await expect(dialogOf(page)).toHaveCount(0);
+  await expect(page.locator("main.workspace")).toBeVisible();
+  await expect(page.getByText("Basement")).toHaveCount(0);
   await expect(status(page)).toHaveText("Saved");
-  expect(logged(log, before).map(([action]) => action)).toEqual(["add"]);
-});
-
-test("A form opened with a held name and cancelled gives the name up, and nothing of it is sent (E03-REQ-37)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "givenup", [{ name: "North" }]);
-  await showBuildings(page);
-  await buildings(page).getByRole("button", { name: "Manage" }).click();
-  await buildings(page).getByRole("button", { name: "Add floor" }).first().click();
-  await buildings(page).getByRole("textbox").fill("Basement");
-  const go = await heldBack(changes, () => buildings(page).getByRole("button", { name: "Add", exact: true }).click());
-  await setRole(playwright, origin, project, member, "viewer");
-  await go();
-  await expect(page.locator(".view-only-mark")).toBeVisible();
-  await setRole(playwright, origin, project, member, "editor");
-  await shownAgain(page);
-  await expect(page.locator(".view-only-mark")).toHaveCount(0);
-  await openList(page);
-  await rowNamed(page, "Basement").locator(".save-list-item").click();
-  await buildings(page).getByRole("button", { name: "Cancel" }).click();
-  await expect(status(page)).toHaveText("Saved");
-  expect(await sentBy(page, changes)).toBe(1);
+  expect(logged(log, before)).toEqual([]);
+  expect(await sentBy(page, changes)).toBeLessThanOrEqual(1);
 });
 
 /** The page's clipboard, replaced by one that keeps the text. */
@@ -757,8 +780,7 @@ test("A removed member who signs in again in the dialog is told what a look find
   const drop = await heldBack(changes, () => buildings(page).getByRole("button", { name: "Add", exact: true }).click());
   await drop((route) => route.abort("connectionreset"));
   await expect(status(page)).toHaveText("Unsaved 1");
-  const repeats = await heldRepeats(page);
-  // The project cannot be read as the person is removed, so the floor is looked for again after a while.
+  // The project cannot be read as the person is removed, so the floor cannot be looked for.
   const projectRead = (url) => url.pathname === PROJECT_PATH;
   await chooseWall(page, "North");
   const go = await heldBack(changes, () => setHeight(page, "4"));
@@ -780,9 +802,6 @@ test("A removed member who signs in again in the dialog is told what a look find
   await shownAgain(page);
   await expect(dialogOf(page)).toBeVisible();
   await page.unroute(projectRead);
-  // Looked for under the dialog, by a person who is signed out.
-  await repeats.run();
-  await expect(page.locator(".save-reason", { hasText: "when you sign in again" })).toHaveCount(1);
   await signInAgain(page, member);
   await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(NO_MEMBER);
 });

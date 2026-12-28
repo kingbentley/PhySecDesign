@@ -6,7 +6,7 @@ import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec } from "./two-step-helpers.mjs";
-import { heldRepeats, told } from "./wall-helpers.mjs";
+import { heldRepeats, openList, rows, status, statusButton, told } from "./wall-helpers.mjs";
 import { addSecondFloor, buildings, chooseDevice, chooseFloor, closeWindow, drawDesign, drawingFile, nav, openWindow, visitAll, visitEditing } from "./design-walk.mjs";
 import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
 
@@ -64,7 +64,7 @@ async function openAs(page, playwright, testInfo, label, role) {
 // these elements and no others, so what the story added is judged by every rule.
 const OLDER_FAULTS = {
   "color-contrast": [
-    ".floor-manager *:not(.floor-refused, .floor-refused *)", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
+    ".floor-manager *", ".breadcrumb > span", ".stage-badge", ".nav-caption", ".tool-dock button > span", ".basemap-style > button", ".canvas-note", ".canvas-note *", ".compact-panels > button[aria-pressed=true]",
     ".leaflet-control-attribution", ".plan-select small", ".plan-opacity", ".combined-sidebar-button small", ".workspace-label small",
     ".eyebrow", ".combined-eyebrow", ".inspector-header > p:not(.save-reason, .drawing-line)", ".combined-panel-heading > p", ".proposed-badge", ".device-heading strong", ".device-heading small", ".note > span",
     ".route-path-summary span", ".route-length-row span", ".route-estimate-note > span", ".barrier-shape-summary span", ".barrier-inspector-note > span",
@@ -421,31 +421,7 @@ test("Role changed while something is half done: a drawing, a form or a window f
   await expect(page.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
 });
 
-test("Role read for a closed form: when the project is read for a save without an answer and the person is a Viewer, the page becomes view-only and sends nothing more (E01-REQ-27)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member } = await openAs(page, playwright, testInfo, "saving", "editor");
-  await showBuildings(page);
-  const list = buildings(page);
-  const sent = [];
-  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/project/change") sent.push(request.url()); });
-  await page.route((url) => new URL(url).pathname === "/api/v1/project/change", (route) => route.abort(), { times: 1 });
-  await list.getByRole("button", { name: "Manage" }).click();
-  await list.getByRole("button", { name: "Add floor" }).click();
-  await list.getByRole("textbox").fill("Level 2");
-  await list.getByRole("textbox").press("Enter");
-  await expect(list.getByRole("alert")).toContainText("not saved: the server did not answer");
-  await setRole(playwright, origin, project, member, "viewer");
-  await list.getByRole("button", { name: "Cancel" }).click();
-  await expect(mark(page)).toBeVisible();
-  await expect(page.locator(".toast")).toHaveText(BECAME_VIEWER);
-  await expect(list.getByRole("textbox")).toHaveCount(0);
-  await expect(list.getByRole("alert"), "the form was closed by the person").toHaveCount(0);
-  await expectAccessiblePage(page, "a closed form's save looked for");
-  await page.waitForTimeout(500);
-  expect(editingAmong(await controlsOn(page))).toEqual([]);
-  expect(sent, "the save that was lost, and nothing after it").toHaveLength(1);
-});
-
-test("Refused save: a Viewer's save from a page still open as an Editor's is refused once, the typed name stays with the reason, and the page becomes view-only (E01-REQ-23, 27)", async ({ page, playwright }, testInfo) => {
+test("Refused save: a Viewer's save from a page still open as an Editor's is refused once, the name stays listed as not saved, and the page becomes view-only (E01-REQ-23, 27; E03-REQ-11, 53)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, becomeEditor } = await openAs(page, playwright, testInfo, "refused", "editor");
   await showBuildings(page);
   const list = buildings(page);
@@ -457,50 +433,48 @@ test("Refused save: a Viewer's save from a page still open as an Editor's is ref
   await list.getByRole("textbox").press("Enter");
   expect((await answered).status()).toBe(403);
   await expect(mark(page)).toBeVisible();
-  await expect(list.getByRole("alert")).toHaveText("Level 2 not saved: access changed");
   await expect(list.getByRole("textbox")).toHaveCount(0);
-  await expect(mark(page), "the field that had the focus is gone").toBeFocused();
+  await expect(mark(page), "the button that had the focus is gone").toBeFocused();
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(told(page)).toHaveText("Unsaved 1. Level 2: not saved: access changed");
+  await openList(page);
+  await expect(rows(page).locator(".save-reason")).toHaveText("not saved: access changed");
+  await statusButton(page).click();
   expect(editingAmong(await controlsOn(page))).toEqual([]);
+  await expectAccessiblePage(page, "a name refused for access");
   await page.screenshot({ path: testInfo.outputPath("refused.png") });
   await becomeEditor();
-  await expect(list.getByRole("alert")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Unsaved 1");
 });
 
-test("Lost reply, then a Viewer: a name that had been saved is shown as saved, and one not known to be saved says so without a form to save from, until the project can be read (E01-REQ-23, 27; story 2.2, E01-REQ-55)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, becomeViewer, becomeEditor } = await openAs(page, playwright, testInfo, "lost", "editor");
+test("Lost reply, then a Viewer: a name that had been saved is found and shown as saved, and one not known to be saved says so until the project can be read (E01-REQ-23, 27; E03-REQ-11)", async ({ page, playwright }, testInfo) => {
+  const { becomeViewer, becomeEditor } = await openAs(page, playwright, testInfo, "lost", "editor");
   await showBuildings(page);
   const list = buildings(page);
-  const loseReply = async (name) => {
-    await page.route((url) => new URL(url).pathname === "/api/v1/project/change", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
-    await list.getByRole("button", { name: "Manage" }).click();
+  const addAndLose = async (name, isMade) => {
+    await page.route((url) => new URL(url).pathname === "/api/v1/project/change", async (route) => { if (isMade) await route.fetch(); await route.abort(); }, { times: 1 });
+    if (!(await list.getByRole("button", { name: "Add floor" }).isVisible())) await list.getByRole("button", { name: "Manage" }).click();
     await list.getByRole("button", { name: "Add floor" }).click();
     await list.getByRole("textbox").fill(name);
     await list.getByRole("textbox").press("Enter");
-    await expect(list.getByRole("alert")).toContainText("Save again to check");
+    await expect(status(page)).toHaveText("Unsaved 1");
   };
-  await loseReply("Level 2");
-  const repeats = await heldRepeats(page);
-  // The page learns of the role, and then cannot read the project for what was lost. The first reading is the one that
-  // asks, under the dialog, why the session ended (version 6 story 2.3, E03-REQ-18); the second tells the role.
-  let [reads, isLost] = [0, true];
-  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads > 2 && isLost ? route.abort() : route.fallback(); });
+  // Nothing is sent again while the role changes.
+  await heldRepeats(page);
+  await addAndLose("Level 2", true);
   await becomeViewer();
-  await expect(list.getByRole("alert")).toHaveText("Level 2 This may have been saved. Your access has changed.");
-  await expect(told(page), "an alert tells it, once").toHaveText("");
-  await expectAccessiblePage(page, "a save without an answer");
-  isLost = false;
-  await repeats.run();
-  await expect(list.getByRole("alert"), "it is found, and shown").toHaveCount(0);
+  await expect(status(page)).toHaveCount(0);
   await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2"]);
   await becomeEditor();
-  await expect(list.getByRole("alert")).toHaveCount(0);
-  await loseReply("Level 3");
-  await setRole(playwright, origin, project, member, "viewer");
-  await list.getByRole("textbox").press("Enter");
-  await expect(mark(page)).toBeVisible();
-  await expect(list.getByRole("alert")).toHaveCount(0);
-  await expect(list.locator(".floor-row-copy > strong")).toHaveText(["Ground floor", "Level 2", "Level 3"]);
-  await expect(page.locator(".toast")).toHaveText("Level 3 added. " + BECAME_VIEWER);
+  await addAndLose("Level 3", false);
+  // The reading that asks what became of it fails: the one for the role goes through.
+  let reads = 0;
+  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { reads += 1; return reads === 2 ? route.abort() : route.fallback(); });
+  await becomeViewer();
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await openList(page);
+  await expect(rows(page).locator(".save-reason")).toHaveText("This may have been saved. Your access has changed.");
+  await expectAccessiblePage(page, "a save without an answer");
 });
 
 test("Removed: a person taken out of the project keeps what is on the open page, which becomes view-only at its next reading (E01-REQ-27)", async ({ page, playwright }, testInfo) => {

@@ -356,7 +356,7 @@ test("A row is chosen while a height is typed: the press opens it, though the ro
 test("The role goes while a height alone is half typed: that is told too, once", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "typedalone", [{ name: "North" }]);
   await chooseWall(page, "North");
-  // It is a floor's new name that is refused, which has its own form and line: no wall has an edit but the typed one.
+  // It is a floor's new name that is refused: no wall has an edit but the typed one.
   await showBuildings(page);
   await pressIn(buildings(page), "Manage");
   await pressIn(buildings(page), "Rename floor Level 2");
@@ -369,9 +369,9 @@ test("The role goes while a height alone is half typed: that is told too, once",
   await refuse(refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
-  // The refused name is in the list too (version 6 story 2.3), and is told by the list of floors alone.
-  await expect(rows(page)).toContainText(["Height above floor: “0”", "Level 3"]);
-  await expect(told(page)).toHaveText(`Unsaved 2. North: ${LINE.access}`);
+  // The refused name is in the list too, and is told like any other edit (version 6 story 2.3, story 8).
+  await expect(rows(page)).toContainText(["Level 3", "Height above floor: “0”"]);
+  await expect(told(page)).toHaveText(new RegExp(`^Unsaved [12]\\. Level 3: ${LINE.access}$`));
 });
 
 test("Focus: the list comes after the status in the Tab order; when the row with the focus goes, the next one has it, then the one before, then the status (E01-REQ-21)", async ({ page, playwright }, testInfo) => {

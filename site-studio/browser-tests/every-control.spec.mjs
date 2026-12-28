@@ -19,7 +19,8 @@ import {
 //
 // States it does not open, and the tests that do: an item that the server refused or never got, which alone offers
 // "Remove device" or "Remove note" (project-devices.spec.mjs, project-drawn.spec.mjs); a refused or unanswered edit and
-// the list's rows of it (unsaved-list.spec.mjs, save-settles.spec.mjs); a building's or floor's refused form
+// the list's rows of it (unsaved-list.spec.mjs, save-settles.spec.mjs); a building's or floor's refused form, and
+// a building or floor that the server refused or never got, which alone offers "Remove ‹name›" and saves nothing by it
 // (project-changes.spec.mjs); the PDF window's password view (project-drawing.spec.mjs), and its view of a file that
 // cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read"). The Copy, "Copy all"
 // and shown text of the list's rows, which save nothing, as copying changes nothing (copying.spec.mjs). The list's "Save

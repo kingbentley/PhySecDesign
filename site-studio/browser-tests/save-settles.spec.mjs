@@ -8,7 +8,7 @@ import { chooseWall, drawWall, expectAccessible, expectList, expectState, height
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
-// meanwhile, and in the end Saved; the same for the forms of buildings and floors, which send nothing by themselves. Against
+// meanwhile, and in the end Saved; the same for the names of buildings and floors (version 6 story 2.3, story 8). Against
 // the real built Worker, with real accounts and projects on each browser project's second sign-in server. A reply is lost or
 // held back by the test, and what the page puts off comes when the test lets it. Every password is made up.
 
@@ -25,7 +25,6 @@ const LINE = {
   access: "This may have been saved. Your access has changed.",
   noMember: "This may have been saved. Ask someone who can open the project to check.",
   reload: "This may have been saved. Reload the page to check.",
-  inForm: "This may have been saved. Save again in its form to check.",
   notSignedIn: "not saved: you were signed out. This is sent when you sign in again with the same account.",
   notSetUp: "not saved: set up two-step verification first. This is sent when you have.",
   notEditor: "not saved: access changed",
@@ -143,109 +142,46 @@ async function addFloor(page, name) {
 }
 const floors = (page) => buildings(page).locator(".floor-row-copy > strong");
 
-test("A floor added, its answer held back and then lost: Saving, then Unsaved with the line that points to its form, which nothing sends again by itself; choosing it shows the form; Saved once the form settles it (E01-REQ-29; axe)", async ({ page, playwright }, testInfo) => {
+test("A floor added, its answer held back and then lost: Saving, then Unsaved and sent again by itself as the same request, then Saved, one floor; its row opens its form (E01-REQ-29, E03-REQ-42; axe)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "floorlist", []);
   const repeats = await heldRepeats(page);
   const answer = await heldBack(changes, () => addFloor(page, "Roof"));
   await expect(status(page)).toHaveText("Saving 1");
   await answer(MADE);
-  await expect(buildings(page).getByRole("alert")).toHaveText("not saved: the server did not answer, so this may have been saved. Save again to check: it is not saved twice.");
   await openList(page);
-  await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.inForm]]);
-  await expect(told(page), "the form says it itself").toHaveText("");
+  await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.again]]);
+  await expect(told(page)).toHaveText(`Unsaved 1. Roof: ${LINE.again}`);
   await expectAccessible(page, ".project-save-state");
   await expectSharedClasses(page, { within: ".project-save-state" });
-  // Its building is folded, which takes the form off the page.
+  // Its building is folded: choosing the row unfolds it and opens the form, with the field in focus.
   await showBuildings(page);
   await buildings(page).locator(".floor-building-toggle").click();
-  await expect(buildings(page).getByRole("textbox")).toHaveCount(0);
   await rows(page).locator(".save-list-item").click();
   await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toBeInViewport();
-  // And with the form on the page.
-  await openList(page);
-  await rows(page).locator(".save-list-item").click();
-  await expect(buildings(page).getByRole("textbox")).toBeFocused();
   await expect(buildings(page).getByRole("textbox")).toHaveValue("Roof");
-  expect([await sentBy(page, changes), await repeats.waits()]).toEqual([1, []]);
-  await expect(status(page)).toHaveText("Unsaved 1");
-  await buildings(page).getByRole("textbox").press("Enter");
+  await buildings(page).getByRole("button", { name: "Cancel" }).click();
+  expect([await sentBy(page, changes), await repeats.waits()]).toEqual([1, [2000]]);
+  await repeats.run();
   await expect(floors(page)).toHaveText(["Ground floor", "Roof", "Level 2"].toSorted());
   await expect(status(page)).toHaveText("Saved");
   expect(changes.sent[1]).toEqual(changes.sent[0]);
   expect(changes.sent).toHaveLength(2);
 });
 
-for (const [what, answer] of [["made", MADE], ["not made", NO_ANSWER]]) {
-  test(`A floor without an answer, then Cancel, ${what}: it is looked for in the project; the row goes${what === "made" ? ", and the floor is there" : ""}, and nothing is sent (E01-REQ-55)`, async ({ page, playwright }, testInfo) => {
-    const { changes } = await withWalls(page, playwright, testInfo, `closed${what.replace(" ", "")}`, []);
-    const lose = await heldBack(changes, () => addFloor(page, "Roof"));
-    await lose(answer);
-    await expect(status(page)).toHaveText("Unsaved 1");
-    const read = await readings(page);
-    await buildings(page).getByRole("button", { name: "Cancel" }).click();
-    await expect(status(page)).toHaveText("Saved");
-    await expect(floors(page)).toHaveCount(what === "made" ? 3 : 2);
-    await expect(floors(page).filter({ hasText: "Roof" })).toHaveCount(what === "made" ? 1 : 0);
-    expect([await sentBy(page, changes), read.count]).toEqual([1, 1]);
-  });
-}
-
-test("A floor without an answer, then Cancel, and the project cannot be read: the row stays and says to reload, no second addition is sent, and it goes once the project is read (E01-REQ-55)", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "closedunread", []);
-  const repeats = await heldRepeats(page);
+test("A floor without an answer that was not made, as the person becomes a Viewer: it is looked for, listed as one that may have been saved, as the request may still arrive, told once, and nothing is sent (E01-REQ-52; E03-REQ-11)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "floorviewer", []);
+  // Nothing goes again by itself while the role changes.
+  await heldRepeats(page);
   const lose = await heldBack(changes, () => addFloor(page, "Roof"));
-  await lose(MADE);
-  const read = await readings(page, { fail: true });
-  await buildings(page).getByRole("button", { name: "Cancel" }).click();
-  await openList(page);
-  await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.reload]]);
-  await expect(told(page)).toHaveText(`Unsaved 1. Roof: ${LINE.reload}`);
-  expect(await repeats.waits()).toEqual([2000]);
-  // Another form is open: choosing the row, whose own is closed, does not put the focus into it.
-  await showBuildings(page);
-  await buildings(page).getByRole("button", { name: "Rename Building A" }).click();
-  await expect.poll(() => read.count).toBe(2);
-  await expect.poll(() => repeats.waits()).toEqual([2000, 5000]);
-  if (!(await list(page).isVisible())) await openList(page);
-  await rows(page).locator(".save-list-item").click();
-  await expect(list(page)).toHaveCount(0);
-  await expect(buildings(page).getByRole("textbox")).toBeVisible();
-  await expect(statusButton(page)).toBeFocused();
-  await openList(page);
-  await repeats.run();
-  await expect.poll(() => read.count).toBe(3);
-  await expect.poll(() => repeats.waits()).toEqual([15000]);
-  await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.reload]]);
-  read.fail = false;
-  await repeats.run();
-  await expectList(page, "Saved", []);
-  await showBuildings(page);
-  await expect(floors(page).filter({ hasText: "Roof" })).toHaveCount(1);
-  expect(await sentBy(page, changes)).toBe(1);
-});
-
-test("A floor that was not made, its form closed as the person becomes a Viewer: the list of floors says that it is not saved, though another building has a floor of that name, and it is told once (E01-REQ-52, 55; INV-4)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "samename", []);
-  await store(playwright, origin, project, () => ({ action: "add", item: "building", id: crypto.randomUUID(), name: "Annexe", floor: { id: crypto.randomUUID(), name: "Ground floor" } }));
-  await page.reload();
-  // The page is another one, which would give its requests up as before.
-  await holdTimeouts(page);
-  await showBuildings(page);
-  await buildings(page).getByRole("button", { name: "Manage" }).click();
-  await buildings(page).getByRole("button", { name: "Add floor" }).last().click();
-  await buildings(page).getByRole("textbox").fill("Level 2");
-  const lose = await heldBack(changes, () => buildings(page).getByRole("textbox").press("Enter"));
   await lose(NO_ANSWER);
   await expect(status(page)).toHaveText("Unsaved 1");
   await setRole(playwright, origin, project, member, "viewer");
   await readAgain(page, member);
   await expect(viewOnly(page)).toBeVisible();
-  await expect(buildings(page).getByRole("alert")).toHaveText("Level 2 not saved: access changed");
-  // Counted, as it is not saved (version 6 story 2.3), and told by the list of floors alone.
-  await expect(status(page)).toHaveText("Unsaved 1");
-  await expect(told(page)).toHaveText("");
-  await expect(floors(page).filter({ hasText: "Level 2" })).toHaveCount(1);
+  await openList(page);
+  await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.access]]);
+  await expect(floors(page).filter({ hasText: "Roof" })).toHaveCount(1);
   expect(await sentBy(page, changes)).toBe(1);
 });
 

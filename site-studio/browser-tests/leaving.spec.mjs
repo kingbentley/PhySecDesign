@@ -581,7 +581,9 @@ test("A floor's new name sent without an answer is counted once; another typed o
   await pressSignOut(page);
   await expect(lines(page)).toHaveText([ONE]);
   await warning(page).getByRole("button", { name: "Cancel" }).click();
-  await typed(page, name, "Cellar");
+  // The form closed at Save; opened again, with another name typed.
+  await press(floors(page).getByRole("button", { name: "Rename floor Basement", includeHidden: true }));
+  await typed(page, floors(page).getByRole("textbox", { name: "Floor name", includeHidden: true }), "Cellar");
   await pressSignOut(page);
   await expect(lines(page)).toHaveText([ONE, BEGUN_TOO]);
 });
@@ -859,7 +861,7 @@ test(`A left sign-in's session ended while the page holds an edit${own ? " and i
 
 // The review of the fixes.
 
-/** A floor's rename sent from its form, its answer held: the function that answers it. */
+/** A floor's rename saved in its form, its answer held: the function that answers it. */
 async function renameHeld(page, changes) {
   const name = await floorForm(page);
   await typed(page, name, "Basement");
@@ -869,13 +871,13 @@ async function renameHeld(page, changes) {
   return release;
 }
 
-test("A floor's name refused while the warning is open: it stays, for the name still in its form, and says nothing of saving (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
+test("A floor's name refused while the warning is open: it stays, counted as an edit, and says nothing of saving (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "refusedname", [{ name: "North" }]);
   const release = await renameHeld(page, changes);
   await release(refusalFor("invalid_input", { field: "changes.0.name" }));
-  await expect(floors(page).getByRole("alert", { includeHidden: true })).toBeAttached();
+  await expect(status(page)).toHaveText("Unsaved 1");
   await expect(said(page)).toHaveText("");
-  await expect(lines(page)).toHaveText([BEGUN]);
+  await expect(lines(page)).toHaveText([ONE]);
 });
 
 test("A floor's name refused as access changed while the warning is open: it stays, and counts the name as an edit that may not be saved (E03-REQ-04, 11; INV-5)", async ({ page, playwright }, testInfo) => {
@@ -885,24 +887,6 @@ test("A floor's name refused as access changed while the warning is open: it sta
   await expect(page.locator(".view-only-mark")).toBeAttached();
   await expect(lines(page)).toHaveText([ONE]);
   await expect(said(page)).toHaveText("");
-});
-
-test("A closed form's rename found not made while the warning is open: taken back, and it says that nothing is waiting, not that it was saved (E03-REQ-04, INV-5)", async ({ page, playwright }, testInfo) => {
-  await withWalls(page, playwright, testInfo, "notmade", [{ name: "North" }]);
-  const name = await floorForm(page);
-  await typed(page, name, "Basement");
-  await page.route((url) => new URL(url).pathname === CHANGE_PATH, (route) => route.abort("connectionreset"));
-  await press(floors(page).getByRole("button", { name: "Save", includeHidden: true }));
-  await expect(status(page)).toHaveText("Unsaved 1");
-  let read = null;
-  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => { read = route; });
-  await press(floors(page).getByRole("button", { name: "Cancel", includeHidden: true }));
-  await expect.poll(() => read !== null).toBe(true);
-  await pressSignOut(page);
-  await expect(lines(page)).toHaveText([ONE]);
-  await read.continue();
-  await expect(warning(page)).toHaveCount(0);
-  await expect(said(page)).toHaveText(NOTHING_WAITING);
 });
 
 const pickerCode = (url) => url.pathname.includes("PdfPagePicker");
