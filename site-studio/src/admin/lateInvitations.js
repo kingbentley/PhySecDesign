@@ -16,7 +16,8 @@ export const LATE_INVITATION_MESSAGES = {
 };
 
 let entries = [];
-// One count for the entries' ids, the order they were held in, and the reads judged against them.
+// One count for the entries' ids, the order invites were sent and answered in, and the reads judged
+// against the entries.
 let stamp = 0;
 const listeners = new Set();
 
@@ -35,19 +36,26 @@ export function subscribeLateInvitations(listener) {
   return () => listeners.delete(listener);
 }
 
-/** A number higher than any before: taken as an invite is sent, and as a Users read starts, for `goneByRead`. */
+/**
+ * A number higher than any before: taken as an invite is sent and as its reply comes, for `outlives`, and
+ * as a Users read starts, for `goneByRead`.
+ */
 export function lateStamp() {
   stamp += 1;
   return stamp;
 }
 
 /**
- * Whether the invite `a` outlives `b`, of one account and email. The one the server made last is the
- * live one, and it expires later, though it may have been sent first. Without two expiries, or with
- * equal ones, the one sent later. (A life shortened in Settings between the two misleads this; accepted.)
+ * Whether the invite `a` outlives `b`, of one account and email. An invite sent after the other was
+ * answered is the later one, whatever the expiries say: the life may have been shortened in Settings
+ * between them. Of two that overlapped, the one the server made last is the live one, and it expires
+ * later, though it may have been sent first. Without two expiries (one had no reply), or with equal
+ * ones, the one sent later. (A life shortened between two that overlapped misleads this; accepted.)
+ * `answeredAt` is when the reply came.
  */
 function outlives(a, b) {
-  const difference = a.expiresAt && b.expiresAt ? Date.parse(a.expiresAt) - Date.parse(b.expiresAt) : 0;
+  const overlapped = a.sentAt < b.answeredAt && b.sentAt < a.answeredAt;
+  const difference = overlapped && a.expiresAt && b.expiresAt ? Date.parse(a.expiresAt) - Date.parse(b.expiresAt) : 0;
   return difference ? difference > 0 : a.sentAt > b.sentAt;
 }
 
@@ -60,7 +68,7 @@ const sameInvitee = (entry, accountId, email) => entry.accountId === accountId &
 /** An invite sent at `sentAt` succeeded: what was held of one it outlives, for that email, goes. */
 export function noteInvited({ accountId, email, sentAt, expiresAt = null }) {
   const key = invitedKey(accountId, email);
-  const made = { sentAt, expiresAt };
+  const made = { sentAt, expiresAt, answeredAt: lateStamp() };
   if (!invited.has(key) || outlives(made, invited.get(key))) invited.set(key, made);
   removeLateInvitations((entry) => sameInvitee(entry, accountId, email) && outlives(made, entry));
 }
@@ -70,13 +78,14 @@ export function noteInvited({ accountId, email, sentAt, expiresAt = null }) {
  * entry an account and email: of two, the one that `outlives` the other stays, whichever ends first.
  */
 export function addLateInvitation({ accountId, name, email, link = null, expiresAt = null, sentAt = lateStamp() }) {
-  const told = { sentAt, expiresAt };
+  // For a reply also given to `noteInvited` this stamp is the higher of the two; neither outlives the other.
+  const told = { sentAt, expiresAt, answeredAt: lateStamp() };
   const success = invited.get(invitedKey(accountId, email));
   if (success && outlives(success, told)) return;
   const held = entries.find((entry) => sameInvitee(entry, accountId, email));
   if (held && outlives(held, told)) return;
   const id = lateStamp();
-  set([...entries.filter((entry) => entry !== held), { id, sentAt, accountId, name, email, link, expiresAt, gone: false }]);
+  set([...entries.filter((entry) => entry !== held), { id, sentAt, answeredAt: told.answeredAt, accountId, name, email, link, expiresAt, gone: false }]);
 }
 
 export function removeLateInvitations(matches) {

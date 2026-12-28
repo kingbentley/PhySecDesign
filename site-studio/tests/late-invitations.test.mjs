@@ -148,6 +148,36 @@ describe("two invitations of one email that both have a link", () => {
   });
 });
 
+// Invitations that did not overlap: the one sent after the other was answered is the later one, though
+// the invitation life was shortened in Settings between the two and it expires first.
+describe("a later invitation with a shorter life", () => {
+  const LONG = "2027-01-09T10:00:00.000Z";
+  const held = () => readLateInvitations().map((entry) => [entry.name, entry.link]);
+  const earlier = (accountId) => made({ accountId, name: "Earlier", link: "http://site.example/invite#earlier", sentAt: lateStamp(), expiresAt: LONG });
+  const later = (accountId) => made({ accountId, name: "Later", link: "http://site.example/invite#later", sentAt: lateStamp() });
+  const late = (entry) => { noteInvited(entry); addLateInvitation(entry); };
+
+  test("the earlier one was answered in the panel: the later one's late link is held", () => {
+    noteInvited(earlier("acct-s1"));
+    const next = later("acct-s1");
+    late(next);
+    assert.deepEqual(held(), [["Later", next.link]]);
+  });
+
+  test("the earlier one's late link is held: the later one's takes its place", () => {
+    late(earlier("acct-s2"));
+    const next = later("acct-s2");
+    late(next);
+    assert.deepEqual(held(), [["Later", next.link]]);
+  });
+
+  test("the earlier one's late link is held: the later success in the panel takes it away", () => {
+    late(earlier("acct-s3"));
+    noteInvited(later("acct-s3"));
+    assert.deepEqual(held(), []);
+  });
+});
+
 describe("which Users read makes an entry stale", () => {
   const entryOf = (extra) => {
     removeLateInvitations(() => true);
