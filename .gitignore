@@ -29,6 +29,10 @@ dist/
 # Local state written by Cloudflare tooling.
 .wrangler/
 
+# The self-hosted server's data when it is started from site-studio/ without
+# --directory-path do-storage=... (deploy/selfhost/config.capnp; SCRUM-286).
+/site-studio/data/do/
+
 # Throwaway files made by the experiments: test certificates and keys, runtime copies, output.
 /experiments/r13-smtp/certs/
 /experiments/r14-runtime-upgrade/runtimes/
