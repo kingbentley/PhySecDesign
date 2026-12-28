@@ -1671,6 +1671,10 @@ describe("real effects with a fake spawn", () => {
       [["\x1b[200~ef\x1b[201~\x1b]0;title\x07g\r"], "efg"],
       [["a\x1b", "[", "Ab\x1b", "O", "Bc\r"], "abc"],
       [["a\x1b", "b\r"], "ab"],
+      // Escape or Alt before P or [ opens a sequence: Enter ends it all the same.
+      [["a\x1bPb\r"], "a"],
+      [["a\x1b[\r"], "a"],
+      [["a\x1b]b", "\n"], "a"],
       [[bytes.subarray(0, 1), bytes.subarray(1, 4), bytes.subarray(4), "\r"], "é😀"],
     ]) {
       const input = fakeRawInput();

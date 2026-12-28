@@ -4,7 +4,8 @@ import { StringDecoder } from "node:string_decoder";
 
 /**
  * Reads the characters typed, leaving out escape sequences (arrow keys, the marks around a paste, a title).
- * A sequence may be split between chunks; an Escape pressed alone takes nothing with it.
+ * A sequence may be split between chunks. An Escape, or Alt, before [ O ] P _ or ^ opens one too, and what
+ * is typed after it is lost until the sequence ends; Enter, Ctrl+C and Ctrl+D always end it, and are read.
  */
 export function createCharacters() {
   const decoder = new StringDecoder("utf8");
@@ -13,8 +14,8 @@ export function createCharacters() {
   return (chunk) => {
     const characters = [];
     for (const character of decoder.write(Buffer.from(chunk))) {
-      // Ctrl+C and Ctrl+D are never part of a sequence.
-      if (character === "\x03" || character === "\x04") inside = "";
+      // Enter, Ctrl+C and Ctrl+D are never part of a sequence.
+      if (character === "\r" || character === "\n" || character === "\x03" || character === "\x04") inside = "";
       else if (inside === "escape") {
         inside = { "[": "control", O: "one", "]": "text", P: "text", _: "text", "^": "text" }[character] ?? "";
         if (inside !== "" || character === "\\") continue;

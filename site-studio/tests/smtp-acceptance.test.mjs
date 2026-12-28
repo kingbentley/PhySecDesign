@@ -1217,6 +1217,12 @@ describe("the terminal", () => {
     assert.equal((await typing(["a\x1b", "[Ab\r"])).value, "ab");
   });
 
+  test("Enter ends an escape sequence left open, as Escape or Alt before P or [ leaves one (SCRUM-292)", async () => {
+    for (const chunks of [["a\x1bPb\r"], ["a\x1b[\r"], ["a\x1b]b", "\n"], ["a\x1b_\r\nrest\r"]]) {
+      assert.equal((await typing(chunks)).value, "a", JSON.stringify(chunks));
+    }
+  });
+
   test("Ctrl+C in raw mode does what the signal does, and ends the prompt", async () => {
     for (const ask of [(terminal) => terminal.readHidden("Password: "), (terminal) => terminal.readKey("Arrived? ", ["a", "n"])]) {
       const { error, interrupts, tty } = await typing(["ab\x03c"], ask);
