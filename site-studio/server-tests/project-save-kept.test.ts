@@ -114,6 +114,57 @@ describe("What is kept of the page's unsaved edits", () => {
     ]);
   });
 
+  it("keeps the sending of an edit that may have been saved and was changed or deleted since (INV-5)", async () => {
+    for (const [why, since] of [["changedSince", (page: ReturnType<typeof north>) => page.theirs(WALL, { height: 9 })], ["deletedSince", (page: ReturnType<typeof north>) => void page.held.delete(WALL)]] as const) {
+      const page = north();
+      page.reading.answer = async () => page.found();
+      await page.edit(WALL, { height: 4 });
+      page.make(0);
+      since(page);
+      await page.refuse(0, "operation_expired");
+      expect(kept(page.queue), why).toEqual([expect.objectContaining({ why, version: 1, sent: [{ height: 4 }] })]);
+    }
+  });
+
+  it("keeps a deletion's sending that was not found made, as it may still arrive (INV-5)", async () => {
+    const page = north();
+    page.reading.answer = async () => page.found();
+    await page.remove(WALL);
+    // Found not made, it goes anew, and that sending is refused before the store looks.
+    await page.refuse(0, "operation_expired");
+    await page.refuse(1, "not_signed_in");
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ action: "delete", version: 1, sent: [null] })]);
+  });
+
+  it("names the version that the person's own addition made once that is found saved (INV-3)", async () => {
+    const page = north();
+    const added = uuid();
+    await page.draw(added);
+    await page.sent[0]!.answer(NO_ANSWER);
+    // A colleague changes it and changes it back before the page reads the project.
+    page.make(0);
+    page.theirs(added, { height: 9 });
+    page.theirs(added, { height: 3 });
+    page.reading.answer = async () => page.found();
+    page.editing.may = false;
+    await page.queue.mayEditChanged();
+    page.editing.may = true;
+    await page.queue.resume();
+    await page.edit(added, { height: 5 });
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ action: "change", version: 3, values: { height: 5 }, sent: [{ height: 5 }] })]);
+  });
+
+  it("keeps a value put back over an unanswered change when a deletion of it was taken back", async () => {
+    const page = north();
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(WALL, { height: 3 });
+    await page.remove(WALL);
+    page.editing.may = false;
+    await page.queue.mayEditChanged();
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ action: "change", values: { height: 3 }, sent: [{ height: 4 }], deletionNotSaved: true })]);
+  });
+
   it("says that a refused name may have been saved by no sending that is known to be refused", async () => {
     const { store, first } = seeded();
     const page = namesPage(store);

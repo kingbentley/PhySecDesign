@@ -168,12 +168,15 @@ async function run(seed: number, tally: Record<string, number>) {
         // The machine takes anything thrown here for edits that could not be kept, so what is wrong is said by `check`.
         if (accountId !== A) wrong.push("kept under another account");
         if (isSignedOut) wrong.push("edits are written after a sign-out");
-        // Every sending that the queue has no answer to is kept with the edit.
-        for (const { body, isDone } of requests) {
+        // Every sending that the queue has no answer to is kept with the edit: one on its way, and one answered with nothing
+        // that the store has not made and could still make.
+        for (const { body, reply, isDone } of requests) {
           const [change] = body.changes;
           const sent = change.action === "delete" ? null : change.values!;
           const edit = edits.find(({ id }) => id === change.id);
-          if (!isDone && !edit?.sent.some((one) => JSON.stringify(one) === JSON.stringify(sent))) wrong.push(`a sending of ${change.id} without an answer is not kept`);
+          const couldArrive = change.action === "add" ? !used.has(change.id) : store.get(change.id)?.version === change.version;
+          const isUnheard = reply === NO_ANSWER && !replies.has(body.operationId) && couldArrive;
+          if ((!isDone || (isUnheard && edit)) && !edit?.sent.some((one) => JSON.stringify(one) === JSON.stringify(sent))) wrong.push(`a sending of ${change.id} without an answer is not kept`);
         }
         for (const edit of edits) {
           // A deletion of an addition that is not known to have arrived has no version.
@@ -233,7 +236,7 @@ async function run(seed: number, tally: Record<string, number>) {
       signedOut() {
         signedOutAt += 1;
         isSignedOut = true;
-        machine.signedOutElsewhere();
+        machine.signedOut();
         read();
       },
       changed: () => read(),
