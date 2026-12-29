@@ -52,6 +52,7 @@ const CASES = [
   ["a kept addition that the store holds, changed or not", added(), { store: { "new-wall": { version: 4, values: WALL } } }, "saved"],
   ["a deletion that the store has made", deletion(), { store: {} }, "saved"],
   ["a deletion of an addition that was deleted since it was sent", deletion({ version: null, sent: [WALL], why: "used" }), { store: {} }, "saved"],
+  ["a change that the store refused, kept so: put back on its version", edit({ why: "refused", line: "not saved: the server did not accept the height." }), {}, "put change 2"],
   ["changed by someone else, as `why` has it", edit({ why: "changed" }), {}, "changed"],
   ["changed since it was sent, as `why` has it", edit({ why: "changedSince", sent: [{ height: 5 }], base: BASE }), {}, "changed"],
   ["deleted, as `why` has it, and gone", edit({ why: "deleted" }), { store: {} }, "deleted"],

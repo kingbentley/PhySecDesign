@@ -89,7 +89,7 @@ The form closes as soon as you select **Add** or **Save**, and the list shows **
 
 If a name cannot be used, the form stays open and says why, for example "A floor in this building already uses this name." A name can also be refused after the form has closed, for example because someone else has just used it. It then shows **Unsaved**, and the list at the top of the page says why:
 
-- Select it in that list. Its form opens with your name in it. Type another name, or the same one to try again, and select **Save**.
+- Select it in that list. Its form opens with your name in it. Type another name and select **Save**. To try the same one again, select **Save** as it is; this does not work where someone else changed the item.
 - To give up a new name for an existing item, type the saved name again. The form shows it as **Saved name**.
 - A new building or floor that was refused, or never sent, has a **Remove** button (a waste bin) under **Manage**. Removing a building removes the floors waiting in it. One that may have been saved cannot be removed, but you can correct its name.
 

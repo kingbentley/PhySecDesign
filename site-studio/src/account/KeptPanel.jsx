@@ -101,7 +101,7 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
       <div className="kept-row">
         <strong id={`${id}-name-${place}`}>{view.name}</strong>
         <RowDetails kind={view.kind} place={view.place} typed={view.typed} reasons={view.reasons}/>
-        {view.values.length > 0 && <span className="kept-values">{view.values.join('\n')}</span>}
+        {view.values.length > 0 && <span>{view.values.join('\n')}</span>}
       </div>
       <CopyButton copying={copying} id={`row-${rowKey}`} describedBy={`${id}-name-${place}`} text={() => view.text}/>
     </li>; })}</ul>

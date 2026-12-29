@@ -45,6 +45,10 @@ Select **Unsaved** at the top of the page. The list says why. Copy what you want
 | The list says | What to do |
 | --- | --- |
 | "… someone else changed this. Reload the page to see the latest. Reloading loses your edit." | Copy your values, reload, and make the change again. |
+| "… someone else deleted this." | The item is gone. Copy your values, and add it again if it is still wanted. |
+| "… you were signed out …" | Sign in again with the same account. It is then sent. |
+| "… set up two-step verification first …" | Set it up. It is then sent. |
+| "… this could not be sent …" | It goes with your next edit on the page. |
 | "… access changed" | If you may edit again, come back to the page and select **Save again**. |
 | "… already uses this name." | Select the item in the list, type another name, and select **Save**. |
 | "… may have been saved …" | The installation did not confirm it. If the line says it is sent again by itself, wait. Otherwise do what the line says, such as reload the page to check. |

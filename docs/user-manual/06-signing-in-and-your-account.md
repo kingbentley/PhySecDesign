@@ -178,7 +178,7 @@ Sometimes the edits cannot be kept: the browser's storage is full or blocked, or
 
 ## Edits kept in this browser
 
-Sign in again with your own account, in the same browser on the same computer. The project's page and the **Projects** page say, for example, "2 edits you made here may not be saved. They are kept in this browser until …" The **Projects** page names the project, or says that it is one you cannot open. Nothing is sent by itself. Select **Show them** to see the window **Edits that may not be saved**, with each edit's values and reason.
+Sign in again with your own account, in the same browser on the same computer. The project's page and the **Projects** page say, for example, "2 edits you made here may not be saved. They are kept in this browser until …" The **Projects** page names the project, or says that it is one you cannot open. The page **Project not found**, at the address of such a project, offers them too. Nothing is sent by itself. Select **Show them** to see the window **Edits that may not be saved**, with each edit's values and reason.
 
 | Button | What it does |
 | --- | --- |
