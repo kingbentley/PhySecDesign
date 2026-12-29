@@ -8,7 +8,7 @@ baseline_revision: "aff5d89bc6d7c5b3134a5249e4f72555902db6c8"
 
 # Kept edits are put back and saved: result
 
-Paths are under `site-studio/`. Only the first step of the story is built: the save queue's sendings without an answer are one list. "Put back" and the manual are not begun.
+Paths are under `site-studio/`. Two of the story's steps are built: first the save queue's sendings without an answer became one list, then "Put back". The user manual (E03-REQ-38) is a later step and is not begun.
 
 ## First step: one list of unanswered sendings (2026-12-29)
 
@@ -91,3 +91,125 @@ Browser, `save-state`, `save-settles`, `access-lost`, `project-changes`, `projec
 - **WebKit (`webkit-iphone`):** 173 passed, 10 skipped, none failed.
 
 **Not verified.** The comparison drives the queue alone: not the typed values, the storage or the page's React code, and its page is a list of items. Its two tabs share a store and nothing else. `requestFor` asking the server for the time, and the waits' own lengths against a real clock, are not run. A deletion refused twice over as unreadable is not reached by it, and was read in the code only. The other browser files are left to CI. No separate review yet.
+
+## Second step: "Put back" (2026-12-29)
+
+### What is built
+
+"Put back" is in the panel of a project's kept edits, for a person who may edit the open project. It goes through `run` of `account/sessionFor.js` without `orSilent`, under the browser's lock for tabs where there is one, and is taken back by Escape, Close and the panel going. In one step, with no `await`, it reads the rows from storage, takes out what goes back or was saved, tells the queue once for each item (`queue.enter`), and puts the values on the page, where the queue finds the edits as it finds any other. `account/putBack.js` decides; `queue.known`, `queue.isUnsaved` and `queue.enter` are what the queue got.
+
+### The table
+
+The head of `src/account/putBack.js` has it in full. The first row that fits:
+
+| The kept edit | Outcome, and what its row says |
+| --- | --- |
+| a half-typed text alone; a deletion that was taken back; a change of no value | only copied; its reason stands |
+| the page has an unsaved edit of the item | "not put back: this page has another edit of it." |
+| the store holds it as made, and nothing sent can still make it other | taken out; "‹name› was saved after all.", of a deletion "The deletion of ‹name› was saved after all." |
+| a later kept edit of the item is put back, or was saved | "not put back: a later edit of it was." or "... was saved." |
+| a later one could not be taken out of the browser | "not put back: it could not be taken out of the browser." |
+| `why` says someone else changed or deleted it | "... changed since." or "... deleted since." |
+| an addition the store has nothing of | put back; the queue learns from the store whether it had arrived |
+| an addition that arrived as one of its sendings, at version 1 | put back as a change |
+| the store has it at the kept version; or at the next, and it is `base` with one of `sent` over it | put back, on that version |
+| the store has nothing of it, where the page can know that | "... deleted since."; of an unanswered addition's deletion "... nothing to delete." |
+| the page was read before the edit was kept, or holds an earlier version, or an addition of its own may still arrive | "not put back: this page is older than this edit. Reload the page." |
+| any other | "... changed since." |
+| what it belongs to is not there; a new building or floor where the project is full | "not put back: what it belongs to is not in the project." or "... at most 100 buildings and 250 floors." |
+
+"May have been saved" is said of a row that stays by the rule the offer has (`savedSubjects` of `account/keptText.js`), so an earlier change is still called one.
+
+### Three faults "Put back" stood on
+
+- `takeKept` answered "not taken" for an edit it had removed, when the reading back threw. It reads once more, writes the entry from before back only where what it finds is neither nothing nor an entry, and where it can neither read nor write answers "taken".
+- The queue wrote a deletion with no version and no sending, which `parseKept` refuses. A deletion of an item that the page never had in the store, with nothing that may have been saved, now goes with it (`takeBackDeletions`).
+
+Each has a fixed test that failed before. The random runs call `kept()` after every step over all ten kinds and check each entry with `parseKept`.
+
+### Verification
+
+| Case | Test | Result |
+| --- | --- | --- |
+| E03-REQ-31, 32: each kind, a minute with no request | `browser-tests/put-back.spec.mjs` at 1280 and 375; `server-tests/put-back.test.ts` | pass |
+| A new device, a route and a note on it | both | pass |
+| A floor's new name, a new building and a floor in it | both | pass |
+| A name renamed since; a name another floor took | unit; browser for the second | pass |
+| 100 buildings, 250 floors | `tests/put-back.test.mjs` | pass |
+| E03-REQ-40: the page's own edit; two entries | unit; browser (a save under way, and a shape being edited) | pass |
+| A 4 unanswered then 5; a new wall; changed by another since | unit; browser for the first | pass |
+| A deletion refused for access | unit | pass |
+| INV-1: another account signs in, then Put back | browser | pass |
+| The network gone, then a reload | browser | pass |
+| Another member changed one wall, deleted a second, left a third | browser, through a real take-over by another account | pass |
+| Changed after the opening, before the press | both | pass |
+| An addition whose floor, device or building is gone | unit | pass |
+| E03-REQ-34: made; changed since; made and deleted | unit; browser for the first | pass |
+| E03-REQ-35: two tabs, one after the other and at once | both | pass |
+| E03-REQ-36: a Viewer; made one with the panel open | browser | pass |
+| E03-REQ-37: a half-typed text | both | pass |
+| E03-REQ-31 to 35 at random | `server-tests/put-back-random.test.ts` | pass, see below |
+| E03-REQ-38: the manual | | not begun |
+
+**Random runs.** Two accounts, two tabs, another at work, lost and late replies, storage that fails in five ways, "Put back" at any step, all ten kinds. They check that A writes nothing over a version of B's that A had not seen, that each value, addition and deletion is in the store's past, in storage, or on a page as an unsaved edit, that nothing is made twice, that every kept entry is of the form, and at the end that what is still unsaved says why. 250 orders are in the file; **26,000 orders** (four parts at once) pass on the committed code.
+
+Faults put in one at a time, in 250 orders:
+
+| Fault | Caught as |
+| --- | --- |
+| An own change judged by the version alone, without the whole item | written over a version of B's (INV-3) |
+| Put on the newest version the page knows | written over a version of B's (INV-3) |
+| An edit that stays is taken out of storage too | a value nowhere (INV-2) |
+| A saved addition made again under a new identifier | an identifier no press made (made twice) |
+| An addition put back under a new identifier | the addition nowhere |
+| The queue is not told the sendings without an answer | **not found by the random runs**; a fixed test fails |
+
+### The build's review
+
+Two reviewers, one round, each on `opus` at high effort: one cold on the code, one with the ticket and the tests. No high finding. All are fixed, each tested first where a unit test can reach it.
+
+| Finding | Severity | What became of it |
+| --- | --- | --- |
+| An older kept addition of a device or a building beat a later kept edit of it | medium | Fixed: the edits of one item go at its addition's place, the latest first |
+| "This may have been saved" was said of a value never sent | medium | Fixed: the offer's own rule is used |
+| A deletion that went through was called "‹name› was saved" | medium | Fixed: "The deletion of ‹name› was saved after all." |
+| Two verification rows had no browser test | medium | Added |
+| The page's own test for an unsaved edit of an item was untested | medium | A browser test with a shape being edited. A half-typed field cannot be tried so: opening the panel leaves the field |
+| An entry the page can make an object of and not read back | low | Fixed |
+| A second tab acted on rows read before the first took them | low | Fixed |
+| An edit could be neither in storage nor on the page where storage neither reads nor writes | low | Fixed |
+| A press could do nothing and say nothing | low | Fixed |
+| "a later edit of it was" and "not in the project" could be untrue | low | Fixed |
+| Two assertions that could not fail; the random runs did not check the end | low | Fixed |
+| A stale comment; "Nothing is left" above a new notice | low | Fixed |
+
+The fixes change how edits are taken and judged. They have not had a second reading: the separate review of both steps is to come.
+
+### Rulings (Claude, accepted on the product owner's instruction, 2026-12-29)
+
+- `queue.enter` takes the version and the sendings, not `base`: the judgement by the whole item is made before the call, and the queue then holds the store's item itself.
+- That the store has nothing of an item is taken from the page only where it can know it. A page read before the edit was kept, or with an addition of its own that may still arrive, says to reload, and takes nothing out. Without this a kept deletion was dropped as saved (found by the random runs).
+- Where a kept change also says that the item's deletion was not saved, its values go back and that line stays in the offer, as a half-typed text does (found by the random runs).
+- A kept edit with `why` 'refused' is put back, refused again by the store and listed with that reason.
+- Of a deletion saved after all the line names it as a deletion.
+- A tab whose open panel goes because another took the last row says "Nothing is left to put back.", also where it was not pressed there: the ticket's "a tab that came second says that nothing is left".
+- Only buildings and floors are counted for room. A floor's full list of another kind is the store's to refuse, with its line.
+
+### Leftovers
+
+`accepted-limits.md`, story 2.3, rows 19 to 23. `deferred-work.md`, "Deferred from: story 2.3, its seventh story, second step": the manual's words on "Put back", what story 2.4 must keep true for `known`, and the walk by hand with two accounts.
+
+### Looked at by hand
+
+The panel in the built app at 1280 and 375 wide, through screenshots of a temporary test: the rows, their reasons and values are readable, long reasons wrap, "Put back" and "Discard" stand one under the other and are reached by scrolling at 375, and "East was saved after all." shows above the notice and in the panel.
+
+### Checks
+
+On the committed code, on the Windows workstation:
+
+- Type check and build pass; `npm test` 2,118 pass.
+- The server test files of the save queue, of changes, of kept edits and of "Put back" (`project-save*`, `project-changes*`, `project-change-log`, `project-kept*`, `put-back*`), 16 files run separately, four at a time: 344 pass.
+- Random runs: 26,000 orders pass. The faults in the table above were put in before the review's fixes.
+- Browser, Chromium: `put-back`, `kept-offer` and `another-account`, 80 pass. No page stayed at "Opening the project…".
+
+**Not verified.** WebKit, and every other browser file: CI runs them once the pull request is open. A plain HTTP address, where there is no lock for tabs, is tried only by calling the putting back twice in a unit test. The walk by hand with two accounts. The manual. No separate review yet.
