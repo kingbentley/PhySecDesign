@@ -253,6 +253,99 @@ describe("What is kept of the page's unsaved edits", () => {
     expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "deletedSince", version: 1, sent: [{ height: 6 }, null] })]);
   });
 
+  it("keeps a change of the person's own that arrived late, under a colleague's, when the deletion is what is looked for (INV-5)", async () => {
+    // Refused as changed, or with no answer the page can use: either way the deletion is looked for.
+    for (const code of ["item_changed", "operation_expired"] as const) {
+      const page = north();
+      let answer: (read: unknown) => void = () => {};
+      page.reading.answer = () => new Promise((resolve) => void (answer = resolve));
+      await page.edit(WALL, { height: 4 });
+      await page.refuse(0, "operation_expired");
+      // Removed while the project is read, so that the deletion goes in place of the change found not made.
+      await page.remove(WALL);
+      page.reading.answer = async () => page.found();
+      answer(page.found());
+      await settled();
+      expect(page.change(1), code).toMatchObject({ action: "delete", version: 1 });
+      // The first change arrives, and a colleague changes the wall.
+      page.make(0);
+      page.theirs(WALL, { blocksViews: false });
+      await page.refuse(1, code, code === "item_changed" ? { current: [] } : {});
+      await page.pass();
+      const [edit] = kept(page.queue);
+      expect(edit, code).toMatchObject({ why: "changedSince", version: 1, sent: [{ height: 4 }], deletionNotSaved: true, base: { height: 3 } });
+      expect(page.reasons(), code).toEqual([[WALL, "This may have been saved, and was changed since. Reload the page to see the latest."]]);
+      // The deletion was not made, and can no longer arrive: the wall is there.
+      expect(edit!.sent, code).not.toContain(null);
+    }
+  });
+
+  it("keeps no deletion as sent with the item added again, once it was found gone and removed from the page (INV-5)", async () => {
+    const page = north();
+    const wall = page.barrier(WALL)!;
+    page.reading.answer = async () => page.found("viewer");
+    await page.remove(WALL);
+    page.editing.may = false;
+    await page.refuse(0, "operation_expired");
+    await page.queue.mayEditChanged();
+    // Not found made, so the deletion may still arrive. Then the wall is gone, under a change that gets no answer.
+    page.editing.may = true;
+    page.reading.answer = async () => page.found();
+    await page.queue.resume();
+    await page.edit(WALL, { height: 6 });
+    page.held.delete(WALL);
+    await page.refuse(1, "operation_expired");
+    await page.pass();
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "deletedSince", sent: [{ height: 6 }, null] })]);
+    // With the item gone nothing of it can arrive. It is removed, and then the removal is undone.
+    await page.remove(WALL);
+    expect(kept(page.queue)).toEqual([]);
+    await page.putBack(wall);
+    const [edit] = kept(page.queue);
+    expect(edit).toMatchObject({ action: "add", version: null });
+    expect(edit!.sent).toEqual([page.change(2).values]);
+  });
+
+  it("takes a refusal that the item is gone for what a reading would find: an earlier change may have been saved, and cannot arrive (INV-5)", async () => {
+    for (const isDeleted of [false, true]) {
+      const page = north();
+      const wall = page.barrier(WALL)!;
+      let answer: (read: unknown) => void = () => {};
+      page.reading.answer = () => new Promise((resolve) => void (answer = resolve));
+      await page.edit(WALL, { height: 4 });
+      await page.refuse(0, "operation_expired");
+      // Found not made: it goes again, or the deletion made meanwhile goes in its place.
+      if (isDeleted) await page.remove(WALL);
+      answer(page.found());
+      await settled();
+      page.held.delete(WALL);
+      await page.refuse(1, "item_not_found");
+      if (!isDeleted) {
+        expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "deleted", sent: [{ height: 4 }] })]);
+        continue;
+      }
+      expect(kept(page.queue)).toEqual([]);
+      await page.putBack(wall);
+      expect(kept(page.queue)[0]!.sent).toEqual([page.change(2).values]);
+    }
+  });
+
+  it("says that a deletion met someone else's change, where one step alone came since and no change of the person's made it", async () => {
+    const page = north();
+    let answer: (read: unknown) => void = () => {};
+    page.reading.answer = () => new Promise((resolve) => void (answer = resolve));
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "operation_expired");
+    await page.remove(WALL);
+    page.reading.answer = async () => page.found();
+    answer(page.found());
+    await settled();
+    page.theirs(WALL, { blocksViews: false });
+    await page.refuse(1, "item_changed", { current: [] });
+    await page.pass();
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "changed", version: 1, sent: [] })]);
+  });
+
   it("keeps no values as sent that were never sent, where a reading for another item finds an addition in the store (INV-5)", async () => {
     const page = north();
     page.reading.answer = async () => page.found();
