@@ -24,6 +24,10 @@
 // A change told of (`changeSaid()`: another tab says the session changed or ended) is answered by a reading sent after it
 // that says who is signed in, or that nobody is.
 //
+// `isInDoubt(accountId)` is the same question for what is only shown, as the list of a deactivated person's edits: while it
+// answers yes, someone else may be signed in. It is no from a reading sent after the last change told of, the one sent last
+// of those that said, that found the account or nobody. `subscribe(listener)` tells of each time the answer may change.
+//
 // The page's readings of its session go through `read(how)`, which marks each as it is sent: what `take()` answers then is
 // handed to `found(next, marks)` with its answer. A reading that is joined has the marks of when it was sent, never of when
 // it was joined.
@@ -51,6 +55,8 @@ export function createSessionFor({ send, underWay, reread, shows, take = () => n
   /** How many readings have been sent, and the one sent last of those that said who is signed in, `{ order, next }`. */
   let sends = 0;
   let last = null;
+  const listeners = new Set();
+  const changed = () => { for (const listener of listeners) listener(); };
   /** The marks of each reading, as it was sent. */
   const sentWith = new WeakMap();
 
@@ -64,6 +70,7 @@ export function createSessionFor({ send, underWay, reread, shows, take = () => n
     if (marks.order !== null && says(next)) {
       answered = Math.max(answered, marks.told);
       if (!last || marks.order >= last.order) last = { order: marks.order, next };
+      changed();
     }
     found(next, marks.taken);
     return next;
@@ -94,6 +101,12 @@ export function createSessionFor({ send, underWay, reread, shows, take = () => n
     run,
     changeSaid() {
       told += 1;
+      changed();
+    },
+    isInDoubt: accountId => told > answered || Boolean(last) && last.next.kind !== 'signedOut' && !isOwn(last.next, accountId),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 }

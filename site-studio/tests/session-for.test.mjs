@@ -291,3 +291,26 @@ test("An own that is older than what a reading sent later said is not acted on",
   await settle();
   assert.deepEqual([run.answer, run.acted], ["own", 1]);
 });
+
+test("What is only shown is in doubt from a change told of until a reading sent since finds the account or nobody", async () => {
+  const made = page();
+  let told = 0;
+  made.session.subscribe(() => { told += 1; });
+  assert.equal(made.session.isInDoubt("a"), false);
+  // One sent before the message says nothing of after it.
+  made.session.read();
+  made.session.changeSaid();
+  assert.deepEqual([made.session.isInDoubt("a"), told], [true, 1]);
+  made.state.underWay = null;
+  made.sent[0](OUT);
+  await settle();
+  assert.equal(made.session.isInDoubt("a"), true);
+  for (const [next, isInDoubt] of [[UNSAID, true], [SILENT, true], [signedIn("b"), true], [signedIn("a"), false], [signedIn("b"), true], [OUT, false]]) {
+    made.state.underWay = null;
+    made.session.read();
+    made.sent.at(-1)(next);
+    await settle();
+    assert.equal(made.session.isInDoubt("a"), isInDoubt, JSON.stringify(next));
+  }
+  assert.ok(told > 1, "a reading that says tells the listeners");
+});

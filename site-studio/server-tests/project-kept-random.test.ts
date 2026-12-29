@@ -239,6 +239,7 @@ async function run(seed: number, tally: Record<string, number>) {
         return isKept;
       },
       cover: () => { count("covered"); log.push(`${who} covered`); },
+      forget: () => {},
       uncover: () => { count("uncovered"); log.push(`${who} goes on`); void queue.open(); void queue.resume(); },
       leave: () => { isClosed = true; queue.close(); log.push(`${who} leaves`); count("left"); },
     });

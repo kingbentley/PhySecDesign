@@ -791,3 +791,25 @@ test("A removed member who signs in again in the dialog is told what a look find
   await signInAgain(page, member);
   await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(NO_MEMBER);
 });
+
+test("A deactivated person's page and a sign-out in another tab that cannot be checked: the dialog shows none of the edits until a reading says that nobody is signed in (E03-REQ-18, 20; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, member, changes } = await withWalls(page, playwright, testInfo, "unchecked", [{ name: "North" }, { name: "South" }]);
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
+  await deactivate(playwright, origin, member);
+  const isSession = (url) => new URL(url).pathname === "/api/v1/session";
+  await page.route(isSession, (route) => route.abort("connectionreset"));
+  await go();
+  await expect(page.locator(".view-only-mark")).toBeVisible();
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel("site-survey-design-session");
+    channel.postMessage({ kind: "session-changed" });
+    channel.postMessage({ kind: "signed-out" });
+  });
+  await expect(dialogOf(page)).toBeVisible();
+  await expect(accessList(page)).toHaveCount(0);
+  await expect(dialogOf(page)).not.toContainText("North");
+  await page.unroute(isSession);
+  // Read again by itself, and nobody is signed in.
+  await expect(accessList(page).locator("strong")).toHaveCount(1, { timeout: 45_000 });
+});

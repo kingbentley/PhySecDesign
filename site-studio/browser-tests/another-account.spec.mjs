@@ -770,3 +770,98 @@ async function requireTwoStep(playwright, origin, member) {
     await admin.dispose();
   }
 }
+
+// A sign-out whose answer comes late (the review of the whole of version 6 story 2.3, F1, F2 and F5).
+
+const SIGN_OUT_PATH = "/api/v1/session/sign-out";
+const WARNING = "Sign out and lose what is not saved?";
+const idsKept = async (page) => (await entriesOf(page)).map(({ key }) => key.slice(PREFIX.length).split(":")[0]);
+
+/**
+ * Confirms Sign out with work on the page, the request held. With `isAnswered`, the server has ended the session before
+ * the request is held, and the page hears it when `go` is called; otherwise it never reaches the server. Answers `go`.
+ */
+async function lateSignOut(page, { isAnswered = true } = {}) {
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  await page.route((url) => new URL(url).pathname === SIGN_OUT_PATH, async (route) => {
+    if (!isAnswered) { await held; return route.abort("connectionreset"); }
+    const reply = await route.fetch();
+    await held;
+    return route.fulfill({ response: reply });
+  });
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  const request = page.waitForRequest((one) => new URL(one.url()).pathname === SIGN_OUT_PATH);
+  await page.getByRole("group", { name: WARNING }).getByRole("button", { name: "Sign out", exact: true }).click();
+  await request;
+  return go;
+}
+
+test("Covered, then the confirmed Sign out is answered late: the page is loaded again, and the next account's edits are kept for it (E03-REQ-22, 23; INV-1, INV-2)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "lateout");
+  const { origin, member, other, changes } = people;
+  await fourUnsaved(page, changes);
+  await page.evaluate(() => { window.stayed = true; });
+  const go = await lateSignOut(page);
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  go();
+  await expect.poll(() => page.evaluate(() => window.stayed ?? false).catch(() => true), "the page is loaded again").toBe(false);
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(dialogOf(page)).toHaveCount(0);
+  expect(await entriesOf(page), "nothing of the account that signed out").toEqual([]);
+  // The next account, on this page: its edits are kept when another takes the page over.
+  await page.getByLabel("Email").fill(other.email);
+  await page.getByLabel("Password").fill(other.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("main.workspace")).toBeVisible();
+  const second = (await sessionOf(page)).accountId;
+  await chooseWall(page, "South");
+  await heldBack(changes, () => rename(page, "Second Person"));
+  await signInThroughApi(context, origin, member);
+  await shownAgain(page);
+  await expect(page.getByTestId("account-name")).toHaveText(member.name);
+  expect(await idsKept(page)).toEqual([second]);
+});
+
+test("Signed in again in place before the confirmed Sign out is answered: the edits made since are not dropped, the session is read (E03-REQ-22; INV-2)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "lateagain");
+  const { origin, project, member, changes } = people;
+  await fourUnsaved(page, changes);
+  const go = await lateSignOut(page);
+  await context.clearCookies();
+  await shownAgain(page);
+  changes.hold = false;
+  await signInAgain(page, member);
+  await chooseWall(page, "South");
+  await rename(page, "Typed Since");
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === SIGN_OUT_PATH);
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  go();
+  await (await answered).finished();
+  await (await read).finished();
+  // The late reply takes the cookie with it, so the reading finds nobody signed in: the page stays under the dialog.
+  await expect(dialogOf(page)).toBeVisible();
+  await signInAgain(page, member);
+  await expect(nameField(page)).toHaveValue("Typed Since");
+  await expect(status(page)).not.toHaveText("Saved");
+});
+
+test("A reading that finds the account while its confirmed Sign out is on its way: another member signs in before the answer, and nothing of the project is kept (E03-REQ-23; INV-4)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "during");
+  const { origin, project, other, changes } = people;
+  await fourUnsaved(page, changes);
+  const go = await lateSignOut(page, { isAnswered: false });
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await shownAgain(page);
+  await (await read).finished();
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  expect(JSON.stringify(await storageOf(page))).not.toContain(project.id);
+  go();
+});

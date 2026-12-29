@@ -7,7 +7,7 @@
 // it under `node --test`; the app's header comes from shared/routes.ts when a request is sent
 // (`postJson.js`, whose one deadline covers that load and the request).
 import { REFUSALS } from '../../shared/refusal.ts';
-import { SIGN_OUT_UNCONFIRMED_EVENT } from '../account/pageAccount.js';
+import { SIGN_OUT_ANSWERED_EVENT, SIGN_OUT_SENT_EVENT } from '../account/pageAccount.js';
 import { NO_ANSWER, appHeaders, postJson } from './postJson.js';
 import { readSession } from './setupState.js';
 import { waitWording } from './waitWording.js';
@@ -341,11 +341,13 @@ export async function requestPasswordReset(input, fetcher = fetch, { timeoutMs =
  * person may still be signed in).
  */
 export async function requestSignOut(fetcher = fetch, { timeoutMs = SIGN_OUT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  // Told here, for every one that sends it (account/pageAccount.js): the server may end the session whatever is heard.
+  const request = {};
+  globalThis.window?.dispatchEvent(new CustomEvent(SIGN_OUT_SENT_EVENT, { detail: request }));
   const reply = await postJson(fetcher, SIGN_OUT_URL, '{}', { timeoutMs, loadHeaders });
-  const confirmed = reply !== NO_ANSWER && signOutConfirmed(reply.status, reply.body);
-  // Told here, for every one that sends it: the server may have ended the session all the same.
-  if (!confirmed) globalThis.window?.dispatchEvent(new Event(SIGN_OUT_UNCONFIRMED_EVENT));
-  return confirmed;
+  const isConfirmed = reply !== NO_ANSWER && signOutConfirmed(reply.status, reply.body);
+  globalThis.window?.dispatchEvent(new CustomEvent(SIGN_OUT_ANSWERED_EVENT, { detail: { request, isConfirmed } }));
+  return isConfirmed;
 }
 
 /** A name for one password submit (SCRUM-293): 16 random bytes as hex, kept in memory only. */

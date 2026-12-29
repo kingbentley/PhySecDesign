@@ -25,7 +25,7 @@ import { keptCount, purgeKept, removeKept, writeKept } from "./account/keptEdits
 import { createKeptWatch } from "./account/keptOffer.js";
 import { createSessionFor } from "./account/sessionFor.js";
 import { KeptOffers } from "./account/keptContext.js";
-import { SIGN_OUT_UNCONFIRMED_EVENT, createPageAccount } from "./account/pageAccount.js";
+import { SIGN_OUT_ANSWERED_EVENT, SIGN_OUT_SENT_EVENT, createPageAccount } from "./account/pageAccount.js";
 import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
 import { createWait, waitAfter } from "./sync/waits.js";
 import { AccessListHost } from "./sync/accessListHost.js";
@@ -708,8 +708,6 @@ function Start() {
   // Counts the session states applied, so a read can tell whether a newer one was applied while it
   // ran (`signedInFromPage`).
   const sessionApplied = useRef(0);
-  // Counts the sign-ins in place: the same account again under the session-ended dialog.
-  const signedInPlaces = useRef(0);
   // Counts the conclusive answers (signed in or signed out) of the visibility and message reads,
   // applied or not: a newer read that found the session signed out on the sign-in page changes
   // nothing on screen, yet makes an older sign-in-page read stale (`signedInFromPage`; pull request
@@ -749,6 +747,10 @@ function Start() {
         setUnkept(0);
         heldWork.source()?.release();
       },
+      forget: () => {
+        heldWork.keepAll(false);
+        setUnkept(0);
+      },
       leave: (otherId, { isKept }) => leaveFor(otherId, isKept),
     });
   }
@@ -778,10 +780,13 @@ function Start() {
     });
   }
   const readMarked = useCallback((read) => sessionFor.current.read(read), []);
+  // Whether the list of a deactivated person's edits is to be withheld for what another tab said (INV-1).
+  const isSessionInDoubt = useSyncExternalStore(sessionFor.current.subscribe, () => sessionFor.current.isInDoubt(sessionNow.current?.accountId));
   const applySession = useCallback((next) => {
     if (!live.current) return;
     // A covered page goes on once its own account is back.
     if (next.kind === "signedIn") pageAccount.current.shows(next.accountId);
+    else if (next.kind === "signedOut" || next.kind === "unknown") pageAccount.current.left();
     if (next.installationName !== undefined) installationName.current = next.installationName;
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
@@ -803,7 +808,7 @@ function Start() {
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
     sessionApplied.current += 1;
     if (before === "ended" && next.kind === "signedIn") {
-      signedInPlaces.current += 1;
+      pageAccount.current.signedInAgain();
       window.dispatchEvent(new Event(SIGNED_IN_AGAIN_EVENT));
     }
     // Story 1.7, spec 4 (D-4): signed in, the project data is claimed before anything reads it; the
@@ -1242,8 +1247,8 @@ function Start() {
   // confirmed, the entry and this tab's value go (the field shows the saved name) before the request
   // is sent, and nothing writes them back, whatever the sign-out's answer (ruling 5).
   const signOutPending = useRef(null);
-  /** `signedInPlaces` as the latest sign-out with work on the page was confirmed. */
-  const signedInBeforeSignOut = useRef(0);
+  /** Whether the sign-out about to be sent was confirmed with work on the page. */
+  const isSignOutChosen = useRef(false);
   if (signOutPending.current === null) {
     const hasName = () => {
       const accountId = shownAccountId();
@@ -1276,7 +1281,7 @@ function Start() {
       },
       // The name goes before the request (ruling 5); the workspace's edits stay until the server has confirmed it.
       remove: () => {
-        signedInBeforeSignOut.current = signedInPlaces.current;
+        isSignOutChosen.current = heldWork.holds();
         // Confirmed with work on the page, which the person was told it forgets: nothing of it is written after this, also when
         // the server's answer never comes. A reading sent later that finds them signed in undoes that.
         if (heldWork.holds()) {
@@ -1294,17 +1299,25 @@ function Start() {
     };
   }
 
-  // A sign-out confirmed with work on the page and not confirmed by the server: told again as it ends, as a reading
-  // answered while it was on its way found the account still signed in. Not where the account has signed in again in place
-  // since it was confirmed: that is later than the sign-out.
+  // Every sign-out, as it is sent and as it ends (account/pageAccount.js). One confirmed with work on the page is held
+  // until then: no reading answered meanwhile undoes it.
   useEffect(() => {
-    function unconfirmed() {
-      if (!heldWork.holds() || signedInPlaces.current !== signedInBeforeSignOut.current) return;
-      pageAccount.current.signedOut();
-      forgetSessionRead();
+    const tokens = new WeakMap();
+    function sent(event) {
+      tokens.set(event.detail, pageAccount.current.signOutSent(isSignOutChosen.current));
+      if (isSignOutChosen.current) forgetSessionRead();
+      isSignOutChosen.current = false;
     }
-    window.addEventListener(SIGN_OUT_UNCONFIRMED_EVENT, unconfirmed);
-    return () => window.removeEventListener(SIGN_OUT_UNCONFIRMED_EVENT, unconfirmed);
+    function answered({ detail: { request, isConfirmed } }) {
+      pageAccount.current.signOutAnswered(tokens.get(request), isConfirmed);
+      if (!isConfirmed) forgetSessionRead();
+    }
+    window.addEventListener(SIGN_OUT_SENT_EVENT, sent);
+    window.addEventListener(SIGN_OUT_ANSWERED_EVENT, answered);
+    return () => {
+      window.removeEventListener(SIGN_OUT_SENT_EVENT, sent);
+      window.removeEventListener(SIGN_OUT_ANSWERED_EVENT, answered);
+    };
   }, []);
 
   // The workspace's own word for it (story 2.2): an edit that is committed or not saved, however it was made. A finger
@@ -1351,10 +1364,9 @@ function Start() {
   const checkSessionNow = useRef(null);
   const [endedCheckFailed, setEndedCheckFailed] = useState(false);
   // Version 6 story 2.3 (E03-REQ-18, INV-1): whether the dialog's sign-in has completed, and whether another tab has said
-  // that the session changed and no reading has yet said how. Either takes the unsaved edits out of the dialog. A reading
-  // that failed then is made again after a while.
+  // that the session changed and no reading has yet said how (`isSessionInDoubt`, above). Either takes the unsaved edits
+  // out of the dialog. A reading that failed then is made again after a while.
   const [isListSignedIn, setListSignedIn] = useState(false);
-  const [isListUnread, setListUnread] = useState(false);
   const endedReread = useRef(null);
   if (endedReread.current === null) endedReread.current = createWait();
   const endedRereads = useRef(0);
@@ -1412,7 +1424,6 @@ function Start() {
         // A reading put off because the page was shown again tells of no change.
         if (!deferredCheck.current || deferredCheck.current === "visibility") {
           setListSignedIn(false);
-          setListUnread(false);
         }
       }
       setEndedCheckFailed(next.kind !== "signedOut");
@@ -1506,7 +1517,7 @@ function Start() {
     // Only where there is a list to protect: a dialog without one is left to its own course (story 1.6, SCRUM-293).
     if (document.querySelector(".access-list-host")?.hasChildNodes()) hasHadList.current = true;
     if (!hasHadList.current) return;
-    setListUnread(true);
+    sessionFor.current.changeSaid();
     // With the reply still arriving, its own end says what comes next.
     if (!isBegun) checkSessionNow.current?.("session-changed");
   }, []);
@@ -1536,8 +1547,16 @@ function Start() {
   // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
   // sign-in page, and the other tabs are told (spec 7b).
   const signedOut = useCallback(() => {
+    // Not taken as signed out where someone has signed in in place since it was sent and there is work (INV-2): the
+    // session is read. A page covered for another account leaves, as the person agreed to the loss.
+    const what = pageAccount.current.signOutConfirmed(heldWork.holds());
     sessionChanging();
-    applySession({ kind: "signedOut", installationName: installationName.current });
+    if (what === "read") {
+      postSessionChange("session-changed");
+      checkSessionNow.current?.("session-changed");
+      return;
+    }
+    if (what === "apply") applySession({ kind: "signedOut", installationName: installationName.current });
     postSessionChange("signed-out");
   }, [applySession, sessionChanging]);
 
@@ -1744,16 +1763,16 @@ function Start() {
   // its main heading (D-17, review E9).
   const closingToPage = useCallback(() => sessionNow.current?.kind === "signedIn" && sessionNow.current.twoStepSetupRequired !== true, []);
 
-  // Leaving `ended` (or entering it) starts the dialog afresh.
+  // Leaving `ended` (or entering it) starts the dialog afresh. A reading to be made again, set as the dialog was entered,
+  // stays.
   const endedNow = session?.kind === "ended";
   useEffect(() => {
     dialogInFlight.current = false;
     deferredCheck.current = null;
     setEndedCheckFailed(false);
     setListSignedIn(false);
-    setListUnread(false);
     hasHadList.current = false;
-    endedReread.current.drop();
+    if (!endedNow) endedReread.current.drop();
     endedRereads.current = 0;
   }, [endedNow]);
 
@@ -1897,7 +1916,6 @@ function Start() {
         }
         if (kind === "ended") {
           if (next.kind === "signedOut") {
-            setListUnread(false);
             // Nobody is signed in, whatever a sign-in here made before.
             setListSignedIn(false);
             endedReread.current.drop();
@@ -1931,6 +1949,8 @@ function Start() {
       // stays as it is under the session-ended dialog. Nothing is posted: the other tab did this.
       if (next.kind !== "signedIn" && heldWork.holds()) {
         if (previous?.kind === "signedIn") applySession(endedAs(previous, next));
+        // Not to be checked: read again, as the list is withheld until a reading says.
+        if (next.kind !== "signedOut") endedReread.current.after(waitAfter(endedRereads.current++), () => checkSessionNow.current?.("session-changed"));
         return;
       }
       if (!unchanged) applySession(next);
@@ -1994,8 +2014,6 @@ function Start() {
       // A read sent before this says nothing of after it, and is not joined.
       forgetSessionRead();
     }
-    // Another account may have signed in in that tab.
-    if (sessionNow.current?.kind === "ended") setListUnread(true);
     checkSessionNow.current?.(kind);
   }), [dropPending]);
 
@@ -2063,7 +2081,7 @@ function Start() {
       ended={{
         notice: setupLine,
         checkFailed: endedCheckFailed,
-        hasNoList: isListSignedIn || isListUnread || endedCheckFailed || unkept > 0,
+        hasNoList: isListSignedIn || isSessionInDoubt || endedCheckFailed || unkept > 0,
         unkept,
         onDiscard: () => pageAccount.current.discard(),
         onRecheck: signedInAgain,
