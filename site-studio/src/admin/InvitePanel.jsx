@@ -28,7 +28,7 @@ const COPY_FAILED = 'Select the link and copy it.';
 
 /**
  * The projects section (D-6): the projects read's list (an administrator's: every
- * project, or the first 2,000 by name with a line saying so, story 2.1), each with Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
+ * project, or the first 2,000 by name and any already chosen, with a line saying so, story 2.1), each with Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
  * 'failed' }` or `{ state: 'loaded', list, truncated, partial }` (`failed` too: a read again over a
  * partial list failed, its rows kept); `choices` maps a project's id to `editor` or `viewer`;
  * `line` is a refusal's line (D-18), which the section shows and is described by. While it is shown,

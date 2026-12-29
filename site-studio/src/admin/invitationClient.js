@@ -60,7 +60,7 @@ export const INVITATION_MESSAGES = {
   projectsHeading: 'Projects (optional)',
   projectsHint: 'They are added to these projects when they accept the invitation.',
   noProjects: 'There are no projects yet.',
-  projectsCapped: 'Only the first 2,000 projects, by name, can be chosen.',
+  projectsCapped: 'Only the first 2,000 projects, by name, and any already chosen are listed.',
   projectsNotLoaded: 'Projects could not be loaded. You can invite without them, or close and try again.',
   projectsPartial: 'This list of projects may not be complete. The ones chosen here will be added.',
   // Story 1.17, spec 9 (D-10; wording.md "Invite panel"): "Email it" beside Copy link and its own status

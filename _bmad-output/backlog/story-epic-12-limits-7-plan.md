@@ -116,6 +116,10 @@ The first CI run passed whole, WebKit included. CodeRabbit's review: seven minor
 - A read begun before the role was lost could take a project just created off the table.
 - The check of the `Cookie` header let three contrived spellings by; the check of who starts a session missed a statement written over two lines.
 
+### The pull request, round 2, 2026-12-29
+
+One minor finding, words only, fixed by `bmad-agent-dev`, BUILD (Sonnet 5.6, medium) and read by the orchestrating session: over a list cut at 2,000 projects the invite panel said that only those can be chosen, though a project already chosen now stays. The line says so.
+
 ## Checks
 
 - Type check; `npm test` (1,951 passed); the whole server suite (137 files, 3,097 passed, 7 skipped as before, run on the three builds merged; no server code changed after it); `npm run build`; `npm run smoke:selfhost`.
