@@ -87,6 +87,16 @@ export default function KeptNotices({ where, inProject, inert }) {
     (button ?? document.querySelector('.account-trigger'))?.focus();
   }, [openOf]);
 
+  // Escape takes a waiting "Show them" back. Heard on the document: some browsers give a button no focus when it is
+  // pressed, so the key does not reach it.
+  const isShowing = pressed?.what === 'show';
+  useEffect(() => {
+    if (!isShowing) return undefined;
+    const keydown = (event) => { if (event.key === 'Escape') takeBack('show'); };
+    document.addEventListener('keydown', keydown);
+    return () => document.removeEventListener('keydown', keydown);
+  }, [isShowing]);
+
   // Signed in again with the focus nowhere: it goes back to the notice it was taken from, or to the account menu's button.
   useEffect(() => {
     if (!kept?.isShown || lost.current === null) return;
@@ -122,7 +132,6 @@ export default function KeptNotices({ where, inProject, inert }) {
         type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-notice-show" aria-describedby={`${id}-${place}`}
         // One press at a time: while one is checked, none of them takes another, and each says so.
         aria-disabled={pressed?.what === 'show' ? true : undefined}
-        onKeyDown={event => { if (event.key === 'Escape') takeBack('show'); }}
         onClick={() => show(notice.projectId)}>{SHOW}</button>
       {/* On the page from the start, so that a screen reader is told of the line. */}
       <p className="kept-checking" aria-live="polite">{pressed?.what === 'show' && pressed.projectId === notice.projectId && CHECKING}</p>
