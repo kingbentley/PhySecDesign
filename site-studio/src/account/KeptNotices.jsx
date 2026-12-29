@@ -42,6 +42,8 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
   /** What "Put back" said last: of what was saved after all, or that nothing was left; and of each edit it left. */
   const [said, setSaid] = useState([]);
   const [left, setLeft] = useState(NONE_LEFT);
+  /** Whether this page is taking rows out itself, so that a panel that goes with the last one is not another tab's doing. */
+  const isOwnTaking = useRef(false);
   /** The project whose "Show them" or panel had the focus as the offer was taken off the page, or null. */
   const lost = useRef(null);
   const wasShown = useRef(false);
@@ -85,13 +87,14 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
   // The edits went, or may not be shown any more: the panel goes with them, and is not opened again by itself.
   useLayoutEffect(() => {
     if (openOf === null || open) return;
-    // Another tab took them while this one was about to.
-    if (press.current?.what === 'putBack' && kept?.isShown) setSaid([NOTHING_LEFT]);
+    // Another tab took them: the one that came second says so (E03-REQ-35).
+    if (!isOwnTaking.current && onPutBack && kept?.isShown) setSaid([NOTHING_LEFT]);
     takeBack('putBack');
     takeBack('discard');
     closed.current = openOf;
     setOpenOf(null);
   }, [openOf, open]);
+  useEffect(() => { if (open) isOwnTaking.current = false; });
   // The focus, when the panel took it with it, goes to the notice's button, or to the account menu's, which stays.
   useLayoutEffect(() => {
     if (closed.current === null || openOf !== null) return;
@@ -128,12 +131,13 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
     if (press.current) return;
     setUncheckedOf(null);
     let isOpened = false;
+    isOwnTaking.current = false;
     const answer = await pressFor('show', projectId, { act: () => { isOpened = true; setOpenOf(projectId); }, orSilent: true });
     // Without a connection it has opened, and there is nothing to say.
     if (answer === 'unknown' && !isOpened) setUncheckedOf(projectId);
   }
   // Nor does anyone but this account discard: that asks for an answer (INV-1, INV-2).
-  const discard = rows => pressFor('discard', openOf, { act: () => kept.watch.discard(kept.accountId, rows) });
+  const discard = rows => pressFor('discard', openOf, { act: () => { isOwnTaking.current = true; kept.watch.discard(kept.accountId, rows); } });
   async function putBack(asked) {
     const projectId = openOf;
     if (press.current) return 'unwanted';
@@ -144,6 +148,7 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
       act: () => {
         // The press is used up before anything changes, so that the panel that goes with the last row does not take it back.
         isDone = true;
+        isOwnTaking.current = true;
         press.current = null;
         setPressed(null);
         const rowsNow = () => kept.watch.shown(kept.accountId).find(group => group.projectId === projectId)?.rows ?? [];
