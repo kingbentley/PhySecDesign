@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decidePutBack, leftLine, putBackKept, rowId } from "../src/account/putBack.js";
+
+// What "Put back" does with each kept edit (version 6 story 2.3, story 7): every row of the table at the head of
+// account/putBack.js, and its promises over kept edits made at random. The page's and the queue's part is in
+// server-tests/put-back.test.ts and put-back-random.test.ts.
+
+const WALL = { type: "wall", name: "North", points: [], height: 3, blocksViews: true };
+const wallObject = (id, values = WALL) => ({ id, name: values.name, kind: values.type, points: values.points, height: values.height, enabled: values.blocksViews });
+const device = (id) => ({ id, type: "camera", label: "CAM-01", name: id, lat: 0, lng: 0 });
+const projectOf = ({ walls = ["wall-1"], devices = [], buildings = 1, floors = 1 } = {}) => ({
+  id: "project-1",
+  buildings: Array.from({ length: buildings }, (_, n) => ({ id: `building-${n + 1}`, name: `B${n}` })),
+  floors: Array.from({ length: floors }, (_, n) => ({
+    id: `floor-${n + 1}`, buildingId: "building-1", name: `F${n}`,
+    barriers: n === 0 ? walls.map((id) => wallObject(id)) : [], devices: n === 0 ? devices.map(device) : [], routes: [],
+  })),
+});
+
+const edit = (more = {}) => ({ item: "obstruction", id: "wall-1", floorId: "floor-1", kind: "Wall", name: "North", place: "", action: "change", version: 2, values: { height: 5 }, sent: [], ...more });
+const added = (more = {}) => edit({ id: "new-wall", action: "add", version: null, values: WALL, ...more });
+const deletion = (more = {}) => edit({ action: "delete", values: undefined, ...more });
+const rowsOf = (...edits) => edits.map((each, n) => ({ key: `key-${n}`, item: each.item, id: each.id, edit: each }));
+
+/** The page: `store` is what it knows of each item, `busy` the items with an unsaved edit. */
+const pageOf = ({ store = { "wall-1": { version: 2, values: WALL } }, busy = [], ...project } = {}) => ({
+  project: projectOf(project),
+  known: ({ id }) => store[id] ?? null,
+  busy: ({ id }) => busy.includes(id),
+});
+const at = (version, values = WALL) => ({ "wall-1": { version, values } });
+const judged = (edits, page = pageOf()) => decidePutBack(rowsOf(...edits), page).map(({ outcome, action, version }) => (outcome === "put" ? `put ${action} ${version}` : outcome));
+
+const BASE = { ...WALL };
+const CASES = [
+  ["a half-typed text alone", edit({ action: "typed", values: undefined, typed: [{ field: "Height", text: "1." }] }), {}, "copy"],
+  ["a deletion that was refused and taken back", deletion({ deletionNotSaved: true, why: "access" }), {}, "copy"],
+  ["a change of no value", edit({ values: {}, why: "changed" }), {}, "copy"],
+  ["the page has an unsaved edit of the item", edit(), { busy: ["wall-1"] }, "mine"],
+  ["an unsaved edit, also of one that was saved", edit(), { busy: ["wall-1"], store: at(3, { ...WALL, height: 5 }) }, "mine"],
+  ["the store holds it, at a later version", edit(), { store: at(3, { ...WALL, height: 5 }) }, "saved"],
+  ["the store holds it at the kept version, nothing sent", edit({ values: { height: 3 } }), {}, "saved"],
+  ["the store holds it at the kept version, and another value was sent", edit({ values: { height: 3 }, sent: [{ height: 4 }], base: BASE }), {}, "put change 2"],
+  ["the store holds it at the kept version, and a deletion was sent", edit({ values: { height: 3 }, sent: [null] }), {}, "put change 2"],
+  ["the store holds it at the kept version, and only that was sent", edit({ values: { height: 3 }, sent: [{ height: 3 }], base: BASE }), {}, "saved"],
+  ["a kept addition that the store holds, changed or not", added(), { store: { "new-wall": { version: 4, values: WALL } } }, "saved"],
+  ["a deletion that the store has made", deletion(), { store: {} }, "saved"],
+  ["a deletion of an addition that was deleted since it was sent", deletion({ version: null, sent: [WALL], why: "used" }), { store: {} }, "saved"],
+  ["changed by someone else, as `why` has it", edit({ why: "changed" }), {}, "changed"],
+  ["changed since it was sent, as `why` has it", edit({ why: "changedSince", sent: [{ height: 5 }], base: BASE }), {}, "changed"],
+  ["deleted, as `why` has it, and gone", edit({ why: "deleted" }), { store: {} }, "deleted"],
+  ["deleted since it was sent, and gone", added({ why: "used", sent: [WALL] }), { store: {} }, "deleted"],
+  ["an addition that the store has nothing of", added(), { store: {} }, "put add null"],
+  ["an addition that may have arrived, and did not", added({ sent: [WALL] }), { store: {} }, "put add null"],
+  ["an addition that arrived with an earlier value", added({ values: { ...WALL, height: 5 }, sent: [WALL] }), { store: { "new-wall": { version: 1, values: WALL } }, walls: ["wall-1", "new-wall"] }, "put change 1"],
+  ["an addition that the store has, with what was never sent", added({ values: { ...WALL, height: 5 }, sent: [] }), { store: { "new-wall": { version: 1, values: WALL } }, walls: ["wall-1", "new-wall"] }, "changed"],
+  ["an addition that arrived and was changed", added({ values: { ...WALL, height: 5 }, sent: [WALL] }), { store: { "new-wall": { version: 2, values: { ...WALL, height: 9 } } }, walls: ["wall-1", "new-wall"] }, "changed"],
+  ["a deletion of an unanswered addition that is not there", deletion({ version: null, sent: [WALL] }), { store: {} }, "absent"],
+  ["a deletion of an unanswered addition that arrived", deletion({ version: null, sent: [WALL] }), { store: at(1) }, "put delete 1"],
+  ["a deletion of an unanswered addition, and the item is another's", deletion({ version: null, sent: [{ ...WALL, height: 7 }] }), { store: at(1) }, "changed"],
+  ["a change of an item that is gone", edit(), { store: {} }, "deleted"],
+  ["at the kept version", edit(), {}, "put change 2"],
+  ["a deletion at the kept version", deletion(), {}, "put delete 2"],
+  ["at the next, the person's own unanswered change", edit({ values: { height: 5 }, sent: [{ height: 4 }], base: BASE }), { store: at(3, { ...WALL, height: 4 }) }, "put change 3"],
+  ["a deletion on the person's own unanswered change", deletion({ sent: [{ height: 4 }, null], base: BASE }), { store: at(3, { ...WALL, height: 4 }) }, "put delete 3"],
+  ["at the next, their value and more: a colleague's (INV-3)", edit({ sent: [{ height: 4 }], base: BASE }), { store: at(3, { ...WALL, height: 4, name: "Theirs" }) }, "changed"],
+  ["two versions on, though it is as one that was sent", edit({ sent: [{ height: 4 }], base: BASE }), { store: at(4, { ...WALL, height: 4 }) }, "changed"],
+  ["at an earlier version: the page is older than the edit", edit({ version: 5 }), {}, "stale"],
+  ["at a later version", edit(), { store: at(3) }, "changed"],
+  ["its floor is not in the project", added({ floorId: "floor-9" }), { store: {} }, "noPlace"],
+  ["its item is not on the page", edit({ id: "wall-9" }), { store: { "wall-9": { version: 2, values: WALL } } }, "noPlace"],
+  ["a route to a device that is not there", added({ item: "route", values: { fromDeviceId: "cam-1", toDeviceId: "cam-9" } }), { store: {}, devices: ["cam-1"] }, "noPlace"],
+  ["a floor of a building that is not there", added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-9" } }), { store: {} }, "noPlace"],
+  ["a building with 100 on the page", added({ item: "building", id: "new-building", floorId: "new-floor", values: { name: "Annex" }, floor: { id: "new-floor", name: "Ground floor" } }), { store: {}, buildings: 100 }, "noRoom"],
+  ["a building with 250 floors on the page", added({ item: "building", id: "new-building", floorId: "new-floor", values: { name: "Annex" }, floor: { id: "new-floor", name: "Ground floor" } }), { store: {}, floors: 250 }, "noRoom"],
+  ["a floor with 250 on the page", added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-1" } }), { store: {}, floors: 250 }, "noRoom"],
+  ["a floor with 249 on the page", added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-1" } }), { store: {}, floors: 249 }, "put add null"],
+];
+
+for (const [what, one, page, expected] of CASES) {
+  test(`A kept edit: ${what}: ${expected}`, () => {
+    assert.deepEqual(judged([Object.fromEntries(Object.entries(one).filter(([, value]) => value !== undefined))], pageOf(page)), [expected]);
+  });
+}
+
+test("Two kept edits of one item: the later is put back, the earlier stays; so also where the later was saved (E03-REQ-40)", () => {
+  assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 5 } })]), ["later", "put change 2"]);
+  assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 3 } })]), ["later", "saved"]);
+  // A later one that is not put back leaves the earlier its own answer.
+  assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ why: "changed" })]), ["put change 2", "changed"]);
+});
+
+test("A building, its floor, a device and what names them are put back together, whatever their order in the entry", () => {
+  const building = added({ item: "building", id: "annex", floorId: "annex-ground", values: { name: "Annex" }, floor: { id: "annex-ground", name: "Ground floor" } });
+  const floor = added({ item: "floor", id: "annex-roof", floorId: "annex-roof", values: { name: "Roof", buildingId: "annex" } });
+  const camera = added({ item: "device", id: "cam-2", values: { type: "camera" } });
+  const route = added({ item: "route", id: "run", values: { fromDeviceId: "cam-1", toDeviceId: "cam-2" } });
+  const note = added({ item: "note", id: "post", values: { anchor: { kind: "device", deviceId: "cam-2" } } });
+  assert.deepEqual(judged([note, route, camera, floor, building], pageOf({ store: {}, devices: ["cam-1"] })), Array(5).fill("put add null"));
+  // Where the building has no room, its floor has no place; where the device is busy, what names it has none either.
+  assert.deepEqual(judged([floor, building], pageOf({ store: {}, buildings: 100 })), ["noPlace", "noRoom"]);
+  assert.deepEqual(judged([route, camera], pageOf({ store: {}, devices: ["cam-1"], busy: ["cam-2"] })), ["noPlace", "mine"]);
+});
+
+test("What cannot be taken out of the browser stays, with what belongs to it and the earlier edits of its item (INV-2)", () => {
+  const camera = added({ item: "device", id: "cam-2", values: { type: "camera" } });
+  const route = added({ item: "route", id: "run", values: { fromDeviceId: "cam-1", toDeviceId: "cam-2" } });
+  const rows = rowsOf(route, camera, edit({ values: { height: 4 } }), edit({ values: { height: 5 } }));
+  const page = pageOf({ store: { "wall-1": { version: 2, values: WALL } }, devices: ["cam-1"] });
+  const unavailable = new Set([rowId(rows[1]), rowId(rows[3])]);
+  assert.deepEqual(decidePutBack(rows, page, { unavailable }).map(({ outcome }) => outcome), ["noPlace", "left", "left", "left"]);
+});
+
+test("Nothing is told to the queue or the page where the browser gives nothing up (INV-2)", () => {
+  const told = [];
+  const rows = rowsOf(edit(), added());
+  const answer = putBackKept({ rows, page: pageOf({ store: { "wall-1": { version: 2, values: WALL } } }), take: () => [], queue: { enter: () => told.push("enter"), resume: () => told.push("resume") }, change: () => told.push("change"), plan: {} });
+  assert.deepEqual([answer.put, answer.saved, [...answer.left.values()], told], [0, [], ["left", "left"], []]);
+});
+
+test("The words of a row that stays: may have been saved of one that was sent, not saved only where that is known", () => {
+  assert.equal(leftLine({ sent: [] }, "changed"), "not saved: this was changed since.");
+  assert.equal(leftLine({ sent: [] }, "deleted"), "not saved: this was deleted since.");
+  assert.equal(leftLine({ sent: [{ height: 4 }] }, "changed"), "This may have been saved, and was changed since.");
+  assert.equal(leftLine({ sent: [], why: "used" }, "deleted"), "This may have been saved, and was deleted since.");
+  assert.equal(leftLine({ sent: [] }, "mine"), "not put back: this page has another edit of it.");
+  assert.equal(leftLine({ sent: [null] }, "later"), "This may have been saved. not put back: a later edit of it was.");
+  assert.equal(leftLine({ sent: [] }, "noRoom"), "not put back: a project holds at most 100 buildings and 250 floors.");
+  for (const outcome of ["copy", "left"]) assert.equal(leftLine({ sent: [] }, outcome), null);
+});
+
+const randomFrom = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+test("At random: one edit of an item at most, none of a busy item, none but on the version it was made on or the person's own next, none of what was found changed", () => {
+  const seen = {};
+  for (let seed = 1; seed <= 20_000; seed += 1) {
+    const random = randomFrom(seed);
+    const pick = (of) => of[Math.floor(random() * of.length)];
+    const value = () => ({ ...WALL, height: 3 + Math.floor(random() * 4), name: pick(["North", "South"]) });
+    const ids = ["wall-1", "wall-2", "new-wall"];
+    const store = Object.fromEntries(ids.filter(() => random() < 0.7).map((id) => [id, { version: 1 + Math.floor(random() * 4), values: value() }]));
+    const busy = ids.filter(() => random() < 0.1);
+    const edits = Array.from({ length: 1 + Math.floor(random() * 5) }, () => {
+      const id = pick(ids);
+      const action = pick(["add", "change", "change", "delete"]);
+      const sent = Array.from({ length: pick([0, 0, 1, 2]) }, () => (action !== "add" && random() < 0.2 ? null : { height: value().height }));
+      const version = action === "add" || (action === "delete" && random() < 0.2) ? null : 1 + Math.floor(random() * 4);
+      return {
+        item: "obstruction", id, floorId: "floor-1", kind: "Wall", name: id, place: "", action, version,
+        ...(action === "add" ? { values: value() } : action === "change" ? { values: { height: value().height } } : {}),
+        sent: action === "add" ? sent.map((each) => ({ ...value(), ...each })) : sent,
+        ...(action !== "add" && version !== null && sent.some(Boolean) ? { base: value() } : {}),
+        ...(random() < 0.15 ? { why: pick(["access", "refused", "changed", "used", "deletedSince"]) } : {}),
+      };
+    });
+    const rows = rowsOf(...edits);
+    const decided = decidePutBack(rows, pageOf({ store, busy, walls: ["wall-1", "wall-2", ...(store["new-wall"] ? ["new-wall"] : [])] }));
+    const put = new Set();
+    decided.forEach(({ row: { edit: one }, outcome, action, version }) => {
+      seen[outcome] = (seen[outcome] ?? 0) + 1;
+      if (outcome !== "put") return;
+      const said = `seed ${seed}: ${JSON.stringify({ one, now: store[one.id], action, version })}`;
+      assert.ok(!put.has(one.id), `two edits of one item. ${said}`);
+      put.add(one.id);
+      assert.ok(!busy.includes(one.id), said);
+      assert.ok(!["changed", "used", "deletedSince"].includes(one.why), said);
+      const now = store[one.id];
+      // It goes on what the store holds: never an earlier or a later version than that.
+      assert.equal(version, now?.version ?? null, said);
+      if (now && now.version !== one.version) {
+        const made = one.version === null ? one.sent.some((each) => each && Object.entries(each).every(([name, its]) => now.values[name] === its)) && now.version === 1
+          : now.version === one.version + 1 && one.sent.some((each) => each && Object.entries({ ...one.base, ...each }).every(([name, its]) => JSON.stringify(now.values[name]) === JSON.stringify(its)));
+        assert.ok(one.action === "add" ? now.version === 1 && one.sent.some((each) => each && Object.entries(each).every(([name, its]) => JSON.stringify(now.values[name]) === JSON.stringify(its))) : made, said);
+      }
+    });
+  }
+  for (const outcome of ["put", "saved", "changed", "deleted", "mine", "later", "stale", "absent"]) assert.ok(seen[outcome] > 100, `${outcome} ${seen[outcome]}`);
+});

@@ -404,6 +404,39 @@ export function namesIn({ buildings = [], floors = [] }) {
 /** Everything of `project` that the store saves, the names first: a building's addition goes before what is in it. */
 export const everyItemIn = project => [...namesIn(project), ...itemsIn(project)];
 
+/** The texts that the server answers with where they came from, by kind (shared/savedItems.ts), but for a device's. */
+const TEXTS = { obstruction: ['name'], route: ['name'], zone: ['name'], note: ['title', 'notes'], placement: ['name', 'filename'] };
+const asText = value => ({ value });
+const wrapped = (values, names) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, names.includes(name) ? asText(value) : value]));
+
+/**
+ * The page's object of an item from all its values, as `values` of its kind reads them: the way back, for a kept edit that
+ * is put back (account/putBack.js). `before` is the page's object of it, where there is one, whose label and mark a device
+ * keeps. Not of a building or a floor.
+ */
+export function objectOf(item, id, values, before) {
+  const made = wrapped(values, item === 'device' ? DEVICE_TEXTS : TEXTS[item] ?? []);
+  if (item === 'note') made.measurements = values.measurements.map(row => ({ ...row, label: asText(row.label) }));
+  if (item === 'placement' && values.sourcePdf) made.sourcePdf = wrapped(values.sourcePdf, ['filename', 'pageLabel']);
+  if (item === 'device') made.label = before?.label;
+  const object = ITEM_KINDS[item].shown({ id, values: made });
+  return before?.provisional ? { ...object, provisional: true } : object;
+}
+
+/**
+ * `project` with `object` as the item `id` of the kind `item` on the floor `floorId`, or on the project itself: in its
+ * place, or at the end. With `object` null the item goes.
+ */
+export function withItem(project, { item, id, floorId }, object) {
+  const on = (owner) => {
+    const list = listOf(owner, item);
+    if (object === null) return withList(owner, item, list.filter(other => other.id !== id));
+    return withList(owner, item, list.some(other => other.id === id) ? list.map(other => (other.id === id ? object : other)) : [...list, object]);
+  };
+  if (ITEM_KINDS[item].namedByProject) return on(project);
+  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? on(floor) : floor)) };
+}
+
 /**
  * `project` with `items`, as `itemsIn` answers them, back where they were: each before the first that is in its `after`, the
  * identifiers of those that come after it. One that is there already stays as it is.

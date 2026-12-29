@@ -1,0 +1,243 @@
+// What "Put back" does with each kept edit (version 6 story 2.3, story 7; E03-REQ-31, 33, 34, 35, 37, 40; INV-2, INV-3,
+// INV-5): one pure function decides it (`decidePutBack`), and one puts the edits back (`putBackKept`). No React and no
+// DOM, so that any order of events can be run against them (tests/put-back.test.mjs, server-tests/put-back-random.test.ts).
+//
+// Each kept edit of the project is judged by the entry, the project as the page has it, the page's own unsaved edits and
+// the other kept edits. What the store holds of an item, `now`, is what the page knows of it: its opening and its own
+// saves (`known` of sync/saveQueue.js). The store's check of the version is what holds in the end, so an edit goes on
+// the version it was made on, or on the next where this person's own unanswered save made that: never on a newer one
+// because the page happens to know it. The first row that fits is taken:
+//
+// | The kept edit                                                                          | Outcome |
+// | a half-typed text alone; a deletion that was refused and taken back (`deletionNotSaved`) | copy    |
+// | a change of no value                                                                    | copy    |
+// | the page has an unsaved edit of the item                                                | mine    |
+// | the store holds it as made, and nothing sent without an answer can still make it other  | saved   |
+// | a later kept edit of the item is put back, or was saved after all                       | later   |
+// | a later kept edit of the item could not be taken out of the browser                     | left    |
+// | `why` says that someone else changed or deleted the item, or that it was since it was sent | changed, or deleted where the store has nothing of it |
+// | an addition, and the store has nothing of the item                                      | put     |
+// | an addition, the store has at version 1 just what was sent: it arrived                  | put, as a change |
+// | a deletion of an addition that had no answer, and the store has nothing of it           | absent  |
+// | such a deletion, the store has at version 1 just what was sent                          | put     |
+// | the store has nothing of the item                                                       | deleted |
+// | the store has it at the kept version                                                    | put     |
+// | the store has it at the next one, and it is `base` with one of `sent` over it           | put, on that one |
+// | the store has it at an earlier version: the page is older than the edit                 | stale   |
+// | any other                                                                               | changed |
+//
+// A change or an addition that would be put back is left after all where what it belongs to is neither on the page nor
+// among the kept additions that are put back: `noPlace` (its floor, its building, a device that it names, or for a
+// change the item itself); and a new building or floor where the project holds as many as it can: `noRoom`.
+//
+// "Saved" asks each value of the edit, so of an addition all of them. Of a change at the kept version it also asks that
+// every sending without an answer would make those values, as one that would not may still arrive; the edit is then put
+// back, and goes. A deletion is saved when the store has nothing of the item, but not one of an addition that had no
+// answer: that may still arrive.
+import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
+import { DEVICE_PREFIXES } from '../../shared/deviceRules.ts';
+import { withAdded, withName } from '../projects/sharedProject.js';
+import { ITEM_KINDS, everyItemIn, objectOf, withItem, withPlaced } from '../sync/itemKinds.js';
+import { sameValue } from '../sync/sameValue.js';
+import { itemKey } from '../sync/saveState.js';
+
+/** Why nothing of an edit is sent that was kept as one of these (account/keptEdits.js). */
+const OUTDATED = ['changed', 'changedSince', 'deleted', 'deletedSince', 'used'];
+/** Whether `why` says that the edit's own sending was found deleted, so that it was saved where it is a deletion. */
+const GONE_SINCE = ['deletedSince', 'used'];
+
+export const rowId = ({ key, item, id }) => `${key}|${item}|${id}`;
+
+/** A building with its first floor goes first, then floors, then devices, then the rest, among it what names them. */
+const rankOf = ({ item, action }) => (action === 'add' ? { building: 0, floor: 1, device: 2 }[item] ?? 3 : 3);
+const RANKS = [0, 1, 2, 3];
+
+/** Whether `values`, the edit's, are all as `other` has them. */
+const hasAll = (other, values) => Object.entries(values).every(([name, value]) => sameValue(other[name], value));
+
+/** Whether the store, holding `now` of the item, holds the edit as it was made (E03-REQ-34). */
+function isHeldAsMade({ action, version, values, sent, why }, now) {
+  if (action === 'delete') return now === null && (version !== null || GONE_SINCE.includes(why));
+  if (!now || Object.keys(values).length === 0 || !hasAll(now.values, values)) return false;
+  if (action === 'add') return true;
+  if (now.version !== version) return now.version > version;
+  // At the version it was made on: whatever was sent may still arrive.
+  return sent.every(each => each !== null && hasAll({ ...values, ...each }, values));
+}
+
+/**
+ * What the version of `now` allows, for an edit that the store does not hold as made and that no earlier rule settles:
+ * `{ outcome: 'put', action, version }`, or another outcome of the table.
+ */
+function byVersion({ action, version, sent, base }, now) {
+  const put = (as, on) => ({ outcome: 'put', action: as, version: on });
+  /** Whether the item is just what one of the sendings made of `before`. */
+  const isSent = before => sent.some(each => each !== null && sameValue(now.values, { ...before, ...each }));
+  if (action === 'add') {
+    if (!now) return put('add', null);
+    return now.version === 1 && isSent({}) ? put('change', 1) : { outcome: 'changed' };
+  }
+  if (version === null) {
+    if (!now) return { outcome: 'absent' };
+    return now.version === 1 && isSent({}) ? put(action, 1) : { outcome: 'changed' };
+  }
+  if (!now) return { outcome: 'deleted' };
+  if (now.version === version) return put(action, version);
+  if (now.version === version + 1 && base && isSent(base)) return put(action, now.version);
+  return { outcome: now.version < version ? 'stale' : 'changed' };
+}
+
+/** What the project has, by which a place is judged: `items` by key, and the floors, buildings and each device's floor. */
+function placesOf(project) {
+  const items = new Set(everyItemIn(project).map(itemKey));
+  return {
+    items,
+    buildings: new Set(project.buildings.map(({ id }) => id)),
+    floors: new Set(project.floors.map(({ id }) => id)),
+    devices: new Map(project.floors.flatMap(floor => (floor.devices ?? []).map(device => [device.id, floor.id]))),
+  };
+}
+
+/** Why the edit, to be put back as `action`, has no place in the project `places`, or null. */
+function noPlace(edit, action, places) {
+  const { item, id, floorId, values = {}, floor } = edit;
+  const kind = ITEM_KINDS[item];
+  if (action !== 'add' && !places.items.has(itemKey({ item, id }))) return 'noPlace';
+  if (action === 'delete') return null;
+  if (!kind.isName && !kind.namedByProject && !places.floors.has(floorId)) return 'noPlace';
+  if (action === 'add' && item === 'building' && !floor) return 'noPlace';
+  const isThere = named => (kind.namesKind === 'building' ? places.buildings.has(named) : places.devices.get(named) === floorId);
+  if ((action === 'add' && item === 'floor' && !values.buildingId) || !(kind.names?.(values) ?? []).every(isThere)) return 'noPlace';
+  if (action !== 'add' || !kind.isName) return null;
+  const isFull = places.floors.size >= FLOORS_MAX || (item === 'building' && places.buildings.size >= BUILDINGS_MAX);
+  return isFull ? 'noRoom' : null;
+}
+
+/** Adds to `places` what an addition that is put back makes. */
+function addTo(places, { item, id, floorId, floor }) {
+  places.items.add(itemKey({ item, id }));
+  if (item === 'building') { places.buildings.add(id); places.floors.add(floor.id); }
+  if (item === 'floor') places.floors.add(id);
+  if (item === 'device') places.devices.set(id, floorId);
+}
+
+/**
+ * The outcome of each of `rows`, `{ key, item, id, edit }`, the oldest first (`groupKept` of keptOffer.js), in their
+ * order: `{ row, outcome }`, and for 'put' the `action` and `version` it goes as. `page` is
+ * `{ project, known(item), busy(item) }`: the project as the page has it, what the store holds of `{ item, id }` as the
+ * page knows it (`{ version, values }` or null), and whether the page has an unsaved edit of it. `unavailable` holds the
+ * `rowId` of those that cannot be taken out of the browser.
+ */
+export function decidePutBack(rows, { project, known, busy }, { unavailable = new Set() } = {}) {
+  const places = placesOf(project);
+  /** The items of which a later edit is put back or saved, and those of which a later one stays for the storage. */
+  const [claimed, held] = [new Set(), new Set()];
+  const decided = new Array(rows.length);
+  function judge({ edit, ...row }) {
+    const { action, values, deletionNotSaved, why } = edit;
+    const of = { item: edit.item, id: edit.id };
+    if (action === 'typed' || (action === 'delete' && deletionNotSaved) || (action === 'change' && Object.keys(values).length === 0)) return { outcome: 'copy' };
+    if (busy(of)) return { outcome: 'mine' };
+    const now = known(of);
+    const isSaved = isHeldAsMade(edit, now);
+    if (unavailable.has(rowId(row))) { held.add(itemKey(of)); return { outcome: 'left' }; }
+    if (isSaved) { claimed.add(itemKey(of)); return { outcome: 'saved' }; }
+    if (claimed.has(itemKey(of))) return { outcome: 'later' };
+    if (held.has(itemKey(of))) return { outcome: 'left' };
+    if (OUTDATED.includes(why)) return { outcome: now ? 'changed' : 'deleted' };
+    const made = byVersion(edit, now);
+    if (made.outcome !== 'put') return made;
+    const without = noPlace(edit, made.action, places);
+    if (without) return { outcome: without };
+    if (made.action === 'add') addTo(places, edit);
+    claimed.add(itemKey(of));
+    return made;
+  }
+  // What another may belong to first, and of each rank the latest first.
+  const order = rows.map((_, at) => at).sort((a, b) => rankOf(rows[a].edit) - rankOf(rows[b].edit) || b - a);
+  for (const at of order) decided[at] = { row: rows[at], ...judge(rows[at]) };
+  return decided;
+}
+
+/** The half-typed texts of an edit that has values too, as what stays in its entry (E03-REQ-37), or undefined. */
+function typedLeft({ item, id, floorId, kind, name, place, action, version, typed, why }) {
+  if (!typed || action === 'typed') return undefined;
+  return { item, id, floorId, kind, name, place, action: 'typed', version, sent: [], typed, ...(why === 'access' ? { why } : {}) };
+}
+
+/** `project` with the edit of the decision `put` on it. A new floor has `plan`; a new device's number is worked out. */
+function withOne(project, { row: { edit }, action }, plan, taken) {
+  const { item, id, floorId, values = {} } = edit;
+  if (ITEM_KINDS[item].isName) {
+    if (action !== 'add') return withName(project, item, id, values.name);
+    return withAdded(project, { item, id, buildingId: values.buildingId, floorId: item === 'building' ? edit.floor.id : id, name: values.name }, plan);
+  }
+  const at = { item, id, floorId };
+  if (action === 'delete') return withItem(project, at, null);
+  const owner = ITEM_KINDS[item].namedByProject ? project : project.floors.find(floor => floor.id === floorId);
+  const before = everyItemIn(project).find(found => itemKey(found) === itemKey(at))?.object;
+  const full = { ...(before ? ITEM_KINDS[item].values(before) : {}), ...values };
+  const object = objectOf(item, id, full, before);
+  if (item === 'device' && !before) return withPlaced(project, owner.id, { ...object, provisional: true }, DEVICE_PREFIXES[object.type], taken);
+  return withItem(project, at, object);
+}
+
+/**
+ * Puts the kept edits `rows` back, as `decidePutBack` judges them: takes them out of the browser, tells `queue`
+ * (sync/saveQueue.js) of each, and has `change(update)` put them on the project, all with nothing in between, so that
+ * each is at every moment in the browser or on the page (INV-2). `page` is as `decidePutBack` takes it. `take(refs)` takes
+ * edits out of the browser and answers those it took (`takeKept` of keptEdits.js): the others stay in the offer, and
+ * nothing is done with them. `plan` is a new floor's, and `taken` every label the store has named to the page.
+ *
+ * Answers `{ saved, put, left }`: the names of those that were saved after all, how many were put back, and by `rowId` the
+ * outcome of each that stays.
+ */
+export function putBackKept({ rows, page, take, queue, change, plan, taken = [] }) {
+  const unavailable = new Set();
+  const [puts, saved] = [[], []];
+  // Rank by rank, so that nothing is put back whose floor, building or device could not be taken out of the browser.
+  for (const rank of RANKS) {
+    const now = decidePutBack(rows, page, { unavailable }).filter(({ row, outcome }) => rankOf(row.edit) === rank && (outcome === 'put' || outcome === 'saved'));
+    if (!now.length) continue;
+    const refs = now.map(({ row }) => ({ key: row.key, item: row.item, id: row.id, leaves: typedLeft(row.edit) }));
+    const out = new Set(take(refs));
+    now.forEach((decision, at) => {
+      if (!out.has(refs[at])) unavailable.add(rowId(decision.row));
+      else (decision.outcome === 'put' ? puts : saved).push(decision);
+    });
+  }
+  const gone = new Set([...puts, ...saved].map(({ row }) => rowId(row)));
+  // Judged as before the taking, so that each that stays has its reason.
+  const left = new Map(decidePutBack(rows, page, { unavailable }).filter(({ row }) => !gone.has(rowId(row))).map(({ row, outcome }) => [rowId(row), outcome]));
+  if (puts.length) {
+    for (const { row: { edit } } of puts) queue.enter(edit, { version: edit.version, sent: edit.sent });
+    change(before => puts.reduce((project, each) => withOne(project, each, plan, taken), before));
+    void queue.resume();
+  }
+  return { saved: saved.map(({ row }) => row.edit.name), put: puts.length, left };
+}
+
+export const NOTHING_LEFT = 'Nothing is left to put back.';
+export const savedLine = name => `${name} was saved after all.`;
+
+const NOT_PUT = {
+  mine: 'this page has another edit of it.',
+  later: 'a later edit of it was.',
+  noRoom: `a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`,
+  noPlace: 'what it belongs to is not in the project.',
+  stale: 'this page shows an earlier version of it. Reload the page.',
+  absent: 'it is not in the project, so there is nothing to delete.',
+};
+
+/**
+ * What the panel says of an edit that "Put back" left, in place of its reason, or null where the reason it had stands:
+ * "may have been saved" of one with a sending that had no answer (INV-5).
+ */
+export function leftLine({ sent, why }, outcome) {
+  const may = sent.length > 0 || why === 'changedSince' || GONE_SINCE.includes(why);
+  if (outcome === 'changed' || outcome === 'deleted') {
+    return may ? `This may have been saved, and was ${outcome} since.` : `not saved: this was ${outcome} since.`;
+  }
+  if (!Object.hasOwn(NOT_PUT, outcome)) return null;
+  return `${may ? 'This may have been saved. ' : ''}not put back: ${NOT_PUT[outcome]}`;
+}

@@ -916,6 +916,30 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       return entry.held?.values ?? null;
     },
     isHeld: item => Boolean(entries.get(itemKey(item))?.held),
+    /** What the store holds of the item as the page knows it, `{ version, values }`, or null where it has nothing of it. */
+    known: item => entries.get(itemKey(item))?.held ?? null,
+    /** Whether the item is in the list of unsaved items, or is to be. */
+    isUnsaved: item => unsettled.has(itemKey(item)),
+    /**
+     * A kept edit of the item is about to be put on the page (version 6 story 2.3, story 7), `version` being the one it was
+     * made on and `sent` its sendings that had no answer (account/keptEdits.js). They enter the list by its rule: a change
+     * or a deletion can arrive only while the item is at `version`, an addition while the store has nothing of it. The page
+     * then shows the edit, and `take` finds it, on the version that the store holds as this page knows it. Which of the two
+     * may be sent is judged before (account/putBack.js). Not to be called for an item in the list of unsaved items.
+     */
+    enter({ item, id, floorId }, { version, sent }) {
+      const key = itemKey({ item, id });
+      if (!entries.has(key)) entries.set(key, newEntry({ item, id, floorId }, null));
+      const entry = entries.get(key);
+      for (const values of sent) {
+        const action = values === null ? 'delete' : version === null ? 'add' : 'change';
+        const canArrive = action === 'add' ? entry.held === null : entry.held !== null && entry.held.version === version;
+        // Each with a request of its own, which only tells sendings apart.
+        if (canArrive) entry.unanswered.push({ request: {}, action, values, version: action === 'add' ? null : version, canArrive: true, isSought: false });
+      }
+      // A value put back to what the store holds changes nothing on the page, where a sending of another may still arrive.
+      if (entry.wanted && changesOf(entry).length) for (const set of [waiting, unsettled]) set.add(key);
+    },
     /** Goes on after a refusal that stopped it. */
     resume() {
       goOn();
