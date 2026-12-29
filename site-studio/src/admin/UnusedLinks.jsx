@@ -1,4 +1,5 @@
 import { useId, useMemo } from 'react';
+import { useRoleLost } from './RoleLost.jsx';
 import { UNUSED_LINKS_MESSAGES as TEXT, cancelLabels, linkExpiryText, unusedLinks } from './usersClient.js';
 
 // Unused links (story 1.11, spec 6; S-30; D-10 to D-12, D-20; criteria 13 and 16): a section under
@@ -19,6 +20,7 @@ import { UNUSED_LINKS_MESSAGES as TEXT, cancelLabels, linkExpiryText, unusedLink
  * `onCancel(row)` cancels one row.
  */
 export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
+  const role = useRoleLost();
   const headingId = useId();
   const captionId = useId();
   const rows = useMemo(() => unusedLinks(users.invitations ?? [], users.resetLinks ?? []), [users.invitations, users.resetLinks]);
@@ -53,7 +55,7 @@ export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
                         button keeps focus; a press meanwhile does nothing (whole-story review, finding 8). */}
                     <button
                       type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary users-links-cancel" aria-label={names[index]}
-                      aria-disabled={sending !== null || undefined} onClick={() => { if (sending === null) onCancel(row); }}
+                      {...role.button({ held: sending !== null })} onClick={() => { if (sending === null) onCancel(row); }}
                     >
                       {TEXT.cancel}
                     </button>

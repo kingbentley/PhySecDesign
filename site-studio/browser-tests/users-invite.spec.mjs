@@ -267,7 +267,7 @@ test("Projects cut (mocked): the panel says when the projects read was cut, and 
     await page.route(pathIs(PROJECTS_PATH), (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [project], projectsTruncated }) }));
     await openInvitePanel(page);
     await expect(projectChoice(page, project.name)).toBeVisible();
-    await expect(projectsSection(page).getByText("Only the first 2,000 projects, by name, can be chosen.", { exact: true })).toHaveCount(projectsTruncated ? 1 : 0);
+    await expect(projectsSection(page).getByText("Only the first 2,000 projects, by name, and any already chosen are listed.", { exact: true })).toHaveCount(projectsTruncated ? 1 : 0);
     if (projectsTruncated) await expectAccessible(page, ".invite-panel");
     await page.keyboard.press("Escape");
     await page.unroute(pathIs(PROJECTS_PATH));

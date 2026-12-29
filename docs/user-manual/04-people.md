@@ -18,6 +18,8 @@ There are two installation roles:
 
 Only administrators see **Administration** in the menu. Anyone else who opens its address sees "Only an administrator can open Administration."
 
+If you stop being an administrator while the page is open, a note under the heading says "You are no longer an administrator." Nothing on the page can be changed then, but you can still copy text from the fields; **Go to Projects** takes you on. If the role is given back first, the note goes and you can carry on. Where nothing was entered, the section may instead be replaced by "Only an administrator can open Administration."
+
 ![The list of people](images/users-list.png)
 
 On a small screen, scroll the table sideways to see every column.
@@ -64,6 +66,7 @@ With the panel open, a lost connection or a server fault can leave the page not 
 | "Enter the person's name, 1 to 80 characters." | Fill in the name. |
 | "Remove the hidden characters from this name." | Text copied from elsewhere can hold characters you cannot see. Delete the name and type it by hand. |
 | "Not saved: one of the chosen projects is no longer on this installation. The list was read again." | Check your choices and select **Create invitation** again. |
+| "This list of projects may not be complete. The ones chosen here will be added." | The list of projects may be incomplete. Projects you chose are still added. To add another, do it later. |
 | "Select the link and copy it." | Your browser did not allow **Copy link**. The link is already selected: press Ctrl+C (Cmd+C on a Mac). |
 | "2,000 invitations are waiting to be accepted, the most there can be. …" | Cancel some under **Unused links**, or wait until people accept them or they expire. Expired and cancelled invitations do not count. |
 | "Not sent: …" after **Email it** | The invitation exists, but the email did not go. Copy the link instead. |

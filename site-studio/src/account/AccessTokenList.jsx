@@ -27,7 +27,7 @@ function Reach({ token, allProjects }) {
   return token.projects.map((project, index) => <span key={project.id}>{index > 0 && ', '}<bdi>{project.name}</bdi></span>);
 }
 
-function TokenRow({ token, allProjects, held, onRevoke, buttonRef }) {
+function TokenRow({ token, allProjects, held, heldBy, onRevoke, buttonRef }) {
   const state = tokenState(token);
   const ended = state === 'expired' || state === 'revoked';
   // Under the date while the token still works, under the chip once it has expired.
@@ -49,7 +49,7 @@ function TokenRow({ token, allProjects, held, onRevoke, buttonRef }) {
       <td>
         {/* By the server's word alone: a device whose clock runs ahead must not take Revoke from a token that works. */}
         {token.state === 'active' && (
-          <button type="button" ref={buttonRef} className="ui-button ui-button-secondary ui-button-busy-dim access-token-revoke" onClick={onRevoke} aria-disabled={held ? true : undefined}>
+          <button type="button" ref={buttonRef} className="ui-button ui-button-secondary ui-button-busy-dim access-token-revoke" onClick={onRevoke} aria-disabled={held ? true : undefined} aria-describedby={heldBy}>
             Revoke<span className="sr-only"> <bdi>{token.name}</bdi></span>
           </button>
         )}
@@ -61,10 +61,10 @@ function TokenRow({ token, allProjects, held, onRevoke, buttonRef }) {
 /**
  * The table, in a region that scrolls sideways on its own. `tokens` are entries as the server lists them; `label`
  * names the region; `allProjects` is the text for a token of every project; `held` marks each Revoke as
- * held back; `onRevoke` is given the token of the row pressed; `buttonRef` is given a token's id with its Revoke, or
+ * held back, and `heldBy` the id of a line that says why, if one does; `onRevoke` is given the token of the row pressed; `buttonRef` is given a token's id with its Revoke, or
  * with null as that button goes.
  */
-export function AccessTokenList({ tokens, label, allProjects, held, onRevoke, buttonRef }) {
+export function AccessTokenList({ tokens, label, allProjects, held, heldBy, onRevoke, buttonRef }) {
   return (
     <div className="ui-focus-ring access-tokens-scroll" role="region" aria-label={label} tabIndex={0}>
       <table className="access-tokens-table">
@@ -77,7 +77,7 @@ export function AccessTokenList({ tokens, label, allProjects, held, onRevoke, bu
         <tbody>
           {tokens.map((token) => (
             <TokenRow
-              key={token.id} token={token} allProjects={allProjects} held={held} onRevoke={() => onRevoke(token)}
+              key={token.id} token={token} allProjects={allProjects} held={held} heldBy={heldBy} onRevoke={() => onRevoke(token)}
               buttonRef={(button) => buttonRef(token.id, button)}
             />
           ))}

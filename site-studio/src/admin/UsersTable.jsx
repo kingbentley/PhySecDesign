@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { CheckCircle, Circle, EnvelopeSimple, Prohibit, Warning } from '@phosphor-icons/react';
 import { userPath } from './administrationAddress.js';
 import { isPlainClick } from './openInPage.js';
+import { useRoleLost } from './RoleLost.jsx';
 import { USERS_MESSAGES as TEXT, invitedText, lastSignInText, projectsText, roleText, twoStepLabel, twoStepState } from './usersClient.js';
 
 // The Users table (story 1.10, spec 4; S-30; D-2 to D-5, D-20; criterion 2): account rows in the
@@ -62,12 +63,13 @@ export function RoleChip({ role }) {
  */
 export function UsersTable({ users, onRetry, retryRef, onOpen }) {
   const captionId = useId();
+  const role = useRoleLost();
   if (users.state === 'loading') return <div className="users-loading"><p className="projects-admin-quiet">{TEXT.loading}</p></div>;
   if (users.state === 'failed') {
     return (
       <div className="users-failure" role="alert">
         <p>{users.message}</p>
-        <button ref={retryRef} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onRetry}>{TEXT.tryAgain}</button>
+        <button ref={retryRef} type="button" className="ui-button ui-button-secondary users-button secondary" {...role.button()} onClick={onRetry}>{TEXT.tryAgain}</button>
       </div>
     );
   }

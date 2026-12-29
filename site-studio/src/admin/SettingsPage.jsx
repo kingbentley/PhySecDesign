@@ -22,6 +22,7 @@ import {
 } from './settingsClient.js';
 import { linkExpiryText } from './usersClient.js';
 import { focusStayed } from './focusStayed.js';
+import { useRoleLost } from './RoleLost.jsx';
 import './settings.css';
 
 // Administration's Settings (S-33; story 1.15, spec 6; CAP-5; D-4, D-9, D-10, D-12 to D-14, D-18;
@@ -207,6 +208,9 @@ function isEntered(group, shown) {
   const fields = group === 'email' ? ['service', ...emailFieldsOf(shown.fields.service)] : Object.keys(stored);
   return fields.some((key) => shown.fields[key] !== stored[key]);
 }
+
+/** Whether any group holds anything entered and not saved. */
+const holdsEntries = (groups) => Boolean(groups) && GROUPS.some((group) => isEntered(group, groups[group]));
 
 /**
  * The page's check of `group`'s fields before sending (D-13, D-4, D-9): `{ errors }`, naming each
@@ -400,6 +404,10 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   // Each group of GROUPS as { version, stored, fields, errors, status, busy }; null until read.
   const [groups, setGroupsState] = useState(null);
   const groupsNow = useRef(null);
+  // While the role is lost (SCRUM-274) nothing is sent, and no read that would be refused is started.
+  const held = useRoleLost();
+  const lostNow = useRef(held.lost);
+  lostNow.current = held.lost;
   const setGroups = useCallback((next) => {
     groupsNow.current = typeof next === 'function' ? next(groupsNow.current) : next;
     setGroupsState(groupsNow.current);
@@ -416,12 +424,6 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const [turningOff, setTurningOff] = useState(false);
   // The question open before an Agent access save (`agentAccessQuestion`), or null.
   const [asking, setAsking] = useState(null);
-  // The question goes with the groups it is about, when a read replaces them by another text.
-  useEffect(() => {
-    if (load.state === 'loaded') return;
-    setTurningOff(false);
-    setAsking(null);
-  }, [load.state]);
   const generation = useRef(0);
   const live = useRef(true);
   const busy = useRef({ installation: false, signIn: false, email: false, maps: false, agentAccess: false });
@@ -524,7 +526,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     }
     if (outcome.kind === 'adminOnly') {
       // The standard user's text in place of the section, and the session read (story 1.10's D-18).
-      setLoad({ state: 'adminOnly' });
+      // With something entered in a group, the section stays as it is and the session read brings
+      // the notice (SCRUM-274).
+      if (!holdsEntries(groupsNow.current)) setLoad({ state: 'adminOnly' });
       accountChangedNow.current?.();
       return outcome;
     }
@@ -538,7 +542,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       if (lost) message = lost;
     }
     // A read over groups already shown (after a dialog closed) leaves them as they are.
-    if (merge && groupsNow.current) return outcome;
+    // The standard user's text, from a refusal answered just before this read, gives way to the failure.
+    if (merge && groupsNow.current) {
+      setLoad((shown) => (shown.state === 'adminOnly' ? { state: 'failed', message } : shown));
+      return outcome;
+    }
     setLoad({ state: 'failed', message });
     return outcome;
   }, [sessionLost, setGroups, showAddresses]);
@@ -548,22 +556,18 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     read();
   }, [read]);
 
-  // A dialog over the page closed as the same account: the settings are read again, entered values kept.
+  // A dialog over the page closed as the same account, or the role was given back: the settings are
+  // read again, entered values kept. In place of the standard user's text they are read afresh.
   const shownRefresh = useRef(refresh);
+  const refreshNow = useRef(refresh);
+  refreshNow.current = refresh;
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    read({ merge: true });
-  }, [refresh, read]);
-
-  // Promoted again after a read answered `administrator_only`: the settings are read again, once.
-  const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    if (rose && load.state === 'adminOnly') read();
-  }, [isAdministrator, load.state, read]);
+    // The focused Try again goes with what answers: as a press of it (SCRUM-308).
+    if (retryButton.current && document.activeElement === retryButton.current) retry();
+    else read({ merge: load.state !== 'adminOnly' });
+  }, [refresh, load.state, read]);
 
   // Focus after a reply: a layout effect, as the element appears, never behind an open dialog.
   useLayoutEffect(() => {
@@ -587,6 +591,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   });
 
   async function retry() {
+    if (held.lost) return;
     // The pressed button goes: the heading holds focus while the settings are read (SCRUM-308).
     const holder = heading.current;
     holder?.focus();
@@ -599,6 +604,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function edit(group, field, value) {
+    if (held.lost) return;
     patchGroup(group, (shown) => {
       const errors = { ...shown.errors };
       // The unit belongs to the period: changing it clears the period's bounds sentence.
@@ -693,6 +699,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
    * gone already; should this read fail, none is shown until the next answer that holds them.
    */
   async function readAddresses() {
+    if (lostNow.current) return;
     const changesAtStart = addressChanges.current;
     const outcome = await readSettings();
     if (live.current && outcome.kind === 'settings') showAddresses(outcome.settings.agentAccess, changesAtStart);
@@ -706,7 +713,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     const shown = groupsNow.current?.[group];
     // The Email group's Save is held while its test message is on its way.
     // It is held too until a choice replaces a service this version does not know (story 1.18, D-14).
-    if (!shown || busy.current[group] || (group === 'email' && (testing.current || shown.fields.service === 'unknown'))) return;
+    if (held.lost || !shown || busy.current[group] || (group === 'email' && (testing.current || shown.fields.service === 'unknown'))) return;
     if (group === 'email' && !confirmed && turnsOff(shown)) {
       setTurningOff(true);
       return;
@@ -775,6 +782,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
    * that started before a later test was answered, is left unused.
    */
   async function readEmailState() {
+    if (lostNow.current) return;
     const testedAtStart = testedCount.current;
     const outcome = await readSettings();
     if (!live.current || outcome.kind !== 'settings' || testedCount.current !== testedAtStart) return;
@@ -790,7 +798,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
    */
   async function sendTest() {
     const shown = groupsNow.current?.email;
-    if (!shown || busy.current.email || testing.current || ['off', 'unknown'].includes(shown.stored.service) || isEntered('email', shown)) return;
+    if (held.lost || !shown || busy.current.email || testing.current || ['off', 'unknown'].includes(shown.stored.service) || isEntered('email', shown)) return;
     const { service } = shown.stored;
     testing.current = true;
     patchGroup('email', { testing: true, status: null });
@@ -839,6 +847,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 
   /** Removes the saved key, after the dialog's confirmation (D-9). */
   async function removeKey() {
+    if (held.lost) return;
     setRemoving(false);
     const shown = groupsNow.current?.maps;
     if (!shown || busy.current.maps) return;
@@ -864,11 +873,12 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 
   /** Reads the settings again for `group` alone (D-12): its fields and version are replaced; the others keep theirs. */
   async function reload(group) {
-    if (busy.current[group] || (group === 'email' && testing.current)) return;
+    if (held.lost || busy.current[group] || (group === 'email' && testing.current)) return;
     busy.current[group] = true;
     patchGroup(group, { busy: true });
     const savedAtStart = savedCount.current[group];
     const addressChangesAtStart = addressChanges.current;
+    const startedRefresh = refreshNow.current;
     let outcome;
     try {
       outcome = await readSettings();
@@ -889,7 +899,8 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       return;
     }
     if (outcome.kind === 'adminOnly') {
-      setLoad({ state: 'adminOnly' });
+      // A refusal from before a read made again since (the role given back) is not the last word.
+      if (startedRefresh === refreshNow.current && !holdsEntries(groupsNow.current)) setLoad({ state: 'adminOnly' });
       accountChangedNow.current?.();
       return;
     }
@@ -912,7 +923,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     body = (
       <div className="users-failure" role="alert">
         <p>{load.message}</p>
-        <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (groups) {
@@ -933,7 +944,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         <MapsGroup
           shown={groups.maps} headingRef={groupHeadings.maps} fieldRefs={fieldRefs} removeRef={removeButton}
           onEdit={(field, value) => edit('maps', field, value)} onSave={() => save('maps')} onReload={() => reload('maps')}
-          onRemove={() => { if (!busy.current.maps) setRemoving(true); }}
+          onRemove={() => { if (!held.lost && !busy.current.maps) setRemoving(true); }}
         />
         <AgentAccessGroup
           shown={groups.agentAccess} addresses={addresses} headingRef={groupHeadings.agentAccess} fieldRefs={fieldRefs} saveRef={agentAccessSaveButton}
@@ -987,16 +998,17 @@ const describedBy = (...ids) => ids.filter(Boolean).join(' ') || undefined;
  * no service chosen yet), and `heldBy` is the id of the line that says why, when one does.
  */
 function GroupFooter({ shown, saveLabel, onReload, extra = null, held = false, heldBy, saveRef = null }) {
+  const role = useRoleLost();
   return (
     <>
       <div className="settings-actions">
-        <button ref={saveRef} type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || held || undefined} aria-describedby={heldBy}>{shown.busy ? TEXT.saving : saveLabel}</button>
+        <button ref={saveRef} type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" {...role.button({ held: shown.busy || held, describedBy: heldBy })}>{shown.busy ? TEXT.saving : saveLabel}</button>
         {extra}
       </div>
       <div className="settings-status-area">
         <div className="settings-status" role="status">{shown.status && <p className="ui-notice">{shown.status.message}</p>}</div>
         {shown.status?.reload && (
-          <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onReload} aria-disabled={shown.busy || undefined}>{TEXT.reload}</button>
+          <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onReload} {...role.button({ held: shown.busy })}>{TEXT.reload}</button>
         )}
       </div>
     </>
@@ -1011,6 +1023,7 @@ function submitted(onSave) {
 }
 
 function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload }) {
+  const held = useRoleLost();
   const ids = { heading: useId(), name: useId(), nameHint: useId(), nameError: useId(), address: useId(), addressHint: useId(), addressNote: useId(), addressError: useId() };
   const note = isPlainHttp(shown.stored.publicAddress);
   const T = TEXT.installation;
@@ -1022,7 +1035,7 @@ function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onRel
         <p id={ids.nameHint} className="ui-field-hint settings-hint">{T.nameHint}</p>
         <input
           ref={fieldRefs.name} id={ids.name} className="ui-field-control" type="text" value={shown.fields.name} autoComplete="off"
-          aria-invalid={shown.errors.name || undefined} aria-describedby={describedBy(ids.nameHint, shown.errors.name && ids.nameError)}
+          aria-invalid={shown.errors.name || undefined} {...held.field(describedBy(ids.nameHint, shown.errors.name && ids.nameError))}
           onChange={(event) => onEdit('name', event.target.value)}
         />
         <FieldError id={ids.nameError} field="name" shown={shown}/>
@@ -1033,7 +1046,7 @@ function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onRel
         <input
           ref={fieldRefs.address} id={ids.address} className="ui-field-control" type="url" inputMode="url" value={shown.fields.address} autoComplete="off" spellCheck={false}
           aria-invalid={shown.errors.address || undefined}
-          aria-describedby={describedBy(ids.addressHint, note && ids.addressNote, shown.errors.address && ids.addressError)}
+          {...held.field(describedBy(ids.addressHint, note && ids.addressNote, shown.errors.address && ids.addressError))}
           onChange={(event) => onEdit('address', event.target.value)}
         />
         {note && <p id={ids.addressNote} className="settings-note">{T.addressHttpNote}</p>}
@@ -1045,6 +1058,7 @@ function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onRel
 }
 
 function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload }) {
+  const held = useRoleLost();
   const ids = {
     heading: useId(), period: useId(), periodLabel: useId(), periodUnitName: useId(), periodHint: useId(), periodError: useId(),
     invitation: useId(), invitationHint: useId(), invitationUnit: useId(), invitationError: useId(), require: useId(), requireHint: useId(), creation: useId(), creationHint: useId(),
@@ -1059,14 +1073,14 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
         <div className="settings-inline">
           <input
             ref={fieldRefs.periodN} id={ids.period} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.periodN} autoComplete="off"
-            aria-invalid={shown.errors.periodN || undefined} aria-describedby={describedBy(ids.periodHint, shown.errors.periodN && ids.periodError)}
+            aria-invalid={shown.errors.periodN || undefined} {...held.field(describedBy(ids.periodHint, shown.errors.periodN && ids.periodError))}
             onChange={(event) => onEdit('periodN', event.target.value)}
           />
           {/* The unit's own name, read after the period's label (finding B10; Kevin, 2026-12-11). */}
           <span id={ids.periodUnitName} className="settings-hidden">{T.periodUnitName}</span>
           <select
             className="ui-field-control" aria-labelledby={`${ids.periodLabel} ${ids.periodUnitName}`} value={shown.fields.periodUnit}
-            aria-describedby={describedBy(ids.periodHint, shown.errors.periodN && ids.periodError)}
+            {...held.choice(describedBy(ids.periodHint, shown.errors.periodN && ids.periodError))}
             onChange={(event) => onEdit('periodUnit', event.target.value)}
           >
             {DURATION_UNITS.map((unit) => <option key={unit} value={unit}>{T.units[unit]}</option>)}
@@ -1081,7 +1095,7 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
           <input
             ref={fieldRefs.invitation} id={ids.invitation} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.invitation} autoComplete="off"
             aria-invalid={shown.errors.invitation || undefined}
-            aria-describedby={describedBy(ids.invitationUnit, ids.invitationHint, shown.errors.invitation && ids.invitationError)}
+            {...held.field(describedBy(ids.invitationUnit, ids.invitationHint, shown.errors.invitation && ids.invitationError))}
             onChange={(event) => onEdit('invitation', event.target.value)}
           />
           <span id={ids.invitationUnit} className="settings-unit">{T.invitationUnit}</span>
@@ -1091,7 +1105,7 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
       <div className="ui-field settings-field settings-check">
         <div className="settings-inline">
           <input
-            ref={fieldRefs.require} id={ids.require} className="ui-choice ui-focus-ring" type="checkbox" checked={shown.fields.require} aria-describedby={ids.requireHint}
+            ref={fieldRefs.require} id={ids.require} className="ui-choice ui-focus-ring" type="checkbox" checked={shown.fields.require} {...held.choice(ids.requireHint)}
             onChange={(event) => onEdit('require', event.target.checked)}
           />
           <label htmlFor={ids.require}>{T.requireTwoStepLabel}</label>
@@ -1101,7 +1115,7 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
       <div className="ui-field settings-field settings-check">
         <div className="settings-inline">
           <input
-            ref={fieldRefs.creation} id={ids.creation} className="ui-choice ui-focus-ring" type="checkbox" checked={shown.fields.creation} aria-describedby={ids.creationHint}
+            ref={fieldRefs.creation} id={ids.creation} className="ui-choice ui-focus-ring" type="checkbox" checked={shown.fields.creation} {...held.choice(ids.creationHint)}
             onChange={(event) => onEdit('creation', event.target.checked)}
           />
           <label htmlFor={ids.creation}>{T.creationLabel}</label>
@@ -1121,6 +1135,7 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
 function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, onTest, saveRef, hostKind }) {
   const ids = { heading: useId(), lead: useId(), state: useId(), service: useId(), held: useId() };
   const T = TEXT.email;
+  const held = useRoleLost();
   const { stored, state, fields } = shown;
   const failure = emailFailureLine(state.lastFailure, linkExpiryText, state.service);
   // A stored service this version does not know: no choice is selected until one is made (story 1.18, D-14).
@@ -1133,7 +1148,7 @@ function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, on
     <>
       <button
         type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onTest}
-        aria-disabled={entered || shown.busy || shown.testing || undefined} aria-describedby={entered ? ids.held : undefined}
+        {...held.button({ held: entered || shown.busy || shown.testing, describedBy: entered ? ids.held : undefined })}
       >
         {shown.testing ? T.testing : T.test}
       </button>
@@ -1150,7 +1165,7 @@ function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, on
       <div className="ui-field settings-field">
         <label htmlFor={ids.service}>{T.serviceLabel}</label>
         <select
-          ref={fieldRefs.service} id={ids.service} className="ui-field-control" value={fields.service} aria-describedby={unchosen ? ids.state : undefined}
+          ref={fieldRefs.service} id={ids.service} className="ui-field-control" value={fields.service} {...held.choice(unchosen ? ids.state : undefined)}
           onChange={(event) => onEdit('service', event.target.value)}
         >
           {unchosen && <option value="unknown" disabled/>}
@@ -1167,6 +1182,7 @@ function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, on
 /** The address messages come from, with the hint for the chosen service. */
 function SenderField({ shown, fieldRefs, onEdit, hint }) {
   const ids = { field: useId(), hint: useId(), error: useId() };
+  const held = useRoleLost();
   return (
     <div className="ui-field settings-field">
       <label htmlFor={ids.field}>{TEXT.email.senderLabel}</label>
@@ -1174,7 +1190,7 @@ function SenderField({ shown, fieldRefs, onEdit, hint }) {
       <input
         ref={fieldRefs.sender} id={ids.field} className="ui-field-control" type="text" inputMode="email" value={shown.fields.sender}
         autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
-        aria-invalid={shown.errors.sender || undefined} aria-describedby={describedBy(ids.hint, shown.errors.sender && ids.error)}
+        aria-invalid={shown.errors.sender || undefined} {...held.field(describedBy(ids.hint, shown.errors.sender && ids.error))}
         onChange={(event) => onEdit('sender', event.target.value)}
       />
       <FieldError id={ids.error} field="sender" shown={shown}/>
@@ -1185,6 +1201,7 @@ function SenderField({ shown, fieldRefs, onEdit, hint }) {
 /** A secret of the Email group (`field`), never shown once saved, with D-17's notice beside it; `keepHint` only while the saved one may be kept. */
 function SecretField({ field, shown, fieldRefs, onEdit, label, hint, keepHint, notice }) {
   const ids = { field: useId(), hint: useId(), keepHint: useId(), notice: useId(), error: useId() };
+  const held = useRoleLost();
   return (
     <div className="settings-key">
       <div className="ui-field settings-field">
@@ -1195,7 +1212,7 @@ function SecretField({ field, shown, fieldRefs, onEdit, label, hint, keepHint, n
           ref={fieldRefs[field]} id={ids.field} className={MASKS_TEXT ? 'ui-field-control settings-secret' : 'ui-field-control'} type={SECRET_TYPE} autoComplete={SECRET_AUTOCOMPLETE}
           spellCheck={false} autoCapitalize="off" autoCorrect="off"
           value={shown.fields[field]} aria-invalid={Boolean(shown.errors[field]) || undefined}
-          aria-describedby={describedBy(ids.hint, keepHint && ids.keepHint, ids.notice, shown.errors[field] && ids.error)}
+          {...held.field(describedBy(ids.hint, keepHint && ids.keepHint, ids.notice, shown.errors[field] && ids.error))}
           onChange={(event) => onEdit(field, event.target.value)}
         />
         <FieldError id={ids.error} field={field} shown={shown}/>
@@ -1230,6 +1247,7 @@ function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
     host: useId(), hostHint: useId(), hostNotes: useId(), hostError: useId(), encryption: useId(), port: useId(), portError: useId(), user: useId(), userError: useId(),
   };
   const T = TEXT.email.smtp;
+  const held = useRoleLost();
   const { stored, fields, errors } = shown;
   const saved = stored.service === 'smtp' ? stored.password : null;
   return (
@@ -1240,7 +1258,7 @@ function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
         <input
           ref={fieldRefs.host} id={ids.host} className="ui-field-control" type="text" inputMode="url" value={fields.host}
           autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
-          aria-invalid={errors.host || undefined} aria-describedby={describedBy(ids.hostHint, ids.hostNotes, errors.host && ids.hostError)}
+          aria-invalid={errors.host || undefined} {...held.field(describedBy(ids.hostHint, ids.hostNotes, errors.host && ids.hostError))}
           onChange={(event) => onEdit('host', event.target.value)}
         />
         <FieldError id={ids.hostError} field="host" shown={shown}/>
@@ -1250,7 +1268,7 @@ function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
       </div>
       <div className="ui-field settings-field">
         <label htmlFor={ids.encryption}>{T.encryptionLabel}</label>
-        <select ref={fieldRefs.encryption} id={ids.encryption} className="ui-field-control" value={fields.encryption} onChange={(event) => onEdit('encryption', event.target.value)}>
+        <select ref={fieldRefs.encryption} id={ids.encryption} className="ui-field-control" value={fields.encryption} {...held.choice()} onChange={(event) => onEdit('encryption', event.target.value)}>
           {SMTP_ENCRYPTIONS.map((form) => <option key={form} value={form}>{T.encryptionChoices[form]}</option>)}
         </select>
       </div>
@@ -1258,7 +1276,7 @@ function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
         <label htmlFor={ids.port}>{T.portLabel}</label>
         <input
           ref={fieldRefs.port} id={ids.port} type="text" inputMode="numeric" className="ui-field-control settings-number" value={fields.port} autoComplete="off"
-          aria-invalid={errors.port || undefined} aria-describedby={describedBy(errors.port && ids.portError)}
+          aria-invalid={errors.port || undefined} {...held.field(describedBy(errors.port && ids.portError))}
           onChange={(event) => onEdit('port', event.target.value)}
         />
         <FieldError id={ids.portError} field="port" shown={shown}/>
@@ -1269,7 +1287,7 @@ function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
         <input
           ref={fieldRefs.user} id={ids.user} className="ui-field-control" type="text" value={fields.user}
           autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
-          aria-invalid={errors.user || undefined} aria-describedby={describedBy(errors.user && ids.userError)}
+          aria-invalid={errors.user || undefined} {...held.field(describedBy(errors.user && ids.userError))}
           onChange={(event) => onEdit('user', event.target.value)}
         />
         <FieldError id={ids.userError} field="user" shown={shown}/>
@@ -1287,9 +1305,10 @@ function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
 function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, onReload, onRemove }) {
   const ids = { heading: useId(), lead: useId(), state: useId(), key: useId(), keyHint: useId(), notice: useId(), keyError: useId() };
   const T = TEXT.maps;
+  const held = useRoleLost();
   const saved = shown.stored.googleMapsKey;
   const remove = saved
-    ? <button ref={removeRef} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onRemove} aria-disabled={shown.busy || undefined}>{T.removeKey}</button>
+    ? <button ref={removeRef} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onRemove} {...held.button({ held: shown.busy })}>{T.removeKey}</button>
     : null;
   return (
     <form className="settings-group" aria-labelledby={ids.heading} aria-describedby={ids.lead} noValidate onSubmit={submitted(onSave)}>
@@ -1306,7 +1325,7 @@ function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, on
             ref={fieldRefs.key} id={ids.key} className={MASKS_TEXT ? 'ui-field-control settings-secret' : 'ui-field-control'} type={SECRET_TYPE} autoComplete={SECRET_AUTOCOMPLETE}
             spellCheck={false} autoCapitalize="off" autoCorrect="off"
             value={shown.fields.key} aria-invalid={shown.errors.key || undefined}
-            aria-describedby={describedBy(ids.keyHint, ids.notice, shown.errors.key && ids.keyError)}
+            {...held.field(describedBy(ids.keyHint, ids.notice, shown.errors.key && ids.keyError))}
             onChange={(event) => onEdit('key', event.target.value)}
           />
           <FieldError id={ids.keyError} field="key" shown={shown}/>
@@ -1377,6 +1396,7 @@ function AgentAddress({ label, address }) {
 function AgentAccessGroup({ shown, addresses, headingRef, fieldRefs, saveRef, onEdit, onSave, onReload }) {
   const ids = { heading: useId(), choice: useId(), enabledHint: useId(), maxDays: useId(), maxDaysHint: useId(), maxDaysError: useId() };
   const T = TEXT.agentAccess;
+  const held = useRoleLost();
   return (
     <form className="settings-group" aria-labelledby={ids.heading} noValidate onSubmit={submitted(onSave)}>
       <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.agentAccess}</h3>
@@ -1387,7 +1407,7 @@ function AgentAccessGroup({ shown, addresses, headingRef, fieldRefs, saveRef, on
             <label key={label} className="settings-choice">
               <input
                 ref={value ? fieldRefs.enabled : undefined} className="ui-choice ui-focus-ring" type="radio" name={ids.choice}
-                checked={shown.fields.enabled === value} onChange={() => onEdit('enabled', value)}
+                checked={shown.fields.enabled === value} {...held.choice()} onChange={() => onEdit('enabled', value)}
               />
               <span>{label}</span>
             </label>
@@ -1401,7 +1421,7 @@ function AgentAccessGroup({ shown, addresses, headingRef, fieldRefs, saveRef, on
         {/* Marked required for assistive technology; the form's `noValidate` keeps the page's own check and message. */}
         <input
           ref={fieldRefs.maxDays} id={ids.maxDays} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.maxDays} autoComplete="off" required
-          aria-invalid={shown.errors.maxDays || undefined} aria-describedby={describedBy(ids.maxDaysHint, shown.errors.maxDays && ids.maxDaysError)}
+          aria-invalid={shown.errors.maxDays || undefined} {...held.field(describedBy(ids.maxDaysHint, shown.errors.maxDays && ids.maxDaysError))}
           onChange={(event) => onEdit('maxDays', event.target.value)}
         />
         <FieldError id={ids.maxDaysError} field="maxDays" shown={shown}/>
@@ -1425,6 +1445,7 @@ function ConfirmDialog({ heading, text, secondText = null, confirmLabel, keepLab
   const headingId = useId();
   const textId = useId();
   const secondTextId = useId();
+  const held = useRoleLost();
   useLayoutEffect(() => {
     const dialog = element.current;
     try { dialog?.showModal(); } catch { dialog?.setAttribute('open', ''); }
@@ -1442,7 +1463,7 @@ function ConfirmDialog({ heading, text, secondText = null, confirmLabel, keepLab
       <p id={textId}>{text}</p>
       {secondText && <p id={secondTextId}>{secondText}</p>}
       <div className="settings-dialog-actions">
-        <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{confirmLabel}</button>
+        <button type="button" className="ui-button ui-button-primary users-button" {...held.button()} onClick={() => { if (!held.lost) onConfirm(); }}>{confirmLabel}</button>
         <button ref={keep} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onKeep}>{keepLabel}</button>
       </div>
     </dialog>
