@@ -97,6 +97,46 @@ test("What cannot be written back stays whole", () => {
   assert.equal(parseKept(storage.getItem(keyOf("a", 1))).edits.length, 2);
 });
 
+test("Written and then not readable back: the entry from before is written again, so the edit is not gone while said to be kept", () => {
+  for (const [what, ids] of [["a change of the entry", ["one", "two"]], ["its removal", ["one"]]]) {
+    const storage = stored([[keyOf("a", 1), entryOf("p1", ids)]]);
+    const whole = storage.getItem(keyOf("a", 1));
+    const read = storage.getItem;
+    let reads = 0;
+    // The reading back throws, as does the next: nothing says how the entry stands.
+    storage.getItem = (key) => { if ((reads += 1) > 1 && reads < 4) throw new Error("denied"); return read(key); };
+    assert.deepEqual(takeKept({ storage, accountId: "a", refs: [{ key: keyOf("a", 1), item: "obstruction", id: "one" }] }), [], what);
+    assert.equal(read(keyOf("a", 1)), whole, what);
+  }
+  // The reading back throws once, and the next one finds what was written: it is out, and is said to be.
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+  const read = storage.getItem;
+  let reads = 0;
+  storage.getItem = (key) => { if ((reads += 1) === 2) throw new Error("denied"); return read(key); };
+  const ref = { key: keyOf("a", 1), item: "obstruction", id: "one" };
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref] }), [ref]);
+  assert.deepEqual(parseKept(read(keyOf("a", 1))), entryOf("p1", ["two"]));
+});
+
+test("What another tab removed meanwhile, as a sign-out does, is not written back; what is no entry is", () => {
+  const ref = { key: keyOf("a", 1), item: "obstruction", id: "one" };
+  for (const [what, found, stays] of [["removed", () => null, null], ["another's writing", () => keptText(entryOf("p1", ["three"])), keptText(entryOf("p1", ["three"]))], ["cut off", () => "{", "whole"]]) {
+    for (const thrown of [false, true]) {
+      const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+      const whole = storage.getItem(keyOf("a", 1));
+      const { getItem: read, setItem: write } = storage;
+      let [reads, writes] = [0, 0];
+      storage.setItem = (key, value) => {
+        write(key, value);
+        if ((writes += 1) === 1) { const then = found(); if (then === null) storage.map.delete(key); else storage.map.set(key, then); }
+      };
+      storage.getItem = (key) => { if ((reads += 1) === 2 && thrown) throw new Error("denied"); return read(key); };
+      assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref] }), [], `${what} ${thrown}`);
+      assert.equal(read(keyOf("a", 1)), stays === "whole" ? whole : stays, `${what} ${thrown}`);
+    }
+  }
+});
+
 test("A project's edits are one group: their number, their rows in order and the date on which the first of them goes", () => {
   const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"], NOW - DAY)], [keyOf("a", 2), entryOf("p2", ["four"], NOW - 2 * DAY)], [keyOf("a", 3), entryOf("p1", ["three"])]]);
   const groups = groupKept(readKept({ storage, accountId: "a", now: NOW }));

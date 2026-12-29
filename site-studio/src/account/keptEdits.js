@@ -196,27 +196,52 @@ export function takeKept({ storage, accountId, refs }) {
   if (!storage || !accountId) return taken;
   for (const key of new Set(refs.map(ref => ref.key))) {
     if (!key.startsWith(prefixOf(accountId))) continue;
+    let before;
+    let after;
+    let isWritten = false;
+    const out = new Set();
     try {
-      const before = storage.getItem(key);
+      before = storage.getItem(key);
       const entry = parseKept(before);
       if (!entry) continue;
-      const out = new Set();
       const edits = entry.edits.filter(({ item, id }) => {
         const ref = refs.find(each => each.key === key && each.item === item && each.id === id);
         if (ref) out.add(ref);
         return !ref;
       });
       if (out.size === 0) continue;
-      const after = edits.length === 0 ? null : keptText({ ...entry, edits });
+      after = edits.length === 0 ? null : keptText({ ...entry, edits });
       if (after === null) storage.removeItem(key);
       else storage.setItem(key, after);
+      isWritten = true;
       if (storage.getItem(key) === after) taken.push(...out);
-      else storage.setItem(key, before);
+      else restore(storage, key, before);
     } catch {
-      // Nothing is lost by leaving it.
+      // Before the writing nothing is changed. After it, the reading back failed: it is read once more.
+      if (!isWritten) continue;
+      try {
+        if (storage.getItem(key) === after) taken.push(...out);
+        else restore(storage, key, before);
+      } catch {
+        // Nothing says how it stands: what was there is written once more, so that no edit is gone and said to be kept.
+        try {
+          storage.setItem(key, before);
+        } catch {
+          // Nothing more can be done.
+        }
+      }
     }
   }
   return taken;
+}
+
+/**
+ * Writes `before` under `key` again where the writing left something that is no entry. Where nothing is there, or an
+ * entry, another tab may have removed or written it, a sign-out say, and that stands.
+ */
+function restore(storage, key, before) {
+  const now = storage.getItem(key);
+  if (now !== null && !parseKept(now)) storage.setItem(key, before);
 }
 
 /** Removes the account's entries, whatever they hold, and no other account's (E03-REQ-29). */
