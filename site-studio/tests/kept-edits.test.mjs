@@ -10,7 +10,7 @@ import { ITEM_KINDS } from "../src/sync/itemKinds.js";
 // an entry, and its storage over a stand-in. The page's use of it is tested in browser-tests/another-account.spec.mjs.
 
 const NOW = Date.UTC(2026, 11, 28, 12);
-const edit = (more = {}) => ({ item: "obstruction", id: "wall-1", floorId: "floor-1", kind: "Wall", name: "North", place: "Building A · Ground floor", action: "change", version: 2, values: { height: 5 }, sent: [{ height: 4 }], ...more });
+const edit = (more = {}) => ({ item: "obstruction", id: "wall-1", floorId: "floor-1", kind: "Wall", name: "North", place: "Building A · Ground floor", action: "change", version: 2, values: { height: 5 }, sent: [{ height: 4 }], base: { height: 3 }, ...more });
 const entryOf = (edits = [edit()], more = {}) => ({ v: 1, projectId: "project-1", keptAt: NOW, edits, ...more });
 
 /** A `localStorage` stand-in over a Map, with `length` and `key(i)` as the real one has. */
@@ -35,13 +35,16 @@ test("The kinds an entry may hold are the kinds the page saves", () => {
 test("An entry of each form reads back as it was written", () => {
   const entries = [
     edit(),
-    edit({ action: "add", version: null, values: { height: null, points: [] }, sent: [] }),
-    edit({ action: "delete", values: undefined, sent: [null] }),
-    edit({ action: "delete", values: undefined, sent: [], why: "access", deletionNotSaved: true }),
-    edit({ action: "typed", values: undefined, sent: [], typed: [{ field: "Height above floor", text: "" }, { field: "Name", text: "x", isUnreadable: true }] }),
+    edit({ action: "add", version: null, values: { height: null, points: [] }, sent: [], base: undefined }),
+    edit({ action: "add", version: null, sent: [{ height: 4 }], base: undefined }),
+    edit({ action: "delete", version: null, values: undefined, sent: [{ height: 4 }], base: undefined }),
+    edit({ action: "delete", values: undefined, sent: [null], base: undefined }),
+    edit({ action: "delete", values: undefined, sent: [{ height: 4 }, null] }),
+    edit({ action: "delete", values: undefined, sent: [], why: "access", deletionNotSaved: true, base: undefined }),
+    edit({ action: "typed", values: undefined, sent: [], base: undefined, typed: [{ field: "Height above floor", text: "" }, { field: "Name", text: "x", isUnreadable: true }] }),
     edit({ why: "refused", line: "not saved: the height must be from 0 to 100." }),
     ...["access", "changed", "changedSince", "deleted", "deletedSince", "used"].map((why) => edit({ why })),
-    edit({ item: "building", action: "add", version: null, sent: [], values: { name: "Annex" }, floor: { id: "floor-9", name: "Ground floor" } }),
+    edit({ item: "building", action: "add", version: null, sent: [], base: undefined, values: { name: "Annex" }, floor: { id: "floor-9", name: "Ground floor" } }),
     edit({ item: "capacity", floorId: null, place: "" }),
   ].map((one) => Object.fromEntries(Object.entries(one).filter(([, value]) => value !== undefined)));
   const entry = entryOf(entries);
@@ -70,6 +73,23 @@ test("Only the declared parts: an entry with anything else, or without what it n
     "a floor with more than its identifier and name": keptText(entryOf([edit({ floor: { id: "f", name: "n", x: 1 } })])),
     "a typed text with a part of its own": keptText(entryOf([edit({ typed: [{ field: "Name", text: "a", value: 1 }] })])),
   };
+  // What the page never writes (version 6 story 2.3, story 5, separate review).
+  Object.assign(bad, {
+    "a change without a version": keptText(entryOf([edit({ version: null, base: undefined })])),
+    "a deletion without a version that nothing was sent for": keptText(entryOf([edit({ action: "delete", values: undefined, version: null, sent: [], base: undefined })])),
+    "a deletion without a version that was taken back": keptText(entryOf([edit({ action: "delete", values: undefined, version: null, deletionNotSaved: true, base: undefined })])),
+    "an unanswered change without the values it was made on": keptText(entryOf([edit({ base: undefined })])),
+    "values it was made on with nothing sent": keptText(entryOf([edit({ sent: [] })])),
+    "values it was made on with a deletion alone sent": keptText(entryOf([edit({ action: "delete", values: undefined, sent: [null] })])),
+    "values it was made on that are no object": keptText(entryOf([edit({ base: [3] })])),
+  });
+  for (const name of ["__proto__", "constructor", "prototype"]) {
+    for (const [part, plain] of [["values", { height: 5 }], ["sent", { height: 4 }], ["base", { height: 3 }]]) {
+      const text = keptText(entryOf([edit()])).replace(JSON.stringify(plain), `{"${name}":{"x":1}}`);
+      assert.ok(text.includes(name));
+      bad[`${name} in ${part}`] = text;
+    }
+  }
   for (const [what, text] of Object.entries(bad)) assert.equal(parseKept(text), null, what);
   assert.equal(parseKept(null), null);
 });

@@ -22,7 +22,7 @@ import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from 
 import { createConfirmHold } from "./confirmHold.js";
 import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
 import { keptCount, purgeKept, removeKept, writeKept } from "./account/keptEdits.js";
-import { createPageAccount } from "./account/pageAccount.js";
+import { SIGN_OUT_UNCONFIRMED_EVENT, createPageAccount } from "./account/pageAccount.js";
 import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
 import { createWait, waitAfter } from "./sync/waits.js";
 import { AccessListHost } from "./sync/accessListHost.js";
@@ -230,7 +230,8 @@ function SessionEndedDialog({ listRef, onMaybeSignedIn, unkept = 0, onDiscard, n
     >
       <h2 id="session-ended-heading" ref={heading} tabIndex={-1} className="ui-focus-target">{SESSION_ENDED_HEADING}</h2>
       <p className="signin-lead" aria-live="polite">{unkept ? EDITS_NOT_KEPT : SESSION_ENDED_TEXT}</p>
-      {notice && <p className="ui-notice signin-status">{notice}</p>}
+      {/* Not on a covered page: it is of the first account, and another may be reading (INV-1). */}
+      {notice && !unkept && <p className="ui-notice signin-status">{notice}</p>}
       {/* The workspace's own place in the dialog: the unsaved edits of a deactivated person (version 6 story 2.3). */}
       <div ref={listRef} className="access-list-host"/>
       {body}
@@ -1232,6 +1233,18 @@ function Start() {
       },
     };
   }
+
+  // A sign-out confirmed with work on the page and not confirmed by the server: told again as it ends, as a reading
+  // answered while it was on its way found the account still signed in.
+  useEffect(() => {
+    function unconfirmed() {
+      if (!heldWork.holds()) return;
+      pageAccount.current.signedOut();
+      forgetSessionRead();
+    }
+    window.addEventListener(SIGN_OUT_UNCONFIRMED_EVENT, unconfirmed);
+    return () => window.removeEventListener(SIGN_OUT_UNCONFIRMED_EVENT, unconfirmed);
+  }, []);
 
   // The workspace's own word for it (story 2.2): an edit that is committed or not saved, however it was made. A finger
   // dragging something on the map gives none of the events below. Version 6 story 2.3: it says what leaving would lose,

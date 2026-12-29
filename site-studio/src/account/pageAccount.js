@@ -9,7 +9,9 @@
 //   none of them and sends none, until its account is back or the person there discards them.
 // - gone: the page is being loaded again. Nothing more is done.
 // Beside open and covered, `signedOut`: the account signed out in this browser, as another tab said or as was confirmed in
-// this one, whether or not the server's answer came, and no reading sent since has found it signed in. Nothing of its edits is written then, as it chose to sign out (CA-48).
+// this one, whether or not the server's answer came, and no reading sent since has found it signed in. Nothing of its edits is
+// written then, as it chose to sign out (CA-48). A sign-out confirmed here is told of twice where it gets no confirmation:
+// as it is sent, and as it ends, so that a reading answered in between does not undo it (main.jsx, `signOutPending`).
 //
 // | Event                                   | open                              | covered                 |
 // | signedOut()                             | signedOut                         | signedOut               |
@@ -22,6 +24,9 @@
 // | another(id), not kept                   | covered; `cover()`                | -                       |
 // | discard()                               | -                                 | gone; `leave`           |
 // In gone, no event does anything.
+
+/** The window's event for a sign-out that was sent and not confirmed (admin/signInClient.js, `requestSignOut`). */
+export const SIGN_OUT_UNCONFIRMED_EVENT = 'site-survey-design:sign-out-unconfirmed';
 
 /**
  * - `gather()` answers `{ projectId, edits }`, the page's unsaved edits (keptEdits.js), and stops the page sending them; or

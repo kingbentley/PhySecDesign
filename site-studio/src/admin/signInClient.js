@@ -7,6 +7,7 @@
 // it under `node --test`; the app's header comes from shared/routes.ts when a request is sent
 // (`postJson.js`, whose one deadline covers that load and the request).
 import { REFUSALS } from '../../shared/refusal.ts';
+import { SIGN_OUT_UNCONFIRMED_EVENT } from '../account/pageAccount.js';
 import { NO_ANSWER, appHeaders, postJson } from './postJson.js';
 import { readSession } from './setupState.js';
 import { waitWording } from './waitWording.js';
@@ -341,8 +342,10 @@ export async function requestPasswordReset(input, fetcher = fetch, { timeoutMs =
  */
 export async function requestSignOut(fetcher = fetch, { timeoutMs = SIGN_OUT_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, SIGN_OUT_URL, '{}', { timeoutMs, loadHeaders });
-  if (reply === NO_ANSWER) return false;
-  return signOutConfirmed(reply.status, reply.body);
+  const confirmed = reply !== NO_ANSWER && signOutConfirmed(reply.status, reply.body);
+  // Told here, for every one that sends it: the server may have ended the session all the same.
+  if (!confirmed) globalThis.window?.dispatchEvent(new Event(SIGN_OUT_UNCONFIRMED_EVENT));
+  return confirmed;
 }
 
 /** A name for one password submit (SCRUM-293): 16 random bytes as hex, kept in memory only. */

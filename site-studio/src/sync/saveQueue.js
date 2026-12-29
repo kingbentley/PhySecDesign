@@ -163,7 +163,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    * - `tried`, the names of the values of each change sent since the store last saved the item: the page may have put
    *   one back, and the store is not known to have it so;
    * - `isMarked`, it was not saved when the person lost the right to edit;
-   * - `madeOn`, the version that the page's value was made on, where `held` has a later one that is not this page's;
+   * - `madeOn`, `{ version, values }` the version that the page's value was made on and what the store had at it, where
+   *   `held` has a later one that is not this page's;
    * - `lost`, the values of the sendings at the latest reading, and `isDeletionOpen`, a deletion that a reading did not
    *   find made, which may still arrive. Both are for `kept` alone.
    *
@@ -324,7 +325,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const floor = nameNow(entryOf('floor', floorId));
     const building = nameNow(entryOf('building', floor?.buildingId))?.name;
     const place = ITEM_KINDS[item].place?.({ saved: entry?.held?.values.name }, building) ?? [building, floor?.name];
-    return { item, id, floorId: floorId ?? null, kind, name: name?.trim() || kind, place: place.filter(Boolean).join(' \u00b7 '), version: entry?.madeOn ?? entry?.held?.version ?? null };
+    return { item, id, floorId: floorId ?? null, kind, name: name?.trim() || kind, place: place.filter(Boolean).join(' \u00b7 '), version: entry?.madeOn?.version ?? entry?.held?.version ?? null };
   }
 
   /** Why an edit is not saved, of what stays true once the page is gone (account/keptEdits.js), or nothing. */
@@ -367,10 +368,15 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // A device's latitude and longitude are one value by name, "the position": both are kept when either is.
     if (values && entry.item === 'device' && ('lat' in values || 'lng' in values)) Object.assign(values, { lat: wanted.lat, lng: wanted.lng });
     const floor = entry.item === 'building' && action === 'add' ? nameNow(entryOf('floor', entry.floorId)) : undefined;
+    const sent = unansweredOf(entry);
+    // What the store had at the version, beside a sending that may have been made over it: with that, story 7 can tell the
+    // person's own change from a colleague's that sets the same value and more, by the whole item.
+    const base = action !== 'add' && version !== null && sent.some(Boolean) ? entry.madeOn?.values ?? entry.held.values : undefined;
     return {
       ...about, version: action === 'add' ? null : version, action,
       ...(values ? { values } : {}),
-      sent: unansweredOf(entry),
+      sent,
+      ...(base ? { base: { ...base } } : {}),
       ...whyKept(entry),
       ...(kept ? { deletionNotSaved: true } : {}),
       ...(floor ? { floor: { id: entry.floorId, name: floor.name } } : {}),
@@ -518,7 +524,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       Object.assign(entry, { held, refused: undefined, sentBefore: [], madeOn: undefined, isDeletionOpen: false });
       entry.tried.clear();
     } else if (outcome.code === 'item_changed') {
-      entry.stuck = 'changed';
+      // The version has moved, so no deletion made on an earlier one can still arrive.
+      Object.assign(entry, { stuck: 'changed', isDeletionOpen: false });
     } else if (outcome.code === 'item_not_found' && change.action === 'delete') {
       entry.held = null;
     } else if (outcome.code === 'item_not_found' && change.action === 'change') {
@@ -557,7 +564,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const found = items.find(item => itemKey(item) === key);
     if (found) second.held = heldOf(found);
     // Made at its first version by the addition: what the page had of it was made on that one.
-    if (found && !sameValue(second.wanted, second.held.values)) second.madeOn = 1;
+    // It can be renamed only once it is saved, so what the page has of it is what the addition made it with.
+    if (found && !sameValue(second.wanted, second.held.values)) second.madeOn = { version: 1, values: second.wanted };
     if (found && sameValue(second.wanted, second.held.values)) return;
     const object = found ? ITEM_KINDS[second.item].shown(found) : null;
     takenIn.push({ item: second.item, id: second.id, floorId: second.floorId, object, before: second.object });
@@ -589,7 +597,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (isAnothers) became = entry.openAdditions.length === 0 || now.version === 1 ? 'changedFirst' : 'changedSince';
     const isUnreadable = unreadable >= UNREADABLE_MAX;
     const { wasUnreadable } = entry;
-    Object.assign(answered(entry), { triesBefore: 0, wasUnreadable: false, sentBefore: [], madeOn: undefined, lost: [...before, change.action === 'delete' ? null : change.values] });
+    // A deletion not found made may still arrive only while the item is at the version it was made on.
+    Object.assign(answered(entry), {
+      triesBefore: 0, wasUnreadable: false, sentBefore: [], madeOn: undefined,
+      lost: [...before, ...(change.action === 'add' ? entry.openAdditions : []), change.action === 'delete' ? null : change.values],
+      isDeletionOpen: entry.isDeletionOpen && now?.version === entry.held?.version,
+    });
     if (isBefore && became !== 'made') {
       Object.assign(entry, { held: now, refused: undefined });
       entry.tried.clear();
@@ -617,7 +630,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // An addition found changed may be of an earlier sending with other values: what was sent last is then not in it.
     const isLater = !sameValue(entry.wanted, sent) || (became === 'madeThenChanged' && (isInUse(entry) || entry.openAdditions.some(values => !sameValue(values, sent))));
     // Someone else's is held from here on, and what the page shows was made on the one that its own change made.
-    if (!isOwn) entry.madeOn = (change.version ?? 0) + 1;
+    if (!isOwn) entry.madeOn = { version: (change.version ?? 0) + 1, values: wasSent };
     Object.assign(entry, { held: now, refused: undefined });
     if (isLater) {
       if (isOwn) { entry.tried.clear(); waiting.add(key); }

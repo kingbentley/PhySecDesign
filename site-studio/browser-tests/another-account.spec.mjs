@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { madeButNotKnown } from "./answer-in-turn.mjs";
 import { logOf } from "./change-log.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
-import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
+import { completeSetupThroughApi, currentCode, emailFor } from "./two-step-helpers.mjs";
 import {
   CHANGE_PATH, changesOf, chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, open, setHeight, signInAgain, status, store, walls, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
@@ -195,10 +196,13 @@ const WAYS = {
     await signInThroughApi(context, origin, other);
     await answer(NOT_SIGNED_IN);
   },
-  "My account finds the other": async ({ page, context, origin, other }) => {
-    await signInThroughApi(context, origin, other);
+  "a change on My account finds the other": async ({ page, context, origin, other }) => {
     await page.getByRole("button", { name: /^Account:/ }).click();
     await page.getByRole("button", { name: "My account" }).click();
+    const profile = page.getByTestId("account-profile");
+    await profile.getByLabel("Name", { exact: true }).fill("Another Renamed");
+    await signInThroughApi(context, origin, other);
+    await profile.getByRole("button", { name: "Save name" }).click();
   },
   "another tab signs in on the sign-in page and says so": async ({ context, origin, other }) => {
     await context.clearCookies();
@@ -611,3 +615,98 @@ test("The second account signs out without a warning and the entry stays; the fi
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   expect(JSON.stringify(await storageOf(page))).not.toMatch(new RegExp(`${WORD}|site-survey-design:unsaved:`));
 });
+
+test("Covered, and the other account deactivated: the page asks nothing of the project under that session, and the first account back finds all of it saved, none of it marked (E03-REQ-21, 23; INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "otherdeact");
+  const { origin, project, member, other, changes } = people;
+  const answer = await fourUnsaved(page, changes);
+  await breakStorage(page, "throws");
+  let reads = 0;
+  page.on("request", (request) => { if (new URL(request.url()).pathname === PROJECT_PATH) reads += 1; });
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  await deactivate(playwright, origin, other);
+  // Shown and focused again, the page reads its session and nothing else.
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await shownAgain(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await (await read).finished();
+  expect(reads, "readings of the project").toBe(0);
+  changes.hold = false;
+  await signInAgain(page, member);
+  await answer();
+  for (const rest of changes.held.slice(1)) await rest();
+  await expect(status(page)).toHaveText("Saved", { timeout: 30_000 });
+  expect((await store(playwright, origin, project)).map(({ values }) => values.name.value).sort()).toEqual([`${WORD} Half`, `${WORD} One`, `${WORD} Two`]);
+});
+
+test("A session reading answered while a confirmed Sign out is on its way, and the sign-out's answer lost: another member signs in, and nothing of the project is kept (E03-REQ-23; INV-4)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "between");
+  const { origin, project, other, changes } = people;
+  await fourUnsaved(page, changes);
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
+    await held;
+    // The server ends the session; the page never hears of it.
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  const request = page.waitForRequest((one) => new URL(one.url()).pathname === "/api/v1/session/sign-out");
+  await page.getByRole("group", { name: "Sign out and lose what is not saved?" }).getByRole("button", { name: "Sign out", exact: true }).click();
+  await request;
+  // Sent after the sign-out was confirmed here, and answered while the account is still signed in.
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await shownAgain(page);
+  await (await read).finished();
+  go();
+  await expect(page.getByText("You may still be signed in. Sign out again.")).toBeVisible();
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  expect(JSON.stringify(await storageOf(page))).not.toContain(project.id);
+});
+
+test("Covered after a two-step set-up that may have been done: the line about the first account's two-step verification is not shown to the other (E03-REQ-20; INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "maybeon");
+  const { origin, member, other, changes } = people;
+  const MAY_BE_ON = "Two-step verification may be on";
+  await fourUnsaved(page, changes);
+  await breakStorage(page, "throws");
+  await requireTwoStep(playwright, origin, member);
+  await page.route((url) => new URL(url).pathname === "/api/v1/account/two-step/confirm", madeButNotKnown());
+  await shownAgain(page);
+  const setup = page.getByRole("dialog", { name: "Set up two-step verification" });
+  await setup.getByLabel("Password", { exact: true }).fill(member.password);
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await setup.getByLabel("Code from the app").fill(currentCode(await setup.getByTestId("two-step-key").textContent()).code);
+  await setup.getByRole("button", { name: "Turn on", exact: true }).click();
+  // Its own account is told.
+  await expect(dialogOf(page)).toContainText(MAY_BE_ON);
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expect(dialogOf(page)).toContainText(NOT_KEPT);
+  await expect(dialogOf(page)).not.toContainText(MAY_BE_ON);
+  await expectCovered(page, sent);
+});
+
+/** Has the administrator require two-step verification of `member`. */
+async function requireTwoStep(playwright, origin, member) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await signInThroughApi({ request: admin }, origin, SECOND);
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const { accounts } = await (await admin.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
+    const { id, version } = accounts.find(({ email }) => email === member.email);
+    const reply = await admin.post(`${origin}/api/v1/accounts/two-step/require`, { headers: { origin, ...APP }, data: { accountId, userId: id, required: true, version } });
+    expect(reply.status(), "two-step verification is required").toBe(200);
+  } finally {
+    await admin.dispose();
+  }
+}

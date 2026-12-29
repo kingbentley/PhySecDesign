@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { KEPT_PREFIX, parseKept, purgeKept, removeKept, writeKept } from "../src/account/keptEdits.js";
 import { createPageAccount } from "../src/account/pageAccount.js";
-import { createItemQueue } from "../src/projects/projectChanges.js";
+import { changeOutcome, createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { createTypedValues } from "../src/sync/typedValues.js";
+import { REASONS } from "../src/sync/unsavedReasons.js";
 import { editsToKeep } from "../src/sync/unsavedWork.js";
 import { BUILDING, FLOOR, POINTS, PROJECT, SERVER_TIME, nameOf, refused, settled, wallOf, type Barrier, type Body, type Project } from "./save-queue-helpers";
 
@@ -15,14 +16,18 @@ import { BUILDING, FLOOR, POINTS, PROJECT, SERVER_TIME, nameOf, refused, settled
 // or keeps nothing; replies that are lost or come late; readings of the session that are answered out of turn; and a
 // colleague who changes and deletes. The same seed makes the same run.
 //
-// What is checked: a page that has read B's session is covered or gone; every request names A; a page covered by B's
-// session is uncovered only by a reading that found A; every edit is on the page, in an entry of A's or in the store;
-// no entry is written after a sign-out that no later reading has answered; an entry holds only what the form names, its
-// base version one that the person saw, and every sending without an answer.
+// What is checked: a page that has read B's session is covered or gone, also when it is then told to show B; every request
+// names A; a page covered by B's session is uncovered only by a reading that found A; every edit is on the page, in an
+// entry of A's or in the store; no entry is written after a sign-out that no reading sent since has answered; an entry
+// holds only what the form names: a version that the person saw, the store's height at it, why the edit is not saved as
+// the page's list says it, a deletion not saved only of an item deleted on the page and on it again, and of the sendings
+// every one that may have been saved or may still arrive, and no other than one made on that version and not answered.
 
 const RUNS = 1500;
 const STEPS = 90;
 const [A, B] = ["account-a", "account-b"];
+/** A wall's identifier: a UUID, as the page takes a reply for one it cannot read without it. */
+const wall = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 type Who = typeof A | typeof B | null;
 
 const randomFrom = (seed: number) => () => {
@@ -33,7 +38,12 @@ const randomFrom = (seed: number) => () => {
 };
 
 interface Stored { version: number; height: number; name: string }
-interface Edit { item: string; id: string; action: string; deletionNotSaved?: boolean; version: number | null; values?: Record<string, unknown>; sent: (Record<string, unknown> | null)[]; typed?: { text: string }[] }
+interface Edit { item: string; id: string; action: string; deletionNotSaved?: boolean; version: number | null; values?: Record<string, unknown>; sent: (Record<string, unknown> | null)[]; base?: { height: number }; why?: string; typed?: { text: string }[] }
+/** The refusals that say a request was not made, whatever was sent before it. */
+const NOT_MADE = ["item_exists", "item_not_found", "item_changed"];
+/** What the page's list says of an edit that someone else has changed or deleted, by the reason an entry gives for it. */
+const OUTDATED_LINES = new Map((["changed", "changedSince", "deleted", "deletedSince", "used"] as const).map((why) => [REASONS[why], why]));
+const codeOf = (reply: unknown) => (reply as { body?: { error?: { code?: string } } } | undefined)?.body?.error?.code;
 
 async function run(seed: number, tally: Record<string, number>) {
   const random = randomFrom(seed);
@@ -46,11 +56,15 @@ async function run(seed: number, tally: Record<string, number>) {
   const store = new Map<string, Stored>();
   /** Every height that each item has had in the store. */
   const history = new Set<string>();
+  /** The height of each item at each of its versions. */
+  const heights = new Map<string, number>();
   const used = new Set<string>();
   const replies = new Map<string, unknown>();
   let typedNumber = 10;
-  const put = (id: string, value: Stored) => { store.set(id, value); used.add(id); history.add(`${id} ${value.height}`); };
-  for (const [n, id] of ["w1", "w2", "w3"].entries()) put(id, { version: 1, height: 3 + n, name: `Wall ${n}` });
+  const put = (id: string, value: Stored) => { store.set(id, value); used.add(id); history.add(`${id} ${value.height}`); heights.set(`${id}@${value.version}`, value.height); };
+  for (const [n, id] of [wall(1), wall(2), wall(3)].entries()) put(id, { version: 1, height: 3 + n, name: `Wall ${n}` });
+  /** The walls added on a page. */
+  const additions = new Set<string>();
   const saved = (id: string) => { const { version, height, name } = store.get(id)!; const wall = wallOf(id, version, name); return { ...wall, values: { ...wall.values, height } }; };
   const items = () => [...store.keys()].map(saved);
   const contents = () => ({ id: PROJECT, name: "Plant of nobody", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items: items() });
@@ -115,6 +129,10 @@ async function run(seed: number, tally: Record<string, number>) {
     let signedOutAt = 0;
     /** What was wrong inside a call of the machine's. */
     const wrong: string[] = [];
+    /** How each item not saved stands, as the list was last told. */
+    let rows: { id: string; reason?: string }[] = [];
+    /** The items deleted on this page. */
+    const removed = new Set<string>();
     let isClosed = false;
     const fields = new Map<string, { field: object; text: string }>();
 
@@ -132,7 +150,7 @@ async function run(seed: number, tally: Record<string, number>) {
       look: async () => (cookie === null ? { kind: "signedOut", message: "Signed out." } : cookie === B ? { kind: "failed", otherAccount: true } : { kind: "found", project: { ...contents(), role: "editor" } }),
       session: () => new Promise((resolve) => { readings.push({ answer: cookie, mark: machine.mark(), turn: 0, isQueues: true, settle: resolve }); }),
       onSignedOut: (reason: string) => new Promise((resolve) => { read(resolve as never, reason); }),
-      onStates: () => {},
+      onStates: (states: typeof rows) => { rows = states; },
       onPutBack: (back: never) => { project = withPutBack(project as never, back) as unknown as Project; void queue.take(project); },
       onTakeIn: (taken: { id: string }[]) => {
         for (const { id } of taken) { const now = store.get(id); if (now) seen.add(`${id}@${now.version}`); wanted.delete(id); }
@@ -168,20 +186,48 @@ async function run(seed: number, tally: Record<string, number>) {
         // The machine takes anything thrown here for edits that could not be kept, so what is wrong is said by `check`.
         if (accountId !== A) wrong.push("kept under another account");
         if (isSignedOut) wrong.push("edits are written after a sign-out");
-        // Every sending that the queue has no answer to is kept with the edit: one on its way, and one answered with nothing
-        // that the store has not made and could still make.
+        /** Whether a reply said of the sending, sent again or not, that it was saved or was not made. */
+        const settledAs = (operationId: string) => requests.filter(({ body, isDone }) => isDone && body.operationId === operationId).map(({ reply }) => ((reply as { status?: number }).status === 200 ? "saved" : NOT_MADE.includes(codeOf(reply)!) ? "not made" : null)).find(Boolean);
+        // Every sending that may have been saved, or may still arrive, is kept with the edit.
         for (const { body, reply, isDone } of requests) {
           const [change] = body.changes;
           const sent = change.action === "delete" ? null : change.values!;
           const edit = edits.find(({ id }) => id === change.id);
           const couldArrive = change.action === "add" ? !used.has(change.id) : store.get(change.id)?.version === change.version;
-          const isNothing = reply === NO_ANSWER || (reply as { body?: { error?: { code?: string } } } | undefined)?.body?.error?.code === "operation_expired";
+          const isNothing = reply === NO_ANSWER || codeOf(reply) === "operation_expired";
           const isUnheard = isNothing && !replies.has(body.operationId) && couldArrive;
-          if ((!isDone || (isUnheard && edit)) && !edit?.sent.some((one) => JSON.stringify(one) === JSON.stringify(sent))) wrong.push(`a sending of ${change.id} without an answer is not kept`);
+          // Made on the version that the edit is kept on; an addition makes the first.
+          const isOnIt = edit && (change.action === "add" ? edit.version === null || edit.version === 1 : change.version === edit.version);
+          // Saved, and the page does not know it: of an addition it knows that by the version 1 that the edit is kept on,
+          // unless it found the item changed or deleted since, and cannot tell which addition it was that arrived.
+          const isUnknown = change.action !== "add" || edit?.version === null || ["changedSince", "deletedSince", "used"].includes(edit?.why ?? "");
+          const isMadeUnheard = Boolean(isOnIt) && isUnknown && replies.has(body.operationId) && !settledAs(body.operationId);
+          if ((!isDone || isMadeUnheard || (isUnheard && edit)) && !edit?.sent.some((one) => JSON.stringify(one) === JSON.stringify(sent))) wrong.push(`a sending of ${change.id} without an answer is not kept`);
         }
         for (const edit of edits) {
+          // And nothing else: each is a sending of this page's, made on that version, that was not answered as saved.
+          for (const sent of edit.sent) {
+            const isOne = requests.some(({ body }) => {
+              const [change] = body.changes;
+              return change.id === edit.id && JSON.stringify(change.action === "delete" ? null : change.values) === JSON.stringify(sent)
+                && (change.action === "add" ? edit.version === null || edit.version === 1 : change.version === edit.version)
+                && settledAs(body.operationId) !== "saved";
+            });
+            if (!isOne) wrong.push(`${edit.id} on version ${edit.version} is kept with a sending that was not made on it: ${JSON.stringify(sent)}`);
+            if (sent === null) count("a deletion's sending");
+          }
           // A deletion of an addition that is not known to have arrived has no version.
           if ((edit.action === "change" || (edit.action === "delete" && edit.version !== null)) && !seen.has(`${edit.id}@${edit.version}`)) wrong.push(`${edit.id} is kept on version ${edit.version}, which the person never saw`);
+          // What the store had at the version; of an item that additions of several values were open for, only one is known.
+          if (edit.base && !(edit.version === 1 && additions.has(edit.id)) && edit.base.height !== heights.get(`${edit.id}@${edit.version}`)) wrong.push(`${edit.id} is kept with a height ${edit.base.height} at version ${edit.version}`);
+          const line = rows.find(({ id }) => id === edit.id)?.reason;
+          const why = line === undefined ? undefined : OUTDATED_LINES.get(line);
+          if (why && edit.why !== why) wrong.push(`${edit.id} is listed as ${why} and kept as ${edit.why}`);
+          if (why) count("outdated");
+          if (edit.deletionNotSaved) {
+            count("a deletion not saved");
+            if (!removed.has(edit.id) || !barriers().some((one) => one.id === edit.id)) wrong.push(`${edit.id} is kept as a deletion not saved`);
+          }
         }
         const isKept = writeKept({ storage, accountId, entry: { v: 1, projectId, keptAt: Date.parse(SERVER_TIME), edits } });
         if (isKept) count("kept"); else count("not kept");
@@ -197,6 +243,7 @@ async function run(seed: number, tally: Record<string, number>) {
     /** The versions that the person's own change made are ones they have seen. */
     function note(answer: unknown) {
       const reply = answer as { status: number; body: { items?: { id: string; version: number }[] } };
+      if (reply.status === 200) count("saved");
       if (reply.status === 200) for (const { id, version } of reply.body.items ?? []) seen.add(`${id}@${version}`);
       return reply;
     }
@@ -207,6 +254,13 @@ async function run(seed: number, tally: Record<string, number>) {
       readings.push({ answer: cookie, mark: machine.mark(), turn, settle: then && ((answer: unknown) => then(answer === "renewed" ? "renewed" : answer === "unread" ? reason : null)) });
     }
 
+    /** A covered page is told to show another account, which it does not take for its own. */
+    function showsAnother() {
+      if (!machine.isCovered() || random() >= 0.3) return;
+      log.push(`${who} is told to show B`);
+      machine.shows(B);
+    }
+
     function answerReading(isFailed: boolean) {
       if (!readings.length) return;
       const reading = readings.splice(Math.floor(random() * readings.length), 1)[0]!;
@@ -214,19 +268,24 @@ async function run(seed: number, tally: Record<string, number>) {
         reading.settle!(isFailed ? { kind: "unknown" } : reading.answer === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: reading.answer });
         return;
       }
-      // One that a newer reading retired changes nothing.
-      if (isFailed || reading.turn !== turn) return reading.settle?.("unread");
       const { answer, mark } = reading;
+      // Every reading that found an account is told of it as it is answered, one that a newer retired too (main.jsx,
+      // `readMarked`).
+      if (!isFailed && answer !== null) {
+        machine.saw(answer, mark);
+        if (answer === A && mark === signedOutAt) isSignedOut = false;
+      }
+      // One that a newer reading retired changes nothing else.
+      if (isFailed || reading.turn !== turn) return reading.settle?.("unread");
       log.push(`${who} reads ${answer}`);
       if (answer === null) return reading.settle?.(null);
-      machine.saw(answer, mark);
       found = answer;
       if (answer === A) {
-        if (mark === signedOutAt) isSignedOut = false;
         machine.shows(A);
         return reading.settle?.("renewed");
       }
       machine.another(answer);
+      showsAnother();
       reading.settle?.(null);
     }
 
@@ -269,7 +328,8 @@ async function run(seed: number, tally: Record<string, number>) {
           });
           log.push(`${who} types ${text} for ${id}`);
         } else if (how < 0.85) {
-          const added = `n${(typedNumber += 1)}`;
+          const added = wall((typedNumber += 1));
+          additions.add(added);
           log.push(`${who} adds ${added}`);
           wanted.set(added, typedNumber);
           show((all) => [...all, { id: added, name: `Wall ${added}`, kind: "wall", points: POINTS, height: typedNumber, enabled: true }]);
@@ -277,6 +337,7 @@ async function run(seed: number, tally: Record<string, number>) {
           log.push(`${who} deletes ${id}`);
           dropField(id);
           wanted.set(id, "deleted");
+          removed.add(id);
           show((all) => all.filter((one) => one.id !== id));
         }
       },
@@ -302,6 +363,7 @@ async function run(seed: number, tally: Record<string, number>) {
         request.isDone = true;
         (request as unknown as { resolve: (reply: unknown) => void }).resolve(request.reply);
         await settled();
+        if ((request.reply as { status?: number }).status === 200 && changeOutcome(request.reply as never).kind === "saved") count("read by the page as saved");
       },
       arrive() {
         const request = lost.splice(Math.floor(random() * lost.length), 1)[0];
@@ -439,6 +501,6 @@ describe("Another account, in random orders", () => {
     const tally: Record<string, number> = {};
     for (let seed = 1; seed <= RUNS; seed += 1) await run(seed, tally);
     // The run reaches what it is for.
-    for (const what of ["kept", "not kept", "covered", "uncovered", "left", "discarded"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 30);
+    for (const what of ["kept", "not kept", "covered", "uncovered", "left", "discarded", "outdated", "a deletion's sending", "saved", "read by the page as saved"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 30);
   });
 });

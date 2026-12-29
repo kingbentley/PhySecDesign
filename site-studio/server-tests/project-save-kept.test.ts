@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { keptText, parseKept } from "../src/account/keptEdits.js";
 import { NO_ANSWER } from "../src/admin/postJson.js";
+import { createItemQueue } from "../src/projects/projectChanges.js";
+import { sharedProjectModel } from "../src/projects/sharedProject.js";
+import { ITEM_KINDS } from "../src/sync/itemKinds.js";
 import { createTypedValues } from "../src/sync/typedValues.js";
 import { editsToKeep } from "../src/sync/unsavedWork.js";
 import { namesPage, seeded, settled, uuid } from "./names-helpers";
-import { FLOOR, OTHER, PROJECT, WALL, pageWith, refused, wallOf } from "./save-queue-helpers";
+import { BUILDING, FLOOR, OTHER, POINTS, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, wallOf } from "./save-queue-helpers";
 
 // What the page's queue and typed values say of its unsaved edits as it goes for another account (version 6 story 2.3,
 // story 5; E03-REQ-22; INV-3, INV-5), in the form of account/keptEdits.js.
@@ -33,7 +36,7 @@ describe("What is kept of the page's unsaved edits", () => {
     await page.edit(WALL, { height: 4 });
     await page.sent[0]!.answer(NO_ANSWER);
     await page.edit(WALL, { height: 5 });
-    expect(kept(page.queue)).toEqual([{ item: "obstruction", id: WALL, floorId: FLOOR, kind: "Wall", name: "North", place: "Building A · Ground floor", version: 1, action: "change", values: { height: 5 }, sent: [{ height: 4 }] }]);
+    expect(kept(page.queue)).toEqual([{ item: "obstruction", id: WALL, floorId: FLOOR, kind: "Wall", name: "North", place: "Building A · Ground floor", version: 1, action: "change", values: { height: 5 }, sent: [{ height: 4 }], base: { type: "wall", name: "North", points: POINTS, height: 3, blocksViews: true } }]);
   });
 
   it("says so of one on its way, and of a closed queue, which sends nothing more", async () => {
@@ -172,5 +175,154 @@ describe("What is kept of the page's unsaved edits", () => {
     await settled();
     await page.sent[0]!.answer(refused("item_name_taken"));
     expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "refused", line: "not saved: another floor in this building already uses this name.", sent: [] })]);
+  });
+
+  it("keeps every earlier addition that may have been saved, once a reading finds the item changed since (INV-5)", async () => {
+    for (const which of [0, 1]) {
+      const page = north();
+      const added = uuid();
+      page.reading.answer = async () => page.found();
+      await page.draw(added);
+      await page.edit(added, { height: 7 });
+      // The first addition is too old to say: not found made, the wall goes again with what the page has now.
+      await page.refuse(0, "operation_expired");
+      // One of the two arrives, and a colleague changes the wall.
+      page.make(which);
+      page.theirs(added, { height: 9 });
+      await page.refuse(1, "operation_expired");
+      await page.pass();
+      const [edit] = kept(page.queue);
+      expect(edit, `made was ${which}`).toMatchObject({ why: "changedSince" });
+      expect((edit!.sent as { height: number }[]).map(({ height }) => height).sort(), `made was ${which}`).toEqual([3, 7]);
+    }
+  });
+
+  it("drops a deletion that can no longer arrive once the item's version has moved: found so by a reading, and refused as changed", async () => {
+    for (const how of ["a reading", "a refusal"]) {
+      const page = north();
+      page.reading.answer = async () => page.found();
+      await page.remove(WALL);
+      // Not found made, so it goes again, and the first may still arrive on version 1.
+      await page.refuse(0, "operation_expired");
+      expect(kept(page.queue), how).toEqual([expect.objectContaining({ action: "delete", version: 1, sent: [null] })]);
+      page.theirs(WALL, { height: 9 });
+      await page.refuse(1, how === "a reading" ? "operation_expired" : "item_changed", how === "a reading" ? {} : { current: [] });
+      await page.pass();
+      expect(kept(page.queue), how).toEqual([expect.objectContaining({ action: "delete", version: 1, sent: [], why: "changed" })]);
+    }
+  });
+
+  it("keeps the item's values as the store had them at the version, where a change has no answer (INV-3)", async () => {
+    const page = north();
+    const before = { type: "wall", name: "North", points: POINTS, height: 3, blocksViews: true };
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(WALL, { height: 5 });
+    const [edit] = kept(page.queue);
+    expect(edit).toMatchObject({ version: 1, values: { height: 5 }, sent: [{ height: 4 }] });
+    expect(edit!.base).toEqual(before);
+    // A colleague who sets the same height and changes something else is told apart by it: the person's own sending alone
+    // would have left the rest of the wall as it was.
+    const own = { ...before, ...(edit!.sent as object[])[0] };
+    page.theirs(WALL, { height: 4, blocksViews: false });
+    expect({ ...page.held.get(WALL)!.values, name: "North" }).not.toEqual(own);
+  });
+
+  it("keeps no values of the store's where no change is without an answer", async () => {
+    const page = north();
+    await page.edit(WALL, { height: 4 });
+    await page.edit(OTHER, { height: 6 });
+    page.queue.close();
+    await page.draw(uuid());
+    const [first, second, third] = kept(page.queue);
+    expect(first).toHaveProperty("base");
+    expect(second).not.toHaveProperty("base");
+    expect(third).not.toHaveProperty("base");
+  });
+
+  it("keeps the values of the version that the person's own addition made, not of one that a reading found someone else's", async () => {
+    const page = north();
+    const added = uuid();
+    page.reading.answer = async () => page.found();
+    await page.draw(added);
+    await page.refuse(0, "operation_expired");
+    await page.edit(added, { height: 7 });
+    // The second goes the same way, so that a third goes with the 7.
+    await page.refuse(1, "operation_expired");
+    await page.pass();
+    expect(page.change(2).values).toMatchObject({ height: 7 });
+    await page.sent[2]!.answer(NO_ANSWER);
+    // Back to what the earlier ones had; the last is made, and a colleague changes it.
+    await page.edit(added, { height: 3 });
+    page.make(2);
+    page.theirs(added, { height: 9 });
+    await page.pass();
+    await page.sent.at(-1)!.answer(refused("operation_expired"));
+    await page.pass();
+    const [edit] = kept(page.queue);
+    expect(edit).toMatchObject({ action: "change", why: "changedSince", version: 1 });
+    // What the last addition made, and nothing of the colleague's.
+    expect(edit!.base).toEqual(page.sent[2]!.body.changes[0].values);
+    expect(edit!.base).not.toMatchObject({ height: 9 });
+  });
+
+  it("keeps a deletion of an addition that had no answer, with no version, as the store is not known to have it", async () => {
+    const page = north();
+    const added = uuid();
+    await page.draw(added);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.remove(added);
+    const [edit] = kept(page.queue);
+    expect(edit).toMatchObject({ action: "delete", version: null, sent: [expect.objectContaining({ height: 3 })] });
+    expect(edit).not.toHaveProperty("base");
+  });
+
+  it("has an edit of each kind of item, a device moved in latitude alone with both of its position", async () => {
+    const [building, floor, camera, moved, route, zone, note] = [uuid(), uuid(), uuid(), uuid(), uuid(), uuid(), uuid()];
+    const deviceValues = ITEM_KINDS.device.values({ type: "camera", name: "Gate", lat: 41.5, lng: -87.5, bearing: 0, height: 3, fov: 90, range: 20, lens: 4, sensorWidth: 5, aspectRatio: 1.78, tilt: -15, targetHeight: 1.7, imageWidth: 1920 });
+    const saved = { ...deviceValues, label: "CAM-01", name: nameOf("Gate"), model: nameOf(""), mounting: nameOf(""), requirement: nameOf(""), notes: nameOf("") };
+    const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items: [{ item: "device", id: moved, version: 2, floorId: FLOOR, values: saved }] };
+    const queue = createItemQueue({ contents, accountId: "account-1", mayEdit: () => true, onStates: () => {}, later: () => {}, clock: { now: () => Date.parse(SERVER_TIME), guess: () => 0, set: () => {} }, ask: () => new Promise(() => {}) } as never);
+    let project = sharedProjectModel(contents as never) as any;
+    void queue.open();
+    void queue.take(project);
+    await settled();
+    const one = project.floors[0];
+    project = {
+      ...project,
+      capacity: { retentionDays: 45 },
+      buildings: project.buildings.map((each: { id: string }) => (each.id === BUILDING ? { ...each, name: "Works" } : each)),
+      floors: [{
+        ...one,
+        name: "Mezzanine",
+        plan: { ...one.plan, name: "Survey sheet", filename: "sheet.png", url: "data:drawing" },
+        devices: [{ ...one.devices[0], lat: 41.75 }, { ...one.devices[0], id: camera, name: "Door", label: "CAM-02", provisional: true }],
+        barriers: [{ id: floor, name: "Fence", kind: "wall", points: POINTS, height: 2, enabled: true }],
+        routes: [{ id: route, name: "Run", fromDeviceId: moved, toDeviceId: camera, via: [], cableType: "cat6", slackPercent: 10 }],
+        zones: [{ id: zone, name: "Yard", type: "perimeter", targetLevel: "detect", targetPercent: 80, points: POINTS }],
+        surveyNotes: [{ id: note, title: "Post", notes: "Loose", anchor: { kind: "device", deviceId: camera }, measurements: [], photos: [] }],
+        coverageTargetHeight: 1.5,
+      }],
+    };
+    void queue.take(project);
+    await settled();
+    queue.close();
+    const edits = kept(queue);
+    const of = (item: string, id?: string) => edits.find((edit) => edit.item === item && (id === undefined || edit.id === id))!;
+    expect([...new Set(edits.map(({ item }) => item))].sort()).toEqual(Object.keys(ITEM_KINDS).sort());
+    expect(of("building")).toMatchObject({ action: "change", version: 1, values: { name: "Works" } });
+    expect(of("floor")).toMatchObject({ action: "change", version: 1, values: { name: "Mezzanine" } });
+    expect(of("placement")).toMatchObject({ action: "add", version: null, values: { name: "Survey sheet", filename: "sheet.png" } });
+    expect(of("device", moved)).toMatchObject({ action: "change", version: 2 });
+    expect(of("device", moved).values).toEqual({ lat: 41.75, lng: -87.5 });
+    expect(of("device", camera)).toMatchObject({ action: "add", version: null, values: { type: "camera", name: "Door" } });
+    expect(of("obstruction")).toMatchObject({ action: "add", values: { name: "Fence", height: 2 } });
+    expect(of("route")).toMatchObject({ action: "add", values: { fromDeviceId: moved, toDeviceId: camera } });
+    expect(of("zone")).toMatchObject({ action: "add", values: { name: "Yard", targetPercent: 80 } });
+    expect(of("note")).toMatchObject({ action: "add", values: { title: "Post", anchor: { kind: "device", deviceId: camera } } });
+    expect(of("analysis")).toMatchObject({ action: "add", values: { area: null, targetHeight: 1.5 } });
+    expect(of("capacity")).toMatchObject({ action: "add", values: { retentionDays: 45 }, floorId: null });
+    // Nothing of the drawing itself is kept.
+    expect(JSON.stringify(edits)).not.toContain("data:drawing");
   });
 });

@@ -15,13 +15,17 @@
 //   - `kind`, `name`, `place`: what the list of unsaved edits showed of it: its kind, its name and its building and floor.
 //   - `action`: 'add', 'change' or 'delete'; or 'typed' for an item of which a field holds a text and nothing else waits.
 //   - `version`: the version of the item that the edit was made on, in the store; null when the store had nothing of it, as
-//     for an addition. It is never a version that a refusal named or that a later reading found someone else's (INV-3): put
+//     for an addition, and for a deletion of an addition that had no answer. It is never a version that a refusal named or that a later reading found someone else's (INV-3): put
 //     back, the edit may go only on this version, or on the one that this person's own unanswered save made of it.
 //   - `values`: of an addition all its values, of a change those that the store does not have as the page has them, by the
 //     names of the values the store saves. Unrounded and uncut. Not of a deletion, nor of a typed edit.
 //   - `sent`: the values of each sending of this item that had no answer, any of which the store may have made, or may
 //     still make; null for a sending of a deletion. Each was made on `version`, or for an addition on nothing. Empty says
 //     that nothing of the edit can have been saved.
+//   - `base`: all the values of the item as the store had them at `version`, there exactly when `sent` holds values and
+//     `version` is not null. A store's item at the next version is this person's own change only if it is `base` with one
+//     of `sent` over it, by the whole item; where a colleague's is that too, nobody can tell. Where several additions of an
+//     item were open and it was found changed since, `base` is what the last one asked about would have made.
 //   - `why`: why it is not saved, when that stays true: 'access' (the right to edit was lost: never sent by itself),
 //     'changed' or 'deleted' (someone else did), 'changedSince', 'deletedSince' or 'used' (it may have been saved, and was
 //     changed or deleted since), or 'refused' (the store refused the values), with `line`, what the list said of it, which
@@ -52,6 +56,15 @@ const shaped = (value, parts, optional = {}) => isObject(value)
 
 const isTyped = value => shaped(value, { field: isText, text: isText }, { isUnreadable: is => is === true });
 const isFloor = value => shaped(value, { id: isId, name: isText });
+/** Names that no item's value has, and that a later reader could take for something else than a value. */
+const NOT_NAMES = ['__proto__', 'constructor', 'prototype'];
+const isValues = value => isObject(value) && Object.keys(value).every(name => !NOT_NAMES.includes(name));
+/**
+ * The store had nothing of the item only for an addition, for a field's text, and for a deletion of an addition that had no
+ * answer, which `sent` then holds.
+ */
+const hasItsVersion = ({ action, version, sent, deletionNotSaved }) => version !== null || action === 'add' || action === 'typed'
+  || (action === 'delete' && !deletionNotSaved && sent.some(Boolean));
 
 const isEdit = edit => shaped(edit, {
   item: item => KEPT_KINDS.includes(item),
@@ -62,9 +75,10 @@ const isEdit = edit => shaped(edit, {
   place: isText,
   action: action => ACTIONS.includes(action),
   version: version => version === null || (Number.isInteger(version) && version > 0),
-  sent: sent => Array.isArray(sent) && sent.every(values => values === null || isObject(values)),
+  sent: sent => Array.isArray(sent) && sent.every(values => values === null || isValues(values)),
 }, {
-  values: isObject,
+  values: isValues,
+  base: isValues,
   why: why => WHY.includes(why),
   line: isText,
   deletionNotSaved: is => is === true,
@@ -72,7 +86,9 @@ const isEdit = edit => shaped(edit, {
   floor: isFloor,
 }) && (edit.action === 'add' || edit.action === 'change') === Object.hasOwn(edit, 'values')
   && (edit.action !== 'typed' || Object.hasOwn(edit, 'typed'))
-  && (!Object.hasOwn(edit, 'line') || edit.why === 'refused');
+  && (!Object.hasOwn(edit, 'line') || edit.why === 'refused')
+  && hasItsVersion(edit)
+  && Object.hasOwn(edit, 'base') === (edit.action !== 'add' && edit.version !== null && edit.sent.some(Boolean));
 
 /** The entry that `text` holds, or null when it is not exactly this form: the one check, of what is written and read. */
 export function parseKept(text) {

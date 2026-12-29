@@ -1004,7 +1004,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   },[holdsMarked,isCovered,onReadRole]);
   // A session found ended with edits unsaved: a reading of the project says whether a deactivation ended it, and then the
   // dialog offers them (E03-REQ-18). One that could not say is made again when the page is back.
-  const isAskingWhy=ended&&!deactivated&&unsavedItems.size>0;
+  // Not while the list is barred: the session may then be another account's, and the answer would be taken for this one's.
+  const {host:accessListHost,isBarred}=useContext(AccessListHost);
+  const isAskingWhy=ended&&!deactivated&&!isBarred&&unsavedItems.size>0;
   useEffect(()=>{
     if(!isAskingWhy||!onReadRole)return undefined;
     // One that could not say is made again after a while: a person who stays on the page has no other way to the list.
@@ -1019,7 +1021,6 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     window.addEventListener('focus',ask);
     return()=>{isLeft=true;wait.drop();leave();window.removeEventListener('focus',ask)};
   },[isAskingWhy,onReadRole]);
-  const {host:accessListHost,isBarred}=useContext(AccessListHost);
   // What was told of an edit goes from the dialog with the list, as it names the item (INV-1).
   // And when the list is back, what was told before it went is not said again.
   useEffect(()=>{setUnsavedNews(null)},[isBarred]);
