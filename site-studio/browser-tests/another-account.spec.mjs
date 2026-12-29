@@ -458,19 +458,29 @@ for (const how of ["as usual", "that throws"]) {
 
 test("A save, and a reading for an edit without an answer, answered as another account's with the first back before the page reads the session: nothing is kept or replaced, and both go by themselves (E03-REQ-24)", async ({ page, playwright }, testInfo) => {
   const { changes, byName } = await twoPeople(page, playwright, testInfo, "back", [{ name: "North" }, { name: "South" }]);
+  // No wait of 2 seconds ever runs out, so what goes does so at once, not after the queue has waited for the session.
+  await holdTimers(page, 2000);
   await page.evaluate(() => { window.stayed = true; });
   await chooseWall(page, "North");
   const first = await heldBack(changes, () => setHeight(page, "4"));
   await first(ANOTHER);
   await expect(status(page)).toHaveText("Saved");
-  // Too old to be sent again: the project is read for it, and that reading is answered as another account's.
+  // Too old to be sent again: the project is read for it. The session read after that reading names another account, as a
+  // reading made while one was signed in has it, and every later one the page's own again.
   await chooseWall(page, "South");
   const second = await heldBack(changes, () => setHeight(page, "5"));
-  let refused = 0;
-  await page.route((url) => new URL(url).pathname === PROJECT_PATH, (route) => (refused++ === 0 ? route.fulfill(ANOTHER) : route.continue()));
+  let [readings, isNext, others] = [0, false, 0];
+  await page.route((url) => new URL(url).pathname === PROJECT_PATH, (route) => { readings += 1; isNext = readings === 1; return route.continue(); });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session", async (route) => {
+    if (!isNext) return route.continue();
+    isNext = false;
+    others += 1;
+    const reply = await route.fetch();
+    return route.fulfill({ response: reply, json: { ...await reply.json(), accountId: "00000000-0000-4000-8000-0000000000ff" } });
+  });
   await second(refusal("operation_expired", 409, "This change is too old to apply."));
   await expect(status(page)).toHaveText("Saved", { timeout: 30_000 });
-  expect(refused).toBeGreaterThan(1);
+  expect([others, readings > 1]).toEqual([1, true]);
   expect(await byName()).toMatchObject({ North: 4, South: 5 });
   expect(await page.evaluate(() => window.stayed), "the page was not replaced").toBe(true);
   expect(await entriesOf(page)).toEqual([]);
