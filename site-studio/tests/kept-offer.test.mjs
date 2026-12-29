@@ -375,3 +375,21 @@ test("A write back that neither throws nor keeps is read back: what is not in th
     assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref] }), [ref], `the reading ${isUnread ? "failed" : "worked"}`);
   }
 });
+
+test("The entry is written without the edit, both readings back fail and the write back is not kept: the edit is answered as taken (INV-2)", () => {
+  const ref = { key: keyOf("a", 1), item: "obstruction", id: "one" };
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+  const read = storage.getItem;
+  let [reads, writes] = [0, 0];
+  storage.setItem = (key, value) => { if ((writes += 1) === 1) storage.map.set(key, value); };
+  storage.getItem = (key) => { if ((reads += 1) > 1 && reads < 4) throw new Error("denied"); return read(key); };
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref] }), [ref]);
+  assert.equal(writes, 2, "the write back was tried");
+  assert.ok(!storage.map.get(keyOf("a", 1)).includes('"one"'), "the edit is not in the storage");
+});
+
+test("A notice's date is of the time zone it is asked for in", () => {
+  const until = Date.UTC(2027, 0, 4, 12);
+  assert.match(noticeText({ count: 1, until, reach: "here" }, "UTC"), /until 4 January 2027\.$/);
+  assert.match(noticeText({ count: 1, until, reach: "here" }, "Pacific/Kiritimati"), /until 5 January 2027\.$/);
+});

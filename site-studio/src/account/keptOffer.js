@@ -62,8 +62,8 @@ export function keptNotices({ groups, where }) {
 /** Whether a sign-in at the front page may open the one project there is: not while edits of another are kept. */
 export const opensOnlyProject = (projects, groups) => projects.length === 1 && groups.every(({ projectId }) => projectId === projects[0].id);
 
-/** Day, month name and year, in the viewer's time zone. */
-const dateText = at => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(at));
+/** Day, month name and year, in the viewer's time zone. `timeZone` is for tests. */
+const dateText = (at, timeZone) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(new Date(at));
 
 const OF = {
   here: () => 'you made here',
