@@ -377,6 +377,52 @@ describe("Put back", () => {
     }
   });
 
+  it("keeps a value put back to what the store holds again, where the page goes before that is sent (INV-2)", async () => {
+    const of = seeded();
+    const storage = browserStorage();
+    const first = open(of);
+    set(first, "obstruction", of.north, of.floor, { height: 5 });
+    await settled();
+    await first.answer(0, NO_ANSWER);
+    set(first, "obstruction", of.north, of.floor, { height: 3, name: "Mine" });
+    first.keep(storage);
+    const kept = keptRows(storage, of.project).map(({ edit }) => edit);
+    expect(kept.map(({ values }) => values)).toEqual([{ height: 3, name: "Mine" }]);
+    const second = open(of);
+    // Another wall's edit is on its way, so that the one put back waits.
+    set(second, "obstruction", of.south, of.floor, { height: 9 });
+    await settled();
+    expect(second.putBack(storage).put).toBe(1);
+    expect(second.edits().filter(({ id }) => id === of.north)).toEqual(kept);
+    second.keep(storage);
+    // The 5 arrives after all, and the 3 is still to be saved over it by nobody.
+    expect(of.store.serve(first.sent[0]!.body.operationId, first.sent[0]!.body.changes[0]).status).toBe(200);
+    const third = open(of);
+    const answer = third.putBack(storage, (at) => at.id === of.south);
+    expect([answer.put, answer.saved.length]).toEqual([1, 0]);
+    await third.saveAll();
+    expect(of.store.holds("obstruction", of.north)).toMatchObject({ values: { height: 3, name: "Mine" } });
+  });
+
+  it("keeps a deletion again as a deletion where its earlier change had no answer and the role goes before it is sent", async () => {
+    const of = seeded();
+    const storage = browserStorage();
+    const first = open(of);
+    set(first, "obstruction", of.north, of.floor, { name: "Mine" });
+    await settled();
+    await first.answer(0, NO_ANSWER);
+    remove(first, "obstruction", of.north, of.floor);
+    first.keep(storage);
+    const page = open(of);
+    set(page, "obstruction", of.south, of.floor, { height: 9 });
+    await settled();
+    expect(page.putBack(storage).put).toBe(1);
+    page.editing.may = false;
+    await page.queue.mayEditChanged();
+    await settled();
+    expect(page.edits().filter(({ id }) => id === of.north).map(({ action, values, deletionNotSaved }) => [action, values, deletionNotSaved])).toEqual([["delete", undefined, true]]);
+  });
+
   it("sends a value put back to what the store holds, where an earlier sending of another may still arrive", async () => {
     const of = seeded();
     const storage = browserStorage();

@@ -257,7 +257,7 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
   // Judged as before the taking, so that each that stays has its reason.
   const left = new Map(decidePutBack(rows, page, { unavailable }).filter(({ row }) => !gone.has(rowId(row))).map(({ row, outcome }) => [rowId(row), outcome]));
   if (puts.length) {
-    for (const { row: { edit } } of puts) queue.enter(edit, { version: edit.version, sent: edit.sent });
+    for (const { row: { edit } } of puts) queue.enter(edit, edit);
     change(before => puts.reduce((project, each) => withOne(project, each, plan, taken), before));
     void queue.resume();
   }

@@ -47,8 +47,9 @@
 // `{ request, action, values, version, canArrive, isSought }`, `values` being null for a deletion and `version` the one it
 // was made on, null for an addition.
 //
-// A sending enters when it ends without an answer (`leftOpen`, nowhere else); one sent again is there already. An
-// addition refused because its identifier is used was itself not made: it enters as one that cannot arrive.
+// A sending enters when it ends without an answer (`leftOpen`), one sent again being there already, or with a kept edit
+// that is put back (`enter`); both list it by `list`. An addition refused because its identifier is used was itself not
+// made: it enters as one that cannot arrive.
 //
 // It can arrive only while the item is at the version it was made on; an addition only while the store has never had the
 // item. It leaves when that is over and nothing is left to say of it:
@@ -96,6 +97,14 @@ const changesOf = ({ unanswered }, but) => unanswered.filter(one => one.action =
 /** The values of the additions that may have been made, or may be. */
 const additionsOf = ({ unanswered }) => unanswered.filter(one => one.action === 'add' && one.canArrive).map(one => one.values);
 const canStillArrive = ({ held }, one) => one.canArrive && (one.action !== 'add' || held === null);
+/**
+ * Lists a sending without an answer. The names of a change that may still arrive are tried, as the page may put one back.
+ * Not with `isBehind`, of a deletion that is put back: the page does not have what that change said.
+ */
+function list(entry, one, { isBehind = false } = {}) {
+  entry.unanswered.push(one);
+  if (one.action === 'change' && one.canArrive && !isBehind) for (const name of Object.keys(one.values)) entry.tried.add(name);
+}
 
 /** The change that takes an item from what the store holds to what the page shows, or null when there is none to make. */
 function changeOf({ item, id, floorId, wanted, held, unanswered }) {
@@ -501,7 +510,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       ? one => one.action === 'add' && one.canArrive && sameValue(one.values, values)
       : one => one.request === request);
     // One refused because its identifier is used was itself not made.
-    if (!isListed) entry.unanswered.push({ request, action: change.action, values, version: change.version ?? null, canArrive: !isUsed, isSought: false });
+    if (!isListed) list(entry, { request, action: change.action, values, version: change.version ?? null, canArrive: !isUsed, isSought: false });
     // What the store refused of an earlier addition says nothing of this one, which may arrive.
     if (change.action === 'add') entry.refused = undefined;
     if (asked.byLooking && !entry.triesBefore) lookFor.add(key);
@@ -922,12 +931,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     isUnsaved: item => unsettled.has(itemKey(item)),
     /**
      * A kept edit of the item is about to be put on the page (version 6 story 2.3, story 7), `version` being the one it was
-     * made on and `sent` its sendings that had no answer (account/keptEdits.js). They enter the list by its rule: a change
+     * made on, `sent` its sendings that had no answer and `action` what it is (account/keptEdits.js). They enter the list by its rule: a change
      * or a deletion can arrive only while the item is at `version`, an addition while the store has nothing of it. The page
      * then shows the edit, and `take` finds it, on the version that the store holds as this page knows it. Which of the two
      * may be sent is judged before (account/putBack.js). Not to be called for an item in the list of unsaved items.
      */
-    enter({ item, id, floorId }, { version, sent }) {
+    enter({ item, id, floorId }, { action: of, version, sent }) {
       const key = itemKey({ item, id });
       if (!entries.has(key)) entries.set(key, newEntry({ item, id, floorId }, null));
       const entry = entries.get(key);
@@ -935,7 +944,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         const action = values === null ? 'delete' : version === null ? 'add' : 'change';
         const canArrive = action === 'add' ? entry.held === null : entry.held !== null && entry.held.version === version;
         // Each with a request of its own, which only tells sendings apart.
-        if (canArrive) entry.unanswered.push({ request: {}, action, values, version: action === 'add' ? null : version, canArrive: true, isSought: false });
+        if (canArrive) list(entry, { request: {}, action, values, version: action === 'add' ? null : version, canArrive: true, isSought: false }, { isBehind: of === 'delete' });
       }
       // A value put back to what the store holds changes nothing on the page, where a sending of another may still arrive.
       if (entry.wanted && changesOf(entry).length) for (const set of [waiting, unsettled]) set.add(key);

@@ -319,6 +319,19 @@ async function run(seed: number, tally: Record<string, number>) {
     for (const outcome of answer.left.values()) counted(`left: ${outcome}`);
     log.push(`tab ${who} puts back ${answer.put} of ${before}, ${answer.saved.length} saved, left ${[...answer.left.values()]}`);
     if (!answer.put) return;
+    // What was put back and were kept again now would say the same: each value, or the store holds it and nothing sent can make it other.
+    for (const [at, row] of rows.entries()) {
+      // An earlier edit of an item that was saved says nothing beside a later one that goes.
+      if (answer.left.has(rowId(row)) || rows.slice(at + 1).some((other) => other.item === row.item && other.id === row.id && !answer.left.has(rowId(other)))) continue;
+      const again = page.edits().find((one) => one.item === row.item && one.id === row.id);
+      const held = page.queue.known(row as never)?.values as Values | undefined;
+      if (row.edit.action === "delete" && again && again.action !== "delete") wrong.push(`a deletion of ${row.item} ${row.id} would be kept again as ${again.action}`);
+      for (const [name, value] of Object.entries(row.edit.values ?? {})) {
+        const isSaid = again?.values && Object.hasOwn(again.values, name) && sameValue(again.values[name], value);
+        const isStored = held && sameValue(held[name], value) && !again?.sent.some((one) => one && Object.hasOwn(one, name) && !sameValue(one[name], value));
+        if (!isSaid && !isStored) wrong.push(`put back, and would be kept again without the ${name} of ${row.item} ${row.id}`);
+      }
+    }
     // A deletion that this tab sends now was made on what the tab that kept it saw.
     for (const row of rows) {
       if (row.edit.action !== "delete" || answer.left.has(rowId(row))) continue;
