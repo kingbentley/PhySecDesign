@@ -2014,6 +2014,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-27, story 2.3 refined): taken. The closed form and the edits lost to another account by story 2.3, story 5 (E03-REQ-22, 24); the network that is back by its story 2 (E03-REQ-08).
   update (2026-12-27, story 2.3, story 2, built): the network that is back is done (E03-REQ-08): what waits is tried at once when the network is back or the page is shown again. The closed form and another account stay with story 5.
   update (2026-12-28, story 2.3, story 8): the closed form is gone with the form's own saver (SCRUM-440): a name is an item of the queue, which looks for it and sends it as any other. Another account alone stays with story 5.
+  update (2026-12-28, story 2.3, story 5, built): another account is done (SCRUM-437). A page that hears of it reads its session, and goes for that account with its edits kept, or stays covered; one whose account is back goes on by itself. All three leftovers are settled.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
   summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
@@ -2136,15 +2137,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
   summary: An error while the workspace draws itself (not a failed load, which the PDF window now keeps to itself) is caught by the page's boundary. It replaces the whole project page, and unsaved edits go without a question. No such error is known; the zone analysis in `App.jsx` alone is worked out without a `try`.
-  owner: version 6 story 2.3, its story 5, which can write the edits to the browser's storage as the page is replaced.
+  owner: the whole-story review of version 6 story 2.3.
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  update (2026-12-28, story 2.3, story 5, built): not taken. Edits are written to the browser only as the page goes for another account (INV-4), so a page that fails while it draws itself still loses them (Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 2.3, its second story (2026-12-27)
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-the-page-says-when-it-is-not-connected-and-goes-on-at-once.md`
   summary: A reading of the session that the page makes again and that finds another account leaves a page with unsaved edits as it is (`SESSION_ANOTHER` in `main.jsx`), so that the new tries lose nothing. Once edits are kept first, such a reading replaces the page as any other does (E03-REQ-22, 24), and the branch goes.
   owner: version 6 story 2.3, its story 5.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2026-12-28): built by story 2.3, story 5 (SCRUM-437). The branch and `SESSION_ANOTHER` are gone.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-the-page-says-when-it-is-not-connected-and-goes-on-at-once.md`
   summary: For a person who may no longer edit, the project is read once for each edit without an answer. When that reading fails, neither the network's return nor showing the page makes it again, and no banner counts it: the edit keeps its "may have been saved" line.
@@ -2215,3 +2217,21 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The user manual does not yet say that a building's or a floor's form closes at Save, that a name not saved is listed with its reason and corrected from its row, that a new floor opens only once saved, or that a refused new one can be removed.
   owner: version 6 story 2.3, its story 7 (E03-REQ-38).
   Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.3, its fifth story (2026-12-28)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
+  summary: Edits are now kept in the browser and offered nowhere. The offer has to read them with `parseKept` of `account/keptEdits.js`, whose head says what each part means, and to show each reason from `why` (and `line` for a refused value) in its own words, as the list's line "Reload the page to see the latest" is not true there. A route's and a note's devices are identifiers in `values`: their labels come from the project, where it can be read. Story 5 is not merged without it.
+  owner: version 6 story 2.3, its story 6.
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
+  summary: Putting kept edits back has to go by what an entry says (`account/keptEdits.js`). `version` is the one the edit was made on, and `sent` holds the values of each sending that had no answer, so that `whatBecame` of `sync/arrived.js` can tell what became of it. An edit with `why` 'access' is never sent by itself; with `deletionNotSaved` and `action` 'delete' it is not put back; `typed` is only copied; `floor` is a new building's first floor, to be added under that identifier. The queue has no way yet to take in an edit made on an earlier version.
+  owner: version 6 story 2.3, its story 7.
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
+  summary: The user manual does not yet say that another account's sign-in keeps the unsaved edits in the browser for their account for 7 days, that the page is covered when they cannot be kept, or that signing out removes them.
+  owner: version 6 story 2.3, its story 7 (E03-REQ-38).
+  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+

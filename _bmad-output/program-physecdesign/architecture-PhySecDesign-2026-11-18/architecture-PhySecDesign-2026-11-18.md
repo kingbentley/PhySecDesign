@@ -248,7 +248,7 @@ Set aside: rendering on the server. Cloudflare's browser service can produce PDF
 
 Removing a member or deactivating an account takes effect on the next request (FR-68).
 
-**Rules the store enforces.** The last administrator cannot be demoted or deactivated. When two-step verification is required, an account without it can do nothing but set it up. An approval assignment whose account is deactivated or removed is marked unavailable. Ending a session never discards input pending in an open page.
+**Rules the store enforces.** The last administrator cannot be demoted or deactivated. When two-step verification is required, an account without it can do nothing but set it up. An approval assignment whose account is deactivated or removed is marked unavailable. Ending a session never discards input pending in an open page. Unsaved edits of an account whose page another account takes over are kept in the browser, for that account alone, for 7 days (added 2026-12-28, story 2.3).
 
 **Reviewer links** are long random tokens sent as a header, stored as a hash, scoped to one fixed revision and revocable. An index of active links in the installation object lets an administrator list and revoke them (FR-70).
 
