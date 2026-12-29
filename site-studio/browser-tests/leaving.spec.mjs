@@ -6,7 +6,7 @@ import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "
 import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import { completeSetupThroughApi, emailFor, nextCode, turnOnThroughApi } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, sentBy, status, store, withWalls as withWallsFor,
+  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, sentBy, status, store, withWalls as withWallsFor, withoutChecks,
 } from "./wall-helpers.mjs";
 import { clickMap, field, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
@@ -883,6 +883,8 @@ test("A floor's name refused while the warning is open: it stays, counted as an 
 test("A floor's name refused as access changed while the warning is open: it stays, and counts the name as an edit that may not be saved (E03-REQ-04, 11; INV-5)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "noaccessname", [{ name: "North" }]);
   const release = await renameHeld(page, changes);
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await release(refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeAttached();
   await expect(lines(page)).toHaveText([ONE]);

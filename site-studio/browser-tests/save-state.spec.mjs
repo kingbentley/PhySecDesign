@@ -3,7 +3,7 @@ import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, heldRepeats, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls, list, openList } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, heldRepeats, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls, list, openList, withoutChecks } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, freePlace, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
@@ -363,6 +363,8 @@ test("The header at each width: whole on screen with the status in it, and so is
   await heightShown(page).fill("4");
   await heightShown(page).press("Enter");
   await expect.poll(() => changes.held.length).toBe(1);
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await changes.held[0](refusalFor("access_changed"));
   const viewOnly = page.locator(".view-only-mark");
   await expect(viewOnly).toBeVisible();
@@ -502,6 +504,8 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
   await chooseWall(page, "Wall 2");
   await stopClock(page);
   await heightShown(page).fill("6");
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await changes.held[1](refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await expect(status(page)).toHaveText("Unsaved 2");
@@ -531,6 +535,8 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
   await expect.poll(() => changes.held.length).toBe(3);
   await chooseWall(page, "Wall 2");
   await heightShown(page).fill("");
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await changes.held[2](refusalFor("access_changed"));
   await expect(status(page)).toHaveText("Unsaved 2");
   changes.hold = false;
@@ -566,6 +572,8 @@ test("The two seconds run out just as the role goes: the text is kept and counte
     }).observe(document.querySelector(".app-header"), { childList: true });
   });
   await heightShown(page).fill("6");
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await changes.held[0](refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeVisible();
   expect(await page.evaluate(() => window.ranOut)).toBe(true);

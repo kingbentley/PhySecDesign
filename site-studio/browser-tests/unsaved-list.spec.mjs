@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { buildings, setUpSecondServer, showBuildings, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, close, drawWall, expectAccessible, expectList, expectState, heading, heightShown, heldBack, holdTimers, lines, list, markOf, openList, openedBy, rowOf, rows, sentBy, setHeight, setRole, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, close, drawWall, expectAccessible, expectList, expectState, heading, heightShown, heldBack, holdTimers, lines, list, markOf, openList, openedBy, rowOf, rows, sentBy, setHeight, setRole, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor, withoutChecks } from "./wall-helpers.mjs";
 import { clickMap, inspector, press, pressIn, pressTool, readAgain } from "./workspace-helpers.mjs";
 
 // The list of what is not saved (story 2.2, story 3): what the header's status opens, the reason of each item, going to one,
@@ -498,6 +498,8 @@ test("At each width, with a name of 100 letters without a space: the list is who
     if (width > 900) expect(Math.abs(panel.x + panel.width - button.x - button.width), `${width}: under the status`).toBeLessThan(2);
   }
   changes.hold = false;
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await changes.held[0](refusalFor("access_changed"));
   await expect(status(page)).toHaveText("Unsaved 12");
   for (const width of [320, 375, 620, 850, 900, 901, 1050, 1051, 1280, 1500]) {
