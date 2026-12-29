@@ -1,10 +1,12 @@
 // The notices that edits are kept in the browser, one for each project a page offers, and the panel that each opens
-// (version 6 story 2.3, story 6; E03-REQ-25, 26, 27, 30). Which page offers what is keptOffer.js's to say.
+// (version 6 story 2.3, stories 6 and 7; E03-REQ-25, 26, 27, 30, 31, 34, 35, 36). Which page offers what is keptOffer.js's
+// to say, and what "Put back" does with each edit putBack.js's.
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { KeptOffers } from './keptContext.js';
 import { keptNotices, noticeText } from './keptOffer.js';
 import KeptPanel from './KeptPanel.jsx';
+import { NOTHING_LEFT, rowId, savedLine } from './putBack.js';
 import './kept.css';
 
 const SHOW = 'Show them';
@@ -12,12 +14,16 @@ const NOT_SHOWN = 'They cannot be shown now: the sign-in could not be checked. T
 const CHECKING = 'Checking the sign-in…';
 const NEVER_CHANGES = () => () => {};
 const NO_VERSION = () => 0;
+/** The browser's lock for tabs, held while one of them puts edits back; a page at a plain HTTP address has none. */
+const PUT_BACK_LOCK = 'site-survey-design:put-back';
+const NONE_LEFT = new Map();
 
 /**
  * `where` is the page, as `keptNotices` takes it. `inProject(id)` answers the label of a device of the project the page has
- * open. `inert` as the notice of pending input has it, while an alignment is being made.
+ * open. `inert` as the notice of pending input has it, while an alignment is being made. `onPutBack(rows, take)`, where the
+ * person may edit the open project, puts them back and answers as `putBackKept` does, or null.
  */
-export default function KeptNotices({ where, inProject, inert }) {
+export default function KeptNotices({ where, inProject, inert, onPutBack }) {
   const kept = useContext(KeptOffers);
   useSyncExternalStore(kept?.watch.subscribe ?? NEVER_CHANGES, kept?.watch.version ?? NO_VERSION);
   const notices = kept?.isShown ? keptNotices({ groups: kept.watch.shown(kept.accountId), where }) : [];
@@ -28,11 +34,14 @@ export default function KeptNotices({ where, inProject, inert }) {
   /** The project whose "Show them" could not check the sign-in, or null. */
   const [uncheckedOf, setUncheckedOf] = useState(null);
   /**
-   * The press of "Show them" or "Discard" whose reading of the session is out, `{ what, projectId }`, or null: one at a
+   * The press of "Show them", "Put back" or "Discard" whose reading of the session is out, `{ what, projectId }`, or null: one at a
    * time, and one that is taken back does nothing when its answer comes (account/sessionFor.js).
    */
   const press = useRef(null);
   const [pressed, setPressed] = useState(null);
+  /** What "Put back" said last: of what was saved after all, or that nothing was left; and of each edit it left. */
+  const [said, setSaid] = useState([]);
+  const [left, setLeft] = useState(NONE_LEFT);
   /** The project whose "Show them" or panel had the focus as the offer was taken off the page, or null. */
   const lost = useRef(null);
   const wasShown = useRef(false);
@@ -63,7 +72,10 @@ export default function KeptNotices({ where, inProject, inert }) {
     const mine = { what, projectId };
     press.current = mine;
     setPressed(mine);
-    const answer = await kept.forAccount({ ...options, isWanted: () => live.current && press.current === mine });
+    const ask = () => kept.forAccount({ ...options, isWanted: () => live.current && press.current === mine });
+    // Two tabs that press at once: one has put back and saved its storage before the other reads it.
+    const locks = what === 'putBack' ? navigator.locks : undefined;
+    const answer = await (locks ? locks.request(PUT_BACK_LOCK, ask) : ask());
     if (!live.current || press.current !== mine) return 'unwanted';
     press.current = null;
     setPressed(null);
@@ -73,6 +85,9 @@ export default function KeptNotices({ where, inProject, inert }) {
   // The edits went, or may not be shown any more: the panel goes with them, and is not opened again by itself.
   useLayoutEffect(() => {
     if (openOf === null || open) return;
+    // Another tab took them while this one was about to.
+    if (press.current?.what === 'putBack' && kept?.isShown) setSaid([NOTHING_LEFT]);
+    takeBack('putBack');
     takeBack('discard');
     closed.current = openOf;
     setOpenOf(null);
@@ -119,13 +134,40 @@ export default function KeptNotices({ where, inProject, inert }) {
   }
   // Nor does anyone but this account discard: that asks for an answer (INV-1, INV-2).
   const discard = rows => pressFor('discard', openOf, { act: () => kept.watch.discard(kept.accountId, rows) });
+  async function putBack(asked) {
+    const projectId = openOf;
+    if (press.current) return 'unwanted';
+    setSaid([]);
+    setLeft(NONE_LEFT);
+    let isDone = false;
+    const answer = await pressFor('putBack', projectId, {
+      act: () => {
+        // The press is used up before anything changes, so that the panel that goes with the last row does not take it back.
+        isDone = true;
+        press.current = null;
+        setPressed(null);
+        const rowsNow = () => kept.watch.shown(kept.accountId).find(group => group.projectId === projectId)?.rows ?? [];
+        const wanted = new Set(asked.map(rowId));
+        const outcome = onPutBack(rowsNow().filter(row => wanted.has(rowId(row))), refs => kept.watch.discard(kept.accountId, refs));
+        if (!outcome) return;
+        setLeft(outcome.left);
+        const isNothing = !outcome.put && !outcome.saved.length && !rowsNow().length;
+        setSaid(isNothing ? [NOTHING_LEFT] : outcome.saved.map(savedLine));
+      },
+    });
+    return isDone ? 'own' : answer;
+  }
+  const takeAllBack = () => { takeBack('putBack'); takeBack('discard'); };
   function close() {
-    takeBack('discard');
+    takeAllBack();
     closed.current = openOf;
     setOpenOf(null);
   }
 
   return <>
+    {/* On the page from the start, so that a screen reader is told of the line. It stands where the notice was, and stays
+        until the page is left (E03-REQ-34, 35). */}
+    <div className="kept-said" aria-live="polite">{kept?.isShown && said.map((line, at) => <p key={at}>{line}</p>)}</div>
     {notices.map((notice, place) => <section key={notice.projectId} className="kept-notice" aria-labelledby={`${id}-${place}`} inert={inert}>
       <p id={`${id}-${place}`} className="kept-notice-text">{noticeText(notice)}</p>
       <button ref={button => { if (button) buttons.current.set(notice.projectId, button); else buttons.current.delete(notice.projectId); }}
@@ -138,6 +180,7 @@ export default function KeptNotices({ where, inProject, inert }) {
       <p className="kept-unchecked" role="alert">{uncheckedOf === notice.projectId && NOT_SHOWN}</p>
     </section>)}
     {open && createPortal(<KeptPanel key={open.projectId} notice={open} inProject={inProject} onClose={close}
-      isChecking={pressed?.what === 'discard'} onTakeBack={() => takeBack('discard')} onDiscard={discard}/>, document.body)}
+      pressed={pressed?.what} onTakeBack={takeAllBack} onDiscard={discard} onPutBack={onPutBack ? putBack : undefined}
+      said={said} left={left}/>, document.body)}
   </>;
 }

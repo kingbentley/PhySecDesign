@@ -1,5 +1,5 @@
-// The panel of one project's kept edits (version 6 story 2.3, story 6; E03-REQ-26, 27): each edit with its values and its
-// reason, with Copy and Copy all, and Discard, which asks once more. The row and the text for Copy are those of the list of
+// The panel of one project's kept edits (version 6 story 2.3, stories 6 and 7; E03-REQ-26, 27, 31, 33): each edit with its
+// values and its reason, with Copy and Copy all, "Put back" for a person who may edit, and Discard, which asks once more. The row and the text for Copy are those of the list of
 // unsaved edits (sync/RowDetails.jsx, sync/unsavedText.js), the words around them this offer's. Everything that is read from
 // an entry is shown as text.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ import RowDetails from '../sync/RowDetails.jsx';
 import { allText } from '../sync/unsavedText.js';
 import { noticeText } from './keptOffer.js';
 import { deviceNames, keptView } from './keptText.js';
+import { leftLine, rowId } from './putBack.js';
 import '../sync/save-state.css';
 
 const TEXT = {
@@ -22,26 +23,33 @@ const TEXT = {
   cancel: 'Cancel',
   notDiscarded: 'Not discarded: the sign-in could not be checked. Try again.',
   checking: 'Checking the sign-in…',
+  putBack: 'Put back',
+  notPutBack: 'Not put back: the sign-in could not be checked. Try again.',
 };
 
 /**
  * `notice` as `keptNotices` answers it. `inProject(id)` answers the label of a device of the open project. `onClose()`
  * closes the panel. `onDiscard(rows)` reads the session and then takes the rows out of the browser, answering as `run` of
- * account/sessionFor.js does: 'own' when it did, 'unknown' when the sign-in could not be checked. `isChecking` while that
- * reading is out, and `onTakeBack()` takes the press back, so that nothing is done when the answer comes.
+ * account/sessionFor.js does: 'own' when it did, 'unknown' when the sign-in could not be checked; `onPutBack(rows)`, there
+ * for a person who may edit the open project, does the same for putting them back. `pressed` is 'discard' or 'putBack'
+ * while that reading is out, and `onTakeBack()` takes the press back, so that nothing is done when the answer comes. `said`
+ * holds the lines on what "Put back" did, and `left` what it left, by `rowId` (putBack.js).
  */
-export default function KeptPanel({ notice, inProject, onClose, onDiscard, isChecking, onTakeBack }) {
+export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPutBack, pressed, onTakeBack, said, left }) {
   const id = useId();
   const heading = useRef(null);
   const copying = useCopying();
   /** The rows that "Discard" was pressed for, or null: what comes meanwhile was not seen then, and stays. */
   const [asked, setAsked] = useState(null);
   const [isUnchecked, setUnchecked] = useState(false);
+  const [isPutBackUnchecked, setPutBackUnchecked] = useState(false);
+  const isChecking = pressed === 'discard';
+  const isPutting = pressed === 'putBack';
   const cancel = useRef(null);
   const discard = useRef(null);
   const wasAsked = useRef(false);
   const device = deviceNames(notice.rows, inProject);
-  const rows = notice.rows.map(row => ({ ...row, view: keptView(row.edit, device) }));
+  const rows = notice.rows.map(row => ({ ...row, view: keptView(row.edit, device, leftLine(row.edit, left.get(rowId(row)))) }));
 
   useLayoutEffect(() => { heading.current.focus(); }, []);
   useEffect(() => {
@@ -58,8 +66,9 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, isChe
     copying.forget();
   }
   function ask(rows_) {
-    if (!rows_) onTakeBack();
+    onTakeBack();
     setUnchecked(false);
+    setPutBackUnchecked(false);
     setAsked(rows_);
   }
   async function confirmDiscard() {
@@ -68,6 +77,10 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, isChe
     if (answer === 'unknown') setUnchecked(true);
     // What is left, of an entry that came meanwhile, is asked about afresh.
     else if (answer === 'own') setAsked(null);
+  }
+  async function putBack() {
+    setPutBackUnchecked(false);
+    if (await onPutBack(notice.rows) === 'unknown') setPutBackUnchecked(true);
   }
   function escape() {
     onTakeBack();
@@ -93,6 +106,13 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, isChe
       <CopyButton copying={copying} id={`row-${place}`} describedBy={`${id}-name-${place}`} text={() => view.text}/>
     </li>)}</ul>
     <p className="kept-panel-line">{TEXT.unfinished}</p>
+    {/* Both on the page from the start, so that a screen reader is told of the lines. */}
+    <div className="kept-said" aria-live="polite">{said.map((line, at) => <p key={at}>{line}</p>)}</div>
+    {onPutBack && !asked && <div className="kept-put">
+      <button type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-put-back" aria-disabled={isPutting || undefined} onClick={putBack}>{TEXT.putBack}</button>
+      <p className="kept-checking" aria-live="polite">{isPutting && TEXT.checking}</p>
+      <p className="kept-unchecked" role="alert">{isPutBackUnchecked && TEXT.notPutBack}</p>
+    </div>}
     {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>
       <p id={`${id}-ask`}>{TEXT.ask}</p>
       <button type="button" className="ui-button ui-button-danger ui-button-compact ui-button-busy-dim kept-discard-confirm" aria-describedby={`${id}-ask`} aria-disabled={isChecking || undefined} onClick={confirmDiscard}>{TEXT.discard}</button>

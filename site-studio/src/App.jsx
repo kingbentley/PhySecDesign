@@ -18,6 +18,7 @@ import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
 import { AccessListHost } from './sync/accessListHost.js';
 import KeptNotices from './account/KeptNotices.jsx';
+import { putBackKept } from './account/putBack.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
@@ -951,7 +952,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // A shape, a path or an area being drawn, or an alignment being made.
   const drawing = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft);
   const historyLocked = drawing || Boolean(newSurvey || importBusy);
-  useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost,
+  useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, project, noteChanged,
     // What a drawing or a form on the page has begun to change.
     openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment) && floor.id],
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
@@ -991,6 +992,18 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // What was not saved when the role went stays as it is when the role is back: it waits for "Save again" (version 6 story
   // 2.3, E03-REQ-12, 13).
   useEffect(()=>{if(!queue)return;if(mayEdit)queue.resume();else queue.mayEditChanged()},[queue,mayEdit]);
+  // "Put back" (version 6 story 2.3, story 7): the kept edits `rows` become the page's own unsaved edits, and are saved as
+  // any other. `take(refs)` takes them out of the browser and answers those it took. All of it is done at once, so that
+  // each edit is at every moment in the browser or on the page (account/putBack.js). Null for a person who may not edit.
+  const [openedAt]=useState(()=>Date.now());
+  function putBack(rows,take){
+    const now=working.current;
+    if(!shared||!now.mayEdit)return null;
+    // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
+    const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openIds.includes(of.id)||(now.noteChanged&&editedNote.current===of.id)));
+    const page={project:now.project,known:of=>queue.known(of),busy,openedAt,mayArrive:of=>!queue.isUnsent(of)&&!queue.known(of)};
+    return putBackKept({rows,page,take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
+  }
   // The typed values first: the queue then sends each item once, with them.
   function saveAgain(){typedValues.takeUp();queue.sendAgain()}
   // While edits are held so, nothing tells the page that the role is back: it reads it when it is shown, gets the focus or
@@ -1228,7 +1241,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
     {shared && <div className="connection-line" aria-live="polite">{isDown&&saveStatusShown&&<p className="ui-notice connection-banner">{SHARED_PROJECT_MESSAGES.notConnected}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
-    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>

@@ -93,13 +93,16 @@ function shownValues({ item, values, sent, base, floor }, device) {
   return lines;
 }
 
-/** One kept edit as the panel shows it, `{ kind, name, place, reasons, typed, values }`, and as it is copied, `text`. */
-export function keptView(edit, device) {
+/**
+ * One kept edit as the panel shows it, `{ kind, name, place, reasons, typed, values }`, and as it is copied, `text`.
+ * `left` is what "Put back" said as it left the edit (account/putBack.js), which takes the place of its reason.
+ */
+export function keptView(edit, device, left = null) {
   const { item, kind, place, action, typed = [], deletionNotSaved = false } = edit;
   const isDeleted = action === 'delete' && !deletionNotSaved;
   // Marked as the list marks a deleted item.
   const name = isDeleted ? `${edit.name} (deleted)` : edit.name;
-  const reasons = keptReasons(edit);
+  const reasons = left ? [left] : keptReasons(edit);
   const values = shownValues(edit, device);
   const text = unsavedText({ item, kind, name, place, reasons, typed, isDeleted, lines: values }, device);
   return { kind, name, place, reasons, typed, values, text };
