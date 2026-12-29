@@ -1,14 +1,14 @@
 ---
 title: "Kept edits are put back and saved"
 ticket: 7
-status: in-progress
+status: built
 interactive: false
 baseline_revision: "aff5d89bc6d7c5b3134a5249e4f72555902db6c8"
 ---
 
 # Kept edits are put back and saved: result
 
-Paths are under `site-studio/`. Two of the story's steps are built: first the save queue's sendings without an answer became one list, then "Put back". The user manual (E03-REQ-38) is a later step and is not begun.
+Paths are under `site-studio/`. The story was built in three steps: the save queue's sendings without an answer became one list, then "Put back", then the user manual and the README (E03-REQ-38). A separate review followed, and a walk through the running app; both are at the end.
 
 ## First step: one list of unanswered sendings (2026-12-29)
 
@@ -120,7 +120,7 @@ The head of `src/account/putBack.js` has it in full. The first row that fits:
 
 "May have been saved" is said of a row that stays by the rule the offer has (`savedSubjects` of `account/keptText.js`), so an earlier change is still called one.
 
-### Three faults "Put back" stood on
+### Two faults "Put back" stood on
 
 - `takeKept` answered "not taken" for an edit it had removed, when the reading back threw. It reads once more, writes the entry from before back only where what it finds is neither nothing nor an entry, and where it can neither read nor write answers "taken".
 - The queue wrote a deletion with no version and no sending, which `parseKept` refuses. A deletion of an item that the page never had in the store, with nothing that may have been saved, now goes with it (`takeBackDeletions`).
@@ -149,7 +149,7 @@ Each has a fixed test that failed before. The random runs call `kept()` after ev
 | E03-REQ-36: a Viewer; made one with the panel open | browser | pass |
 | E03-REQ-37: a half-typed text | both | pass |
 | E03-REQ-31 to 35 at random | `server-tests/put-back-random.test.ts` | pass, see below |
-| E03-REQ-38: the manual | | not begun |
+| E03-REQ-38: the manual | read | built in the third step |
 
 **Random runs.** Two accounts, two tabs, another at work, lost and late replies, storage that fails in five ways, "Put back" at any step, all ten kinds. They check that A writes nothing over a version of B's that A had not seen, that each value, addition and deletion is in the store's past, in storage, or on a page as an unsaved edit, that nothing is made twice, that every kept entry is of the form, and at the end that what is still unsaved says why. 250 orders are in the file; **26,000 orders** (four parts at once) pass on the committed code.
 
@@ -213,3 +213,63 @@ On the committed code, on the Windows workstation:
 - Browser, Chromium: `put-back`, `kept-offer` and `another-account`, 80 pass. No page stayed at "Opening the project…".
 
 **Not verified.** WebKit, and every other browser file: CI runs them once the pull request is open. A plain HTTP address, where there is no lock for tabs, is tried only by calling the putting back twice in a unit test. The walk by hand with two accounts. The manual. No separate review yet.
+
+## Third step: the manual (2026-12-29)
+
+Chapters 6, 7 and 9 of `docs/user-manual/`, its coverage table and `site-studio/README.md` say what the build does with unsaved edits, and the PDF is rebuilt.
+
+## Separate review (2026-12-29)
+
+A fresh agent on Opus 5.6, with two helpers asked for at high effort, reviewed the story at `90294fe`. Its findings, and what became of each. Every one that is fixed has a test that fails with the fix, or the guard it tests, taken out.
+
+| Finding | Severity | What became of it |
+| --- | --- | --- |
+| M1: a value put back to what the store holds was lost where the page was replaced again before that edit was sent, as `enter` listed a sending without marking the values as tried (INV-2) | medium | Fixed: one function, `list`, lists a sending for both callers. Fixed test in `server-tests/put-back.test.ts`; the random runs require that what was put back would be kept again the same |
+| M2: nothing tested that `openedAt`, `keptAt` and `mayArrive` reach the decision | medium | Fixed: `putBackPage` builds the page for the app and the test helpers; unit, server and browser tests |
+| L3: `openedAt` was when the workspace was mounted | low | Fixed: it is when the project was read |
+| M3: nothing tested that a wall stays where the browser does not give up its new floor | medium | Unit test |
+| M4: nothing tested what stays of an edit with a half-typed text and a deletion that was not saved; `takeKept` wrote an entry that the form refuses | medium | Unit test; `takeKept` now leaves such an entry whole |
+| M5: nothing tested the way back from values to the page's object | medium | A round trip of every kind, a note's measurements and a placement's PDF source among them |
+| L2: on a page older than the edit, a kept edit of a deleted item was called "changed since" | low | Fixed: it is called deleted |
+| L4: "Nothing here can be put back" could be said where no row was judged | low | Fixed (`saidAfter`) |
+| L5: a lock request that failed left the press checking | low | Fixed; browser test |
+| L6: the limit on two tabs did not name the line a second tab can show for an addition | low | `accepted-limits.md`, story 2.3, row 19 |
+| L7: the tests' store did not answer `item_changed` for settings, analysis and a placement that exist | low | Fixed |
+| L8: a comment on where a sending enters, and "Three faults" above | low | Fixed |
+| L9: nothing tested the condition that keeps a listed deletion where something may have been saved | low | Server test |
+| L1: a deletion put back, with an unanswered change, refused for access, comes back under its old name | low | Accepted: `accepted-limits.md`, story 2.3, row 24. The person's own work only |
+
+Also fixed, from `deferred-work.md`: the review page showed "[object Object]" for a refusal of the deployed Worker.
+
+**The random runs had not held devices or routes** (found by the pull request's review). The set-up used operation ids that the run's counter made again, so both cameras were answered as earlier operations and never added, and the route was refused. The figures of the second step above, and its table of faults put in, were of runs without them. The set-up now has ids of its own and is checked, and a deletion is judged by the tab that sent it.
+
+Rulings (Claude, accepted on the product owner's instruction, 2026-12-29):
+
+- `list` marks the values of a change as tried for both callers, but not those of a change listed for a deletion that is put back: the page does not have what that change said, and a deletion that is taken back would be kept again as a change to the old values.
+- L5 releases the press and does not catch the failure: no words of the panel would be true of it, and the next press is taken.
+
+## Walk through the running app (2026-12-29)
+
+By the orchestrator, in Chromium, with two people, at 1280 and 375 wide, before the review's fixes.
+
+- Offline and back: the edit was saved 0.1 s after the connection.
+- A taken floor name was refused after the form had closed, and was corrected from its row.
+- Access lost and given back: nothing was sent before "Save again".
+- Four unsaved edits, the session ended, another member signed in: nothing of them was on that page.
+- Back as the first: the notice was on the first page, the projects list and the project.
+- "Put back" saved three. The wall that the other member had changed stayed as "This may have been saved, and was changed since.", with the other's value in the store.
+- "Sign out" asked, and then removed the last one from the browser.
+
+Noticed and accepted (`accepted-limits.md`, story 2.3, rows 25 and 26): "You can no longer edit this project." can stand for a moment after access is back; "Put back" stays where nothing left can go back.
+
+## Checks after the review
+
+On the fixed code, on the Windows workstation:
+
+- Type check and build pass; `npm test` 2,127 pass.
+- The server test files of the save queue, of changes, of kept edits and of "Put back", 16 files, four processes at most: 349 pass.
+- Random runs, with the set-up fixed and a value now and then put back to what the store holds: 20,000 orders in four parts pass. With the marking of M1 taken out they fail within 250 orders; without that step of the runs they did not fail.
+- Browser, Chromium: `put-back`, `kept-offer` and `another-account`, 82 pass.
+- Browser, WebKit (`webkit-iphone`): `put-back`, 19 pass.
+
+**Not verified.** Every other browser file, the review page in a browser among them: CI runs them. The fixes have had no second reading by another agent. A plain HTTP address is tried only by a unit test. The walk through the app was made before these fixes.

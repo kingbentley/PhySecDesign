@@ -2211,7 +2211,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
   summary: With a reviewer link that does not exist, the review page shows "Review unavailable" with the text "[object Object]". Noticed in story 4; not looked into.
   owner: the whole-story review of version 6 story 2.3.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): the deployed Worker answers a refusal as an object with a message, which the page now shows (`reviewRequest` in `site-studio/src/reviewClient.js`); tested by `site-studio/tests/review-api.test.mjs` (SCRUM-439).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: The user manual does not yet say that a building's or a floor's form closes at Save, that a name not saved is listed with its reason and corrected from its row, that a new floor opens only once saved, or that a refused new one can be removed.
@@ -2301,4 +2301,4 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: The ticket asks for the whole of the epic's "Done when" to be walked through by hand with two accounts at 1280 and 375 wide and written into the result file. It was not done with the second step.
   owner: version 6 story 2.3, its story 7, in its last step or the review of the whole story.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): walked through by the orchestrator, with two people at 1280 and 375 wide, and written into the story's result file (SCRUM-439).
