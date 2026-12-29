@@ -118,7 +118,7 @@ async function run(seed: number, tally: Record<string, number>) {
     /** The versions of each item that the person has seen. */
     const seen = new Set<string>([...store].map(([id, { version }]) => `${id}@${version}`));
     const requests: { body: Body; sentAs: Who; reply?: unknown; isDone: boolean }[] = [];
-    const lost: { body: Body; sentAs: Who }[] = [];
+    let lost: { body: Body; sentAs: Who }[] = [];
     let readings: { answer: Who; mark: number; turn: number; isQueues?: boolean; settle?: (answer: unknown) => void }[] = [];
     let waits: (() => void)[] = [];
     let turn = 0;
@@ -133,6 +133,8 @@ async function run(seed: number, tally: Record<string, number>) {
     let rows: { id: string; reason?: string }[] = [];
     /** The items deleted on this page. */
     const removed = new Set<string>();
+    /** The walls that an addition with no answer has put in the store. */
+    const arrivedLate = new Set<string>();
     let isClosed = false;
     const fields = new Map<string, { field: object; text: string }>();
 
@@ -300,6 +302,13 @@ async function run(seed: number, tally: Record<string, number>) {
       return request;
     }
 
+    /** A request that had no answer reaches the store now. */
+    function arriveNow({ body, sentAs }: { body: Body; sentAs: Who }) {
+      const [{ action, id }] = body.changes;
+      note(apply(body, sentAs));
+      if (action === "add" && store.has(id)) arrivedLate.add(id);
+    }
+
     const page = {
       who,
       isClosed: () => isClosed,
@@ -363,6 +372,8 @@ async function run(seed: number, tally: Record<string, number>) {
         else if (!calm && how < 0.3) {
           if (random() < 0.7) note(apply(request.body, request.sentAs));
           request.reply = refused("operation_expired");
+          // Too old: nothing of this identifier is taken from here on.
+          lost = lost.filter((one) => one.body.operationId !== request.body.operationId);
         } else {
           const reply = note(apply(request.body, request.sentAs));
           request.reply = !calm && how < 0.45 ? NO_ANSWER : reply;
@@ -378,8 +389,7 @@ async function run(seed: number, tally: Record<string, number>) {
       },
       arrive() {
         const request = lost.splice(Math.floor(random() * lost.length), 1)[0];
-        if (!request) return;
-        note(apply(request.body, request.sentAs));
+        if (request) arriveNow(request);
       },
       pass() {
         const now = waits;
@@ -394,19 +404,19 @@ async function run(seed: number, tally: Record<string, number>) {
         wanted.clear();
       },
       /**
-       * A wall is deleted, its deletion is too old to say whether it arrived, and the project read finds it not made: the
-       * first may still arrive on its version while another goes. Then a colleague changes the wall, or nothing does.
+       * A wall is deleted, its deletion is refused as from the future, and the project read finds it not made: the first may
+       * still arrive on its version while another goes. Then a colleague changes the wall, or nothing does.
        */
       async staleDeletion() {
         if (isClosed || machine.isCovered() || !barriers().length || requests.some((one) => !one.isDone)) return;
         const { id } = pick(barriers());
-        log.push(`${who} deletes ${id}, and the deletion is too old to say`);
+        log.push(`${who} deletes ${id}, and the deletion is from the future`);
         dropField(id);
         wanted.set(id, "deleted");
         removed.add(id);
         show((all) => all.filter((one) => one.id !== id));
         await settled();
-        await answerNext(refused("operation_expired"), id);
+        await answerNext(refused("operation_from_future"), id);
         const how = random();
         // Refused before the store looked: nothing is open, and the first may still arrive.
         if (how < 0.4) await answerNext(refused("two_step_setup_required"), id);
@@ -426,26 +436,26 @@ async function run(seed: number, tally: Record<string, number>) {
         wanted.set(id, first);
         show((all) => [...all, { id, name: `Wall ${id}`, kind: "wall", points: POINTS, height: first, enabled: true }]);
         await settled();
-        const earlier = await answerNext(refused("operation_expired"), id);
+        const earlier = await answerNext(refused("operation_from_future"), id);
         if (!barriers().some((one) => one.id === id)) return;
         setHeight(id, (typedNumber += 1));
-        await answerNext(refused("operation_expired"), id);
+        await answerNext(refused("operation_from_future"), id);
         page.pass();
         await settled();
         const later = await answerNext(NO_ANSWER, id);
         const arrived = random() < 0.5 ? earlier : later;
-        if (arrived) { log.push(`the addition with ${arrived.body.changes[0].values!.height} arrives`); note(apply(arrived.body, arrived.sentAs)); }
+        if (arrived) { log.push(`the addition with ${arrived.body.changes[0].values!.height} arrives`); arriveNow(arrived); }
         const now = store.get(id);
         if (!now) return;
         log.push(`a colleague changes ${id}`);
         put(id, { ...now, version: now.version + 1, height: (typedNumber += 1) });
         if (random() < 0.6 && barriers().some((one) => one.id === id)) setHeight(id, first);
         await settled();
-        // Mostly the last one goes again, too old to say anything, and the project is read for it.
+        // Mostly the last one goes again, refused as from the future, and the project is read for it.
         if (random() < 0.7) {
           page.pass();
           await settled();
-          await answerNext(refused("operation_expired"), id);
+          await answerNext(refused("operation_from_future"), id);
           page.pass();
           await settled();
         }
@@ -467,6 +477,9 @@ async function run(seed: number, tally: Record<string, number>) {
           const isIn = (edit: Edit) => edit.id === id && (value === "deleted" ? edit.action === "delete" || Boolean(edit.deletionNotSaved)
             : typeof value === "string" ? Boolean(edit.typed?.some(({ text }) => text === value)) : edit.values?.height === value || Boolean(edit.typed?.some(({ text }) => text === String(value))));
           const isStored = value === "deleted" ? !store.has(id) : history.has(`${id} ${value}`);
+          // Accepted (accepted-limits.md, story 2.3): a wall deleted while the page knew of no addition of it that had been
+          // saved is dropped with no row, so that one which arrives, then or later, is in the store and listed nowhere.
+          if (value === "deleted" && arrivedLate.has(id) && !here.some((edit) => edit.id === id) && !entries.some((edit) => edit.id === id)) continue;
           expect(isStored || here.some(isIn) || entries.some(isIn), said(`${who}: ${value} of ${id} is nowhere${isClosed ? ", the page gone" : ""} ${JSON.stringify([here, entries, store.get(id), barriers().find((one) => one.id === id)])}`)).toBe(true);
         }
       },
