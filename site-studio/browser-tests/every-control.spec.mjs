@@ -24,7 +24,9 @@ import {
 // (project-changes.spec.mjs); the PDF window's password view (project-drawing.spec.mjs), and its view of a file that
 // cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read"). The Copy, "Copy all"
 // and shown text of the list's rows, which save nothing, as copying changes nothing (copying.spec.mjs). The list's "Save
-// again", there only after the right to edit was lost and given back, which saves what was held (access-lost.spec.mjs).
+// again", there only after the right to edit was lost and given back, which saves what was held (access-lost.spec.mjs). The
+// notice of kept edits with its "Show them", and the panel's Copy, "Copy all" and Discard, which save nothing
+// (kept-offer.spec.mjs).
 
 test.describe.configure({ timeout: 900_000 });
 test.use({ actionTimeout: 20_000 });

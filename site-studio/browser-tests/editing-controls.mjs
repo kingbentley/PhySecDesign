@@ -84,8 +84,16 @@ export const WITH_UNSAVED = [
   /^header \/ field \/ Copying is not allowed here\. This is the text as it was when you pressed Copy: select it and copy it\.$/,
 ];
 
+/**
+ * The notice of edits kept in this browser offers this, to a Viewer too (version 6 story 2.3, story 6): it opens the panel,
+ * which copies and discards what is kept and changes nothing of the project. The walks keep nothing; kept-offer.spec.mjs
+ * shows the notice and the panel's buttons, which are in a window of its own.
+ */
+export const WITH_KEPT = [/^page \/ button \/ Show them$/];
+
 export const READING = [
   ...WITH_UNSAVED,
+  ...WITH_KEPT,
   /^header \/ link \/ PhySec$/,
   /^header \/ button \/ (Export|Review design)$/,
   /^nav \/ button \/ (Overview|Design|Revisions|Equipment|Materials|Capacity|Review)$/,
@@ -204,5 +212,5 @@ export const editingAmong = (controls) => controls.filter((control) => inList(ED
 /** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
 export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern) && !EDITING_WITH_UNSAVED.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
-export const unseenReading = (controls) => unseen(READING.filter((pattern) => !WITH_UNSAVED.includes(pattern)), controls);
+export const unseenReading = (controls) => unseen(READING.filter((pattern) => !WITH_UNSAVED.includes(pattern) && !WITH_KEPT.includes(pattern)), controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);
