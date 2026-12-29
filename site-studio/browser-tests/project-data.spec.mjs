@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { withoutChecks } from "./wall-helpers.mjs";
 import {
   PROJECT_DATABASE, REVIEW_OWNER_PREFIX, SECOND, placeNamedDevice, readProjectData, secondServerAdministrator, secondServerProjects,
   seedProjectData, setUpSecondServer, signInThroughApi,
@@ -137,6 +138,8 @@ test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 si
   });
   const { second, project, other } = await editedAsSecond({ page, playwright }, testInfo, "writeback", "Second's last drawings");
   await page.evaluate(() => { window.__tabOne = true; });
+  // Nor does it hear of the change from a check (version 6 story 2.4), which would have it go for the other account.
+  await withoutChecks(page);
   const tab2 = await context.newPage();
   await tab2.goto(`${second.origin}/projects/${project.id}`);
   await expect(prototype(tab2)).toHaveText("Site Survey Design");
