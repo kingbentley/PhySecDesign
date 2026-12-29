@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { keptText, parseKept } from "../src/account/keptEdits.js";
+import { keptView } from "../src/account/keptText.js";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
@@ -385,5 +386,49 @@ describe("What is kept of the page's unsaved edits", () => {
     expect(of("capacity")).toMatchObject({ action: "add", values: { retentionDays: 45 }, floorId: null });
     // Nothing of the drawing itself is kept.
     expect(JSON.stringify(edits)).not.toContain("data:drawing");
+  });
+});
+
+describe("What the offer says of entries the queue writes, which hold more values than were sent (INV-5)", () => {
+  const view = (queue: unknown) => kept(queue).map((edit) => keptView(edit as never, () => null));
+  const listed = (values: string[]) => values.filter((line) => line.startsWith("Sent without an answer:"));
+
+  it("says of a change that was sent and then found deleted, with every value of the item, that it may have been saved", async () => {
+    const page = north();
+    page.reading.answer = async () => page.found();
+    await page.edit(WALL, { height: 4 });
+    page.make(0);
+    page.held.delete(WALL);
+    await page.refuse(0, "operation_expired");
+    const [edit] = kept(page.queue);
+    expect(Object.keys(edit!.values as object).length, "the queue writes the whole item").toBeGreaterThan(1);
+    expect(edit!.sent).toEqual([{ height: 4 }]);
+    const [one] = view(page.queue);
+    expect(one!.reasons).toEqual(["This may have been saved, and was deleted since."]);
+    expect(listed(one!.values)).toEqual([]);
+  });
+
+  it.each([["in one direction", { lat: 41.75 }], ["in both", { lat: 41.75, lng: -87.6 }]])("says of a device moved %s, sent without an answer, that it may have been saved", async (_, move) => {
+    const id = uuid();
+    const values = ITEM_KINDS.device.values({ type: "camera", name: "Gate", lat: 41.5, lng: -87.5, bearing: 0, height: 3, fov: 90, range: 20, lens: 4, sensorWidth: 5, aspectRatio: 1.78, tilt: -15, targetHeight: 1.7, imageWidth: 1920 } as never);
+    const saved = { ...values, label: "CAM-01", name: nameOf("Gate"), model: nameOf(""), mounting: nameOf(""), requirement: nameOf(""), notes: nameOf("") };
+    const contents = { id: PROJECT, name: "P", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("G"), buildingId: BUILDING }], items: [{ item: "device", id, version: 2, floorId: FLOOR, values: saved }] };
+    let answer: (reply: unknown) => void = () => {};
+    const queue = createItemQueue({
+      contents, accountId: "a", mayEdit: () => true, onStates: () => {}, later: () => {},
+      clock: { now: () => Date.parse(SERVER_TIME), guess: () => 0, set: () => {} }, ask: () => new Promise((resolve) => { answer = resolve; }),
+    } as never);
+    const project = sharedProjectModel(contents as never) as unknown as { floors: { devices: object[] }[] };
+    void queue.open();
+    void queue.take(project as never);
+    await settled();
+    void queue.take({ ...project, floors: [{ ...project.floors[0]!, devices: [{ ...project.floors[0]!.devices[0]!, ...move }] }] } as never);
+    await settled();
+    answer(NO_ANSWER);
+    await settled();
+    queue.close();
+    const [one] = view(queue);
+    expect(one!.reasons).toEqual(["This may have been saved."]);
+    expect(listed(one!.values)).toEqual([]);
   });
 });

@@ -655,6 +655,45 @@ test("Show them says that it is reading the session, takes one press at a time, 
   await expect(line).toHaveText("");
 });
 
+test("While one Show them is checked, the other project's says so too and takes no press (E03-REQ-26)", async ({ page, playwright }, testInfo) => {
+  const { projects: [one, two], accountId } = await memberOf(page, playwright, testInfo, "both", 2);
+  await seed(page, accountId, one.id, [wallEdit("a", "North")]);
+  await seed(page, accountId, two.id, [wallEdit("b", "South")]);
+  await page.reload();
+  await expect(notices(page)).toHaveCount(2);
+  const session = await holdSession(page);
+  await showThem(page).nth(0).click();
+  await expect.poll(() => session.held.length).toBe(1);
+  await expect(showThem(page).nth(1)).toHaveAttribute("aria-disabled", "true");
+  await showThem(page).nth(1).click({ force: true });
+  await expect(notices(page).nth(1).locator(".kept-checking")).toHaveText("");
+  await session.release();
+  expect(session.held).toHaveLength(1);
+  await expect(rows(page)).toHaveText([/North/]);
+});
+
+test("An entry written while the session-ended dialog's reading is out is offered when the page is back (E03-REQ-25)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, project, member, accountId } = await withAnother(page, playwright, testInfo, "during");
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/projects`);
+  await expect(tab.getByTestId("account-name")).toBeVisible();
+  await showThem(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await context.clearCookies();
+  await shownAgain(page);
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  const session = await holdSession(page);
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await dialog.getByLabel("Email").fill(member.email);
+  await dialog.getByLabel("Password").fill(member.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect.poll(() => session.held.length).toBe(1);
+  await seed(tab, accountId, project.id, [wallEdit("b", "South")]);
+  await session.release();
+  await expect(notices(page)).toContainText("2 edits you made here");
+});
+
 test("Another tab said that the session changed and no reading has said how: with no answer, Show them opens nothing (INV-1)", async ({ page, context, playwright }, testInfo) => {
   const { origin } = await withAnother(page, playwright, testInfo, "told");
   const tab = await context.newPage();

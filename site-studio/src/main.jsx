@@ -649,8 +649,8 @@ function Start() {
   useEffect(() => {
     function changed(event) {
       // Kept edits written or removed by another tab (version 6 story 2.3, story 6), all of storage cleared among them. No
-      // reading is started for one under the session-ended dialog: it would retire the dialog's own, and the reading that
-      // brings the page back vouches for what is there.
+      // reading is started for one under the session-ended dialog: it would retire the dialog's own. What is still unseen
+      // as the page comes back is asked about then (`applySession`).
       keptWatch.current.heard(event, sessionNow.current?.kind === "signedIn" ? sessionNow.current.accountId : null);
       if (typeof event.key !== "string") return;
       const offered = offerNow.current;
@@ -757,9 +757,9 @@ function Start() {
     setEndedCheckFailed(false);
     setUnkept(unkeptTimes.current += 1);
   }
-  // Every reading of the session that the page makes by itself (account/sessionFor.js): each is told to `pageAccount` with
-  // when it was sent, and says what of the kept edits its account may see, which is what was there then (version 6 story
-  // 2.3, story 6).
+  // The page's readings of its session (account/sessionFor.js): each is told to `pageAccount` with when it was sent, and
+  // says what of the kept edits its account may see, which is what was there then (version 6 story 2.3, story 6). The head
+  // of that module names the readings that others send, and what that means for them.
   const rereadNow = useRef(null);
   if (sessionFor.current === null) {
     sessionFor.current = createSessionFor({
@@ -768,10 +768,12 @@ function Start() {
       reread: () => rereadNow.current(),
       shows: (accountId) => sessionNow.current?.kind === "signedIn" && sessionNow.current.accountId === accountId,
       take: () => ({ account: pageAccount.current.mark(), vouch: keptWatch.current.mark() }),
+      // One sent elsewhere and joined: it may undo no sign-out made since it was joined, and vouches for no entry.
+      takeAtJoin: () => ({ account: pageAccount.current.mark() }),
       found: (next, marks) => {
         if (next.kind !== "signedIn") return;
-        pageAccount.current.saw(next.accountId, marks?.account ?? pageAccount.current.mark());
-        marks?.vouch(next.accountId);
+        pageAccount.current.saw(next.accountId, marks.account);
+        marks.vouch?.(next.accountId);
       },
     });
   }
@@ -819,6 +821,8 @@ function Start() {
     else if (next.kind === "signedOut" || next.kind === "unknown") forgetClaim();
     sessionNow.current = next;
     setSession(next);
+    // Version 6 story 2.3: an entry written under the session-ended dialog after its reading was sent waits for another.
+    if (before === "ended" && next.kind === "signedIn") keptWatch.current.recheck(next.accountId);
     // Spec 8: pending input belongs to the account the page shows; every other kind holds none. The
     // app opening as an account (a load, a sign-in, or the dialog closing) offers its entry.
     const shows = next.kind === "signedIn" || next.kind === "ended";

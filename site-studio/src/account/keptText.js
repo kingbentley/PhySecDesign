@@ -2,6 +2,7 @@
 // (keptEdits.js): its reasons in words that are true where they are read, its values by the names the list of unsaved edits
 // uses, and the text that is copied, in the form of story 3 (sync/unsavedText.js). All of it is data, shown as text.
 
+import { sameValue } from '../sync/sameValue.js';
 import { unsavedText, valueLines } from '../sync/unsavedText.js';
 
 const MAY = 'This may have been saved.';
@@ -13,10 +14,18 @@ const OF_THE_OTHER_PAGE = /\b(Reload|sent again|Save again|sign in|signed in|Fin
 /** The sentences of a line of the list that are still true, or ''. */
 const stillTrue = line => line.split(/(?<=\.)\s+/).filter(sentence => !OF_THE_OTHER_PAGE.test(sentence)).join(' ');
 
-/** Whether one of the sendings without an answer holds each of the values shown, so that it is they that may be saved. */
-function isAmong(values, sent) {
+/**
+ * Whether one of the sendings without an answer would make each of the values shown, so that it is they that may be saved.
+ * A sending is taken over `base`, the item as it was: the queue writes more values than it sends, all of an item found
+ * deleted and both halves of a position.
+ */
+function isAmong(values, sent, base) {
   const names = Object.keys(values ?? {});
-  return names.length === 0 || sent.some(each => each !== null && names.every(name => JSON.stringify(each[name]) === JSON.stringify(values[name])));
+  return names.length === 0 || sent.some((each) => {
+    if (each === null) return false;
+    const made = { ...base, ...each };
+    return names.every(name => sameValue(made[name], values[name]));
+  });
 }
 
 /**
@@ -25,7 +34,7 @@ function isAmong(values, sent) {
  * deletion, or a change made before a deletion that was never sent.
  * "Not saved" is said only of what is known not to be.
  */
-export function keptReasons({ why, line, sent, action, name, values, deletionNotSaved = false }) {
+export function keptReasons({ why, line, sent, action, name, values, base, deletionNotSaved = false }) {
   const mayBeDeleted = sent.includes(null);
   const mayBeChanged = sent.some(values => values !== null);
   const isDeletion = action === 'delete' && !deletionNotSaved;
@@ -35,7 +44,7 @@ export function keptReasons({ why, line, sent, action, name, values, deletionNot
   if (deletionNotSaved) deletion = `The deletion of ${name} ${mayBeDeleted ? 'may have been saved' : 'was not saved'}.`;
   else if (isDeletion && mayBeDeleted) may = 'This';
   else if (mayBeDeleted) deletion = 'Its deletion may have been saved.';
-  if (mayBeChanged && ((isDeletion && !mayBeDeleted) || (action === 'delete' && deletionNotSaved) || !isAmong(values, sent))) may = 'An earlier change of it';
+  if (mayBeChanged && ((isDeletion && !mayBeDeleted) || (action === 'delete' && deletionNotSaved) || !isAmong(values, sent, base))) may = 'An earlier change of it';
 
   const lines = deletion ? [deletion] : [];
   const before = may ? `${may} may have been saved.` : '';
@@ -74,7 +83,7 @@ const under = lines => lines.flatMap(each => each.split('\n')).map(each => `  ${
  */
 function shownValues({ item, values, sent, base, floor }, device) {
   const lines = values ? valueLines(item, values, values, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }) : [];
-  if (!values || Object.keys(values).length === 0 || !isAmong(values, sent)) {
+  if (!values || Object.keys(values).length === 0 || !isAmong(values, sent, base)) {
     for (const each of sent) {
       // Half a position is completed from the item as it was.
       if (each) lines.push(['Sent without an answer:', ...under(valueLines(item, each, { ...base, ...each }, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }))].join('\n'));

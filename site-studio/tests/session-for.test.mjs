@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createPageAccount } from "../src/account/pageAccount.js";
 import { createSessionFor } from "../src/account/sessionFor.js";
 
 // "Read the session for this account, then do this" (version 6 story 2.3, story 6; INV-1, INV-2): every answer, every late
@@ -12,22 +13,39 @@ const UNSAID = { kind: "unknown" };
 
 /** A page signed in as `a`, whose readings are answered by hand: `sent` for a reading, `again` for the page's own. */
 function page() {
-  const state = { shown: "a", underWay: null, marks: 0 };
+  /** `latest` is what the reading sent last of those that said who is signed in said, by the order of sending. */
+  const state = { shown: "a", underWay: null, marks: 0, orders: 0, latest: null };
+  const hear = (order, next) => {
+    if ((next.kind === "signedIn" || next.kind === "signedOut") && order > (state.latest?.order ?? 0)) state.latest = { order, next };
+  };
   const sent = [];
   const again = [];
   const found = [];
   const later = (list) => new Promise((resolve) => list.push(resolve));
   const session = createSessionFor({
     send: () => {
-      const read = later(sent);
+      const order = (state.orders += 1);
+      let resolve;
+      const read = new Promise((done) => { resolve = done; });
+      sent.push((next) => { hear(order, next); resolve(next); });
       state.underWay = read;
       return read;
     },
     underWay: () => state.underWay,
-    reread: () => later(again),
+    // The page's own reading is one of the module's, sent now, as it is on the page. Null where the page retired it.
+    reread: () => {
+      const order = (state.orders += 1);
+      let reply;
+      const read = session.read(() => new Promise((resolve) => { reply = resolve; }));
+      return later(again).then(async (next) => {
+        if (next) { hear(order, next); reply(next); await read; }
+        return next;
+      });
+    },
     shows: (accountId) => state.shown === accountId,
     take: () => ({ number: (state.marks += 1) }),
-    found: (next, marks) => found.push([next.kind, marks?.number ?? null]),
+    takeAtJoin: () => ({ joinedAt: (state.marks += 1) }),
+    found: (next, marks) => found.push([next.kind, marks.number ?? `joined ${marks.joinedAt}`]),
   });
   return { session, state, sent, again, found };
 }
@@ -123,6 +141,11 @@ test("A change that another tab told of is not known until a reading sent after 
   made.state.underWay = null;
   made.sent.at(-1)(OUT);
   await settle();
+  assert.deepEqual(await tryOne(SILENT), ["unknown", 0], "what was said last is that nobody is signed in");
+  made.session.read();
+  made.state.underWay = null;
+  made.sent.at(-1)(signedIn("a"));
+  await settle();
   assert.deepEqual(await tryOne(SILENT), ["unknown", 1]);
 });
 
@@ -143,7 +166,7 @@ test("A joined reading has the marks of when it was sent; one that another part 
   const unknown = made.session.read(join);
   reply(signedIn("a"));
   await unknown;
-  assert.deepEqual(made.found.at(-1), ["signedIn", null]);
+  assert.deepEqual(made.found.at(-1), ["signedIn", "joined 2"], "marked as it was joined, which is not as a reading that was sent");
   const run = press(made, { orSilent: true });
   made.sent.at(-1)(SILENT);
   await settle();
@@ -179,6 +202,7 @@ test("Any order of presses, events and answers: something is done only on an ans
             one.acted += 1;
             assert.ok(one.wanted, "done for a press that was taken back");
             assert.equal(made.state.shown, "a", "done on a page that no longer shows the account");
+            assert.ok(!made.state.latest || own(made.state.latest.next), "done against what a reading sent later said");
           },
         }).then((answer) => { one.answer = answer; });
         if (made.sent.length > before) {
@@ -213,4 +237,57 @@ test("Any order of presses, events and answers: something is done only on an ans
       });
     }
   }
+});
+
+test("A joined reading that another part of the page sent undoes no sign-out made while it was out", async () => {
+  const kept = [];
+  const account = createPageAccount({ gather: () => ({ projectId: "p", edits: [1] }), keep: (id) => (kept.push(id), true), cover() {}, uncover() {}, leave() {} });
+  account.shows("a");
+  let reply;
+  const underWay = new Promise((resolve) => { reply = resolve; });
+  const session = createSessionFor({
+    send: () => underWay, underWay: () => underWay, reread: async () => null, shows: () => true,
+    take: () => ({ account: account.mark() }), takeAtJoin: () => ({ account: account.mark() }),
+    found: (next, marks) => { if (next.kind === "signedIn") account.saw(next.accountId, marks.account); },
+  });
+  const joined = session.read(() => underWay);
+  // Another tab signs out while it is out.
+  account.signedOut();
+  reply(signedIn("a"));
+  await joined;
+  account.another("b");
+  assert.deepEqual([kept, account.state()], [[], "covered"]);
+});
+
+test("An own that is older than what a reading sent later said is not acted on", async () => {
+  for (const later of [signedIn("b"), OUT, signedIn("a", { twoStepSetupRequired: true })]) {
+    const made = page();
+    const run = press(made, { orSilent: true });
+    made.state.underWay = null;
+    made.session.read();
+    made.sent[1](later);
+    await settle();
+    made.sent[0](signedIn("a"));
+    await settle();
+    assert.deepEqual([run.answer, run.acted], ["unknown", 0]);
+    // And with no answer at all after that, it is not the page without a connection.
+    const silent = press(made, { orSilent: true });
+    made.sent.at(-1)(SILENT);
+    await settle();
+    assert.deepEqual([silent.answer, silent.acted], ["unknown", 0]);
+    // A reading sent after it that finds the account again is believed.
+    const again = press(made);
+    made.sent.at(-1)(signedIn("a"));
+    await settle();
+    assert.deepEqual([again.answer, again.acted], ["own", 1]);
+  }
+  // One sent earlier that answers later does not undo it.
+  const made = page();
+  made.session.read();
+  made.state.underWay = null;
+  const run = press(made);
+  made.sent[1](signedIn("a"));
+  made.sent[0](signedIn("b"));
+  await settle();
+  assert.deepEqual([run.answer, run.acted], ["own", 1]);
 });

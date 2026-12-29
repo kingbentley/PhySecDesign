@@ -73,6 +73,23 @@ test("What was really taken out is answered, so that nothing is put back that al
   assert.deepEqual(watch.discard("a", [ref("a", 1, "one")]), [ref("a", 1, "one")]);
 });
 
+test("A write that the storage takes and does not keep takes nothing out, and each edit is answered once", () => {
+  const ref = (id) => ({ key: keyOf("a", 1), item: "obstruction", id });
+  for (const setItem of [() => {}, function short(key, value) { this.map.set(key, value.slice(0, 10)); }]) {
+    const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+    const whole = storage.getItem(keyOf("a", 1));
+    let writes = 0;
+    storage.setItem = (key, value) => { if ((writes += 1) === 1) setItem.call(storage, key, value); else storage.map.set(key, value); };
+    assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref("one")] }), []);
+    assert.equal(storage.getItem(keyOf("a", 1)), whole);
+  }
+  const kept = stored([[keyOf("a", 1), entryOf("p1", ["one"])]]);
+  kept.removeItem = () => {};
+  assert.deepEqual(takeKept({ storage: kept, accountId: "a", refs: [ref("one")] }), [], "an entry that stays is not taken out");
+  const twice = stored([[keyOf("a", 1), entryOf("p1", ["one", "one"])]]);
+  assert.deepEqual(takeKept({ storage: twice, accountId: "a", refs: [ref("one"), ref("one")] }), [ref("one")]);
+});
+
 test("What cannot be written back stays whole", () => {
   const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
   storage.setItem = () => { throw new Error("full"); };

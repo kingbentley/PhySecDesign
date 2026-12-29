@@ -120,7 +120,8 @@ export default function KeptNotices({ where, inProject, inert }) {
       <p id={`${id}-${place}`} className="kept-notice-text">{noticeText(notice)}</p>
       <button ref={button => { if (button) buttons.current.set(notice.projectId, button); else buttons.current.delete(notice.projectId); }}
         type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-notice-show" aria-describedby={`${id}-${place}`}
-        aria-disabled={pressed?.what === 'show' && pressed.projectId === notice.projectId ? true : undefined}
+        // One press at a time: while one is checked, none of them takes another, and each says so.
+        aria-disabled={pressed?.what === 'show' ? true : undefined}
         onKeyDown={event => { if (event.key === 'Escape') takeBack('show'); }}
         onClick={() => show(notice.projectId)}>{SHOW}</button>
       {/* On the page from the start, so that a screen reader is told of the line. */}

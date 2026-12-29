@@ -52,22 +52,11 @@ import { ITEM_KINDS, isOnlyOne, itemsIn } from './itemKinds.js';
 import { SAVING, UNSAVED, itemKey } from './saveState.js';
 import { MAY_BE, REASONS, refusalReason, stopReason, waitingFor } from './unsavedReasons.js';
 import { createWait, waitAfter } from './waits.js';
+import { sameValue } from './sameValue.js';
 
 export { waitAfter };
 /** After how many answers in a row that the page cannot read it looks in the project instead of sending again. */
 const UNREADABLE_MAX = 4;
-
-/** A number that JSON cannot carry (NaN) goes as null. */
-const asSent = value => (typeof value === 'number' && !Number.isFinite(value) ? null : value);
-
-/** Whether two values are the same as JSON carries them. */
-function sameValue(left, right) {
-  const [a, b] = [asSent(left), asSent(right)];
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
-}
 
 /** What the store holds of an item it answered, its values read as the page's own are, so that the two compare. */
 const heldOf = saved => ({ version: saved.version, values: ITEM_KINDS[saved.item].values(ITEM_KINDS[saved.item].shown(saved)) });
