@@ -53,13 +53,15 @@ export function createHeldWork(page) {
   let asking = false;
   let gone = false;
   let source = null;
+  let isKeepingAll = false;
   const listeners = new Set();
   const ask = (event) => {
     event.preventDefault();
     event.returnValue = '';
   };
+  const holds = () => isKeepingAll || holdsWork(lost);
   function listen() {
-    const wanted = !gone && holdsWork(lost);
+    const wanted = !gone && holds();
     if (wanted === asking) return;
     asking = wanted;
     page[wanted ? 'addEventListener' : 'removeEventListener']('beforeunload', ask);
@@ -77,7 +79,15 @@ export function createHeldWork(page) {
       };
     },
     source: () => source,
-    holds: () => holdsWork(lost),
+    holds,
+    /**
+     * With `is`, the page holds work whatever the workspace says: it is covered for another account, and its queue, being
+     * stopped, says nothing more of what it holds.
+     */
+    keepAll(is) {
+      isKeepingAll = is;
+      listen();
+    },
     report(next) {
       if (next.edits === lost.edits && next.unfinished === lost.unfinished) return;
       lost = next;

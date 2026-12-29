@@ -64,7 +64,7 @@ test("Not kept: the page is covered, keeps nothing again, goes on for its accoun
 test("Signed out in another tab: nothing is written, until a reading sent since finds the account signed in", () => {
   const { machine, asked } = page();
   const before = machine.mark();
-  machine.signedOutElsewhere();
+  machine.signedOut();
   machine.saw("a", before);
   machine.another("b");
   assert.deepEqual(asked(), ["gather", "cover"]);
@@ -115,7 +115,7 @@ test("Random orders of events: nothing is written after a sign-out that no later
       const act = pick(["signOut", "send", "answer", "shows", "another", "discard"]);
       log.push(act);
       const said = `seed ${seed}: ${log.join(" ")}`;
-      if (act === "signOut") { machine.signedOutElsewhere(); isSignedOut = true; sentBeforeSignOut = marks.length; }
+      if (act === "signOut") { machine.signedOut(); isSignedOut = true; sentBeforeSignOut = marks.length; }
       if (act === "send") marks.push(machine.mark());
       if (act === "answer") {
         const at = Math.floor(random() * marks.length);

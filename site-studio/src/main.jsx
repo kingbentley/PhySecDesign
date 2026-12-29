@@ -713,15 +713,22 @@ function Start() {
       cover: () => {
         const previous = sessionNow.current;
         if (previous?.kind === "signedIn") applySession(endedAs(previous, {}));
-        setEndedCheckFailed(false);
-        setUnkept(unkeptTimes.current += 1);
+        // The queue says nothing more of what it holds, so the page holds work until it goes on or is discarded.
+        heldWork.keepAll(true);
+        coveredAfresh();
       },
       uncover: () => {
+        heldWork.keepAll(false);
         setUnkept(0);
         heldWork.source()?.release();
       },
       leave: (otherId, { isKept }) => leaveFor(otherId, isKept),
     });
+  }
+  /** The covered page's dialog starts again: its sign-in form empty, the focus on its heading. */
+  function coveredAfresh() {
+    setEndedCheckFailed(false);
+    setUnkept(unkeptTimes.current += 1);
   }
   /** A reading of the session, told to `pageAccount` with when it was sent. */
   const readMarked = useCallback(async (read) => {
@@ -1210,6 +1217,12 @@ function Start() {
       },
       // The name goes before the request (ruling 5); the workspace's edits stay until the server has confirmed it.
       remove: () => {
+        // Confirmed with work on the page, which the person was told it forgets: nothing of it is written after this, also when
+        // the server's answer never comes. A reading sent later that finds them signed in undoes that.
+        if (heldWork.holds()) {
+          pageAccount.current.signedOut();
+          forgetSessionRead();
+        }
         const accountId = shownAccountId();
         if (accountId !== null) removePending({ storage: pageStorage(), accountId });
         // E03-REQ-29: this account's kept edits, and no other's.
@@ -1301,7 +1314,13 @@ function Start() {
       const previous = sessionNow.current;
       if (previous?.kind !== "ended") return;
       if (next.kind === "signedIn") {
-        if (next.accountId !== previous.accountId) { reloadAs(next.accountId); return; }
+        if (next.accountId !== previous.accountId) {
+          const wasCovered = pageAccount.current.isCovered();
+          reloadAs(next.accountId);
+          // Signed in on a page that was covered already, and stays so: the form is not left as it was typed.
+          if (wasCovered) coveredAfresh();
+          return;
+        }
         setEndedCheckFailed(false);
         const signedOutWaited = signedOutMessages.current !== signedOutBefore;
         deferredCheck.current = null;
@@ -1888,7 +1907,7 @@ function Start() {
       signedOutMessages.current += 1;
       // Version 6 story 2.3 (E03-REQ-23): the page's account may have chosen to sign out, so nothing of its edits is written
       // until a reading sent after this finds it signed in. One under way is not joined.
-      pageAccount.current.signedOutElsewhere();
+      pageAccount.current.signedOut();
       forgetSessionRead();
       dropPending();
     }

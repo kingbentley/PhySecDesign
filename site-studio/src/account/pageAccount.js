@@ -8,11 +8,11 @@
 // - covered: another account was found and the edits could not be kept. The page stays under the session-ended dialog, shows
 //   none of them and sends none, until its account is back or the person there discards them.
 // - gone: the page is being loaded again. Nothing more is done.
-// Beside open and covered, `signedOut`: the account signed out in this browser, as another tab said, and no reading sent
-// since has found it signed in. Nothing of its edits is written then, as it chose to sign out (CA-48).
+// Beside open and covered, `signedOut`: the account signed out in this browser, as another tab said or as was confirmed in
+// this one, whether or not the server's answer came, and no reading sent since has found it signed in. Nothing of its edits is written then, as it chose to sign out (CA-48).
 //
 // | Event                                   | open                              | covered                 |
-// | signedOutElsewhere()                    | signedOut                         | signedOut               |
+// | signedOut()                             | signedOut                         | signedOut               |
 // | saw(own, mark as now)                   | not signedOut                     | not signedOut           |
 // | saw(own, mark from before a sign-out)   | -                                 | -                       |
 // | shows(own): the page shows it signed in | -                                 | open; `uncover()`       |
@@ -34,7 +34,7 @@ export function createPageAccount({ gather, keep, cover, uncover, leave }) {
   let account = null;
   let state = 'open';
   let signedOut = false;
-  /** How many sign-outs the other tabs have told of. */
+  /** How many sign-outs there have been. */
   let signOuts = 0;
   /** The other account last found. */
   let other = null;
@@ -51,7 +51,7 @@ export function createPageAccount({ gather, keep, cover, uncover, leave }) {
     isCovered: () => state === 'covered',
     /** To be taken as a reading of the session is sent, and given back to `saw` with what it answers. */
     mark: () => signOuts,
-    signedOutElsewhere() {
+    signedOut() {
       signOuts += 1;
       signedOut = true;
     },

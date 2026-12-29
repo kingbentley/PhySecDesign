@@ -60,6 +60,16 @@ test("the browser is asked to warn only while something would be lost", () => {
   assert.equal(held.holds(), false);
 });
 
+test("a page covered for another account holds work and is asked about, whatever the workspace says, until it goes on", () => {
+  let asking = 0;
+  const held = createHeldWork({ addEventListener: () => { asking += 1; }, removeEventListener: () => { asking -= 1; } });
+  held.keepAll(true);
+  held.report({ edits: 0, unfinished: false });
+  assert.deepEqual([held.holds(), asking], [true, 1]);
+  held.keepAll(false);
+  assert.deepEqual([held.holds(), asking], [false, 0]);
+});
+
 test("a page that loads again for another account asks nothing, whatever it hears afterwards", () => {
   const page = fakePage();
   const held = createHeldWork(page);
