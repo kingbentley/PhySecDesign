@@ -160,6 +160,25 @@ test("Left for the sign-in page or a session that cannot be checked: no account,
   assert.deepEqual(asked(), ["gather", "keep b", "cover"], "the next account's edits are its own to keep");
 });
 
+test("Signed in on the sign-in page before the late answer: it is not applied to whoever signed in since", () => {
+  for (const isChosen of [true, false]) {
+    for (const isKeeping of [true, false]) {
+      const { machine, held, asked } = page({ isKeeping });
+      machine.signOutSent(false);
+      const first = machine.signOutSent(isChosen);
+      // Another sign-out, answered first, shows the sign-in page, where "b" signs in.
+      machine.left();
+      machine.shows("b");
+      asked();
+      if (!isKeeping) machine.another("c");
+      machine.signOutAnswered(first, true);
+      assert.equal(machine.signOutConfirmed(true), "read");
+      assert.equal(machine.state(), isKeeping ? "open" : "covered");
+      assert.equal(held.done.includes("leave b"), false);
+    }
+  }
+});
+
 const randomFrom = (seed) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -204,7 +223,7 @@ test("Random orders of events: nothing is written after a sign-out that no later
       if (act === "shows") {
         const who = isCovered ? pick(["a", "a", "b"]) : current ?? pick(["a", "b"]);
         machine.shows(who);
-        if (!isGone && current === null) { current = who; isSignedOut = false; }
+        if (!isGone && current === null && !isCovered) { current = who; isSignedOut = false; signIns += 1; }
       }
       if (act === "another") machine.another("c");
       if (act === "discard") machine.discard();

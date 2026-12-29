@@ -20,7 +20,7 @@
 // | signOutAnswered(its token, confirmed)        | held no more                      | held no more               |
 // | signOutAnswered(its token, not confirmed)    | signedOut, held no more           | signedOut, held no more    |
 // |   ... its hold ended by a sign-in since      | -                                 | -                          |
-// | signOutConfirmed(holds): signed in in place  | answers 'read'                    | answers 'read'             |
+// | signOutConfirmed(holds): someone signed in   | answers 'read'                    | answers 'read'             |
 // |   since it was sent, and the page holds work |                                   |                            |
 // | signOutConfirmed(holds), otherwise           | answers 'apply'                   | gone; `leave`, 'gone'      |
 // | signedInAgain(): a sign-in in place          | the holds end, and signedOut with them where nothing said so since |
@@ -28,6 +28,8 @@
 // | saw(own, mark as now), nothing held          | not signedOut                     | not signedOut              |
 // | saw(own, mark from before a sign-out)        | -                                 | -                          |
 // | shows(own): the page shows it signed in      | -                                 | open; `uncover()`          |
+// | shows(id), another than the account it has:  | its account, not signedOut;       | -                          |
+// |   the first, or one after `left()`           | a sign-in counted                 |                            |
 // | another(id), nothing unsaved                 | gone; `leave`                     | -                          |
 // | another(id), signedOut                       | covered; `cover()`, nothing kept  | -                          |
 // | another(id), kept (`keep` answers yes)       | gone; `leave`                     | -                          |
@@ -56,7 +58,7 @@ export function createPageAccount({ gather, keep, cover, uncover, forget, leave 
   let signedOut = false;
   /** How many sign-outs there have been. */
   let signOuts = 0;
-  /** The sign-ins in place, and how many there were as the last sign-out was sent. */
+  /** The sign-ins, in place or on the sign-in page, and how many there were as the last sign-out was sent. */
   let signIns = 0;
   let sentAfter = 0;
   /** The sign-outs confirmed here with work on the page that are on their way, and the mark set as the last was sent. */
@@ -99,9 +101,9 @@ export function createPageAccount({ gather, keep, cover, uncover, forget, leave 
       if (held.delete(token) && !isConfirmed) markSignedOut();
     },
     /**
-     * The server confirmed a sign-out, and the page `isHolding` work or not. Answers 'read' where someone has signed in in
-     * place since it was sent and there is work: the session is read, and nothing is taken as signed out. 'gone' where the
-     * page leaves, and 'apply' where the page is to show that nobody is signed in.
+     * The server confirmed a sign-out, and the page `isHolding` work or not. Answers 'read' where someone has signed in, in
+     * place or on the sign-in page, since it was sent and there is work: the session is read, and nothing is taken as
+     * signed out. 'gone' where the page leaves, and 'apply' where the page is to show that nobody is signed in.
      */
     signOutConfirmed(isHolding) {
       if (state === 'gone') return 'gone';
@@ -139,6 +141,7 @@ export function createPageAccount({ gather, keep, cover, uncover, forget, leave 
         // A covered page is another's to nobody: it is not shown as anyone else's.
         if (state === 'covered') return;
         account = accountId;
+        signIns += 1;
         signedOut = false;
         return;
       }

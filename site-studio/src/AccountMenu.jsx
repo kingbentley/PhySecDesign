@@ -362,6 +362,8 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       onSessionChanging?.();
       confirmed = await requestSignOut();
     } catch {
+      // The client's code could not be loaded: nothing was sent.
+      pendingSignOut?.notSent();
       confirmed = false;
     }
     const stale = sentAt !== signedInAgain.current;

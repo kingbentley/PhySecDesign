@@ -1282,6 +1282,8 @@ function Start() {
           window.removeEventListener("storage", listener);
         };
       },
+      // No request was made of the sign-out that `remove` was for.
+      notSent: () => { isSignOutChosen.current = false; },
       // The name goes before the request (ruling 5); the workspace's edits stay until the server has confirmed it.
       remove: () => {
         isSignOutChosen.current = heldWork.holds();
@@ -1550,7 +1552,7 @@ function Start() {
   // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
   // sign-in page, and the other tabs are told (spec 7b).
   const signedOut = useCallback(() => {
-    // Not taken as signed out where someone has signed in in place since it was sent and there is work (INV-2): the
+    // Not taken as signed out where someone has signed in since it was sent, in place or anew, and there is work (INV-2): the
     // session is read. A page covered for another account leaves, as the person agreed to the loss.
     const what = pageAccount.current.signOutConfirmed(heldWork.holds());
     sessionChanging();
