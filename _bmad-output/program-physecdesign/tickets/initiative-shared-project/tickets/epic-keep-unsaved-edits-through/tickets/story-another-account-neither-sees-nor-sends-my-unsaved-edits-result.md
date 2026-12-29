@@ -53,6 +53,8 @@ While covered the page counts as holding work (`heldWork.keepAll`), whatever the
 - Covered, the dialog keeps its heading "Your session has ended", which is so of the page's account; the line takes the place of "What you were doing is kept on this page", which would be said to someone else. It has no "Sign out", whose warning would say how much is unsaved.
 - Kept edits are removed as the person confirms the sign-out, before the request, as My account's unsaved name is (story 1.6, ruling 5). A sign-out that the server does not confirm leaves them gone.
 - The page is hidden while the next one is loaded, once its edits are kept.
+- 2026-12-28, from the separate review: an edit also holds `base`, the item's values at its version, wherever a sending with values has no answer (the epic's Notes; `keptEdits.js`). Where several additions of an item were open and it was found changed since, `base` is what the last one asked about would have made; such an edit is never put back.
+- 2026-12-28: the review asked the check to refuse a change or a deletion with no version. A change never has none. A deletion does: of an addition that had no answer, which the page writes with that addition in `sent`. Refusing it would cover the page for an edit it can keep. So the check takes a deletion without a version only with such a sending, and not one taken back.
 
 ## Verification
 
@@ -112,4 +114,45 @@ See the head of `keptEdits.js` and `deferred-work.md`, "Deferred from: story 2.3
 
 ## Left over
 
-In `deferred-work.md` (same section) and `accepted-limits.md`, story 2.3, rows 7 to 10. The deferred entry on an error while the workspace draws itself was not taken: edits are written only as the page goes for another account (INV-4).
+In `deferred-work.md` (same section) and `accepted-limits.md`, story 2.3, rows 7 to 13. The deferred entry on an error while the workspace draws itself was not taken: edits are written only as the page goes for another account (INV-4).
+
+## Separate review, 2026-12-28
+
+A fresh agent reviewed the part at `6cc0c24` (Claude Opus 5.6), with two helpers asked for at effort high. The fixes were made by another agent (Claude Sonnet 5.6), tests first.
+
+| # | Finding | What became of it |
+| --- | --- | --- |
+| 1 | Medium: a covered page went on asking the project why the session ended, under the other account's session; a deactivation of that account would have marked the first person's edits for lost access | Fixed: not asked while the list is barred. B "Covered, and the other account deactivated …". No other request of a covered page was found: its queue is closed, and the other readings are of the session. What is left is row 13 of the limits |
+| 2 | Medium: an entry could not tell the person's own unanswered save from a colleague's change that sets the same value and more | Fixed: `base`. K; F. The wholly identical case is row 11 |
+| 2 | The check took forms that the page never writes | Fixed: no change without a version, and no `__proto__`, `constructor` or `prototype` among the names of values. A deletion without a version is taken only as the ruling above says |
+| 3 | Medium, tests: "an edit of each kind" did not go through `kept()` | K "has an edit of each kind of item …", all ten kinds, a device moved in latitude alone among them |
+| 4 | Low: a deletion that could no longer arrive stayed in `sent` | Fixed in both places. K; R |
+| 5 | Low: earlier additions dropped out of `sent` once a reading found the item changed since | Fixed. K; R. One list of unanswered sendings is ruled as the first step of story 7 (below) |
+| 6 | Low: a session reading answered while a confirmed Sign out was on its way undid it | Fixed: `requestSignOut` says when a sign-out is not confirmed, and the page takes it as made again. B "A session reading answered while …" |
+| 7 | Low: the covered dialog showed the first account's two-step line | Fixed. B "Covered after a two-step set-up …" |
+| 8 | Low, tests: the My account way saved nothing, and the random run missed faults | The way saves a name. The run: below |
+| 9 | Older, low: an addition found not made and then deleted is dropped with no row | Accepted, row 12: no plain fix, as a row would have to say something that is not known. It is so for any hold, not lost access alone |
+
+Also from round 7 of the Epic 12 limits: the comment on the two-step offer's end, and the Create project form takes the held state and says whether it is typed in, by props. Its two browser files are unchanged.
+
+**The random run was weaker than it said.** Its walls had identifiers that are no UUIDs, so the page read no reply to a save as saved: nothing it checked had followed a success. With UUIDs it now holds `base`'s height, the reason against the page's list, a deletion not saved, and of `sent` both ways: every sending that may have been saved or may still arrive, and no other than one made on that version and not answered. It starts two courses that chance hardly reached (a deletion not found made; two additions of one wall), lets nothing arrive that was refused as too old, and names the one case it passes over (row 12).
+
+**Faults put in one at a time.** Caught: a false sending in `sent`; `lost` left out; `isDeletionOpen` left out; finding 4 put back where a reading finds the change, and in both places; finding 5 put back; `why` never given; every edit marked `deletionNotSaved`; a late reading clearing a sign-out; a covered page taking another account. Not caught by the run: finding 4 put back at the refusal alone, which needs a role lost and given back, which the run does not model (K "drops such a deletion also where …" catches it); and `base` taken from the store's present values in place of the earlier version's, which needs a course the run does not reach (K "keeps the values of the version that the person's own addition made …").
+
+## Separate check of the fixes, 2026-12-28
+
+One fresh reviewer (Claude Opus 5.6, no helpers) checked `0d3667f..579e359`. Nothing above low. In about 33 million kept edits the check of an entry never refused what the page writes, and the ordinary case of one account was the same as at `0d3667f` on 26,704 seeds.
+
+| # | Finding | What became of it |
+| --- | --- | --- |
+| L1 | New: the person's own deletion that arrives late dropped out of `sent` once a reading found the item gone | Fixed. K "keeps a deletion of the person's own that arrived late …" |
+| L2 | A person who signs in again while their own lost sign-out is under way was taken as signed out once more when it ended, and the page covered | Fixed: not told again where the account has signed in in place since the sign-out was confirmed. B "Signed in again in place …" |
+| L3 | With `anew`, the role reading sent its own after the wait without asking whether the page was covered by then | Fixed: asked after the wait. B "Asking why the session ended with a reading under way …" |
+| L4 | The request that `meet` makes up has values that were never sent, and they were kept as sent | Fixed: left out. K "keeps no values as sent that were never sent …" |
+| L5 | The person's own change that was made is missing from `sent` when a deletion is what is looked for, and the list says that someone else changed it | Not fixed here, by ruling: story 7 |
+
+Ruled (Claude, accepted on the product owner's instruction, 2026-12-28): L1, L4, L5 and findings 4 and 5 have one cause, that what may still arrive is kept in `sentBefore`, `openAdditions`, `isDeletionOpen` and `lost`. One list of unanswered sendings replaces the four as the first step of story 7, and L5 is settled there (`deferred-work.md`; the Notes of story 7's ticket).
+
+**Runs after the fixes.** Type check and build pass; `npm test` 2,008 pass; the server files `project-save*`, `project-changes*` and `project-kept-random` 312 pass; the random run with 25,000 orders, in five parts, passes. Browser: `another-account` 33 pass in Chromium; `administration-role-lost` and `admin-projects`, unchanged, passed in Chromium after the form's change (108 tests; the sign-in in place was changed in `main.jsx` after that run); the three files in webkit-iphone 140 pass and 1 fails: `administration-role-lost` "Settings: every group is held …", where a focused checkbox reads as inactive. It fails alone too, and the same way with the source at `0d3667f`, so it is older than these fixes; it is not looked into here
+
+**Still not verified.** As above under Verification, and: what a gate answers to a save carried by another account's deactivated session is read in the code, not run.

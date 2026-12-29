@@ -90,6 +90,15 @@ Verify: Keep edits of two walls, have another member change one, and sign in as 
 - `ITEM_KINDS` has `shown`, `values`, `list`, `names` and `write`, from which an item of any kind is put on a floor. `withPutBack` puts deleted ones back.
 - Names of buildings and floors are kinds of `ITEM_KINDS` since story 8, but are in no floor's list: a building and a floor are put into the project itself, a building with its first floor, before anything in them.
 - A kept device has a number that was a guess; it is worked out again (`withPlaced`).
+- 2026-12-28, from story 5's separate review (Claude, accepted on the product owner's instruction): an edit whose change had no answer holds `base`, the item's values at `version` (the head of `account/keptEdits.js`). Judge it as `whatBecame` does in the live queue, by the whole item: the store's item at the next version is this person's own only if it is `base` with one of `sent` over it. A version and the sent values alone are not enough (INV-3).
+- First step, ruled 2026-12-28 (Claude, accepted on the product owner's instruction): one list of unanswered sendings, each with its action, its values and the version it was made on, takes the place of `sentBefore`, `openAdditions`, `isDeletionOpen` and `lost` in `sync/saveQueue.js`. This story puts kept edits back by exactly this, and five faults of story 5 came of keeping it in four places. Tests it must meet (the first four are in `server-tests/project-save-kept.test.ts`):
+  - a deletion that can no longer arrive is not kept, the version's move found by a reading or by a refusal;
+  - every earlier addition that may have been saved is kept once a reading finds the item changed since;
+  - the person's own deletion that arrived late, under a later change without an answer, stays kept once the item is found gone;
+  - the values of the request that `meet` makes up are not kept as sent;
+  - left to be fixed here: the person's own change arrives late, a colleague changes the item, and the person's deletion is what is looked for. The change that was made must be in `sent`, and the list must not call it someone else's alone.
+  Proof: requests, rows and entries as before on the same seeds, but for the last case.
+- A kept deletion of an addition that had no answer has no `version`, and the addition's values in `sent`.
 - The page's items are those of its opening; until story 2.4 nobody else's later change is on it. The store's check of the version is what holds.
 - `error.current` of a refusal is still used nowhere (story 2.2).
 - Manual: `docs/user-manual/06-signing-in-and-your-account.md` ("Sign out"), `07-designing.md` ("What is saved"; "Add buildings and floors", as story 8 changed the form), `09-troubleshooting.md` ("Part of my design is missing", "A change stays Unsaved"). Earlier stories note there what they changed only if this one is not merged with them.
