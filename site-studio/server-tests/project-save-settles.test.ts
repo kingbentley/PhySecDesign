@@ -414,7 +414,9 @@ describe("whose reading it is (E01-REQ-61)", () => {
       await page.edit(WALL, { height: 4 });
       page.make(0);
       await page.refuse(0, "operation_expired");
-      expect([page.reasons(), page.told, page.sent.length, page.reading.count], line).toEqual([[[WALL, line]], [], 1, 1]);
+      // Of another account the page is told, which goes for it or is covered (version 6 story 2.3, E03-REQ-24).
+      const told = line === REASONS.unanswered ? [] : [REFUSALS.account_changed.message];
+      expect([page.reasons(), page.told, page.sent.length, page.reading.count], line).toEqual([[[WALL, line]], told, 1, 1]);
       // The page's account is back, and the page may go on.
       page.reading.answer = async () => page.found();
       if (line === REASONS.unanswered) await page.pass();
@@ -449,6 +451,8 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       const result = page.make(0);
       await page.sent[0]!.answer(NO_ANSWER);
       await page.pass();
+      // Of another account the page is told first; here its own reading could not be made, so the queue waits for one.
+      if (code === "account_changed") page.session.line = REFUSALS.account_changed.message;
       await page.refuse(1, code);
       await page.edit(OTHER, { height: 7 });
       // The edit had the queue go on, in vain.
@@ -502,7 +506,7 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
     }
   });
 
-  it("the role, and no reading: no member any more, someone else to ask; not readable or another account's, access changed; read once, no deleted wall comes back, and the same request goes once the role is back", async () => {
+  it("the role, and no reading: no member any more, someone else to ask; not readable or another account's, access changed; read once, no deleted wall comes back, and once the role is back it is looked for, not sent", async () => {
     const readings = [[{ kind: "notFound", message: "" }, REASONS.mayBeNoMember], [{ kind: "failed" }, REASONS.mayBeAccess], [{ kind: "failed", otherAccount: true }, REASONS.mayBeAccess]] as const;
     for (const [answer, line] of readings) for (const kind of ["change", "delete"]) {
       const page = pageWith(wallOf(WALL, 1));
@@ -517,13 +521,12 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       await settled();
       expect(line).not.toContain("not saved:");
       expect(line).not.toContain("Reload");
-      expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, [], 2]);
+      expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null || role === REFUSALS.account_changed.message), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, [], 2]);
       page.editing.may = true;
+      page.reading.answer = async () => page.found();
       void page.queue.resume();
       await settled();
-      expect(page.sent[2]!.body).toEqual(page.sent[0]!.body);
-      await page.sent[2]!.answer(result);
-      expect(page.states(), kind).toEqual([]);
+      expect([page.sent.length, page.states()], kind).toEqual([2, []]);
     }
   });
 
@@ -561,7 +564,11 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
     await page.sent[0]!.answer(NO_ANSWER);
     await page.pass();
     await page.refuse(1, "access_changed");
-    expect([page.told, page.sent.length]).toEqual([[null, "editor"], 3]);
+    // Taken and given back between two answers: marked all the same, and sent when the person says (version 6 story 2.3).
+    expect([page.told, page.sent.length, page.reasons()]).toEqual([[null, "editor"], 2, [[WALL, REASONS.mayBeAccess]]]);
+    void page.queue.sendAgain();
+    await settled();
+    expect(page.sent.length).toBe(3);
     await page.sent[2]!.answer(NO_ANSWER);
     await page.pass();
     await page.refuse(3, "access_changed");
@@ -587,7 +594,7 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
 describe("what a sending, and a reading, leave behind", () => {
   const empty = { status: 200, body: { buildings: [], floors: [], items: [], deleted: [] } };
 
-  it("an edit that went in place of a deletion, sent once the role is back and then found made: the deletion's line goes with the sending", async () => {
+  it("an edit that went in place of a deletion, sent with Save again and then found made: the deletion's line goes with the sending", async () => {
     const page = pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
     page.reading.answer = async () => page.found();
     await page.edit(OTHER, { height: 5 });
@@ -595,7 +602,7 @@ describe("what a sending, and a reading, leave behind", () => {
     await page.remove(WALL);
     await page.refuse(0, "access_changed");
     expect([page.restored, page.reasons().find(([id]) => id === WALL)![1]]).toEqual([[WALL], REASONS.access]);
-    void page.queue.resume();
+    void page.queue.sendAgain();
     await settled();
     await page.save(1);
     page.make(2);
@@ -817,6 +824,8 @@ describe("what a sending, and a reading, leave behind", () => {
       await page.sent[n]!.answer(NO_ANSWER);
       await page.pass();
       await page.refuse(n + 1, "access_changed");
+      void page.queue.sendAgain();
+      await settled();
       await page.save(n + 2);
     }
     expect([page.told, page.states()]).toEqual([[null, "editor", null, "editor"], []]);
@@ -908,6 +917,12 @@ function world(seed: number, ids: string[]) {
   const problems: string[] = [];
   /** The walls whose addition stored the values that were typed last, with no edit since: of one, "not saved" is false. */
   const storedLast = new Set<string>();
+  /**
+   * The walls that were not saved when the right to edit was lost, and that the person has not edited or sent since, by
+   * "Save again" or an edit: the page sends nothing of them (version 6 story 2.3, E03-REQ-12).
+   */
+  const heldBack = new Set<string>();
+  const holdBack = () => { for (const { id } of page.rows) heldBack.add(id); };
 
   /** The store's answer to a request that reaches it now. */
   function handle(body: Body) {
@@ -966,12 +981,15 @@ function world(seed: number, ids: string[]) {
     contents,
     accountId: "account-1",
     mayEdit: () => page.may,
-    onSignedOut: async () => null,
+    // Of another account the page is told (version 6 story 2.3, E03-REQ-24); here it cannot read the session, so the queue
+    // waits for one. Otherwise its dialog opens, and it says nothing.
+    onSignedOut: async (reason: string) => (reason === REFUSALS.account_changed.message ? reason : null),
     // As the page does, a moment later.
     onRole: (role: string | null) => void Promise.resolve().then(() => {
       const may = role === "editor";
       if (may === page.may) return;
       page.may = may;
+      if (!may) holdBack();
       void (may ? queue.resume() : queue.mayEditChanged());
     }),
     onStates: (rows: Row[]) => void (page.rows = rows),
@@ -997,8 +1015,12 @@ function world(seed: number, ids: string[]) {
     later: (run: () => void) => void putOff.push(run),
     ask: (body: Body) => new Promise((resolve) => {
       asked.push(body.changes[0]);
+      if (heldBack.has(body.changes[0].id)) problems.push(`${body.changes[0].action} sent by itself after the right to edit was lost`);
       unnoticed.delete(body.changes[0].id);
-      requests.push({ body, answer: resolve });
+      requests.push({ body, answer: (reply: unknown) => {
+        if ((reply as { body?: { error?: { code?: string } } } | null)?.body?.error?.code === "access_changed") holdBack();
+        resolve(reply);
+      } });
     }),
     look: () => new Promise((resolve) => void readings.push(resolve)),
     lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
@@ -1032,6 +1054,9 @@ function world(seed: number, ids: string[]) {
       unnoticed.add(id);
     },
     read, found, barriers, show,
+    holdBack,
+    /** The person edits the wall `id`, or presses "Save again" for it: it may be sent. */
+    chosen: (id: string) => void heldBack.delete(id),
     sameAsStore: (id: string) => {
       const [on, held] = [barriers().find((wall) => wall.id === id), store.items.get(id)];
       return on && held ? on.height === held.values.height && on.name === held.values.name && on.enabled === held.values.blocksViews : !on && !held;
@@ -1062,9 +1087,12 @@ function checkPage(run: ReturnType<typeof world>, where: string, others: boolean
   if (unsaved) expect(projectState(notSaved(page.rows)), where).toEqual({ state: UNSAVED, count: unsaved });
 }
 
-async function randomRun(seed: number, others: boolean, seen: Set<string>) {
+/** With `comesBack` the network comes back, or the page is shown again, after some of the steps, once or twice over. */
+async function randomRun(seed: number, others: boolean, seen: Set<string>, comesBack = false) {
+  const back = randomFrom(seed + 5_000);
   const ids = [uuid(), uuid(), uuid()];
   const run = world(seed, ids);
+  const press = randomFrom(seed + 7_000);
   // Every fourth run is one where most replies cannot be read, as behind a network's own sign-in page.
   const isGarbled = seed % 4 === 0;
   const { random, pick, store, page, queue, requests, readings, times, late } = run;
@@ -1075,9 +1103,23 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
     page.may = true;
     void queue.resume();
     await settled();
+    if (press() < 0.5) await saveAgain();
+  };
+  const saveAgain = async () => {
+    // Only what "Save again" sends is chosen: not what is still without an answer.
+    for (const { id, again } of page.rows) if (again) run.chosen(id);
+    void queue.sendAgain();
+    await settled();
   };
   const OPEN = ["updating", "data_newer_than_build", "update_not_completed", "may_have_been_saved"] as const satisfies readonly RefusalCode[];
   for (let step = 0; step < 160; step += 1) {
+    // The role goes and comes back at any moment, also between two answers (version 6 story 2.3).
+    if (press() < 0.04) {
+      page.may = !page.may;
+      if (!page.may) run.holdBack();
+      void (page.may ? queue.resume() : queue.mayEditChanged());
+      await settled();
+    }
     const what = random();
     const where = `seed ${seed}${others ? ", others" : ""}, step ${step}`;
     if (requests.length > 0 && what < 0.5) {
@@ -1126,6 +1168,12 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
       else run.show((list) => list.map((other) => (other === wall ? { ...wall, ...pick([{ height: 2 + Math.floor(random() * 4) }, { name: `Wall ${Math.floor(random() * 4)}` }, { enabled: !wall.enabled }]) } : other)));
       page.restored.delete(wall?.id ?? "");
       run.storedLast.delete(wall?.id ?? "");
+      if (wall) run.chosen(wall.id);
+      await settled();
+    }
+    if (comesBack && back() < 0.25) {
+      void queue.tryNow();
+      if (back() < 0.5) void queue.tryNow();
       await settled();
     }
     for (const { reason } of page.rows) if (reason) seen.add(reason);
@@ -1139,6 +1187,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
     else if (readings.length > 0) readings.shift()!(run.read());
     else if (times.length > 0) { times.shift()!(run.found()); page.clockLost = false; }
     else if (run.waits() > 0) await run.pass();
+    else if (page.rows.some(({ again }) => again)) await saveAgain();
     else {
       // A wall that came back when the role went: the person deletes it again. Of those refused as more than the floor
       // holds, the person makes room for the last two, and deletes the others, as each freed place has them all sent again.
@@ -1148,6 +1197,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>) {
       const gone = back?.id ?? (full.length > 2 || !saved ? full[0]?.id : full.length > 0 ? saved.id : undefined);
       if (!gone) break;
       run.storedLast.delete(gone);
+      run.chosen(gone);
       run.show((list) => list.filter(({ id }) => id !== gone));
     }
     await settled();
@@ -1177,6 +1227,23 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
       for (const id of run.cameLate) if (!run.unnoticed.has(id) && !run.page.rows.some((row) => row.id === id)) expect(run.sameAsStore(id), `seed ${seed}: came late`).toBe(true);
     }
     for (const line of [REASONS.mayBeReload, REASONS.unanswered, REASONS.unansweredAgain, REASONS.updating, REASONS.data, REASONS.signedOut, REASONS.twoStep, REASONS.otherAccount, REASONS.access, REASONS.mayBeSignedOut, REASONS.mayBeTwoStep, REASONS.mayBeOtherAccount, REASONS.mayBeAccess, REASONS.mayBeNoMember]) expect(seen, line).toContain(line);
+  }, 120_000);
+
+  it("the same with the network coming back and the page shown again between them (version 6 story 2.3; E03-REQ-08, 09): 160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
+    const seen = new Set<string>();
+    for (let seed = 2001; seed <= 2000 + RUNS; seed += 1) {
+      const run = await randomRun(seed, false, seen, true);
+      // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
+      // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
+      // it arrived, which the page cannot see (the accepted limit in the epic).
+      const isExempt = (id: string) => run.cameLateAltered.has(id) || (run.cameLate.has(id) && !run.barriers().some((wall) => wall.id === id));
+      const settledIds = (ids: Iterable<string>) => [...ids].filter((id) => !isExempt(id)).sort();
+      for (const { id, reason } of run.page.rows) expect([isExempt(id), conflicts.has(reason!)], `seed ${seed}: ${reason}`).toEqual([true, true]);
+      expect(settledIds(run.barriers().map(({ id }) => id)), `seed ${seed}`).toEqual(settledIds(run.store.items.keys()));
+      for (const id of settledIds(run.store.items.keys())) expect(run.sameAsStore(id), `seed ${seed}`).toBe(true);
+      // One that came late is as the store has it too, where the page has no line for it and has sent for it since.
+      for (const id of run.cameLate) if (!run.unnoticed.has(id) && !run.page.rows.some((row) => row.id === id)) expect(run.sameAsStore(id), `seed ${seed}: came late`).toBe(true);
+    }
   }, 120_000);
 
   it("the same with someone else at work: their value is never written over unseen, and what is not saved in the end says that they changed or deleted the wall", async () => {
@@ -1240,13 +1307,13 @@ describe("what a reading did not find may still arrive (the second separate revi
         if (isAddition) await page.draw(id);
         else await page.edit(WALL, { height: 4 });
         await page.sent[0]!.answer(NO_ANSWER);
-        // The role is lost, a reading does not find the request, and the role returns.
+        // The role is lost, a reading does not find the request, the role returns and the person presses "Save again".
         page.reading.answer = async () => page.found("viewer");
         page.editing.may = false;
         void page.queue.mayEditChanged();
         await settled();
         page.editing.may = true;
-        void page.queue.resume();
+        void page.queue.sendAgain();
         await settled();
         // Sent anew, it is refused before the store looks.
         await page.refuse(1, code);

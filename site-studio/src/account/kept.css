@@ -1,0 +1,42 @@
+/* The kept edits (version 6 story 2.3, story 6): the notice under the header, as that of pending input is, and its panel. */
+.kept-notice{flex-shrink:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 22px;border-bottom:1px solid var(--color-border);background:var(--color-accent-softer);color:var(--color-text);font-size:var(--text-base)}
+.kept-notice-text{margin:0;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.kept-notice-show{min-height:var(--target-desktop);padding:0 14px;font-size:var(--text-sm)}
+
+.kept-backdrop{z-index:var(--layer-dialog);padding:48px 16px 16px}
+.kept-panel{display:flex;flex-direction:column;align-items:stretch;gap:12px;width:100%;max-width:640px;height:max-content;padding:20px 22px 22px;text-align:left;white-space:normal;font-size:var(--text-sm);line-height:1.45}
+.kept-panel p{margin:0}
+.kept-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.kept-panel-heading h2{margin:0;font-size:var(--text-h3)}
+.kept-panel-close{justify-content:center;flex:none;width:var(--target-desktop);min-height:var(--target-desktop);padding:0}
+.kept-panel-line{color:var(--color-text-secondary);overflow-wrap:anywhere}
+.kept-panel>.copy-text{align-items:flex-start}
+.kept-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.kept-list li{display:flex;align-items:flex-start;gap:8px}
+.kept-row{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);overflow-wrap:anywhere;white-space:pre-wrap}
+.kept-ask{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.kept-ask p{flex-basis:100%;font-weight:600}
+.kept-ask .kept-unchecked:empty{display:none}
+.kept-notice .kept-unchecked{flex-basis:100%;margin:0}
+.kept-notice .kept-unchecked:empty{display:none}
+.kept-ask .kept-checking,.kept-notice .kept-checking{flex-basis:100%;margin:0}
+/* Empty, it takes no room, and stays where a screen reader will hear it filled. */
+.kept-ask .kept-checking:empty,.kept-notice .kept-checking:empty{position:absolute}
+.kept-discard{align-self:flex-start}
+.kept-discard,.kept-discard-confirm,.kept-discard-cancel,.kept-put-back{min-height:var(--target-desktop);padding:0 14px}
+.kept-put{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.kept-put p{flex-basis:100%}
+.kept-put p:empty{position:absolute}
+/* Where the notices stand: what "Put back" says, which stays when the last row has gone. Empty, it takes no room. */
+div.kept-said{flex-shrink:0;padding:8px 22px;border-bottom:1px solid var(--color-border);background:var(--color-accent-softer);color:var(--color-text);font-size:var(--text-base);font-weight:600;overflow-wrap:anywhere}
+.kept-said p{margin:0}
+div.kept-said:empty{position:absolute;padding:0;border:0}
+.kept-panel div.kept-said{padding:0;border:0;background:none;font-size:var(--text-sm)}
+
+@media(max-width:850px){
+  .kept-notice,div.kept-said{padding:8px 16px}
+  .kept-backdrop{padding:12px 8px}
+  .kept-panel{padding:16px 12px}
+  .kept-notice-show,.kept-discard,.kept-discard-confirm,.kept-discard-cancel,.kept-put-back{min-height:var(--target-field)}
+  .kept-panel-close{width:var(--target-field);min-height:var(--target-field)}
+}

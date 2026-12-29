@@ -255,7 +255,7 @@ test("Unsaved analysis settings, a route, a zone and a note are chosen in the li
   const goTo = async (kind) => {
     await showFloor("Level 2");
     await openList(page);
-    await rows(page).filter({ hasText: kind }).getByRole("button").first().click();
+    await rows(page).filter({ hasText: kind }).locator(".save-list-item").click();
     await expect(list(page)).toHaveCount(0);
   };
   await goTo("Analysis settings");

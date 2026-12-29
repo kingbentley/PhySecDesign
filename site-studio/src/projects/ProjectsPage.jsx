@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Plus, WarningCircle } from '@phosphor-icons/react';
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
@@ -7,6 +7,9 @@ import { PROJECTS_MESSAGES as TEXT, createdLine, lastActivityLine, readProjects,
 import { CreateProjectForm } from './CreateProjectForm.jsx';
 import { LIST_PATH, currentPath, projectPath, replaceAddress } from './projectAddress.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
+import { KeptOffers } from '../account/keptContext.js';
+import KeptNotices from '../account/KeptNotices.jsx';
+import { opensOnlyProject } from '../account/keptOffer.js';
 // The list page's own rules; the buttons and the form are styled by projects.css, which
 // CreateProjectForm.jsx imports (story 1.12, D-4).
 import './projectsList.css';
@@ -21,7 +24,8 @@ import './projectsList.css';
 // the full sign-in page at any address that is not a project's, or "Sign-in cannot be checked"'s Try
 // again at /), the first list read decides: exactly one project replaces the address with that
 // project's, which `Signed` then shows; otherwise, or should the read fail, the address becomes
-// /projects. Not a landing, any address other than /projects is replaced by /projects at once and
+// /projects. While edits of another project are kept in the browser, the one project is not opened, or they could run out
+// unseen (version 6 story 2.3, story 6). Not a landing, any address other than /projects is replaced by /projects at once and
 // the list never redirects. Project links and the menu's Projects are ordinary links: each is a
 // full page load.
 //
@@ -44,6 +48,8 @@ export default function ProjectsPage({
   account, landing = false, onLandingUsed, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening,
   onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
+  const keptNow = useRef(null);
+  keptNow.current = useContext(KeptOffers);
   // Whether the first read is a landing's: decided once, as the page opens.
   const [landed] = useState(landing);
   // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', projects, projectsTruncated }
@@ -98,7 +104,7 @@ export default function ProjectsPage({
     const mine = ++generation.current;
     const outcome = await readProjects();
     if (!live.current || mine !== generation.current) return null;
-    if (first && outcome.kind === 'list' && outcome.projects.length === 1) {
+    if (first && outcome.kind === 'list' && opensOnlyProject(outcome.projects, keptNow.current?.watch.all(account.accountId) ?? [])) {
       replaceAddress(projectPath(outcome.projects[0].id));
       return outcome;
     }
@@ -137,7 +143,7 @@ export default function ProjectsPage({
     }
     setList({ state: 'failed', message });
     return outcome;
-  }, [sessionLost]);
+  }, [sessionLost, account.accountId]);
 
   // A landing whose first read was refused because set-up is required: the read made once set-up is
   // done decides where the page goes instead (whole-story review, finding 1). Told by the refusal
@@ -310,6 +316,7 @@ export default function ProjectsPage({
         />
       </header>
       {pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard}/>}
+      <KeptNotices where={{ page: 'list', list: list.state === 'loaded' ? list : null }}/>
       <main className="projects-main">
         <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
         <div className="projects-notice" role="note" aria-labelledby={noticeId}>

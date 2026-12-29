@@ -22,7 +22,7 @@ const LINE = {
   deleted: "not saved: someone else deleted this.",
   access: "not saved: access changed",
   refused: "not saved: the server did not accept the height.",
-  empty: "All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.",
+  empty: "Nothing on this page is waiting to be saved. Drawings are never saved: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.",
 };
 const toast = (page) => page.locator(".toast");
 
@@ -70,7 +70,7 @@ test("The list: a wall being saved, one refused, one half typed and a deletion t
   await expectSharedClasses(page, { within: ".project-save-state" });
 
   // The refused wall, on the other floor: selected, its value there with the reason, and the focus on its heading.
-  await rows(page).nth(0).getByRole("button").click();
+  await rows(page).nth(0).locator(".save-list-item").click();
   await expect(list(page)).toHaveCount(0);
   await expect(heading(page)).toHaveText("North");
   await expect(heading(page)).toBeFocused();
@@ -83,7 +83,7 @@ test("The list: a wall being saved, one refused, one half typed and a deletion t
   // The deletion, on the first: its floor alone, and the focus stays on the status.
   await openList(page);
   await expectList(page, "Unsaved 1", [refused, saving, waiting]);
-  await rows(page).nth(2).getByRole("button").click();
+  await rows(page).nth(2).locator(".save-list-item").click();
   await expect(walls(page)).toHaveText(["East", "Mid"]);
   await expect(inspector(page)).not.toContainText("WALL");
   await expect(statusButton(page)).toBeFocused();
@@ -314,7 +314,7 @@ for (const [what, role] of [["made a Viewer", "viewer"], ["removed from the proj
     await expect(told(page)).toHaveText(`Unsaved 4. ${LINE.access}`);
     await expectAccessible(page, ".project-save-state");
     // The value is on the view-only page too.
-    await rows(page).nth(1).getByRole("button").click();
+    await rows(page).nth(1).locator(".save-list-item").click();
     await expect(heading(page)).toHaveText("South");
     await expect(heading(page)).toBeFocused();
     await expect(inspector(page)).toContainText("5 m");
@@ -346,7 +346,7 @@ test("A row is chosen while a height is typed: the press opens it, though the ro
   await chooseWall(page, "North");
   await openList(page);
   await heightShown(page).fill("");
-  await rows(page).filter({ hasText: "North" }).getByRole("button").click({ delay: 100 });
+  await rows(page).filter({ hasText: "North" }).locator(".save-list-item").click({ delay: 100 });
   await expect(list(page)).toHaveCount(0);
   await expect(heading(page)).toBeFocused();
   await expect(heightShown(page)).toHaveValue("5");
@@ -354,23 +354,27 @@ test("A row is chosen while a height is typed: the press opens it, though the ro
 });
 
 test("The role goes while a height alone is half typed: that is told too, once", async ({ page, playwright }, testInfo) => {
-  const { changes } = await withWalls(page, playwright, testInfo, "typedalone", [{ name: "North" }]);
+  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "typedalone", [{ name: "North" }]);
   await chooseWall(page, "North");
-  // It is a floor's new name that is refused, which has its own form and line: no wall has an edit but the typed one.
-  await showBuildings(page);
-  await pressIn(buildings(page), "Manage");
-  await pressIn(buildings(page), "Rename floor Level 2");
-  const refuse = await heldBack(changes, async () => { await buildings(page).getByLabel("Floor name").fill("Level 3"); await buildings(page).getByLabel("Floor name").press("Enter"); });
-  // A phone shows one of the two panels at a time.
+  // It is a half-typed value and nothing else: no edit has been refused.
+  await holdTimers(page, 2000);
   if (!(await heightShown(page).isVisible())) await page.getByRole("button", { name: "Properties", exact: true }).click();
   await heightShown(page).fill("0");
   await expect(status(page)).toHaveText("Unsaved 1");
   await expect(told(page)).toHaveText("");
-  await refuse(refusalFor("access_changed"));
+  const said = await toldFromNow(page);
+  await setRole(playwright, origin, project, member, "viewer");
+  await readAgain(page, member);
   await expect(page.locator(".view-only-mark")).toBeVisible();
+  // The role is read under the sign-in dialog, which leaves the field: what was in it is taken, and held with the rest.
   await openList(page);
-  await expect(rows(page)).toContainText(["Height above floor: “0”"]);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).locator(".save-reason")).toHaveText(LINE.access);
   await expect(told(page)).toHaveText(`Unsaved 1. North: ${LINE.access}`);
+  expect((await said()).filter((line) => line.includes("North"))).toEqual([`Unsaved 1. North: ${LINE.access}`]);
+  // Taken as the field was left, sent once into the ended session, and not sent again.
+  expect(await sentBy(page, changes)).toBe(1);
+  expect((await store(playwright, origin, project)).filter(({ item }) => item === "obstruction").map(({ version }) => version)).toEqual([1]);
 });
 
 test("Focus: the list comes after the status in the Tab order; when the row with the focus goes, the next one has it, then the one before, then the status (E01-REQ-21)", async ({ page, playwright }, testInfo) => {
@@ -470,7 +474,7 @@ test("Nothing is left to save on a page that is view-only by then: the status go
   await statusButton(page).focus();
   await page.keyboard.press("Enter");
   await expect(rows(page)).toHaveCount(1);
-  await rows(page).getByRole("button").focus();
+  await rows(page).locator(".save-list-item").focus();
   letGo();
   await expect(statusButton(page)).toHaveCount(0);
   await expect(list(page)).toHaveCount(0);
@@ -504,7 +508,7 @@ test("At each width, with a name of 100 letters without a space: the list is who
         cut: [...panel.querySelectorAll("*")].filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== "inline").map(({ className }) => className) };
     });
     expect([seen.left >= 0, seen.right >= 0, seen.bottom >= 0, seen.sideways, seen.scrolls, seen.cut], `${width}: ${JSON.stringify(seen)}`).toEqual([true, true, true, 0, true, []]);
-    await rows(page).last().getByRole("button").scrollIntoViewIfNeeded();
+    await rows(page).last().locator(".save-list-item").scrollIntoViewIfNeeded();
     await expect(rows(page).last(), `${width}: the last row can be reached`).toBeInViewport();
   }
   // While a plan is aligned the header cannot be used, so the list, which could not be closed, is not over the map.

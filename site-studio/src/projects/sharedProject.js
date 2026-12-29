@@ -6,11 +6,16 @@ import { createBlankPlan, normalizeBarrier, normalizeProject } from '../projectM
 import { withItems } from '../sync/itemKinds.js';
 import { PROJECTS_MESSAGES } from './projectsClient.js';
 
+/** The name of a new building's first floor, as the page shows it and as it is sent. */
+export const FIRST_FLOOR_NAME = 'Ground floor';
+
 export const SHARED_PROJECT_MESSAGES = {
   noticeLabel: PROJECTS_MESSAGES.noticeLabel,
   notice: PROJECTS_MESSAGES.notice,
   // For a Viewer, who makes no changes: why the project may show so little.
   noticeViewOnly: 'This build does not save drawings. Do not use it for real project data.',
+  // Version 6 story 2.3 (E03-REQ-06): while there is no connection.
+  notConnected: 'Not connected. Your entries are kept on this page until you are back online. Keep this page open.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
@@ -79,19 +84,49 @@ export function barrierEdit(before, after) {
   return Object.fromEntries(Object.entries(editedBarrier(before, after)).filter(([key, value]) => value !== before[key]));
 }
 
+// What a shared project's page does with its buildings and floors (version 6 story 2.3, story 8): the change is made here,
+// and the queue saves it as any other (../sync/saveQueue.js).
+
+/** `project` with `name` on the building or floor `id`. */
+export function withName(project, item, id, name) {
+  const list = `${item}s`;
+  return { ...project, [list]: project[list].map(one => (one.id === id ? { ...one, name } : one)) };
+}
+
 /**
- * `project` with the buildings and floors the server answered after a change (story 2.1): each one there gets the
- * server's name, and each new one is added at the end, a floor with `plan` and nothing on it.
+ * `project` with a new floor, or a new building with its first floor, `floorId`, added at the end. A floor has `plan` and
+ * nothing on it.
  */
-export function withSavedItems(project, items, plan) {
-  const merged = (list, saved, added) => {
-    const known = new Set(list.map(({ id }) => id));
-    const names = new Map(saved.map(({ id, name }) => [id, name.value]));
-    return [...list.map(item => names.has(item.id) ? { ...item, name: names.get(item.id) } : item), ...saved.filter(({ id }) => !known.has(id)).map(added)];
-  };
+export function withAdded(project, { item, id, buildingId, floorId = id, name }, plan) {
+  const floor = { id: floorId, buildingId: item === 'building' ? id : buildingId, name: item === 'building' ? FIRST_FLOOR_NAME : name, plan, devices: [], routes: [], barriers: [] };
+  return { ...project, buildings: item === 'building' ? [...project.buildings, { id, name }] : project.buildings, floors: [...project.floors, floor] };
+}
+
+/** `project` without a building or a floor that the store has nothing of (E03-REQ-51): a building goes with its floors. */
+export function withoutPlace(project, item, id) {
   return {
     ...project,
-    buildings: merged(project.buildings, items.buildings, ({ id, name }) => ({ id, name: name.value })),
-    floors: merged(project.floors, items.floors, ({ id, buildingId, name }) => ({ id, buildingId, name: name.value, plan, devices: [], routes: [], barriers: [] })),
+    buildings: item === 'building' ? project.buildings.filter(building => building.id !== id) : project.buildings,
+    floors: project.floors.filter(floor => (item === 'building' ? floor.buildingId : floor.id) !== id),
   };
+}
+
+/**
+ * Remove in the list of floors (E03-REQ-51): takes the building or floor from the page, unless by now the store may have
+ * it, which the list as last drawn may not show yet. Answers whether it did.
+ */
+export function nameRemoved(queue, change, item, id) {
+  if (!queue.isUnsent({ item, id })) return false;
+  change(before => withoutPlace(before, item, id));
+  return true;
+}
+
+/**
+ * Save in the form of a building or a floor, with the name it has accepted: the queue hears of the press, so that a name
+ * it holds goes, also unchanged (E03-REQ-46), and the page gets the name. `change(update)` changes the project.
+ */
+export function nameSaved(queue, project, change, item, id, name) {
+  queue.pressed({ item, id });
+  if (project[`${item}s`].find(one => one.id === id)?.name === name) queue.resume();
+  else change(before => withName(before, item, id, name));
 }

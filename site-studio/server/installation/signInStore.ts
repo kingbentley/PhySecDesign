@@ -1961,8 +1961,11 @@ export class SignInStore {
    * the session period after its last use (story 1.6, D-2; story 1.15, D-5), for an active account. Anything else, including a
    * cookie that is ended, unknown or malformed, is "not signed in"; a presented but dead cookie is
    * flagged for clearing, except a replaced or rotated-away one before its tombstone's `until`
-   * (story 1.6, C1 as ruled), so a read in flight on the old cookie does not clear the new one. A
-   * cookie named with another identifier is not this installation's and is left alone.
+   * (story 1.6, C1 as ruled), so a read in flight on the old cookie does not clear the new one, and
+   * one that a deactivation ended while its hash is kept (story 1.9, D-1): the gate answers it
+   * `access_changed`, by which an open page knows why it was refused, also when it reads the session
+   * first (version 6 story 2.3, E03-REQ-18). The cookie opens nothing, and the next sign-in replaces
+   * it. A cookie named with another identifier is not this installation's and is left alone.
    */
   async sessionInfo(cookies: Record<string, string>, now: number, decidingClock: () => number = () => now): Promise<SessionInfo> {
     const { identifier, presented, tokenHash } = await this.presentedSession(cookies);
@@ -1987,10 +1990,11 @@ export class SignInStore {
         twoStepSetupRequired: this.twoStepSetupRequired(found.id),
       };
     }
-    const tombstoned =
+    const isKept =
       tokenHash !== null &&
-      this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, decideAt).toArray().length > 0;
-    return { identifier, signedIn: false, installationName, passwordResetByEmail, clearSession: !tombstoned };
+      (this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, decideAt).toArray().length > 0 ||
+        this.sql.exec(`SELECT 1 FROM ${SESSIONS_DEACTIVATED_TABLE} WHERE token_hash = ? AND until > ?`, tokenHash, decideAt).toArray().length > 0);
+    return { identifier, signedIn: false, installationName, passwordResetByEmail, clearSession: !isKept };
   }
 
   /**

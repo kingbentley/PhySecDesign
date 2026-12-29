@@ -214,7 +214,11 @@ describe("refused before the store looked", () => {
       await settled();
       expect(page.sent, "not while the person may not edit").toHaveLength(1);
       page.editing.may = true;
+      // Found a Viewer meanwhile, so what waits is held: it goes at the person's word (version 6 story 2.3, E03-REQ-12, 13).
       void page.queue.resume();
+      await settled();
+      expect(page.sent, code).toHaveLength(1);
+      void page.queue.sendAgain();
       await settled();
       await page.save(1);
       expect([page.change(1), page.change(2)]).toMatchObject([{ id: WALL, version: 1, values: { height: 4 } }, { id: OTHER, values: { height: 5 } }]);
@@ -360,7 +364,7 @@ describe("when something fails that should not", () => {
     page.queue.mayEditChanged();
     expect(page.reasons()).toEqual([REASONS.access]);
     may = true;
-    await page.queue.resume();
+    await page.queue.sendAgain();
     expect(page.states()).toEqual([]);
   });
 
@@ -461,7 +465,8 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
       await page.edit(OTHER, { height: 5 });
       await page.refuse(0, code);
       expect([page.states(), page.header()], code).toEqual([[[WALL, UNSAVED], [OTHER, UNSAVED]], [UNSAVED, 2]]);
-      void page.queue.resume();
+      // Lost access waits for "Save again" (version 6 story 2.3); every other stop goes on by itself.
+      void (code === "access_changed" || code === "project_not_found" ? page.queue.sendAgain() : page.queue.resume());
       await settled();
       expect(page.states(), code).toEqual([[WALL, SAVING], [OTHER, SAVING]]);
       await page.save(1);
@@ -605,7 +610,7 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
     expect([page.change(7).id, page.states()]).toEqual([OTHER, [[WALL, UNSAVED]]]);
   });
 
-  it("a reply lost while it is sent again: it may have been saved, says so, and still goes again as the same request, whatever comes then", async () => {
+  it("a reply lost while it is sent again: it may have been saved and says so; once the role is back after that it is looked for, not sent again", async () => {
     for (const code of Object.keys(LINES) as (keyof typeof LINES)[]) {
       const page = pageWith(wallOf(WALL, 1));
       await page.edit(WALL, { height: 4 });
@@ -624,15 +629,15 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       await page.pass();
       expect(page.sent, code).toHaveLength(3);
       page.editing.may = true;
+      page.reading.answer = async () => page.found();
       void page.queue.resume();
       await settled();
-      expect(new Set(page.sent.map(({ body }) => JSON.stringify(body))).size, `${code}: one request, four times`).toBe(1);
-      await page.sent[3]!.answer({ status: 200, body: { buildings: [], floors: [], items: [page.held.get(WALL)], deleted: [] } });
-      expect([page.sent.length, page.states()], code).toEqual([4, []]);
+      expect(new Set(page.sent.map(({ body }) => JSON.stringify(body))).size, `${code}: one request, three times`).toBe(1);
+      expect([page.sent.length, page.states()], code).toEqual([3, []]);
     }
   });
 
-  it("made though the answer was that the server is updating, then stopped for each reason, and resumed: it may have been saved, the same request goes again, and there is one item; never Saved while the page and the store differ", async () => {
+  it("made though the answer was that the server is updating, then stopped for each reason, and resumed: it may have been saved, the same request goes again, or after lost access is looked for, and there is one item; never Saved while the page and the store differ", async () => {
     // The server sends an identified operation twice by itself: the first may be made and cut off, the second refused so.
     const STOPS = ["not_signed_in", "two_step_setup_required", "access_changed", "project_not_found", "account_changed", "origin_refused"] as const;
     const MAY_BE = { not_signed_in: REASONS.mayBeSignedOut, two_step_setup_required: REASONS.mayBeTwoStep, access_changed: REASONS.mayBeAccess, project_not_found: REASONS.mayBeAccess, account_changed: REASONS.mayBeOtherAccount, origin_refused: REASONS.unanswered };
@@ -651,6 +656,8 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       if (kind === "add, then deleted") await page.remove(WALL);
       agrees();
       await page.pass();
+      // Of another account the page is told first; here its own reading could not be made, so the queue waits for one.
+      if (stop === "account_changed") page.session.line = REFUSALS.account_changed.message;
       await page.refuse(1, stop);
       expect(page.reasons()[0]![1], what).toBe(MAY_BE[stop]);
       agrees();
@@ -662,13 +669,23 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
         agrees();
         page.editing.may = true;
       }
+      // After lost access nothing is sent again by itself (version 6 story 2.3, E03-REQ-12): the project is read.
+      const isAccess = stop === "access_changed" || stop === "project_not_found";
+      if (isAccess) page.reading.answer = async () => page.found();
       void page.queue.resume();
       await settled();
       agrees();
-      expect(page.sent.map(({ body }) => body), what).toEqual([page.sent[0]!.body, page.sent[0]!.body, page.sent[0]!.body]);
-      await page.sent[2]!.answer(result);
-      agrees();
-      if (page.sent.length > 3) { expect([kind, page.change(3).action], what).toEqual(["add, then deleted", "delete"]); await page.save(3); }
+      if (isAccess) {
+        // The line of a deletion that was taken back goes, and nothing is sent for it.
+        void page.queue.sendAgain();
+        await settled();
+        expect(page.sent.map(({ body }) => body), what).toEqual([page.sent[0]!.body, page.sent[0]!.body]);
+      } else {
+        expect(page.sent.map(({ body }) => body), what).toEqual([page.sent[0]!.body, page.sent[0]!.body, page.sent[0]!.body]);
+        await page.sent[2]!.answer(result);
+        agrees();
+        if (page.sent.length > 3) { expect([kind, page.change(3).action], what).toEqual(["add, then deleted", "delete"]); await page.save(3); }
+      }
       agrees();
       // The wait for the session that such a stop began is still to come, and does nothing.
       const waits = stop === "two_step_setup_required" || stop === "account_changed" ? [2000] : [];
@@ -687,6 +704,16 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
     expect(page.sent[2]!.body.operationId).not.toBe(page.sent[0]!.body.operationId);
     await page.save(2);
     expect(page.states()).toEqual([]);
+  });
+
+  it("sent again after no answer and refused for its value: the value put back is nothing to send, as no rule but that of a name in use gives way", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.pass();
+    await page.refuse(1, "invalid_input", { field: "changes.0.values.height" });
+    await page.edit(WALL, { height: 3 });
+    expect([page.states(), page.header(), page.sent.length]).toEqual([[], [SAVED, 0], 2]);
   });
 
   it("then refused as too old: one that may have been saved is not called refused", async () => {
@@ -804,6 +831,10 @@ describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
       expect(page.reasons(), `${code}, then a Viewer`).toEqual([[WALL, REASONS.access], [OTHER, REASONS.access]]);
       page.editing.may = true;
       void page.queue.resume();
+      await settled();
+      // Back, and still marked (version 6 story 2.3): "Save again" sends them.
+      expect(page.reasons(), code).toEqual([[WALL, REASONS.access], [OTHER, REASONS.access]]);
+      void page.queue.sendAgain();
       await settled();
       expect(page.reasons(), code).toEqual([[WALL, undefined], [OTHER, undefined]]);
     }
@@ -941,7 +972,8 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     page.queue.mayEditChanged();
     expect(page.reasons()).toEqual([[OTHER, undefined], [WALL, REASONS.access]]);
     page.editing.may = true;
-    void page.queue.resume();
+    void page.queue.sendAgain();
+    await settled();
     await page.save(0);
     await page.save(1);
     expect([page.held.get(WALL)!.values.height, page.barrier(WALL)!.height, page.states()]).toEqual([4, 4, []]);
@@ -955,7 +987,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     stoppedAgain.queue.mayEditChanged();
     expect([stoppedAgain.restored, stoppedAgain.reasons()]).toEqual([[WALL], [[WALL, REASONS.access]]]);
     stoppedAgain.editing.may = true;
-    void stoppedAgain.queue.resume();
+    void stoppedAgain.queue.sendAgain();
     await settled();
     expect(stoppedAgain.states(), "its edit is on its way").toEqual([[WALL, SAVING]]);
     await stoppedAgain.refuse(1, "not_signed_in");
@@ -971,7 +1003,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
     other.queue.mayEditChanged();
     expect([other.restored, other.reasons()]).toEqual([[WALL], [[WALL, line]]]);
     other.editing.may = true;
-    void other.queue.resume();
+    void other.queue.sendAgain();
     await settled();
     expect([other.sent.length, other.reasons()]).toEqual([2, [[WALL, line]]]);
   });
@@ -1093,7 +1125,7 @@ describe("the list (E01-REQ-21, 22; src/sync/unsavedList.js)", () => {
 
   it("one row for each item the header counts, with its kind, name, place, state, every reason once and what is typed", () => {
     const of = { item: "obstruction", id: WALL, floorId: FLOOR };
-    const typing = typedRows((typed) => typed.hold({}, of));
+    const typing = typedRows((typed) => typed.hold({}, of, () => ({ field: "Height above floor", text: null })));
     const kept = typedRows((typed) => { typed.keep({}, of, { field: "Name", text: "Lob" }, () => undefined); typed.keep({}, of, { field: "Height above floor", text: "4." }, () => undefined); });
     const queued = [row(WALL, UNSAVED, { reason: REASONS.access }), row(OTHER, SAVING), row("gone", UNSAVED, { reason: REASONS.signedOut, deleted: { kind: "Wall", name: "Old" } })];
     const shown = (...lists: never[][]) => listed(notSaved(...lists), project).map(({ kind, name, place, state, reasons, typed }) => ({ kind, name, place, state, reasons, typed }));
@@ -1143,7 +1175,7 @@ describe("what later kinds rely on", () => {
 
   it("a floor that is full is told in the server's words, which name that limit", () => {
     const message = "A floor holds at most 100 walls and obstructions. Nothing was changed.";
-    expect(changeOutcome(refused("item_limit", { message }) as never, "obstruction")).toMatchObject({ code: "item_limit", settled: true, reason: message });
+    expect(changeOutcome(refused("item_limit", { message }) as never)).toMatchObject({ code: "item_limit", settled: true, reason: message });
   });
 });
 
@@ -1166,11 +1198,13 @@ describe("an edit by the page's rules (editedBarrier)", () => {
 
 describe("after a set-up is owed or another account signed in (E01-REQ-30)", () => {
   const ready = { kind: "signedIn", accountId: "account-1" };
-  const notYet = [{ kind: "unknown" }, { kind: "signedOut" }, { kind: "signedIn", accountId: "account-2" }, { ...ready, twoStepSetupRequired: true }];
+  const notYet = [{ kind: "unknown" }, { kind: "signedIn", accountId: "account-2" }, { ...ready, twoStepSetupRequired: true }];
 
   it("the session is read with the waits of a signed-out refusal, until the page's account is signed in and owes no set-up", async () => {
     for (const code of ["two_step_setup_required", "account_changed"] as const) {
       const page = pageWith(wallOf(WALL, 1));
+      // The page's own reading could not be made, also when a wait finds another account and tells it.
+      page.session.line = REFUSALS.account_changed.message;
       await page.edit(WALL, { height: 4 });
       await page.refuse(0, code);
       const waits: number[] = [];
@@ -1181,7 +1215,7 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
       }
       page.session.read = async () => ready;
       waits.push(...(await page.pass()));
-      expect([waits, page.sent.length], code).toEqual([[2000, 5000, 15000, 30000, 30000], 2]);
+      expect([waits, page.sent.length], code).toEqual([[2000, 5000, 15000, 30000], 2]);
       await page.save(1);
       expect([page.header(), await page.pass()], code).toEqual([["saved", 0], []]);
     }
@@ -1190,6 +1224,7 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
   it("refused again before anything was saved, the waits go on; a queue that went on by itself or was closed waits no more", async () => {
     const page = pageWith(wallOf(WALL, 1));
     page.session.read = async () => ready;
+    page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "account_changed");
     expect(await page.pass()).toEqual([2000]);
@@ -1216,8 +1251,37 @@ describe("after a set-up is owed or another account signed in (E01-REQ-30)", () 
     expect([reads, page.sent.length]).toEqual([1, 6]);
   });
 
+  it("another account's refusal is told to the page, and the queue goes on at once when the account is back (version 6 story 2.3, E03-REQ-24)", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    page.session.line = "Your session was renewed meanwhile.";
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    expect([page.told, page.sent.length]).toEqual([[REFUSALS.account_changed.message], 2]);
+    await page.save(1);
+    expect(page.header()).toEqual(["saved", 0]);
+  });
+
+  it("the page gone for another account, or covered: nothing is sent and nothing waits", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    await page.edit(WALL, { height: 4 });
+    await page.refuse(0, "account_changed");
+    expect([page.told, await page.pass(), page.sent.length]).toEqual([[REFUSALS.account_changed.message], [], 1]);
+  });
+
+  it("a reading for an edit without an answer, answered as another account's: the page is told, and it is looked for once the account is back", async () => {
+    const page = pageWith(wallOf(WALL, 1));
+    let answers = 0;
+    page.reading.answer = async () => (answers++ === 0 ? { kind: "failed", otherAccount: true } : page.found());
+    page.session.line = "Your session was renewed meanwhile.";
+    await page.edit(WALL, { height: 4 });
+    page.make(0);
+    await page.refuse(0, "operation_expired");
+    expect([page.told, page.reading.count, page.sent.length, page.states()]).toEqual([[REFUSALS.account_changed.message], 2, 1, []]);
+  });
+
   it("one wait for the session at a time: a second refusal's takes the place of the first", async () => {
     const page = pageWith(wallOf(WALL, 1));
+    page.session.line = REFUSALS.account_changed.message;
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "account_changed");
     await page.edit(WALL, { height: 5 });

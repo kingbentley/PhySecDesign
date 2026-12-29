@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { PROJECT_NAME_MAX, WORK_SCOPE_NAME_MAX, projectNameField, workScopeNameField } from '../../shared/projects.ts';
 import { PROJECTS_MESSAGES as TEXT, createProject } from './projectsClient.js';
+import { roleHeld } from '../admin/roleHeld.js';
 import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 // The form's styles, so a load straight into Administration, which does not load the projects list,
 // draws it styled (story 1.12, D-4; review A5).
@@ -35,7 +36,7 @@ function Line({ line, role, className }) {
 }
 
 /** One of the form's text fields: its label, hint, error and input, in the order story 1.7 drew them. */
-function NameField({ inputRef, label, hint, error, value, onChange }) {
+function NameField({ inputRef, label, hint, error, value, onChange, held }) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -48,13 +49,14 @@ function NameField({ inputRef, label, hint, error, value, onChange }) {
         id={id} ref={inputRef} className="ui-field-control" type="text" autoComplete="off" value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={error ? true : undefined}
-        aria-describedby={[error ? errorId : null, hintId].filter(Boolean).join(' ')}
+        {...held.field([error ? errorId : null, hintId].filter(Boolean).join(' '))}
       />
     </div>
   );
 }
 
 const NO_ERRORS = { name: '', scopeName: '' };
+const NOT_HELD = roleHeld(null);
 
 /**
  * The Create project form (D-9): opened in place at the top of the list, never a dialog. `onCreated`
@@ -69,8 +71,13 @@ const NO_ERRORS = { name: '', scopeName: '' };
  * the form shows "Not created: only an administrator …" and `onCreationClosed` is told (the page
  * reads the list again, so `canCreate` is current). Otherwise, and for a demoted administrator, the
  * refusal's own message is shown as story 1.9's D-10 says.
+ *
+ * `held` is `roleHeld`'s answer where the page can lose the role that may create (Administration, SCRUM-274): while it is
+ * lost the fields are read-only, the send is marked unavailable and described, and nothing is sent. `onTyped(isTyped)` is
+ * told whether the form holds anything typed, a name or another first work scope than the one filled in, and false as the
+ * form goes.
  */
-export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged, onCreationClosed }) {
+export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged, onCreationClosed, held = NOT_HELD, onTyped }) {
   const nameInput = useFocusOnMount();
   const scopeInput = useRef(null);
   const [name, setName] = useState('');
@@ -85,6 +92,12 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     return () => { live.current = false; };
   }, []);
 
+  const isTyped = name !== '' || scopeName !== TEXT.scopeDefault;
+  useLayoutEffect(() => {
+    onTyped?.(isTyped);
+    return () => onTyped?.(false);
+  }, [isTyped, onTyped]);
+
   /** Shows each field's fault and moves focus to the first field with one. */
   function showErrors(faults) {
     setErrors(faults);
@@ -93,7 +106,7 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
 
   async function submit(event) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     const faults = { name: nameFault(name), scopeName: scopeFault(scopeName) };
     setAlert(null);
     if (faults.name || faults.scopeName) { showErrors(faults); return; }
@@ -149,15 +162,15 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     <form className="projects-form" noValidate onSubmit={submit} aria-label={TEXT.create}>
       <Line line={alert} role="alert" className="projects-form-alert"/>
       <NameField
-        inputRef={nameInput} label={TEXT.nameLabel} hint={TEXT.nameHint} error={errors.name} value={name}
+        held={held} inputRef={nameInput} label={TEXT.nameLabel} hint={TEXT.nameHint} error={errors.name} value={name}
         onChange={(value) => { setName(value); setErrors((shown) => ({ ...shown, name: '' })); }}
       />
       <NameField
-        inputRef={scopeInput} label={TEXT.scopeLabel} hint={TEXT.scopeHint} error={errors.scopeName} value={scopeName}
+        held={held} inputRef={scopeInput} label={TEXT.scopeLabel} hint={TEXT.scopeHint} error={errors.scopeName} value={scopeName}
         onChange={(value) => { setScopeName(value); setErrors((shown) => ({ ...shown, scopeName: '' })); }}
       />
       <div className="projects-form-actions">
-        <button type="submit" className="ui-button ui-button-primary projects-button" disabled={sending}>{sending ? TEXT.sending : TEXT.send}</button>
+        <button type="submit" className="ui-button ui-button-primary projects-button" disabled={sending} {...held.button()}>{sending ? TEXT.sending : TEXT.send}</button>
         <button type="button" className="ui-button ui-button-secondary projects-button secondary" disabled={sending} onClick={onCancel}>{TEXT.cancel}</button>
       </div>
     </form>

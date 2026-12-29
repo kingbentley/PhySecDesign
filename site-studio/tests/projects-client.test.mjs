@@ -13,6 +13,7 @@ import {
   createdLine,
   lastActivityLine,
   listOutcome,
+  readProject,
   readProjects,
   scopeText,
 } from "../src/projects/projectsClient.js";
@@ -201,7 +202,7 @@ describe("the page's wording and addresses", () => {
 describe("the set-up-only event (story 1.11, spec 7)", () => {
   test("readProjects, readProject and createProject raise it once each for two_step_setup_required, and not for other replies", async () => {
     const { TWO_STEP_SETUP_REQUIRED_EVENT } = await import("../src/twoStepRequired.js");
-    const { readProject, recordOutcome } = await import("../src/projects/projectsClient.js");
+    const { recordOutcome } = await import("../src/projects/projectsClient.js");
     const target = new EventTarget();
     let raised = 0;
     target.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, () => { raised += 1; });
@@ -225,4 +226,22 @@ describe("the set-up-only event (story 1.11, spec 7)", () => {
       delete globalThis.window;
     }
   });
+});
+
+test("A read is answered as soon as the request is, also while the rules it is checked by are still to be loaded (version 6 story 2.3, E03-REQ-07)", async () => {
+  const before = globalThis.window;
+  globalThis.window = new EventTarget();
+  try {
+    let heard = 0;
+    globalThis.window.addEventListener("site-survey-design:answered", () => { heard += 1; });
+    for (const read of [readProjects, (options) => readProject(ID, options)]) {
+      const sofar = heard;
+      const outcome = await read({ fetcher: async () => reply(200, {}), loadRules: () => new Promise(() => {}), timeoutMs: 30 });
+      assert.equal(outcome.kind, "failed");
+      assert.equal(outcome.noAnswer, undefined, "the server did answer");
+      assert.equal(heard, sofar + 1);
+    }
+  } finally {
+    globalThis.window = before;
+  }
 });

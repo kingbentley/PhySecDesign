@@ -73,14 +73,17 @@ const MAIL_SERVER_NAME = /^(SITE_STUDIO_TEST_|MAIL_AUTHORITY_FOR_TESTS$)/i;
  * Wrangler's environment: the caller's without any test set-up code or test deployment key, exact
  * or suffixed, in any case, and without any ADMIN_RECOVERY* or EMAIL_STAND_IN* name (the selected
  * server's values reach Wrangler only in its vars file) or name of the test mail server, and with Wrangler's
- * metrics off.
+ * metrics off. With `folder`, the server's own, Wrangler and Miniflare register the server in `folder/registry` in place of
+ * the one folder of the account: the servers of a run are one Worker by name, and on Windows their writes there collide,
+ * which ends a server (EPERM). The folder goes with the server's own, at the next run's start.
  */
-export function wranglerEnvironment(env) {
+export function wranglerEnvironment(env, folder) {
   const out = {};
   for (const [name, value] of Object.entries(env)) {
     if (![TEST_VALUE_NAME, ADMIN_RECOVERY_NAME, EMAIL_STAND_IN_NAME, MAIL_SERVER_NAME].some((names) => names.test(name))) out[name] = value;
   }
   out.WRANGLER_SEND_METRICS = "false";
+  if (folder !== undefined) out.WRANGLER_REGISTRY_PATH = join(folder, "registry");
   return out;
 }
 
@@ -235,7 +238,7 @@ function main() {
     {
       cwd: root,
       stdio: "inherit",
-      env: { ...wranglerEnvironment(process.env), ...mailAuthority },
+      env: { ...wranglerEnvironment(process.env, local), ...mailAuthority },
     },
   );
   // Exit 0 only when Wrangler ended on the signal this script sent it on being asked to stop. Any

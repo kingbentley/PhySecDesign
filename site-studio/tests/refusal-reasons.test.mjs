@@ -125,7 +125,8 @@ const KINDS = {
 };
 
 test('every kind of item, and every value of each, is in the table', () => {
-  assert.deepEqual(Object.keys(KINDS).sort(), Object.keys(ITEM_KINDS).sort());
+  // The names of buildings and floors have lines of their own (below).
+  assert.deepEqual(Object.keys(KINDS).sort(), Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].isName).sort());
   for (const [item, { fields }] of Object.entries(KINDS)) assert.deepEqual(Object.keys(fields).sort(), Object.keys(ITEM_KINDS[item].fields).sort(), item);
 });
 
@@ -143,3 +144,12 @@ for (const [item, { full, fields }] of Object.entries(KINDS)) {
     }
   });
 }
+
+test('what is said of a refused name of a building or a floor (version 6 story 2.3, E03-REQ-44)', () => {
+  const line = (item, code) => refusalReason({ code }, { item, values: {} });
+  const full = 'not saved: a project holds at most 100 buildings and 250 floors.';
+  assert.deepEqual(['item_name_taken', 'item_limit', 'item_not_found'].map(code => line('floor', code)),
+    ['not saved: another floor in this building already uses this name.', full, 'not saved: its building is no longer in the project.']);
+  assert.deepEqual(['item_name_taken', 'item_limit', 'invalid_input'].map(code => line('building', code)),
+    ['not saved: another building already uses this name.', full, REASONS.refused]);
+});

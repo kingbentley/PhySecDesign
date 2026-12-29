@@ -203,6 +203,20 @@ export async function setRole(playwright, origin, project, member, role) {
     await admin.dispose();
   }
 }
+/** An administrator deactivates the person's account. */
+export async function deactivate(playwright, origin, member) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await signInThroughApi({ request: admin }, origin, SECOND);
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const { accounts } = await (await admin.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
+    const { id, version } = accounts.find(({ email }) => email === member.email);
+    const reply = await admin.post(`${origin}/api/v1/accounts/deactivate`, { headers: { origin, ...APP }, data: { accountId, userId: id, version } });
+    expect(reply.status(), "the account is deactivated").toBe(200);
+  } finally {
+    await admin.dispose();
+  }
+}
 /**
  * Keeps what the page puts off for an edit without an answer (a request sent again, or the project read again) from coming by
  * itself: `waits()` says how long each was put off, in milliseconds, and `run()` has them come. They are known by what they
@@ -213,7 +227,7 @@ export async function heldRepeats(page) {
     window.repeats = [];
     const later = window.setTimeout;
     window.setTimeout = (run, delay, ...rest) => {
-      if (!/\.asked\b|\.turn\b/.test(String(run))) return later(run, delay, ...rest);
+      if (run?.waitFor !== "repeat") return later(run, delay, ...rest);
       window.repeats.push({ run, delay });
       return 0;
     };

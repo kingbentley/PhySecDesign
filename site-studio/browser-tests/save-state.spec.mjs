@@ -3,7 +3,7 @@ import { NO_ANSWER, refusalFor } from "./answer-in-turn.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
-import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, heldRepeats, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls } from "./wall-helpers.mjs";
+import { answered, changesOf, chooseWall, drawWall, expectAccessible, expectState, handle, heightShown, heldRepeats, holdTimers, lines, markOf, open, openedBy as openedFor, rowOf, sentBy, status, stopClock, store, told, walls, list, openList } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, freePlace, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
 // Whether an edit is saved, as the page says it (story 2.2, story 2): the status in the header, the marks on a wall's
@@ -471,7 +471,14 @@ test("A wall not finished: the header still says Saved, with a height typed into
   expect(await statuses()).toEqual(["Saved"]);
 });
 
-test("The session ends, and the role goes: what waits is Unsaved, a text half typed too, on a page that is then view-only; once they may edit again it is saved (E01-REQ-20, 63; INV-2, INV-4)", async ({ page, playwright }, testInfo) => {
+/** Chooses "Save again" in the list of what is not saved, and closes the list. */
+async function saveAgain(page) {
+  await openList(page);
+  await list(page).getByRole("button", { name: "Save again", exact: true }).click();
+  await list(page).getByRole("button", { name: "Close the list" }).click();
+}
+
+test("The session ends, and the role goes: what waits is Unsaved, a text half typed too, on a page that is then view-only; once they may edit again Save again saves it (E01-REQ-20, 63; INV-2, INV-4)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWall(page, playwright, testInfo, "sessionend", { clock: true });
   await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
   await chooseWall(page, "Wall 1");
@@ -506,10 +513,14 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
   const heights = async () => (await store(playwright, origin, project)).map(({ values }) => values.height);
   expect(await heights()).toEqual([3, 3]);
 
-  // The role is back: both are saved, the text as if its field had been left.
+  // The role is back: nothing goes until "Save again" is chosen (version 6 story 2.3); then both are saved, the text as if
+  // its field had been left.
   changes.hold = false;
   await readAgain(page, member);
   await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await expect(status(page)).toHaveText("Unsaved 2");
+  expect(await sentBy(page, changes)).toBe(4);
+  await saveAgain(page);
   await expectState(page, "Saved", "Saved", "Wall 2");
   expect(await heights()).toEqual([4, 6]);
   // A text that is no height is dropped then.
@@ -524,12 +535,13 @@ test("The session ends, and the role goes: what waits is Unsaved, a text half ty
   await expect(status(page)).toHaveText("Unsaved 2");
   changes.hold = false;
   await readAgain(page, member);
+  await saveAgain(page);
   await expectState(page, "Saved", "Saved", "Wall 2");
   await expect(heightShown(page)).toHaveValue("6");
   expect(await heights()).toEqual([5, 6]);
 });
 
-test("The two seconds run out just as the role goes: the text is kept and counted, and saved once the role is back (E01-REQ-63; INV-4)", async ({ page, playwright }, testInfo) => {
+test("The two seconds run out just as the role goes: the text is kept and counted, and saved by Save again once the role is back (E01-REQ-63; INV-4)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWall(page, playwright, testInfo, "justasrole");
   await answered(page, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
   await chooseWall(page, "Wall 1");
@@ -562,6 +574,7 @@ test("The two seconds run out just as the role goes: the text is kept and counte
   changes.hold = false;
   await readAgain(page, member);
   await expect(page.locator(".view-only-mark")).toHaveCount(0);
+  await saveAgain(page);
   await expect(status(page)).toHaveText("Saved");
   expect((await store(playwright, origin, project)).map(({ values }) => values.height)).toEqual([4, 6]);
 });

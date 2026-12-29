@@ -47,6 +47,18 @@ const FILES = {
   "second-step-back.spec.mjs": 17,
   "second-step-leave.spec.mjs": 18,
   "second-step-stale.spec.mjs": 19,
+  // Version 6 story 2.3, story 1: leaving with work on the page.
+  "leaving.spec.mjs": 20,
+  // Version 6 story 2.3, story 2: the connection, with its sign-ins and reads of the session.
+  "connection.spec.mjs": 21,
+  // Version 6 story 2.3, story 3: copying unsaved edits. It makes no failed sign-in today.
+  "copying.spec.mjs": 22,
+  // Version 6 story 2.3, story 4: access taken away, with a sign-in under the session-ended dialog.
+  "access-lost.spec.mjs": 23,
+  // Version 6 story 2.3, story 5: another account over unsaved edits. It makes no failed sign-in today.
+  "another-account.spec.mjs": 24,
+  // Version 6 story 2.3, story 6: the offer of kept edits. It makes no failed sign-in today.
+  "kept-offer.spec.mjs": 25,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

@@ -8,7 +8,9 @@ on:
     branches:
       - main
       - develop
+  # A draft runs everything but the browser tests; marking it ready starts a run with them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -129,7 +131,8 @@ jobs:
     # One shard locally: `npm run test:browser -- --project <name> --shard=<i>/7`.
     name: browser (${{ matrix.project }}, shard ${{ matrix.shard }} of 7)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # Not for a draft: while a story is built, only the files it could break are run, locally.
+    if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -194,7 +197,7 @@ jobs:
 
   browser:
     # One stable check for all the browser shards, fit to be a required check: it passes when every
-    # shard passed, or when `changes` found only records and the shards were skipped; it fails when
+    # shard passed, or when the shards were skipped for a draft or as `changes` found only records; it fails when
     # `changes` failed or any shard failed or was cancelled.
     needs: [changes, browser-shard]
     if: always()
@@ -206,9 +209,11 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           CODE: ${{ needs.changes.outputs.code }}
           SHARDS: ${{ needs.browser-shard.result }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           echo "changes: $CHANGES, code changed: $CODE, browser shards: $SHARDS"
           if [ "$CHANGES" != success ]; then exit 1; fi
           if [ "$CODE" = false ] && [ "$SHARDS" = skipped ]; then echo "Records only: no browser tests needed."; exit 0; fi
+          if [ "$DRAFT" = true ] && [ "$SHARDS" = skipped ]; then echo "A draft: the browser tests run once it is marked ready."; exit 0; fi
           if [ "$CODE" = true ] && [ "$SHARDS" = success ]; then exit 0; fi
           exit 1

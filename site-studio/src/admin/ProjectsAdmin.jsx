@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Plus } from '@phosphor-icons/react';
 import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
 import { dateTimeText } from '../dateTimeText.js';
-import { PROJECTS_MESSAGES, scopeText } from '../projects/projectsClient.js';
+import { scopeText } from '../projects/projectsClient.js';
 import { projectAdminPath } from './administrationAddress.js';
 import { focusStayed } from './focusStayed.js';
 import { useRoleLost } from './RoleLost.jsx';
@@ -37,62 +37,6 @@ import {
 // (story 1.12's I7, as AdministrationPage's guard).
 
 /**
- * The Create project form, which is the projects list's too (src/projects/), held from here while
- * the role is lost (SCRUM-274): its fields read-only, its send marked unavailable and described, and
- * a submit stopped before the form sees it.
- */
-function HeldCreateForm({ formRef, children }) {
-  const held = useRoleLost();
-  const reasonId = held.button()['aria-describedby'];
-  useLayoutEffect(() => {
-    if (!held.lost) return undefined;
-    const area = formRef.current;
-    const fields = [...area.querySelectorAll('input')];
-    const send = area.querySelector('button[type="submit"]');
-    const describedBy = (element) => (element.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
-    const describe = () => {
-      for (const element of [...fields, send]) {
-        const ids = describedBy(element);
-        if (!ids.includes(reasonId)) element.setAttribute('aria-describedby', [...ids, reasonId].join(' '));
-      }
-    };
-    fields.forEach((field) => {
-      field.readOnly = true;
-      field.setAttribute('data-role-held', 'true');
-    });
-    send.setAttribute('aria-disabled', 'true');
-    send.setAttribute('data-role-held', 'true');
-    describe();
-    // The form writes a field's description anew as its error comes or goes: the reason is put back.
-    const observer = new MutationObserver(describe);
-    observer.observe(area, { subtree: true, attributeFilter: ['aria-describedby'] });
-    return () => {
-      observer.disconnect();
-      fields.forEach((field) => { field.readOnly = false; });
-      for (const element of [...fields, send]) {
-        element.removeAttribute('data-role-held');
-        const ids = describedBy(element).filter((id) => id !== reasonId);
-        if (ids.length > 0) element.setAttribute('aria-describedby', ids.join(' '));
-        else element.removeAttribute('aria-describedby');
-      }
-      send.removeAttribute('aria-disabled');
-    };
-  }, [held.lost, reasonId, formRef]);
-  function stop(event) {
-    if (!held.lost) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-  return <div ref={formRef} className="role-lost-form" onSubmitCapture={stop}>{children}</div>;
-}
-
-/** Whether the open Create project form holds anything typed: a name, or another first work scope than the one filled in. */
-function typedIn(area) {
-  const [name, scope] = area ? area.querySelectorAll('input') : [];
-  return Boolean(name) && (name.value !== '' || scope.value !== PROJECTS_MESSAGES.scopeDefault);
-}
-
-/**
  * `account` is `{ name, role, accountId }` as the session shows it; `refresh` a count the page raises
  * when a dialog over it closes as the same account; `standardOnly` the standard user's text and link,
  * shown in place of the section's content after a read answered `administrator_only`.
@@ -124,7 +68,9 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   const retryButton = useRef(null);
   const statusLine = useRef(null);
   const tableArea = useRef(null);
-  const formArea = useRef(null);
+  // Whether the open Create project form holds anything typed, as it says itself.
+  const isTyped = useRef(false);
+  const onTyped = useCallback((typed) => { isTyped.current = typed; }, []);
   // While the role is lost (SCRUM-274) nothing is sent, and no read that would be refused is started.
   const held = useRoleLost();
   const lostNow = useRef(held.lost);
@@ -203,7 +149,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
       // is and the session read brings the notice (SCRUM-274). A project just made is shown from the
       // create's reply: its name still fills the form, which then closes.
       if (added) showCreated(added);
-      else if (typedIn(formArea.current)) {
+      else if (isTyped.current) {
         setTable((current) => (current.state === 'loaded' ? current : { state: 'failed', message: REFUSALS.administrator_only.message }));
       } else setTable({ state: 'adminOnly' });
       accountChangedNow.current?.();
@@ -349,12 +295,10 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
               </button>
             )}
             {formOpen && (
-              <HeldCreateForm formRef={formArea}>
-                <CreateProjectForm
-                  accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
-                  onSessionLost={sessionLost} onAccountChanged={onAccountChanged}
-                />
-              </HeldCreateForm>
+              <CreateProjectForm
+                accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
+                onSessionLost={sessionLost} onAccountChanged={onAccountChanged} held={held} onTyped={onTyped}
+              />
             )}
           </>
         )}

@@ -401,7 +401,7 @@ test("The plan's name, rotation, width, latitude and longitude count while typed
   await press(page.getByRole("button", { name: "Dismiss located property" }));
   await openList(page);
   await expect(rows(page)).toHaveText([/East wing.*Drawing · Building A/]);
-  await rows(page).first().getByRole("button").first().click();
+  await rows(page).first().locator(".save-list-item").click();
   await expect(list(page)).toHaveCount(0);
   await expect(inspector(page).getByRole("heading", { level: 1 })).toHaveText("East wing");
   await expect(inspector(page).getByRole("heading", { level: 1 })).toBeFocused();

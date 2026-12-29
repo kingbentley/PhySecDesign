@@ -1,12 +1,13 @@
-// How the workspace holds each kind of item that the project's store saves (story 2.2; shared/savedItems.ts), one entry
-// for each kind. No part changes a value: what another person or an agent saved is shown as it is, and a name with spaces
+// How the workspace holds each kind of item that the project's store saves (story 2.2; shared/savedItems.ts and
+// shared/projectItems.ts), one entry for each kind. No part changes a value: what another person or an agent saved is shown as it is, and a name with spaces
 // around it, say, is not taken for an edit.
 //
 // - `list` is where a floor keeps them, `shown` makes the page's object of what the server answers, and `values` reads
 //   the values to save back from it. A kind that a floor keeps in no list of its own has `read(floor)` and
 //   `write(floor, objects)` in place of `list`.
-// - `names(values)`, for a kind whose values name devices: their identifiers, of all the values or of the changed ones.
-//   An edit that names a device whose addition is not saved waits for it (saveQueue.js). `withDevicesOf(object, values)`
+// - `names(values)`, for a kind whose values name other items: their identifiers, of all the values or of the changed
+//   ones; they are devices, or of the kind `namesKind`. An edit that names an item whose addition is not saved waits for it
+//   (saveQueue.js). `withDevicesOf(object, values)`
 //   is the object naming the devices that `values` names; with `gone`, one that was removed, only what named it changes.
 // - `namedByFloor`, for a kind with one item on a floor, under the floor's identifier: two pages may then add it.
 //   `namedByProject`, for one with one item in the project, under the project's identifier and on no floor: its `read`
@@ -15,8 +16,15 @@
 //   what the workspace selects to show where it is edited, and `at` its place on the map.
 // - Why the store refused a value (unsavedReasons.js): `fields` has each value's name and, in `wrong(value, values)`, the
 //   rule it breaks, or undefined when that cannot be told; `limit` how many there may be, on each floor or in the project
-//   (`per`), and what they are called.
+//   (`per`), and what they are called. `refusals` has the line for a code whose line is the kind's own.
+// - `isName`, for a building's name and a floor's (version 6 story 2.3): the item is edited in the list of buildings and
+//   floors. It is no list of a floor's: `namesIn` answers them. `place(row, building)` is what the list of unsaved items
+//   says of where it is, `building` being the name of the floor's building.
+// - `isKept`: the page never deletes one, and one that the store has nothing of goes with no trace.
+// - `isRemovable`: the page may offer to remove one that the store has nothing of.
+// - `brings(change)`: an addition makes this item too, which has no addition of its own.
 import { CAMERA_VALUES, CAPACITY_LIMITS, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
+import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { isSameFile } from '../drawing.js';
@@ -103,7 +111,51 @@ function capacityOf(id, capacity) {
   return capacities.get(capacity);
 }
 
+// A building's name and a floor's. A floor's object on the page is made anew by every edit on it, so the object given
+// here is one for each name, and another edit of the floor is not taken for one of its name.
+const names = new Map();
+function nameOf(id, name, buildingId) {
+  const key = JSON.stringify([id, name, buildingId]);
+  if (!names.has(key)) names.set(key, buildingId === undefined ? { id, name } : { id, name, buildingId });
+  return names.get(key);
+}
+const NAME_FIELD = { name: { called: 'the name' } };
+const FULL = `not saved: a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`;
+
 export const ITEM_KINDS = {
+  building: {
+    isName: true,
+    isKept: true,
+    isRemovable: true,
+    // Its first floor, under the identifier that the queue has as the building's floor.
+    brings: ({ floorId }) => ({ item: 'floor', id: floorId }),
+    shown: ({ id, values }) => nameOf(id, values.name.value),
+    values: ({ name }) => ({ name }),
+    about: ({ name }) => ({ kind: 'Building', name }),
+    place: ({ saved }) => [saved],
+    fields: NAME_FIELD,
+    refusals: { item_name_taken: 'not saved: another building already uses this name.', item_limit: FULL },
+  },
+  floor: {
+    isName: true,
+    isKept: true,
+    isRemovable: true,
+    shown: ({ id, values }) => nameOf(id, values.name.value, values.buildingId),
+    values: ({ name, buildingId }) => ({ name, buildingId }),
+    // Saved, and no value that the list or a text names.
+    unlisted: ['buildingId'],
+    // A floor's addition waits for its building's.
+    namesKind: 'building',
+    names: ({ buildingId }) => (buildingId ? [buildingId] : []),
+    about: ({ name }) => ({ kind: 'Floor', name }),
+    place: ({ saved }, building) => [building, saved],
+    fields: NAME_FIELD,
+    refusals: {
+      item_name_taken: 'not saved: another floor in this building already uses this name.',
+      item_limit: FULL,
+      item_not_found: 'not saved: its building is no longer in the project.',
+    },
+  },
   placement: {
     namedByFloor: true,
     // A floor has none until a drawing is first imported: a blank plan names no file.
@@ -147,6 +199,7 @@ export const ITEM_KINDS = {
   },
   device: {
     list: 'devices',
+    isRemovable: true,
     // The label is the store's: it is shown, and is no value of the page's to save.
     shown: ({ id, values }) => {
       const own = Object.keys(values).filter(key => key !== 'label' && !DEVICE_TEXTS.includes(key) && !capacityValues(values.type).includes(key));
@@ -239,6 +292,7 @@ export const ITEM_KINDS = {
   },
   note: {
     list: 'surveyNotes',
+    isRemovable: true,
     // A shared project's note has no photo (E01-REQ-45).
     shown: ({ id, values }) => ({
       id, title: values.title.value, notes: values.notes.value, anchor: values.anchor,
@@ -308,7 +362,7 @@ export const ITEM_KINDS = {
 /** Whether a kind has one item only, under the identifier of its floor or of the project: two pages may then add it. */
 export const isOnlyOne = item => Boolean(ITEM_KINDS[item].namedByFloor || ITEM_KINDS[item].namedByProject);
 /** The kinds that the whole project holds, or with `ofProject` false those that a floor holds. */
-const kindsHeld = ofProject => Object.keys(ITEM_KINDS).filter(kind => Boolean(ITEM_KINDS[kind].namedByProject) === ofProject);
+const kindsHeld = ofProject => Object.keys(ITEM_KINDS).filter(kind => !ITEM_KINDS[kind].isName && Boolean(ITEM_KINDS[kind].namedByProject) === ofProject);
 
 /** What `owner`, the floor or for a kind named by it the project, has of the kind `item`. */
 export const listOf = (owner, item) => ITEM_KINDS[item].read?.(owner) ?? owner[ITEM_KINDS[item].list] ?? [];
@@ -337,6 +391,53 @@ export function itemsIn(project) {
 }
 
 /**
+ * The names of `project`'s buildings and floors, as `itemsIn` answers items. A building's `floorId` is its first floor's,
+ * a floor's is its own.
+ */
+export function namesIn({ buildings = [], floors = [] }) {
+  return [
+    ...buildings.filter(({ name }) => name !== undefined).map(({ id, name }) => ({ item: 'building', id, floorId: floors.find(floor => floor.buildingId === id)?.id, object: nameOf(id, name) })),
+    ...floors.filter(({ name }) => name !== undefined).map(({ id, name, buildingId }) => ({ item: 'floor', id, floorId: id, object: nameOf(id, name, buildingId) })),
+  ];
+}
+
+/** Everything of `project` that the store saves, the names first: a building's addition goes before what is in it. */
+export const everyItemIn = project => [...namesIn(project), ...itemsIn(project)];
+
+/** The texts that the server answers with where they came from, by kind (shared/savedItems.ts), but for a device's. */
+const TEXTS = { obstruction: ['name'], route: ['name'], zone: ['name'], note: ['title', 'notes'], placement: ['name', 'filename'] };
+const asText = value => ({ value });
+const wrapped = (values, names) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, names.includes(name) ? asText(value) : value]));
+
+/**
+ * The page's object of an item from all its values, as `values` of its kind reads them: the way back, for a kept edit that
+ * is put back (account/putBack.js). `before` is the page's object of it, where there is one, whose label and mark a device
+ * keeps. Not of a building or a floor.
+ */
+export function objectOf(item, id, values, before) {
+  const made = wrapped(values, item === 'device' ? DEVICE_TEXTS : TEXTS[item] ?? []);
+  if (item === 'note') made.measurements = values.measurements.map(row => ({ ...row, label: asText(row.label) }));
+  if (item === 'placement' && values.sourcePdf) made.sourcePdf = wrapped(values.sourcePdf, ['filename', 'pageLabel']);
+  if (item === 'device') made.label = before?.label;
+  const object = ITEM_KINDS[item].shown({ id, values: made });
+  return before?.provisional ? { ...object, provisional: true } : object;
+}
+
+/**
+ * `project` with `object` as the item `id` of the kind `item` on the floor `floorId`, or on the project itself: in its
+ * place, or at the end. With `object` null the item goes.
+ */
+export function withItem(project, { item, id, floorId }, object) {
+  const on = (owner) => {
+    const list = listOf(owner, item);
+    if (object === null) return withList(owner, item, list.filter(other => other.id !== id));
+    return withList(owner, item, list.some(other => other.id === id) ? list.map(other => (other.id === id ? object : other)) : [...list, object]);
+  };
+  if (ITEM_KINDS[item].namedByProject) return on(project);
+  return { ...project, floors: project.floors.map(floor => (floor.id === floorId ? on(floor) : floor)) };
+}
+
+/**
  * `project` with `items`, as `itemsIn` answers them, back where they were: each before the first that is in its `after`, the
  * identifiers of those that come after it. One that is there already stays as it is.
  */
@@ -357,12 +458,20 @@ export function withPutBack(project, items) {
  * page's own, `before`. One that the page has changed or removed since stays as it is.
  */
 export function withTakenIn(project, items) {
-  return items.reduce((all, { item, floorId, object, before }) => {
+  return items.reduce((all, { item, id, floorId, object, before }) => {
+    if (ITEM_KINDS[item].isName) return withNameTaken(all, item, id, object, before);
     const taken = owner => (listOf(owner, item).includes(before)
       ? withList(owner, item, listOf(owner, item).map(now => (now === before ? object : now))) : owner);
     if (ITEM_KINDS[item].namedByProject) return taken(all);
     return { ...all, floors: all.floors.map(floor => (floor.id === floorId ? taken(floor) : floor)) };
   }, project);
+}
+
+/** The same for the name of a building or a floor, which goes from the page when there is no `object`. */
+function withNameTaken(project, item, id, object, before) {
+  const list = `${item}s`;
+  const isBefore = one => one.id === id && nameOf(id, one.name, item === 'floor' ? one.buildingId : undefined) === before;
+  return { ...project, [list]: project[list].flatMap(one => (isBefore(one) ? (object ? [{ ...one, name: object.name }] : []) : [one])) };
 }
 
 /**
@@ -445,4 +554,4 @@ export function takeLabels(taken, devices) {
 }
 
 /** What the project has of the item that a row of the save state names, as `itemsIn` answers it, or undefined. */
-export const itemOf = (project, { item, id }) => itemsIn(project).find(found => found.item === item && found.id === id);
+export const itemOf = (project, { item, id }) => everyItemIn(project).find(found => found.item === item && found.id === id);

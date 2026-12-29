@@ -5,7 +5,7 @@ import { SIGNIN_PASSWORD_MAX_UNITS, signInEmailField, signInPasswordField } from
 import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
 import { FORGOT_MESSAGES, SIGN_IN_FIELDS, createSecondStepRun, newSignInRun, requestLeaveSignIn, requestPasswordReset, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
-import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
+import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning, useSignOutStatus } from '../AccountMenu.jsx';
 import { postSessionChange } from '../sessionChannel.js';
 import { Field as SharedField } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
@@ -136,11 +136,13 @@ function signedInInfo(result) {
  * False: "Forgot password" shows one line and sends nothing; true or unknown: it opens the view that
  * asks for an email. That request changes no session, so `onInFlight` is never told of it.
  *
- * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether the account has
- * pending input (`has()`): its "Sign out" then shows the warning first, and confirming it removes
- * the input (`remove()`) before the sign-out request is sent.
+ * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether something would be
+ * lost, the account's pending input or what the workspace holds (`has()`; version 6 story 2.3): its
+ * "Sign out" then shows the warning first, and confirming it removes the pending input (`remove()`)
+ * before the sign-out request is sent. With `hasNoSignOut` it has none: the session may be another account's, and the
+ * warning would say how much is unsaved (version 6 story 2.3, E03-REQ-23).
  */
-export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
+export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, hasNoSignOut = false, onMaybeSignedIn, variant = 'page' }) {
   const inDialog = variant === 'dialog';
   usePageTitle('Sign in · Site Survey Design', 'signin-open', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
@@ -173,6 +175,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   // The dialog's sign-out warning while it is shown (spec 8), and where focus goes once it has gone.
   const [signOutWarning, setSignOutWarning] = useState(false);
   const signOutButton = useRef(null);
+  const [sayNothingWaiting, signOutStatus] = useSignOutStatus(pendingSignOut);
   const focusSignOut = useRef(false);
   useLayoutEffect(() => {
     if (!focusSignOut.current || signOutWarning) return;
@@ -231,6 +234,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       if (request && inFlight.current) {
         request.abandon();
         unansweredRun.current = signInRun.current;
+        // The server may have made the session: the other tabs are told (version 6 story 2.3, INV-1).
+        postSessionChange('session-changed');
       }
       if (unansweredRun.current) endLeftSession(unansweredRun.current);
     };
@@ -282,7 +287,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       signInRun.current = newSignInRun();
       // An earlier run put back stays in `unconfirmedRuns` only: left as this page goes, it would reload the app.
       unansweredRun.current = null;
-      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current });
+      result = await submitSignIn({ email: values.email, password: values.password, run: signInRun.current }, undefined, { onBegun: onSignInBegun, onUnsure: mayBeSignedIn });
     } finally {
       setInFlight(false);
       setSending(false);
@@ -300,6 +305,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     }
     setValues((current) => ({ ...current, password: '' }));
     if (result.kind === 'secondStep') {
+      // No session was made: what the reply's beginning put away comes back with the reading.
+      onMaybeSignedIn?.();
       // The password is no longer needed: dropped from state, the email kept (D-3).
       setCodes(EMPTY_CODES);
       setErrors({});
@@ -324,6 +331,17 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     }
   }
 
+  /** A success whose body is still to come: the page this is on says nothing of the edits from here (version 6 story 2.3). */
+  function onSignInBegun() {
+    onMaybeSignedIn?.({ isBegun: true });
+  }
+
+  /** A sign-in or second step that may have made a session: the other tabs are told, and the page this is on. */
+  function mayBeSignedIn() {
+    postSessionChange('session-changed');
+    onMaybeSignedIn?.();
+  }
+
   /**
    * "Back to sign in": the pending cookie simply expires or is replaced (D-3). A second step in
    * flight is abandoned: aborted, so a reply whose headers have not arrived cannot land a cookie
@@ -342,6 +360,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     if (request && inFlight.current) {
       request.abandon();
       unansweredRun.current = signInRun.current;
+      mayBeSignedIn();
     }
     leaveUnansweredRun();
     // The abandoned request no longer holds the page: the password form can be sent at once.
@@ -442,6 +461,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
    */
   function askSignOut() {
     if (inFlight.current || signOutRunning.current) return;
+    sayNothingWaiting(false);
     if (pendingSignOut?.has()) {
       setGeneral({ message: '' });
       setSignOutWarning(true);
@@ -463,6 +483,13 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   function cancelSignOut() {
     focusSignOut.current = true;
     setSignOutWarning(false);
+  }
+
+  // Focus that was in the warning goes to the dialog's heading; a field being typed in keeps it.
+  function takeBackWarning({ hadFocus }) {
+    setSignOutWarning(false);
+    sayNothingWaiting(true);
+    if (hadFocus) document.getElementById('session-ended-heading')?.focus();
   }
 
   async function signOutFromDialog() {
@@ -569,8 +596,8 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
 
   let dialogSignOut = null;
   if (inDialog && signOutWarning) {
-    dialogSignOut = <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
-  } else if (inDialog) {
+    dialogSignOut = <SignOutWarning pendingSignOut={pendingSignOut} onConfirm={confirmSignOut} onCancel={cancelSignOut} onNothingLeft={takeBackWarning}/>;
+  } else if (inDialog && !hasNoSignOut) {
     dialogSignOut = <button ref={signOutButton} type="button" className="ui-button ui-button-link signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
   }
   const Shell = inDialog ? DialogBody : Frame;
@@ -618,7 +645,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       // Back to sign in, or the page going, while that ran: the code is not sent.
       if (run !== secondStepRun.current || !mounted.current) return;
       onSessionChanging?.();
-      request = createSecondStepRun();
+      request = createSecondStepRun(undefined, { onBegun: onSignInBegun });
       secondStepRequest.current = request;
       // With the run (SCRUM-293): another tab's later password step has replaced the pending cookie.
       result = await request.send({ method, code: checked.code, run: signIn });
@@ -638,7 +665,11 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
     // sign-in (`endLeftSession`); nothing more is done here.
     if (!mounted.current) return;
     onSessionChanging?.();
-    if (request.unanswered) unansweredRun.current = signIn;
+    if (request.unanswered) {
+      unansweredRun.current = signIn;
+      // The browser may hold a session by now, which need not be this person's (version 6 story 2.3, INV-1).
+      mayBeSignedIn();
+    }
     if (result.kind === 'signedIn') {
       unansweredRun.current = null;
       // As for the password sign-in: this tab's own sign-in is told to the other tabs (spec 7b).
@@ -718,6 +749,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
         <div className="signin-second-actions">
           <button type="button" className="ui-button ui-button-link signin-link-button" onClick={backFromForgot}>{FORGOT_MESSAGES.back}</button>
           {dialogSignOut}
+        {inDialog && signOutStatus}
         </div>
       </Shell>
     );
@@ -751,6 +783,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
           </button>
           <button type="button" className="ui-button ui-button-link signin-link-button" onClick={backToSignIn}>Back to sign in</button>
           {dialogSignOut}
+        {inDialog && signOutStatus}
         </div>
       </Shell>
     );
@@ -770,6 +803,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
       <div className="signin-second-actions">
         {forgotControl}
         {dialogSignOut}
+        {inDialog && signOutStatus}
       </div>
       {forgotLineElement}
       <p className="signin-note">Accounts are created by invitation. If you do not have one, ask an administrator at your organisation.</p>

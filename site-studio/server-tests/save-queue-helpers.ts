@@ -20,7 +20,7 @@ export const wallOf = (id: string, version: number, name = "Wall 1"): Wall => ({
 export interface Barrier { id: string; name: string; kind: string; points: { lat: number; lng: number }[]; height: number; enabled: boolean }
 export interface Change { action: "add" | "change" | "delete"; item: string; id: string; version?: number; floorId?: string; values?: Record<string, unknown> }
 export interface Body { projectId: string; accountId: string; operationId: string; changes: [Change] }
-export interface Row { item: string; id: string; floorId: string; state: string; reason?: string; deleted?: { kind: string; name: string } }
+export interface Row { item: string; id: string; floorId: string; state: string; reason?: string; marked?: boolean; again?: boolean; deleted?: { kind: string; name: string } }
 export type Project = { buildings: { id: string; name: string }[]; floors: { id: string; buildingId: string; name: string; barriers: Barrier[] }[] };
 
 export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
@@ -112,6 +112,12 @@ export function pageWith(...items: Wall[]) {
     reasons: () => rows.map(({ id, reason, deleted }) => (deleted ? [id, reason, deleted.name] : [id, reason])),
     /** What the list of the save status shows. */
     list: () => listed(notSaved(rows), project as never) as unknown as { key: string; name: string; kind: string; place: string; reasons: string[]; row: Row }[],
+    /** An edit of something else than a wall: the project as the page then has it. */
+    async set(update: (now: Project) => Project) {
+      project = update(project);
+      void queue.take(project);
+      await settled();
+    },
     /** The walls the page was told to show again. */
     restored,
     /** Has only what was put off first come. */
@@ -149,9 +155,9 @@ export function pageWith(...items: Wall[]) {
       void queue.take(project);
       await settled();
     },
-    /** One more floor, with nothing on it. */
+    /** One more floor, with nothing on it: one the store is taken to have, so it has no name here, which would be an addition. */
     addFloor: async (id: string) => {
-      project = { ...project, floors: [...project.floors, { id, buildingId: BUILDING, name: "Level 2", barriers: [] }] };
+      project = { ...project, floors: [...project.floors, { id, buildingId: BUILDING, barriers: [] } as unknown as Project["floors"][number]] };
       void queue.take(project);
       await settled();
     },
@@ -164,4 +170,4 @@ export function pageWith(...items: Wall[]) {
     refuse: (n: number, code: RefusalCode, more = {}) => sent[n]!.answer(refused(code, more)),
   };
 }
-export const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const settled = () => new Promise((resolve) => setImmediate(resolve));

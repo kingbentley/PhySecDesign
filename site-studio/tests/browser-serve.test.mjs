@@ -52,6 +52,14 @@ describe("browser-tests/serve.mjs", () => {
     assert.deepEqual(out, { PATH: "/usr/bin", SystemRoot: "C:\\Windows", SETUP_CODE_FOR_TESTSUITE: "kept", BROWSER_TESTS_RUN_ID: "0123456789abcdef", WRANGLER_SEND_METRICS: "false" });
   });
 
+  // Wrangler's local servers register themselves by the Worker's name in one folder, by default one for the whole account:
+  // the servers of a run have one name, and on Windows their writes collide and end one of them.
+  it("gives each server a Wrangler registry of its own, inside its folder, in place of any inherited one", () => {
+    const folders = ["chromium", "chromium-signin-a"].map((server) => path.join(root, "browser-tests", ".local", server));
+    const given = folders.map((folder) => wranglerEnvironment({ PATH: "/usr/bin", WRANGLER_REGISTRY_PATH: "/inherited" }, folder).WRANGLER_REGISTRY_PATH);
+    assert.deepEqual(given, folders.map((folder) => path.join(folder, "registry")));
+  });
+
   it("runs its main when started as a script: with no arguments it stops at the usage line, before anything starts", () => {
     const result = spawnSync(process.execPath, ["browser-tests/serve.mjs"], { cwd: root, encoding: "utf8", timeout: 120_000, windowsHide: true });
     assert.equal(result.status, 2);

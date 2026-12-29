@@ -1,12 +1,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { X } from '@phosphor-icons/react';
 import SaveMark from './SaveMark.jsx';
+import { CopyButton, CopyRefused, useCopying } from './CopyText.jsx';
+import RowDetails from './RowDetails.jsx';
+import { UNSAVED } from './saveState.js';
+import { allText } from './unsavedText.js';
 
 const TEXT = {
   open: 'Show what is not saved yet',
   title: 'Not saved yet',
   close: 'Close the list',
-  empty: 'All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.',
+  copyAll: 'Copy all',
+  saveAgain: 'Save again',
+  empty: 'Nothing on this page is waiting to be saved. Drawings are never saved: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.',
 };
 
 /**
@@ -16,19 +22,27 @@ const TEXT = {
  * `status` is `{ state, count }` (`projectState`) and `list` answers the list's rows (`listed` of unsavedList.js); both come
  * from the same rows, so they agree. `onGo(row)` shows an item; the list closes then with the focus on the status, from
  * where `onGo` may move it. With `shown` false there is nothing here, and `onGone` hears that the focus went with it.
+ *
+ * `textOf(row)` answers the text of an Unsaved row, to be copied (version 6 story 2.3, E03-REQ-14, 15). `onSaveAgain()`
+ * sends what is held since the right to edit was lost, and is null for a person who may not edit (E03-REQ-13).
  */
-export default function SaveStatus({ status, list, shown, onGo, onGone }) {
+export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, onSaveAgain = null }) {
   const [isOpen, setOpen] = useState(false);
   const id = useId();
   const root = useRef(null);
   const button = useRef(null);
+  const panel = useRef(null);
   /** The row with the focus, `{ key, place }`, or null; and whether the focus is anywhere in here. */
   const onRow = useRef(null);
   const inside = useRef(false);
   const open = shown && isOpen;
   const rows = open ? list() : [];
+  const copying = useCopying();
+  const unsaved = rows.filter(row => row.state === UNSAVED);
 
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
+  // What was said of a copy goes with the list.
+  useEffect(() => { if (!open) copying.forget(); }, [open]);
   // A row that goes away or moves takes the focus with it: it goes to that row, or the one now in its place, or the status.
   useLayoutEffect(() => {
     if (!inside.current) return;
@@ -46,6 +60,14 @@ export default function SaveStatus({ status, list, shown, onGo, onGone }) {
     (root.current.querySelectorAll('[data-row]')[next] ?? button.current).focus();
   });
 
+  /** Takes away the field of a text that could not be copied; the focus, when it is in there, goes to the button pressed. */
+  function closeText() {
+    const { id: of } = copying.said;
+    if (root.current.querySelector('.copy-text-refused')?.contains(document.activeElement)) {
+      (root.current.querySelector(`[data-copy="${of}"]`) ?? button.current).focus();
+    }
+    copying.forget();
+  }
   function close() {
     button.current.focus();
     setOpen(false);
@@ -58,11 +80,17 @@ export default function SaveStatus({ status, list, shown, onGo, onGone }) {
 
   if (!shown) return null;
   return <div ref={root} className="project-save-state"
-    onKeyDown={event => { if (open && event.key === 'Escape') { event.stopPropagation(); close(); } }}
+    onKeyDown={event => {
+      if (!open || event.key !== 'Escape') return;
+      event.stopPropagation();
+      if (copying.said?.status === 'refused') closeText();
+      else close();
+    }}
     onFocus={event => {
       inside.current = true;
-      const row = event.target.closest('[data-row]');
-      onRow.current = row && { key: row.dataset.row, place: rows.findIndex(({ key }) => key === row.dataset.row) };
+      // The row's Copy is of its row too.
+      const row = event.target.closest('li')?.querySelector('[data-row]');
+      onRow.current = row ? { key: row.dataset.row, place: rows.findIndex(({ key }) => key === row.dataset.row) } : null;
     }}
     // The window losing the focus is not the row losing it.
     onBlur={event => { if (document.hasFocus() && !root.current?.contains(event.relatedTarget)) { inside.current = false; onRow.current = null; } }}>
@@ -70,18 +98,26 @@ export default function SaveStatus({ status, list, shown, onGo, onGone }) {
       // Safari gives a button that is clicked no focus, and Escape is heard only from in here.
       onClick={event => { event.currentTarget.focus(); setOpen(!open); }}><SaveMark {...status}/></button>
     {/* Its text takes the focus of a click, for Escape too. */}
-    {open && <section id={id} tabIndex={-1} className="ui-panel ui-panel-raised ui-focus-target save-list" aria-labelledby={id + '-title'}>
+    {open && <section ref={panel} id={id} tabIndex={-1} className="ui-panel ui-panel-raised ui-focus-target save-list" aria-labelledby={id + '-title'}>
       <div className="save-list-heading"><h2 id={id + '-title'}>{TEXT.title}</h2><button type="button" className="ui-button ui-button-quiet save-list-close" aria-label={TEXT.close} title={TEXT.close} onClick={close}><X size={16} aria-hidden="true"/></button></div>
-      {rows.length === 0 ? <p className="save-list-empty">{TEXT.empty}</p> : <ul>{rows.map(({ key, row, kind, name, place, state, typed, reasons }) => <li key={key}>
-        <button type="button" className="ui-button ui-button-quiet save-list-item" data-row={key}
-          // Not until the click: a field that is left as the button goes down is saved or dropped, and the rows move under it.
-          onMouseDown={event => event.preventDefault()} onClick={() => go(row)}>
-          <span className="save-list-name"><strong>{name}</strong>{' '}<SaveMark state={state}/></span>{' '}
-          <span className="save-list-place">{[kind, place].filter(Boolean).join(' · ')}</span>{' '}
-          {typed.map(({ field, text }) => <span key={field}>{field}: {text.trim() === '' ? 'left empty' : `“${text}”`}{' '}</span>)}
-          {reasons.map(reason => <span key={reason} className="save-reason">{reason}{' '}</span>)}
-        </button>
-      </li>)}</ul>}
+      {onSaveAgain && rows.some(({ row }) => row.again) && <button type="button" className="ui-button ui-button-secondary save-again"
+        // A field being typed in keeps the focus and its text. The button goes with what it sends, so the list takes its focus.
+        onMouseDown={event => event.preventDefault()} onClick={event => { if (document.activeElement === event.currentTarget) panel.current.focus(); onSaveAgain(); }}>{TEXT.saveAgain}</button>}
+      {/* Two or more: one has its own button. */}
+      {unsaved.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} text={() => allText(unsaved.map(textOf))}/>}
+      <CopyRefused copying={copying} onClose={closeText}/>
+      {rows.length === 0 ? <p className="save-list-empty">{TEXT.empty}</p> : <ul>{rows.map((listedRow, place) => {
+        const { key, name, place: where, kind, state, typed, reasons } = listedRow;
+        return <li key={key}>
+          <button type="button" className="ui-button ui-button-quiet save-list-item" data-row={key}
+            // Not until the click: a field that is left as the button goes down is saved or dropped, and the rows move under it.
+            onMouseDown={event => event.preventDefault()} onClick={() => go(listedRow.row)}>
+            <span className="save-list-name"><strong id={`${id}-name-${place}`}>{name}</strong>{' '}<SaveMark state={state}/></span>{' '}
+            <RowDetails kind={kind} place={where} typed={typed} reasons={reasons}/>
+          </button>
+          {state === UNSAVED && <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
+        </li>;
+      })}</ul>}
     </section>}
   </div>;
 }

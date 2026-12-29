@@ -8,6 +8,10 @@
 @media(max-width:850px){
  .shared-project-notice{padding:8px 12px}
 }
+/* The banner while the page is not connected, under the header: its place and size, the colours the shared notice's. */
+.connection-line{flex-shrink:0}
+.connection-banner{margin:6px 22px;padding:8px 12px;font-size:var(--text-sm);line-height:1.4}
+@media(max-width:850px){.connection-banner{margin:4px 8px;padding:6px 10px}}
 /* A new project opens on an empty floor. Where the side panels lie over the map, its card would cover the open one. */
 @media(max-width:850px){.shared-project-notice~.workspace:is([data-panel="project"],[data-panel="inspector"]) .blank-floor-card{display:none}}
 /* A Viewer's project (E01-REQ-27): the mark in the header, and items' values as text. */
@@ -16,8 +20,14 @@
 .item-values>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;padding:8px 0;border-bottom:1px solid var(--color-border)}
 .item-values dt{color:var(--color-text-muted)}
 .item-values dd{margin:0;min-width:0;color:var(--color-text);font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
-.floor-refused{margin:4px 5px 12px;padding:8px 10px;font-size:var(--text-sm);line-height:1.45;overflow-wrap:anywhere}
-.floor-refused strong{display:block;color:var(--color-text)}
+/* A name in the list of floors that the store does not hold as shown, and a floor that it does not have yet. */
+/* A building's mark has a line of its own, under the name, which keeps the room it had. */
+.floor-building-toggle:has(>.save-state){flex-wrap:wrap}
+.floor-building-toggle>.save-state{order:1;flex:none;margin:0 100% 0 18px;font-weight:400}
+.floor-row-copy>.save-state{margin-top:3px}
+.floor-select[aria-disabled=true]{cursor:default}
+.floor-inline-form .floor-saved-name{font-size:var(--text-xs);color:var(--color-text-muted);overflow-wrap:anywhere}
+.floor-waiting-line{margin:0 5px 4px 32px;font-size:var(--text-xs);line-height:1.4;color:var(--color-text-muted)}
 .view-only-note{margin:0 0 14px;color:var(--color-text-muted);font-size:var(--text-xs);line-height:1.5}
 .survey-measurements{display:grid;gap:6px;margin:0 0 14px;padding:0;list-style:none;color:var(--color-text);font-size:var(--text-sm)}
 .view-only .compact-panels button{margin-left:0}

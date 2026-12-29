@@ -1,8 +1,6 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { logOf } from "./change-log.mjs";
 import { controlOn, controlsOn } from "./editing-controls.mjs";
 import { addSecondFloor, buildings, chooseDevice, chooseFloor, drawDesign, drawingFile, nav, openWindow, visitAll, visitEditing } from "./design-walk.mjs";
 import { signInServers } from "./playwright.config.mjs";
@@ -21,45 +19,17 @@ import {
 //
 // States it does not open, and the tests that do: an item that the server refused or never got, which alone offers
 // "Remove device" or "Remove note" (project-devices.spec.mjs, project-drawn.spec.mjs); a refused or unanswered edit and
-// the list's rows of it (unsaved-list.spec.mjs, save-settles.spec.mjs); a building's or floor's refused form
+// the list's rows of it (unsaved-list.spec.mjs, save-settles.spec.mjs); a building's or floor's refused form, and
+// a building or floor that the server refused or never got, which alone offers "Remove ‹name›" and saves nothing by it
 // (project-changes.spec.mjs); the PDF window's password view (project-drawing.spec.mjs), and its view of a file that
-// cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read").
+// cannot be read and its pages of thumbnails (project-drawing.spec.mjs, "A PDF that cannot be read"). The Copy, "Copy all"
+// and shown text of the list's rows, which save nothing, as copying changes nothing (copying.spec.mjs). The list's "Save
+// again", there only after the right to edit was lost and given back, which saves what was held (access-lost.spec.mjs). The
+// notice of kept edits with its "Show them", and the panel's Copy, "Copy all" and Discard, which save nothing
+// (kept-offer.spec.mjs).
 
 test.describe.configure({ timeout: 900_000 });
 test.use({ actionTimeout: 20_000 });
-
-const LOCAL = join(dirname(fileURLToPath(import.meta.url)), ".local");
-
-/** The change log of the project `id`, read from the test server's own store: each entry's changes, in their order. */
-function logOf(id) {
-  let file;
-  // The server holds the file and may be writing to it as it is read: a reading waits for the lock.
-  const open = (path) => {
-    const database = new DatabaseSync(path, { readOnly: true });
-    database.exec("PRAGMA busy_timeout = 10000");
-    return database;
-  };
-  return () => {
-    if (!file) {
-      for (const entry of readdirSync(LOCAL, { recursive: true })) {
-        if (!entry.includes("ProjectRoom") || !entry.endsWith(".sqlite") || entry.endsWith("metadata.sqlite")) continue;
-        const database = open(join(LOCAL, entry));
-        try {
-          if (database.prepare("SELECT 1 FROM project WHERE project_id = ?").get(id)) file = join(LOCAL, entry);
-        } finally {
-          database.close();
-        }
-      }
-      expect(file, "the project's own store").toBeTruthy();
-    }
-    const database = open(file);
-    try {
-      return database.prepare("SELECT changes FROM change_log ORDER BY id").all().map(({ changes }) => JSON.parse(changes));
-    } finally {
-      database.close();
-    }
-  };
-}
 
 /** What an entry's one change names: the item, what was done to it and which of its values differ. */
 function changeIn({ item, before, after }) {

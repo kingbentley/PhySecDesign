@@ -104,6 +104,7 @@ const EXPECTED_TOKENS = [
   ["--focus-offset", "2px"],
   ["--focus-offset-wide", "4px"],
   ["--target-field", "44px"],
+  ["--target-action", "48px"],
   ["--target-desktop", "32px"],
   ["--target-dense", "24px"],
   ["--layer-notice", "760"],

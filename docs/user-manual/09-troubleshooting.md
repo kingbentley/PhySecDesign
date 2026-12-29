@@ -9,12 +9,14 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | Message | What it means | What to do |
 | --- | --- | --- |
 | "The server could not be reached. Check the connection and try again." | Your device has no connection to the installation. | Check your internet connection. If other sites work, tell an administrator. |
+| "Not connected. Your entries are kept on this page until you are back online. Keep this page open." | The project's page cannot reach the installation. | Keep the page open and check your connection. Your changes are sent when it is back. |
+| "The set-up could not be loaded. Check the connection and try again, or skip for now and turn it on later from My account." | The set-up of two-step verification did not arrive. | Select **Try again**, or **Skip for now**. |
 | "… could not be loaded. Check the connection and try again." | Part of the page did not arrive. | Select **Try again**. |
 | "Site Survey Design is busy. Try again in a moment." or "Site Survey Design is busy. Try again shortly." | Many people are signing in at once. | Wait a few seconds. |
 | "Site Survey Design is updating. Try again in a moment." or "Site Survey Design is updating, try again shortly." | A new version is being put in place. | Wait a minute. |
 | "Something went wrong on the server. Try again." | An unexpected fault. | Try again. If it stays, tell an administrator what you were doing and when. |
-| "Your session has ended" | You were signed out, by time or by an administrator. | Sign in again on the same page. |
-| "Not saved: access changed." or "Your access does not allow this, or it has changed. Nothing was changed." | An administrator changed what you may do. | Ask an administrator. |
+| "Your session has ended" | You were signed out, by time, by an administrator or in another tab. | Sign in again on the same page, with the same account. |
+| "Not saved: access changed" or "Your access does not allow this, or it has changed. Nothing was changed." | An administrator changed what you may do. | Ask an administrator. In a project, keep the page open and copy what is not saved: see [If your access changes](07-designing.md#if-your-access-changes). |
 | "Not saved: there was no answer from the server. …" | The change may or may not have been made. | Look at the page again before you repeat it. |
 | "Not saved: these settings were changed by someone else since you opened them." | Another administrator saved first. | Select **Reload**, check, and make your change again. |
 | "Not known whether this was saved: there was no answer. Reload to check before saving again." | A setting may or may not have been saved. | Select **Reload** and look at the setting. |
@@ -33,12 +35,37 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 ## Part of my design is missing
 
 - **A floor drawing:** drawings are not saved yet. Import the same file again, and for a PDF the same page. It comes back where it was.
-- **A change:** it may not have been saved before the page was closed or reloaded. Make it again, and wait for **Saved**.
+- **A change:** it may not have been saved before the page was closed or reloaded. Make it again, and wait for **Saved**. If someone else signed in while it was unsaved, see [My edits are not there after someone else signed in](#my-edits-are-not-there-after-someone-else-signed-in).
 - **Someone else's change:** reload the page to see the latest.
 
 ## A change stays Unsaved
 
-Select **Unsaved** at the top of the page. The list says why. "… someone else changed this. Reload the page to see the latest. Reloading loses your edit." means that you have to make your change again after you reload.
+Select **Unsaved** at the top of the page. The list says why. Copy what you want to keep before you reload: see [See and copy what is not saved](07-designing.md#see-and-copy-what-is-not-saved).
+
+| The list says | What to do |
+| --- | --- |
+| "… someone else changed this. Reload the page to see the latest. Reloading loses your edit." | Copy your values, reload, and make the change again. |
+| "… someone else deleted this." | The item is gone. Copy your values, and add it again if it is still wanted. |
+| "… you were signed out …" | Sign in again with the same account. It is then sent. |
+| "… set up two-step verification first …" | Set it up. It is then sent. |
+| "… this could not be sent …" | It goes with your next edit on the page. |
+| "… access changed" | If you may edit again, come back to the page and select **Save again**. |
+| "… already uses this name." | Select the item in the list, type another name, and select **Save**. |
+| "… may have been saved …" | The installation did not confirm it. If the line says it is sent again by itself, wait. Otherwise do what the line says, such as reload the page to check. |
+| "Waiting for … to be saved." | Save the item it names first. This one then follows. |
+
+## My edits are not there after someone else signed in
+
+1. Sign in with your own account, in the same browser on the same computer, within 7 days.
+2. Look on the project's page or the **Projects** page for "… may not be saved. … kept in this browser until …", and select **Show them**.
+3. Open the project and select **Put back**, or copy the values.
+
+If there is no such line, they were discarded or are more than 7 days old, you signed out since, the browser's data was cleared, or the page was closed or crashed before it could keep them. A page that is still covered keeps them until you sign in on it. See [Edits kept in this browser](06-signing-in-and-your-account.md#edits-kept-in-this-browser).
+
+| Message | What to do |
+| --- | --- |
+| "They cannot be shown now: the sign-in could not be checked. Try again." | Check your connection and select **Show them** again. |
+| "Not put back: the sign-in could not be checked. Try again." or "Not discarded: the sign-in could not be checked. Try again." | Check your connection and try again. |
 
 ## The project does not open
 

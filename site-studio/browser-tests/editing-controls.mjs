@@ -19,14 +19,22 @@ export const NO_SERVER_ONLY = [
   /^window Bill of materials \/ button \/ (Add accessory|Add labor|Edit .+|Remove .+|Cancel|Add line|Save changes)$/,
 ];
 
+/**
+ * The list of the save status offers this to an Editor who holds edits since the right to edit was lost (version 6 story
+ * 2.3, story 4): it sends them. every-control.spec.mjs's walk loses no role; access-lost.spec.mjs shows it, with what it
+ * saves.
+ */
+export const EDITING_WITH_UNSAVED = [/^header \/ button \/ Save again$/];
+
 export const EDITING = [
   ...NO_SERVER_ONLY,
+  ...EDITING_WITH_UNSAVED,
   // The save status, which opens the list of what is not saved: a Viewer has nothing to save
   /^header \/ button \/ (Saved|Close the list)$/,
   // Toolbar and the narrow page's bar
   /^panels \/ button \/ Import plan$/,
   // Buildings and floors
-  /^buildings \/ button \/ (Manage|Done|Rename .+|Add floor|Add building|Cancel|Add|Save)$/,
+  /^buildings \/ button \/ (Manage|Done|Rename .+|Remove .+|Add floor|Add building|Cancel|Add|Save)$/,
   /^buildings \/ field \/ (Building name|Floor name|New building|New floor in .+)$/,
   // The other lists beside the map
   /^sidebar \/ button \/ (Lock plan|Unlock plan|Draw zone|Pin survey note|Wall|Obstruction|Add cable route|Import site plan|Open saved project|Catalog & equipment)$/,
@@ -67,7 +75,26 @@ export const EDITING = [
   /^window Export design \/ button \/ Download editable project \(JSON\)$/,
 ];
 
+/**
+ * The list of the save status offers these where something is not saved (version 6 story 2.3, story 3), to a Viewer too:
+ * copying changes nothing. Its walks have nothing unsaved; copying.spec.mjs shows them.
+ */
+export const WITH_UNSAVED = [
+  /^header \/ button \/ (Copy|Copy all|Close the text)$/,
+  /^header \/ field \/ Copying is not allowed here\. This is the text as it was when you pressed Copy: select it and copy it\.$/,
+];
+
+/**
+ * The notice of edits kept in this browser offers this, to a Viewer too (version 6 story 2.3, story 6): it opens the panel,
+ * which copies and discards what is kept and changes nothing of the project; "Put back" in it, which does, is there for a
+ * person who may edit alone (put-back.spec.mjs). The walks keep nothing; kept-offer.spec.mjs shows the notice and the
+ * panel's buttons, which are in a window of its own.
+ */
+export const WITH_KEPT = [/^page \/ button \/ Show them$/];
+
 export const READING = [
+  ...WITH_UNSAVED,
+  ...WITH_KEPT,
   /^header \/ link \/ PhySec$/,
   /^header \/ button \/ (Export|Review design)$/,
   /^nav \/ button \/ (Overview|Design|Revisions|Equipment|Materials|Capacity|Review)$/,
@@ -184,7 +211,7 @@ export function listProblems(controls) {
 export const editingAmong = (controls) => controls.filter((control) => inList(EDITING, control));
 
 /** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
-export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern)), controls);
+export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern) && !EDITING_WITH_UNSAVED.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
-export const unseenReading = (controls) => unseen(READING, controls);
+export const unseenReading = (controls) => unseen(READING.filter((pattern) => !WITH_UNSAVED.includes(pattern) && !WITH_KEPT.includes(pattern)), controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

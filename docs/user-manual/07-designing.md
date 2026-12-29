@@ -42,22 +42,58 @@ The project's name is not shown on a phone or in a narrow window. Select **Overv
 
 ### What is saved
 
-There is no Save button. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is taken when you leave the field, press Enter (in a text of several lines, Enter only starts a new line), or, if the value is valid, stop typing for two seconds. If the value is not valid when you leave the field, the field goes back to its earlier value, or changes a number to the nearest one allowed. A few camera and capacity numbers that would change another value too wait until you leave the field. A value that is taken is then sent to your installation, and is saved once the top of the page says **Saved**. A building's or floor's name is saved by its **Add** or **Save** button, and a survey note by **Save survey note**: a note, a shape or a name you have not finished is not saved.
+There is no Save button for the design. A change is saved when you make it: when you let go of something you dragged, select a button or a choice, or finish a drawing or a note with its own button. A value that you type is taken when you leave the field, press Enter (in a text of several lines, Enter only starts a new line), or, if the value is valid, stop typing for two seconds. If the value is not valid when you leave the field, the field goes back to its earlier value, or changes a number to the nearest one allowed. A few camera and capacity numbers that would change another value too wait until you leave the field. A building's or floor's name is saved by its **Add** or **Save** button, and a survey note by **Save survey note**.
 
-- The top of the page says **Saved**, **Saving** or **Unsaved**, with the number of items. Select it to see what is not saved and why. If your access changes to **View only** while something is not saved, it stays in that list and waiting does not save it. It can be saved only if you may edit again while the page is still open.
-- **Saved** means that your installation has the change. A change made just before you close the page may be lost.
+- The top of the page says **Saved**, **Saving** or **Unsaved**, with the number of items.
+- **Saved** means that your installation has the change. **Saving** means that it is on its way or waits its turn. **Unsaved** means that it is not saved, or that the installation has not confirmed it.
 - Floor drawings are not saved: only where each one lies. After you reload the page, import each drawing again.
 - What you only look at is not saved: the floor shown, the map, the layers you hide, a measurement, and a Google Maps key.
 - **Undo**, saved versions, sharing for review and opening a project file are not available yet.
+
+### See and copy what is not saved
+
+Select the status at the top of the page. The list **Not saved yet** names each item, with its building and floor and the reason. Select an item to go to it.
+
+To keep the values somewhere else, select **Copy** beside an item marked **Unsaved**, or **Copy all** when there are two or more. The copied text has the item's name, place, reason and the values that are not saved, and you see "Copied." If the browser does not allow copying, you see "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it." That text does not follow later changes.
+
+### Without a connection
+
+A line says "Not connected. Your entries are kept on this page until you are back online. Keep this page open." You can go on working. When the connection is back, what waits is sent by itself, and the line goes.
+
+### If your access changes
+
+If you are made a **Viewer** or removed from the project while something is not saved, the page shows **View only**, and the list marks those items "not saved: access changed". They stay on this page for you to copy. They are not sent by themselves, even if you may edit again, unless you change such an item again. Where the installation gave no answer, the list says that the edit may have been saved.
+
+When you may edit again and the page is still open, come back to the page: the list then has **Save again**, which sends them. A deletion that was refused is not sent again: the item is back on the page, so delete it again if you still want to. An item that someone else changed in the meantime is not written over.
+
+If your account was deactivated, the window "Your session has ended" lists your unsaved edits with **Copy** and **Copy all**. Copy them before you close the page: you cannot sign in again to get them.
+
+### Before you leave the page
+
+If you close the page, reload it or go to another address while something is **Saving** or **Unsaved**, or while you have something unfinished, the browser asks whether you want to leave. Unfinished means a shape, a path or an area you are drawing, an alignment you are making, a changed survey note, or a name typed for a building or floor.
+
+**What is not kept:** if you leave anyway, or the browser closes or crashes, everything that is not saved is lost, along with what you had not finished. Do not rely on the question on a phone or tablet: an iPhone or iPad does not ask it.
+
+For what happens when you sign out, or someone else signs in, see [Sign out](06-signing-in-and-your-account.md#sign-out).
 
 ## Add buildings and floors
 
 1. On the left, select **Manage** beside **Project**.
 2. Make your changes:
-   - To add something, select **Add building** or **Add floor**, type a name, and select **Add**.
+   - To add something, select **Add building** or **Add floor**, type a name, and select **Add**. A new building comes with its "Ground floor".
    - To change a name, select the pencil beside it, type the new name, and select **Save**.
-   - A floor or a building cannot be removed yet.
+   - A saved floor or building cannot be removed yet.
 3. Select **Done**.
+
+The form closes as soon as you select **Add** or **Save**, and the list shows **Saving** beside the name until it is saved. A new floor says "Can be opened once it is saved." When it is saved, it opens by itself if you have not started anything else meanwhile.
+
+If a name cannot be used, the form stays open and says why, for example "A floor in this building already uses this name." A name can also be refused after the form has closed, for example because someone else has just used it. It then shows **Unsaved**, and the list at the top of the page says why:
+
+- Select it in that list. Its form opens with your name in it. Type another name and select **Save**. To try the same one again, select **Save** as it is; this does not work where someone else changed the item.
+- To give up a new name for an existing item, type the saved name again. The form shows it as **Saved name**.
+- A new building or floor that was refused, or never sent, has a **Remove** button (a waste bin) under **Manage**. Removing a building removes the floors waiting in it. One that may have been saved cannot be removed, but you can correct its name.
+
+If the form says "someone else changed this.", the other name is now shown. Select **Save** again to replace it with yours.
 
 ![Managing buildings and floors](images/floors-manage.png)
 

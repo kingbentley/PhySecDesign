@@ -7,7 +7,8 @@
 // rotation (a password change, "Sign out everywhere else", or, story 1.16, a set-up's confirm that
 // answered with the recovery codes, which may have rotated the session as owed set-up does, D-19) or
 // its own first move into `ended` that no message started; `session-changed` too after accepting an
-// invitation, also when the success could not be read; `signed-out` after its own confirmed
+// invitation, also when the success could not be read, and after a sign-in or second step of its own that may have made a
+// session though it was not told so (version 6 story 2.3); `signed-out` after its own confirmed
 // deliberate sign-out. It posts `recovery-codes-ended` after its own fresh recovery codes or turning
 // two-step verification off (SCRUM-294), and `recovery-codes-may-have-ended` when either has no known
 // outcome. Only a view showing codes hears those two, and it reads the session for itself. A tab never

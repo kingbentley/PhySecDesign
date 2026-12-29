@@ -27,19 +27,20 @@ function control() {
     addEventListener: (_name, listener) => heard.add(listener),
     removeEventListener: (_name, listener) => heard.delete(listener),
     /** The browser says that it lost the focus. */
-    blur: () => [...heard].forEach((listener) => listener()),
+    blur: (event) => [...heard].forEach((listener) => listener(event)),
     listeners: () => heard.size,
   };
 }
 const act = (run) => React.act(async () => run());
 
-async function field({ read = (text) => text, show } = {}) {
-  const sent = [];
-  const role = { mayEdit: true };
+/** With `after`, a field drawn later on the same page as that one: of the same item and name. */
+async function field({ read = (text) => text, show, after, value: first = "" } = {}) {
+  const sent = after?.sent ?? [];
+  const role = after?.role ?? { mayEdit: true };
   let rows = [];
-  const typed = createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
+  const typed = after?.typed ?? createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
   let api;
-  let value = "";
+  let value = first;
   function Field() {
     api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value, show, read, onCommit: (next) => sent.push(next) });
     return null;
@@ -52,7 +53,7 @@ async function field({ read = (text) => text, show } = {}) {
   };
   await draw();
   return {
-    typed, sent, role, draw, rows: () => rows,
+    typed, sent, role, draw, rows: after?.rows ?? (() => rows),
     api: () => api,
     type: (value) => act(() => api.onChange({ target: { value } })),
     leaveTo: (next) => act(() => api.onBlur({ relatedTarget: next })),
@@ -301,16 +302,62 @@ describe("a value that the field's own commit brought about", () => {
   });
 });
 
-describe("a text kept from a field that went away as the person became view-only", () => {
-  test("is committed once they may edit again", async () => {
-    const page = await field();
+describe("a text kept from a field that went away as the person became view-only (version 6 story 2.3, E03-REQ-12, 13)", () => {
+  /** A field with "Kept" typed in it, gone as the role went. */
+  async function keptField(options) {
+    const page = await field(options);
     await page.type("Kept");
     page.role.mayEdit = false;
     await page.remove();
-    assert.deepEqual([page.sent, page.rows().map(({ typed }) => typed)], [[], [{ field: "Notes", text: "Kept" }]]);
+    return page;
+  }
+
+  test("is marked and stays when the person may edit again, and is committed when they choose it", async () => {
+    const page = await keptField();
+    assert.deepEqual([page.sent, page.rows().map(({ typed, marked, again }) => [typed, marked, again])], [[], [[{ field: "Notes", text: "Kept" }, true, true]]]);
+    page.role.mayEdit = true;
+    const again = await field({ after: page });
+    assert.deepEqual([page.sent, page.rows().length], [[], 1], "drawing its field again sends nothing");
+    await act(() => page.typed.takeUp());
+    assert.deepEqual([page.sent, page.rows()], [["Kept"], []]);
+    await again.remove();
+    assert.deepEqual(page.sent, ["Kept"]);
+  });
+
+  test("is committed when chosen with its field not drawn again", async () => {
+    const page = await keptField();
     page.role.mayEdit = true;
     await act(() => page.typed.takeUp());
     assert.deepEqual([page.sent, page.rows()], [["Kept"], []]);
+  });
+
+  test("goes when the value is typed anew, so that it is not written over what was typed since", async () => {
+    const page = await keptField();
+    page.role.mayEdit = true;
+    const again = await field({ after: page });
+    await again.type("New");
+    await act(() => again.api().onBlur({}));
+    await act(() => page.typed.takeUp());
+    assert.deepEqual([page.sent, page.rows()], [["New"], []]);
+  });
+
+  test("goes when the field shows another value than the one it was typed over, as the value was set since", async () => {
+    const page = await keptField({ value: "Before" });
+    page.role.mayEdit = true;
+    const again = await field({ after: page, value: "Before" });
+    assert.equal(page.rows().length, 1);
+    await again.draw("Set by the map");
+    assert.deepEqual(page.rows(), []);
+    await act(() => page.typed.takeUp());
+    assert.deepEqual(page.sent, []);
+  });
+
+  test("goes with its item", async () => {
+    const page = await keptField();
+    await act(() => page.typed.prune(({ id }) => id !== "d"));
+    assert.equal(page.rows().length, 1);
+    await act(() => page.typed.prune(({ id }) => id === "d"));
+    assert.deepEqual(page.rows(), []);
   });
 });
 
@@ -325,4 +372,32 @@ describe("a slider", () => {
     await act(() => (letGo = page.api().onPointerUp({ button: 2 })));
     assert.deepEqual([letGo, page.sent], [true, ["40"]]);
   });
+});
+
+test("the texts typed for an item are answered as they are now, those in use and those kept (version 6 story 2.3, E03-REQ-16)", async () => {
+  const page = await field();
+  const of = { item: "device", id: "d" };
+  assert.deepEqual(page.typed.texts(of), []);
+  await page.type("ab");
+  await page.type("abc");
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "abc" }]);
+  assert.deepEqual(page.typed.texts({ item: "device", id: "other" }), []);
+  page.role.mayEdit = false;
+  await page.remove();
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "abc" }]);
+});
+
+test("a field that shows something the browser gives no text for says so, in use and kept (version 6 story 2.3, E03-REQ-16)", async () => {
+  const page = await field();
+  const of = { item: "device", id: "d" };
+  const element = { value: "", validity: { badInput: true } };
+  await act(() => page.api().onChange({ target: element }));
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "", isUnreadable: true }]);
+  // Asked of the field as it is now: the browser tells of no change while the text it gives stays empty.
+  element.validity.badInput = false;
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "" }]);
+  element.validity.badInput = true;
+  page.role.mayEdit = false;
+  await page.remove();
+  assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "", isUnreadable: true }]);
 });

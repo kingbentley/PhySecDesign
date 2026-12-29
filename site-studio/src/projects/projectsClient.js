@@ -12,6 +12,7 @@ import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
 import { readSession } from '../admin/setupState.js';
 import { waitWording } from '../admin/waitWording.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
+import { noteAnswered } from '../sync/connection.js';
 import { dateTimeText } from '../dateTimeText.js';
 
 export const PROJECTS_URL = '/api/v1/projects';
@@ -25,7 +26,7 @@ export const PROJECTS_MESSAGES = {
   title: 'Projects · Site Survey Design',
   heading: 'Projects',
   noticeLabel: 'Testing only',
-  notice: 'This build does not save drawings: import them again after you reload the page. An edit made just before you close the page may be lost. Do not use it for real project data.',
+  notice: 'This build does not save drawings: import them again after you reload the page. If you leave the page while it says Saving or Unsaved, those edits are lost. Do not use it for real project data.',
   create: 'Create project',
   standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
   administratorEmpty: 'There are no projects yet.',
@@ -175,7 +176,9 @@ export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_M
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
-      fetcher(PROJECTS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+      // Answered as soon as the request is, whether or not the rules are loaded by then.
+      fetcher(PROJECTS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        .then((reply) => { noteAnswered(); return reply; }),
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
@@ -254,7 +257,8 @@ export const PROJECT_MESSAGES = {
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
  * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else, with
- * `setupRequired: true` when the refusal was `two_step_setup_required`.
+ * `setupRequired: true` when the refusal was `two_step_setup_required`. `readProject` adds `noAnswer: true` to `failed`
+ * when there was no answer at all.
  *
  * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
  * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
@@ -267,7 +271,10 @@ export function recordOutcome(status, body, schema, id) {
   }
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
-  return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
+  const signedOut = signedOutOutcome(error);
+  // Only a deactivation: the page's dialog then offers the unsaved edits to be copied (version 6 story 2.3, E03-REQ-18).
+  if (signedOut) return error.code === 'access_changed' ? { ...signedOut, deactivated: true } : signedOut;
+  return error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' };
 }
 
 /**
@@ -283,10 +290,13 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
       resolve(NO_ANSWER);
     }, timeoutMs);
   });
+  let answered = false;
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
-      fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+      // Answered as soon as the request is, whether or not the rules are loaded by then.
+      fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        .then((reply) => { answered = true; noteAnswered(); return reply; }),
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
@@ -295,7 +305,7 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
   })().catch(() => NO_ANSWER);
   try {
     const outcome = await Promise.race([attempt, deadline]);
-    return outcome === NO_ANSWER ? { kind: 'failed' } : outcome;
+    return outcome === NO_ANSWER ? { kind: 'failed', ...(answered ? {} : { noAnswer: true }) } : outcome;
   } finally {
     clearTimeout(timer);
     // A request still out (its rules could not be loaded first) is abandoned, so none is left
@@ -315,6 +325,6 @@ export async function readProjectFor(id, accountId, { read = readProject, sessio
   if (outcome.kind !== 'found' && outcome.kind !== 'notFound') return outcome;
   const now = await session();
   if (now.kind === 'signedOut') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
-  if (now.kind !== 'signedIn') return { kind: 'failed' };
+  if (now.kind !== 'signedIn') return { kind: 'failed', ...(now.noAnswer ? { noAnswer: true } : {}) };
   return now.accountId === accountId ? outcome : { kind: 'failed', otherAccount: true };
 }
