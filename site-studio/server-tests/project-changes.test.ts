@@ -135,6 +135,16 @@ describe("every kind of caller (INV-1, INV-4; E01-REQ-15, 20, 21, 34)", { timeou
     expect((await response.clone().text()).includes("Annexe"), "the stored result is not shown").toBe(false);
     expect(await codeOf(response)).toBe("access_changed");
   });
+
+  it("refuses a change that names another account than the session's, leaving the store and its log as they were: a page sends no edit under another's sign-in (version 6 story 2.3, E03-REQ-21)", async () => {
+    const { installed, editor, admin } = world;
+    const p = await opened(world, "Another account");
+    const before = await store(p.id);
+    const reply = await post(installed.env, CHANGE.path, bodyOf(p.id, [addBuilding("Annexe")], { accountId: editor.accountId }), { cookies: admin.cookies });
+    expect(await codeOf(reply)).toBe("account_changed");
+    expect((await store(p.id)) === before, "the store is unchanged").toBe(true);
+    expect(await logOf(p.id)).toEqual([]);
+  });
 });
 
 describe("changed underneath (E01-REQ-16)", { timeout: 120_000 }, () => {
