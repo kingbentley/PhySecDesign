@@ -331,6 +331,7 @@ async function expectCovered(page, sent) {
   await expect(dialog.locator(".access-list")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   await expect(discard(page)).toBeVisible();
+  expect((await discard(page).boundingBox()).height, "a target a finger can press").toBeGreaterThanOrEqual(44);
   expect(await dialog.ariaSnapshot()).not.toContain(WORD);
   expect(await page.title()).not.toContain(WORD);
   expect(await page.evaluate(() => {
