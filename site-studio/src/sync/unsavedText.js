@@ -114,7 +114,8 @@ const PDF_NUMBERS = ['pageNumber', 'pageCount', 'widthPoints', 'heightPoints', '
 const SHAPES = {
   placement: {
     opacity: isNumber,
-    sourcePdf: value => value === null || (isObject(value) && isString(value.filename) && PDF_NUMBERS.every(name => isNumber(value[name]))),
+    sourcePdf: value => value === null || (isObject(value) && isString(value.filename) && (value.pageLabel === undefined || isString(value.pageLabel))
+      && PDF_NUMBERS.every(name => isNumber(value[name]))),
   },
   obstruction: { points: isPositions },
   route: { via: isPositions },

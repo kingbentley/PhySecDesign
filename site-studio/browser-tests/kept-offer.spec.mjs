@@ -337,7 +337,7 @@ test("An edit of each kind, a deletion, a half-typed text, a floor's new name, a
     ["Gate", "Security zone", "The DORI target: Recognize"], ["Door", "Survey note", "The place of the note: device C-09 · provisional"],
     ["Analysis settings", "The target height: 1.25"], ["Capacity settings", "The retention: 45"], ["East", "This may have been saved."],
     ["South", "Height above floor: “4.”", "not saved: this was still being typed."], ["Cellar", "Floor", "Building A · Level 2", "The name: Cellar"],
-    ["Annex", "Building", "First floor: Ground floor"], ["West", "This may have been saved.", "The height: 7.125"],
+    ["Annex", "Building", "First floor: Ground floor"], ["West", "An earlier change of it may have been saved.", "The height: 7.125", "Sent without an answer:", "The height: 6"],
   ];
   for (const [place, texts] of expected.entries()) {
     for (const text of texts) await expect(rows(page).nth(place), `row ${place + 1}`).toContainText(text);
@@ -346,7 +346,7 @@ test("An edit of each kind, a deletion, a half-typed text, a floor's new name, a
   await expect(panel(page)).not.toContainText("a value this page does not know");
   const copied = await clipboard(page, testInfo);
   await rows(page).nth(12).getByRole("button", { name: "Copy" }).click();
-  await expect.poll(copied).toBe(["Wall: West", "Building A · Ground floor", "This may have been saved.", "The height: 7.125"].join("\n"));
+  await expect.poll(copied).toBe(["Wall: West", "Building A · Ground floor", "An earlier change of it may have been saved.", "The height: 7.125", "Sent without an answer:", "  The height: 6"].join("\n"));
   await rows(page).nth(8).getByRole("button", { name: "Copy" }).click();
   await expect.poll(copied).toBe(["Wall: East (deleted)", "Building A · Ground floor", "This may have been saved.", "deleted"].join("\n"));
 });
@@ -548,6 +548,149 @@ test("A session that ends, with the panel open: nothing of the edits is left und
   await signInAgain(page, member);
   await expect(notices(page)).toContainText("1 edit you made here");
   await expect(panel(page)).toHaveCount(0);
+  // The focus was in the panel as the session ended: it is back on the notice.
+  await expect(showThem(page)).toBeFocused();
+  await context.clearCookies();
+  await shownAgain(page);
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  await signInAgain(page, member);
+  await expect(showThem(page)).toBeFocused();
+});
+
+test("A session that ends with the focus on Show them, the edits discarded elsewhere meanwhile: signed in again, the focus is on the account button (E03-REQ-26)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, projects: [project], member, accountId } = await memberOf(page, playwright, testInfo, "endedgone");
+  const key = await seed(page, accountId, project.id, [wallEdit("a", "North")]);
+  await open(page, origin, project);
+  // Something done on the page, so that an ended session is shown as the dialog over it.
+  await showThem(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(showThem(page)).toBeFocused();
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/projects`);
+  await expect(tab.getByTestId("account-name")).toBeVisible();
+  await context.clearCookies();
+  await shownAgain(page);
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  await tab.evaluate((name) => localStorage.removeItem(name), key);
+  await signInAgain(page, member);
+  await expect(page.getByRole("button", { name: /^Account:/ })).toBeFocused();
+});
+
+/** Holds back every reading of the session, until `release()` lets them go and no more are held. */
+async function holdSession(page) {
+  const held = [];
+  await page.route(SESSION, (route) => { held.push(route); });
+  return {
+    held,
+    async release() {
+      const answered = page.waitForResponse((reply) => SESSION(reply.url()));
+      for (const route of held) await route.continue();
+      await page.unroute(SESSION);
+      await (await answered).finished();
+      // The answer is read and whatever it leads to is drawn.
+      await page.evaluate(() => new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(resolve)), 0)));
+    },
+  };
+}
+const CHECKING = "Checking the sign-in…";
+
+for (const [way, takeBack] of [
+  ["Cancel", (page) => panel(page).getByRole("button", { name: "Cancel" }).click()],
+  ["Escape", (page) => page.keyboard.press("Escape")],
+  ["Close", (page) => panel(page).getByRole("button", { name: "Close" }).click()],
+]) {
+  test(`Discard taken back with ${way} while the session is read: the answer comes and nothing is removed; the reading shows that it runs, and a second press does nothing (E03-REQ-27; INV-2)`, async ({ page, playwright }, testInfo) => {
+    await withAnother(page, playwright, testInfo, `back${way.toLowerCase()}`);
+    await showThem(page).click();
+    await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+    const before = await storageOf(page);
+    const session = await holdSession(page);
+    const confirm = panel(page).locator(".kept-discard-confirm");
+    await confirm.click();
+    await expect.poll(() => session.held.length).toBe(1);
+    await expect(panel(page).locator(".kept-checking[aria-live]")).toHaveText(CHECKING);
+    await expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await confirm.click({ force: true });
+    await expectSharedClasses(page, { within: ".kept-panel" });
+    await takeBack(page);
+    await session.release();
+    expect(session.held).toHaveLength(1);
+    expect(await storageOf(page)).toEqual(before);
+    await expect(notices(page)).toContainText("1 edit you made here");
+    // Asked again, it does what it says.
+    if (way === "Close") await showThem(page).click();
+    if (way !== "Cancel") {
+      if (await panel(page).locator(".kept-discard-cancel").count()) await panel(page).locator(".kept-discard-cancel").click();
+    }
+    await panel(page).locator(".kept-discard").click();
+    await expect(panel(page)).not.toContainText(CHECKING);
+    await panel(page).locator(".kept-discard-confirm").click();
+    await expect(notices(page)).toHaveCount(0);
+    expect(await storageOf(page)).toEqual([]);
+  });
+}
+
+test("Show them says that it is reading the session, takes one press at a time, and Escape takes it back (E03-REQ-26)", async ({ page, playwright }, testInfo) => {
+  await withAnother(page, playwright, testInfo, "showing");
+  const line = page.locator(".kept-notice .kept-checking");
+  let session = await holdSession(page);
+  await showThem(page).click();
+  await expect.poll(() => session.held.length).toBe(1);
+  await expect(line).toHaveText(CHECKING);
+  await expect(line).toHaveAttribute("aria-live", "polite");
+  await expect(showThem(page)).toHaveAttribute("aria-disabled", "true");
+  await showThem(page).click({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(line).toHaveText("");
+  await session.release();
+  expect(session.held).toHaveLength(1);
+  await expect(panel(page)).toHaveCount(0);
+
+  session = await holdSession(page);
+  await showThem(page).click();
+  await expect.poll(() => session.held.length).toBe(1);
+  await session.release();
+  await expect(panel(page)).toBeVisible();
+  await expect(line).toHaveText("");
+});
+
+test("Another tab said that the session changed and no reading has said how: with no answer, Show them opens nothing (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin } = await withAnother(page, playwright, testInfo, "told");
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/projects`);
+  await expect(tab.getByTestId("account-name")).toBeVisible();
+  await page.route(SESSION, (route) => route.abort("connectionreset"));
+  const heard = page.waitForRequest((request) => SESSION(request.url()));
+  await tab.evaluate(() => new BroadcastChannel("site-survey-design-session").postMessage({ kind: "session-changed" }));
+  await heard;
+  await showThem(page).click();
+  await expect(notices(page)).toContainText("They cannot be shown now: the sign-in could not be checked. Try again.");
+  await expect(panel(page)).toHaveCount(0);
+  await page.unroute(SESSION);
+  await showThem(page).click();
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test("Under the session-ended dialog, an entry written in another tab starts no reading of the session (E03-REQ-25)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, project, member, accountId } = await withAnother(page, playwright, testInfo, "quiet");
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/projects`);
+  await expect(tab.getByTestId("account-name")).toBeVisible();
+  await showThem(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await context.clearCookies();
+  await shownAgain(page);
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  const readings = [];
+  page.on("request", (request) => { if (SESSION(request.url())) readings.push(request); });
+  await page.evaluate(() => { window.heard = new Promise((resolve) => window.addEventListener("storage", resolve, { once: true })); });
+  await seed(tab, accountId, project.id, [wallEdit("b", "South")]);
+  await page.evaluate(() => window.heard);
+  expect(readings).toHaveLength(0);
+  await signInAgain(page, member);
+  await expect(notices(page)).toContainText("2 edits you made here");
 });
 
 test("Signing out after discarding says nothing of kept edits, and the menu's warning goes with them (E03-REQ-29)", async ({ page, playwright }, testInfo) => {

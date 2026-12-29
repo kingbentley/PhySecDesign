@@ -149,10 +149,11 @@ export function createKeptWatch({ storage, now = Date.now, confirm }) {
       changed();
       if (accountId !== null) recheck(accountId);
     },
-    /** Takes the rows out of the account's entries (E03-REQ-27). */
+    /** Takes the rows out of the account's entries (E03-REQ-27), and answers those that it took out. */
     discard(accountId, rows) {
-      takeKept({ storage, accountId, refs: rows });
+      const taken = takeKept({ storage, accountId, refs: rows });
       changed();
+      return taken;
     },
   };
 }

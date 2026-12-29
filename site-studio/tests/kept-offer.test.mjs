@@ -54,6 +54,25 @@ test("Edits go one by one: the rest of an entry stays under its key with its tim
   assert.equal(parseKept(storage.getItem(keyOf("a", 1))).edits.length, 1);
 });
 
+test("An edit is taken by its entry, its kind and its identifier: the same item in another entry stays (E03-REQ-27)", () => {
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])], [keyOf("a", 2), entryOf("p1", ["one", "three"])]]);
+  const refs = [{ key: keyOf("a", 1), item: "obstruction", id: "one" }, { key: keyOf("a", 2), item: "obstruction", id: "three" }];
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs }), refs);
+  assert.deepEqual([1, 2].map((n) => parseKept(storage.getItem(keyOf("a", n))).edits.map(({ id }) => id)), [["two"], ["one"]]);
+});
+
+test("What was really taken out is answered, so that nothing is put back that also stays in the offer", () => {
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])], [keyOf("a", 2), entryOf("p1", ["three"])], [keyOf("b", 3), entryOf("p1", ["four"])]]);
+  const ref = (account, n, id) => ({ key: keyOf(account, n), item: "obstruction", id });
+  storage.setItem = () => { throw new Error("full"); };
+  const refs = [ref("a", 1, "one"), ref("a", 2, "three"), ref("a", 9, "gone"), ref("b", 3, "four")];
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs }), [ref("a", 2, "three")], "the rest stays in its entry, is gone already or is another's");
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs }), [], "nothing is taken twice");
+  assert.deepEqual(takeKept({ storage: null, accountId: "a", refs }), []);
+  const { watch } = watched(stored([[keyOf("a", 1), entryOf("p1", ["one"])]]));
+  assert.deepEqual(watch.discard("a", [ref("a", 1, "one")]), [ref("a", 1, "one")]);
+});
+
 test("What cannot be written back stays whole", () => {
   const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
   storage.setItem = () => { throw new Error("full"); };

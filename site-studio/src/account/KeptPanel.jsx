@@ -21,14 +21,16 @@ const TEXT = {
   ask: 'Discard these edits? They cannot be brought back.',
   cancel: 'Cancel',
   notDiscarded: 'Not discarded: the sign-in could not be checked. Try again.',
+  checking: 'Checking the sign-in…',
 };
 
 /**
  * `notice` as `keptNotices` answers it. `inProject(id)` answers the label of a device of the open project. `onClose()`
- * closes the panel, and `onDiscard(rows)` takes the rows out of the browser, answering whether the sign-in could not be
- * checked, so that nothing was done.
+ * closes the panel. `onDiscard(rows)` reads the session and then takes the rows out of the browser, answering as `run` of
+ * account/sessionFor.js does: 'own' when it did, 'unknown' when the sign-in could not be checked. `isChecking` while that
+ * reading is out, and `onTakeBack()` takes the press back, so that nothing is done when the answer comes.
  */
-export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
+export default function KeptPanel({ notice, inProject, onClose, onDiscard, isChecking, onTakeBack }) {
   const id = useId();
   const heading = useRef(null);
   const copying = useCopying();
@@ -56,17 +58,19 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
     copying.forget();
   }
   function ask(rows_) {
+    if (!rows_) onTakeBack();
     setUnchecked(false);
     setAsked(rows_);
   }
   async function confirmDiscard() {
     setUnchecked(false);
-    const isLeft = await onDiscard(asked);
-    if (isLeft) setUnchecked(true);
+    const answer = await onDiscard(asked);
+    if (answer === 'unknown') setUnchecked(true);
     // What is left, of an entry that came meanwhile, is asked about afresh.
-    else setAsked(null);
+    else if (answer === 'own') setAsked(null);
   }
   function escape() {
+    onTakeBack();
     if (copying.said?.status === 'refused') closeText();
     else if (asked) ask(null);
     else onClose();
@@ -91,8 +95,9 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
     <p className="kept-panel-line">{TEXT.unfinished}</p>
     {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>
       <p id={`${id}-ask`}>{TEXT.ask}</p>
-      <button type="button" className="ui-button ui-button-danger ui-button-compact kept-discard-confirm" aria-describedby={`${id}-ask`} onClick={confirmDiscard}>{TEXT.discard}</button>
+      <button type="button" className="ui-button ui-button-danger ui-button-compact ui-button-busy-dim kept-discard-confirm" aria-describedby={`${id}-ask`} aria-disabled={isChecking || undefined} onClick={confirmDiscard}>{TEXT.discard}</button>
       <button ref={cancel} type="button" className="ui-button ui-button-quiet ui-button-compact kept-discard-cancel" aria-describedby={`${id}-ask`} onClick={() => ask(null)}>{TEXT.cancel}</button>
+      <p className="kept-checking" aria-live="polite">{isChecking && TEXT.checking}</p>
       <p className="kept-unchecked" role="alert">{isUnchecked && TEXT.notDiscarded}</p>
     </div> : <button ref={discard} type="button" className="ui-button ui-button-danger ui-button-compact kept-discard" onClick={() => ask(notice.rows)}>{TEXT.discard}</button>}
   </PanelDialog>;

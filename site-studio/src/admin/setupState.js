@@ -138,6 +138,8 @@ let underWay = null;
  * way is joined, so that no two go at once (version 6 story 2.3, E03-REQ-09).
  */
 export const joinSessionRead = () => underWay ?? readSession();
+/** The reading that is out, or null: what a joined one was sent for is told apart by it (account/sessionFor.js). */
+export const sessionReadUnderWay = () => underWay;
 /** The session is being changed: a read made before says nothing of after, and is not joined. */
 export const forgetSessionRead = () => { underWay = null; };
 

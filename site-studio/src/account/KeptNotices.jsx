@@ -9,6 +9,7 @@ import './kept.css';
 
 const SHOW = 'Show them';
 const NOT_SHOWN = 'They cannot be shown now: the sign-in could not be checked. Try again.';
+const CHECKING = 'Checking the sign-in…';
 const NEVER_CHANGES = () => () => {};
 const NO_VERSION = () => 0;
 
@@ -26,6 +27,22 @@ export default function KeptNotices({ where, inProject, inert }) {
   const buttons = useRef(new Map());
   /** The project whose "Show them" could not check the sign-in, or null. */
   const [uncheckedOf, setUncheckedOf] = useState(null);
+  /**
+   * The press of "Show them" or "Discard" whose reading of the session is out, `{ what, projectId }`, or null: one at a
+   * time, and one that is taken back does nothing when its answer comes (account/sessionFor.js).
+   */
+  const press = useRef(null);
+  const [pressed, setPressed] = useState(null);
+  /** The project whose "Show them" or panel had the focus as the offer was taken off the page, or null. */
+  const lost = useRef(null);
+  const wasShown = useRef(false);
+  // Read as the page is drawn without the offer, while what had the focus is still there.
+  if (wasShown.current && !kept?.isShown) {
+    const at = document.activeElement;
+    if (at?.closest('.kept-panel')) lost.current = openOf;
+    else lost.current = [...buttons.current].find(([, button]) => button === at)?.[0] ?? lost.current;
+  }
+  wasShown.current = Boolean(kept?.isShown);
   /** The project whose panel has just closed, for the focus. */
   const closed = useRef(null);
   const live = useRef(true);
@@ -35,9 +52,28 @@ export default function KeptNotices({ where, inProject, inert }) {
     return () => { live.current = false; };
   }, []);
 
+  function takeBack(what) {
+    if (press.current?.what !== what) return;
+    press.current = null;
+    setPressed(null);
+  }
+  /** Does `act` for the press `what`, if the session is still this account's and the press is not taken back meanwhile. */
+  async function pressFor(what, projectId, options) {
+    if (press.current) return 'unwanted';
+    const mine = { what, projectId };
+    press.current = mine;
+    setPressed(mine);
+    const answer = await kept.forAccount({ ...options, isWanted: () => live.current && press.current === mine });
+    if (!live.current || press.current !== mine) return 'unwanted';
+    press.current = null;
+    setPressed(null);
+    return answer;
+  }
+
   // The edits went, or may not be shown any more: the panel goes with them, and is not opened again by itself.
   useLayoutEffect(() => {
     if (openOf === null || open) return;
+    takeBack('discard');
     closed.current = openOf;
     setOpenOf(null);
   }, [openOf, open]);
@@ -51,22 +87,30 @@ export default function KeptNotices({ where, inProject, inert }) {
     (button ?? document.querySelector('.account-trigger'))?.focus();
   }, [openOf]);
 
+  // Signed in again with the focus nowhere: it goes back to the notice it was taken from, or to the account menu's button.
+  useEffect(() => {
+    if (!kept?.isShown || lost.current === null) return;
+    const button = buttons.current.get(lost.current);
+    lost.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    (button ?? document.querySelector('.account-trigger'))?.focus();
+  }, [kept?.isShown]);
+
   async function show(projectId) {
-    // Whoever signed in elsewhere meanwhile is shown nothing: the session is read first (INV-1). Without any answer
-    // nobody can have signed in just now, and a person without a connection can still copy.
+    // Whoever signed in elsewhere meanwhile is shown nothing: the session is read first (INV-1). With no answer at all,
+    // and no other tab having said that the session changed, nobody can have signed in just now, and a person without a
+    // connection can still copy.
+    if (press.current) return;
     setUncheckedOf(null);
-    const answer = await kept.mayShow();
-    if (!live.current) return;
-    if (answer === 'same' || answer === 'offline') setOpenOf(projectId);
-    else if (answer === 'unchecked') setUncheckedOf(projectId);
+    let isOpened = false;
+    const answer = await pressFor('show', projectId, { act: () => { isOpened = true; setOpenOf(projectId); }, orSilent: true });
+    // Without a connection it has opened, and there is nothing to say.
+    if (answer === 'unknown' && !isOpened) setUncheckedOf(projectId);
   }
   // Nor does anyone but this account discard: that asks for an answer (INV-1, INV-2).
-  async function discard(rows) {
-    const answer = await kept.mayShow();
-    if (answer === 'same') kept.watch.discard(kept.accountId, rows);
-    return answer === 'offline' || answer === 'unchecked';
-  }
+  const discard = rows => pressFor('discard', openOf, { act: () => kept.watch.discard(kept.accountId, rows) });
   function close() {
+    takeBack('discard');
     closed.current = openOf;
     setOpenOf(null);
   }
@@ -75,11 +119,15 @@ export default function KeptNotices({ where, inProject, inert }) {
     {notices.map((notice, place) => <section key={notice.projectId} className="kept-notice" aria-labelledby={`${id}-${place}`} inert={inert}>
       <p id={`${id}-${place}`} className="kept-notice-text">{noticeText(notice)}</p>
       <button ref={button => { if (button) buttons.current.set(notice.projectId, button); else buttons.current.delete(notice.projectId); }}
-        type="button" className="ui-button ui-button-primary ui-button-compact kept-notice-show" aria-describedby={`${id}-${place}`}
+        type="button" className="ui-button ui-button-primary ui-button-compact ui-button-busy-dim kept-notice-show" aria-describedby={`${id}-${place}`}
+        aria-disabled={pressed?.what === 'show' && pressed.projectId === notice.projectId ? true : undefined}
+        onKeyDown={event => { if (event.key === 'Escape') takeBack('show'); }}
         onClick={() => show(notice.projectId)}>{SHOW}</button>
+      {/* On the page from the start, so that a screen reader is told of the line. */}
+      <p className="kept-checking" aria-live="polite">{pressed?.what === 'show' && pressed.projectId === notice.projectId && CHECKING}</p>
       <p className="kept-unchecked" role="alert">{uncheckedOf === notice.projectId && NOT_SHOWN}</p>
     </section>)}
     {open && createPortal(<KeptPanel key={open.projectId} notice={open} inProject={inProject} onClose={close}
-      onDiscard={discard}/>, document.body)}
+      isChecking={pressed?.what === 'discard'} onTakeBack={() => takeBack('discard')} onDiscard={discard}/>, document.body)}
   </>;
 }

@@ -188,21 +188,30 @@ export function keptCount({ storage, accountId, now }) {
 /**
  * Takes the edits that `refs` name, `{ key, item, id }`, out of the account's entries, and no other's. An entry keeps its
  * key and its time with what is left of it, and goes when nothing is. One that cannot be written back stays whole.
+ * Answers the refs whose edits this call took out: nothing else may be put back, or it would stay in the offer too.
  */
 export function takeKept({ storage, accountId, refs }) {
-  if (!storage || !accountId) return;
+  const taken = [];
+  if (!storage || !accountId) return taken;
   for (const key of new Set(refs.map(ref => ref.key))) {
     if (!key.startsWith(prefixOf(accountId))) continue;
     try {
       const entry = parseKept(storage.getItem(key));
       if (!entry) continue;
-      const edits = entry.edits.filter(({ item, id }) => !refs.some(ref => ref.key === key && ref.item === item && ref.id === id));
+      const out = [];
+      const edits = entry.edits.filter(({ item, id }) => {
+        const ref = refs.find(each => each.key === key && each.item === item && each.id === id);
+        if (ref) out.push(ref);
+        return !ref;
+      });
       if (edits.length === 0) storage.removeItem(key);
-      else if (edits.length < entry.edits.length) storage.setItem(key, keptText({ ...entry, edits }));
+      else if (out.length > 0) storage.setItem(key, keptText({ ...entry, edits }));
+      taken.push(...out);
     } catch {
       // Nothing is lost by leaving it.
     }
   }
+  return taken;
 }
 
 /** Removes the account's entries, whatever they hold, and no other account's (E03-REQ-29). */

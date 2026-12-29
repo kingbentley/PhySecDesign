@@ -19,6 +19,9 @@
 .kept-ask .kept-unchecked:empty{display:none}
 .kept-notice .kept-unchecked{flex-basis:100%;margin:0}
 .kept-notice .kept-unchecked:empty{display:none}
+.kept-ask .kept-checking,.kept-notice .kept-checking{flex-basis:100%;margin:0}
+/* Empty, it takes no room, and stays where a screen reader will hear it filled. */
+.kept-ask .kept-checking:empty,.kept-notice .kept-checking:empty{position:absolute}
 .kept-discard{align-self:flex-start}
 .kept-discard,.kept-discard-confirm,.kept-discard-cancel{min-height:var(--target-desktop);padding:0 14px}
 

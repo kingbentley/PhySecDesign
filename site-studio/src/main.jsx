@@ -15,7 +15,7 @@ import { SIGNED_IN_AGAIN_EVENT } from "./AccountMenu.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { confirmedRead } from "./sessionRead.js";
-import { SETUP_PATH, forgetSessionRead, isSetupPath, joinSessionRead, readSession, readSetupState } from "./admin/setupState.js";
+import { SETUP_PATH, forgetSessionRead, isSetupPath, joinSessionRead, readSession, readSetupState, sessionReadUnderWay } from "./admin/setupState.js";
 import { ModalDialog } from "./ui/ModalDialog.jsx";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
@@ -23,6 +23,7 @@ import { createConfirmHold } from "./confirmHold.js";
 import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
 import { keptCount, purgeKept, removeKept, writeKept } from "./account/keptEdits.js";
 import { createKeptWatch } from "./account/keptOffer.js";
+import { createSessionFor } from "./account/sessionFor.js";
 import { KeptOffers } from "./account/keptContext.js";
 import { SIGN_OUT_UNCONFIRMED_EVENT, createPageAccount } from "./account/pageAccount.js";
 import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
@@ -608,19 +609,14 @@ function Start() {
   }, [holdOffer]);
 
   // Version 6 story 2.3, story 6: what is kept in the browser, for the notices, the panel, the projects list and where the
-  // front page goes (account/keptOffer.js). A reading of the session says whether an account is still the one signed in,
-  // and one that finds it is not has the page do what it does for that (`accountChangedNow`).
-  const accountChangedNow = useRef(null);
+  // front page goes (account/keptOffer.js). Whether an account is still the one signed in is asked of `sessionFor`
+  // (account/sessionFor.js), which has the page do what it does where it is not.
+  const sessionFor = useRef(null);
   const keptWatch = useRef(null);
   if (keptWatch.current === null) {
     keptWatch.current = createKeptWatch({
       storage: pageStorage(),
-      confirm: async (accountId) => {
-        const next = await readSession();
-        if (next.kind === "signedIn" && next.accountId === accountId) return true;
-        if (next.kind === "signedIn" || next.kind === "signedOut") accountChangedNow.current?.();
-        return false;
-      },
+      confirm: async (accountId) => (await sessionFor.current.run(accountId)) === "own",
     });
   }
 
@@ -652,8 +648,10 @@ function Start() {
   // tab's newer typing replaces what it offers, and a removed entry takes it away.
   useEffect(() => {
     function changed(event) {
-      // Kept edits written or removed by another tab (version 6 story 2.3, story 6), all of storage cleared among them.
-      keptWatch.current.heard(event, shownAccountId());
+      // Kept edits written or removed by another tab (version 6 story 2.3, story 6), all of storage cleared among them. No
+      // reading is started for one under the session-ended dialog: it would retire the dialog's own, and the reading that
+      // brings the page back vouches for what is there.
+      keptWatch.current.heard(event, sessionNow.current?.kind === "signedIn" ? sessionNow.current.accountId : null);
       if (typeof event.key !== "string") return;
       const offered = offerNow.current;
       if (offered && event.key === pendingKey(offered.accountId)) {
@@ -759,18 +757,25 @@ function Start() {
     setEndedCheckFailed(false);
     setUnkept(unkeptTimes.current += 1);
   }
-  /** A reading of the session, told to `pageAccount` with when it was sent. */
-  const readMarked = useCallback(async (read) => {
-    const mark = pageAccount.current.mark();
-    // What of the kept edits was there as this was sent is its account's to see (version 6 story 2.3, story 6).
-    const vouch = keptWatch.current.mark();
-    const next = await read();
-    if (next.kind === "signedIn") {
-      pageAccount.current.saw(next.accountId, mark);
-      vouch(next.accountId);
-    }
-    return next;
-  }, []);
+  // Every reading of the session that the page makes by itself (account/sessionFor.js): each is told to `pageAccount` with
+  // when it was sent, and says what of the kept edits its account may see, which is what was there then (version 6 story
+  // 2.3, story 6).
+  const rereadNow = useRef(null);
+  if (sessionFor.current === null) {
+    sessionFor.current = createSessionFor({
+      send: () => readSession(),
+      underWay: sessionReadUnderWay,
+      reread: () => rereadNow.current(),
+      shows: (accountId) => sessionNow.current?.kind === "signedIn" && sessionNow.current.accountId === accountId,
+      take: () => ({ account: pageAccount.current.mark(), vouch: keptWatch.current.mark() }),
+      found: (next, marks) => {
+        if (next.kind !== "signedIn") return;
+        pageAccount.current.saw(next.accountId, marks?.account ?? pageAccount.current.mark());
+        marks?.vouch(next.accountId);
+      },
+    });
+  }
+  const readMarked = useCallback((read) => sessionFor.current.read(read), []);
   const applySession = useCallback((next) => {
     if (!live.current) return;
     // A covered page goes on once its own account is back.
@@ -937,8 +942,7 @@ function Start() {
   // that cannot be checked changes nothing. Resolves to the session it applied when that is a signed-in
   // one, else null (story 1.15, spec 4: the projects list's create tells a standard user still signed
   // in from a demoted administrator by it); callers that do not need it ignore it.
-  const accountChanged = useCallback(async () => {
-    const next = await readConfirmed();
+  const applyAccountRead = useCallback((next) => {
     if (!next || (next.kind !== "signedIn" && next.kind !== "signedOut")) return null;
     const previous = sessionNow.current;
     if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isLinkPath(location.pathname)) {
@@ -955,7 +959,14 @@ function Start() {
     }
     applySession(next);
     return next.kind === "signedIn" ? next : null;
-  }, [applySession, endedFrom, enterEnded, readConfirmed]);
+  }, [applySession, endedFrom, enterEnded]);
+  const accountChanged = useCallback(async () => applyAccountRead(await readConfirmed()), [applyAccountRead, readConfirmed]);
+  // The same, for `sessionFor`, which is told what was read and not only what was applied of it.
+  rereadNow.current = async () => {
+    const next = await readConfirmed();
+    applyAccountRead(next);
+    return next;
+  };
 
   // Version 6 story 2.3 (E03-REQ-10): a reading that could not be checked is made again after a while, until the dialog
   // that is due is open or the session is in order. The wait for it, how often it was made, and whether the last got no
@@ -1077,21 +1088,6 @@ function Start() {
     });
     return () => { unwatch(); leave(); lostWait.current.drop(); };
   }, []);
-
-  // Before the offer of kept edits is opened or discarded (version 6 story 2.3, story 6; INV-1): the session is read, and
-  // where it is not this account's the page does what it does for that. Answers what `keptContext.js` names.
-  const mayShowKept = useCallback(async () => {
-    const accountId = shownAccountId();
-    const next = await readMarked(readSession);
-    if (next.kind === "signedIn" && next.accountId === accountId && next.twoStepSetupRequired !== true) return "same";
-    if (next.kind === "signedIn" || next.kind === "signedOut") {
-      // A reading sent before this tab's own new cookie may say either: the page's reading decides.
-      const now = await accountChanged();
-      return now?.accountId === accountId && now.twoStepSetupRequired !== true ? "same" : "other";
-    }
-    return next.noAnswer === true ? "offline" : "unchecked";
-  }, [accountChanged, readMarked]);
-  accountChangedNow.current = accountChanged;
 
   // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
   // Only the three callers below send it: the page opening, a sign-in in place, and a deliberate
@@ -1976,6 +1972,8 @@ function Start() {
   // One subscription to the module's one channel (spec 7b); a message this tab posted never comes
   // back to it.
   useEffect(() => subscribeSessionChanges((kind) => {
+    // Nothing is done for an account on a reading sent before this (account/sessionFor.js).
+    sessionFor.current.changeSaid();
     // E5 (spec 8): another tab's confirmed deliberate sign-out drops this tab's pending input at
     // once, before the read and whatever it finds; it is never written back.
     if (kind === "signed-out") {
@@ -2050,7 +2048,7 @@ function Start() {
       // Version 6 story 2.3, story 6: shown to the account of the page alone, while the page shows it signed in (INV-1):
       // not under the session-ended dialog, nor where the session must set up two-step verification first.
       keptOffers={session.kind === "signedIn" || session.kind === "ended" ? {
-        watch: keptWatch.current, accountId: session.accountId, mayShow: mayShowKept,
+        watch: keptWatch.current, accountId: session.accountId, forAccount: (options) => sessionFor.current.run(session.accountId, options),
         isShown: session.kind === "signedIn" && !pageConfined && session.twoStepSetupRequired !== true,
       } : null}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told

@@ -13,12 +13,19 @@ const OF_THE_OTHER_PAGE = /\b(Reload|sent again|Save again|sign in|signed in|Fin
 /** The sentences of a line of the list that are still true, or ''. */
 const stillTrue = line => line.split(/(?<=\.)\s+/).filter(sentence => !OF_THE_OTHER_PAGE.test(sentence)).join(' ');
 
+/** Whether one of the sendings without an answer holds each of the values shown, so that it is they that may be saved. */
+function isAmong(values, sent) {
+  const names = Object.keys(values ?? {});
+  return names.length === 0 || sent.some(each => each !== null && names.every(name => JSON.stringify(each[name]) === JSON.stringify(values[name])));
+}
+
 /**
  * The reason of one kept edit, as one or two lines. "May have been saved" is said of each edit with a sending that had no
- * answer, and names what that sending was: a change, a deletion, or a change made before a deletion that was never sent.
+ * answer, and names what that sending was: what is shown, an earlier change where no sending holds what is shown, a
+ * deletion, or a change made before a deletion that was never sent.
  * "Not saved" is said only of what is known not to be.
  */
-export function keptReasons({ why, line, sent, action, name, deletionNotSaved = false }) {
+export function keptReasons({ why, line, sent, action, name, values, deletionNotSaved = false }) {
   const mayBeDeleted = sent.includes(null);
   const mayBeChanged = sent.some(values => values !== null);
   const isDeletion = action === 'delete' && !deletionNotSaved;
@@ -28,12 +35,14 @@ export function keptReasons({ why, line, sent, action, name, deletionNotSaved = 
   if (deletionNotSaved) deletion = `The deletion of ${name} ${mayBeDeleted ? 'may have been saved' : 'was not saved'}.`;
   else if (isDeletion && mayBeDeleted) may = 'This';
   else if (mayBeDeleted) deletion = 'Its deletion may have been saved.';
-  if (mayBeChanged && ((isDeletion && !mayBeDeleted) || (action === 'delete' && deletionNotSaved))) may = 'An earlier change of it';
+  if (mayBeChanged && ((isDeletion && !mayBeDeleted) || (action === 'delete' && deletionNotSaved) || !isAmong(values, sent))) may = 'An earlier change of it';
 
   const lines = deletion ? [deletion] : [];
   const before = may ? `${may} may have been saved.` : '';
   const after = text => lines.push([before, text].filter(Boolean).join(' '));
   if (Object.hasOwn(SINCE, why)) lines.push(`${may ?? 'This'} may have been saved, and was ${SINCE[why]} since.`);
+  // The person's own deletion may be what did it.
+  else if (why === 'deleted' && mayBeDeleted) after('It has been deleted since.');
   // A deletion that may have been saved is not called anything that says it was not.
   else if (why === 'access') after(may || mayBeDeleted ? 'Your access had changed.' : 'not saved: access changed');
   else if (why === 'changed' || why === 'deleted') after(may || mayBeDeleted ? `Someone else ${why} it.` : `not saved: someone else ${why} this.`);
@@ -59,10 +68,13 @@ export function deviceNames(rows, inProject = () => null) {
 /** `text` as the lines of a part of a value, each under the name. */
 const under = lines => lines.flatMap(each => each.split('\n')).map(each => `  ${each}`);
 
-/** The lines of the edit's values: those not saved, or where it holds none, those of its sendings without an answer. */
+/**
+ * The lines of the edit's values: those not saved, and under them those of its sendings without an answer where it holds
+ * none of its own or no sending holds what it shows.
+ */
 function shownValues({ item, values, sent, base, floor }, device) {
   const lines = values ? valueLines(item, values, values, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }) : [];
-  if (!values || Object.keys(values).length === 0) {
+  if (!values || Object.keys(values).length === 0 || !isAmong(values, sent)) {
     for (const each of sent) {
       // Half a position is completed from the item as it was.
       if (each) lines.push(['Sent without an answer:', ...under(valueLines(item, each, { ...base, ...each }, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }))].join('\n'));

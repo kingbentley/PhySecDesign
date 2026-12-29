@@ -115,9 +115,9 @@ test("What may have been saved is named: the change, the deletion or both, and n
   assert.equal(of({ action: "delete", values: undefined, ...change }), "An earlier change of it may have been saved.", "the deletion was never sent");
   assert.equal(of({ action: "delete", values: undefined, sent: [null] }), "This may have been saved.");
   assert.equal(of({ values: {}, sent: [null] }), "Its deletion may have been saved.", "a deletion that was undone");
-  assert.equal(of({ sent: [null, { height: 4 }], base: { height: 3 } }), "Its deletion may have been saved. This may have been saved.");
+  assert.equal(of({ values: { height: 4 }, sent: [null, { height: 4 }], base: { height: 3 } }), "Its deletion may have been saved. This may have been saved.");
   assert.equal(of({ values: {}, sent: [null], why: "access" }), "Its deletion may have been saved. Your access had changed.");
-  assert.equal(of({ values: {}, sent: [null], why: "changed" }), "Its deletion may have been saved. Someone else changed it.");
+  assert.equal(of({ values: {}, sent: [null], why: "deleted" }), "Its deletion may have been saved. It has been deleted since.");
   assert.equal(of({ action: "delete", values: undefined, deletionNotSaved: true, why: "changedSince", ...change }), "The deletion of North was not saved. An earlier change of it may have been saved, and was changed since.");
 });
 
@@ -162,4 +162,62 @@ test("An empty list in the place of a value is said, half a position that was se
   const sent = keptView(edit({ item: "device", values: {}, sent: [{ lat: 5 }], base: { lat: 1, lng: 2 } }), none);
   assert.deepEqual(sent.values, ["Sent without an answer:\n  The position: 5, 2"]);
   assert.match(keptView(edit({ typed: [{ field: "", text: "x" }] }), none).text, /: “x”$/);
+});
+
+const HEIGHT_LINE = refusalReason({ code: "invalid_input", field: "changes.0.values.height" }, { item: "obstruction", values: { points: [] } });
+
+test("What was typed after a sending without an answer is not called saved: the earlier change may have been, and what was sent is listed (INV-5)", () => {
+  const later = edit({ values: { height: 7.125 }, sent: [{ height: 6 }], base: { height: 3 } });
+  assert.deepEqual(keptReasons(later), ["An earlier change of it may have been saved."]);
+  const view = keptView(later, none);
+  assert.deepEqual(view.values, ["The height: 7.125", "Sent without an answer:\n  The height: 6"]);
+  assert.equal(view.text, ["Wall: North", "Building A · Ground floor", "An earlier change of it may have been saved.", ...view.values].join("\n"));
+  assert.deepEqual(keptReasons({ ...later, why: "changedSince" }), ["An earlier change of it may have been saved, and was changed since."]);
+  assert.deepEqual(keptReasons({ ...later, why: "access" }), ["An earlier change of it may have been saved. Your access had changed."]);
+  // A value that was never sent beside one that was: what is shown is not what was sent.
+  const more = keptView(edit({ values: { height: 6, name: "New" }, sent: [{ height: 6 }], base: { height: 3 } }), none);
+  assert.deepEqual(more.reasons, ["An earlier change of it may have been saved."]);
+  // Where a sending holds what is shown, as one of several too, it is what may have been saved, and is listed once.
+  for (const sent of [[{ height: 5 }], [{ height: 4 }, { height: 5 }], [{ name: "New", height: 5 }]]) {
+    const same = keptView(edit({ sent, base: { height: 3 } }), none);
+    assert.deepEqual([same.reasons, same.values], [["This may have been saved."], ["The height: 5"]]);
+  }
+  // A value of several parts is compared by all of it.
+  const places = (lat) => ({ points: [{ lat, lng: 2 }] });
+  assert.deepEqual(keptReasons(edit({ values: places(1), sent: [places(1)], base: places(0) })), ["This may have been saved."]);
+  assert.deepEqual(keptReasons(edit({ values: places(1), sent: [places(3)], base: places(0) })), ["An earlier change of it may have been saved."]);
+});
+
+test("A person's own deletion that may have been saved is not put on someone else (INV-5)", () => {
+  const deleted = (more) => keptReasons(edit({ why: "deleted", sent: [null], ...more }));
+  assert.deepEqual(deleted({ action: "delete", values: undefined }), ["This may have been saved. It has been deleted since."]);
+  assert.deepEqual(deleted({ values: {} }), ["Its deletion may have been saved.", "It has been deleted since."]);
+  assert.deepEqual(deleted({ values: { height: 5 }, sent: [null, { height: 5 }], base: { height: 3 } }), ["Its deletion may have been saved.", "This may have been saved. It has been deleted since."]);
+  assert.deepEqual(deleted({ action: "delete", values: undefined, deletionNotSaved: true }), ["The deletion of North may have been saved.", "It has been deleted since."]);
+  // With no deletion of the person's own, it was someone else's.
+  assert.deepEqual(deleted({ sent: [{ height: 5 }], base: { height: 3 } }), ["This may have been saved. Someone else deleted it."]);
+});
+
+test("A refusal of a save is said beside what may have been saved, in these words", () => {
+  const refused = (more) => keptReasons(edit({ why: "refused", line: HEIGHT_LINE, ...more }));
+  const said = `A save of it was refused: ${HEIGHT_LINE.slice("not saved: ".length)}`;
+  assert.match(HEIGHT_LINE, /^not saved: \S/);
+  assert.deepEqual(refused({ values: { height: 4 }, sent: [{ height: 4 }], base: { height: 3 } }), [`This may have been saved. ${said}`]);
+  assert.deepEqual(refused({ sent: [{ height: 4 }], base: { height: 3 } }), [`An earlier change of it may have been saved. ${said}`]);
+  assert.deepEqual(refused({ sent: [null] }), ["Its deletion may have been saved.", said]);
+});
+
+test("A device is named as the project has it now, before the name that was kept", () => {
+  const rows = [{ edit: edit({ item: "device", id: "cam-1", kind: "Camera", name: "C-07" }) }];
+  const names = deviceNames(rows, (id) => (id === "cam-1" ? "C-12" : null));
+  assert.equal(names("cam-1"), "C-12");
+  assert.equal(deviceNames(rows)("cam-1"), "C-07");
+});
+
+test("A PDF page whose label is not text is shown as it is held", () => {
+  const sourcePdf = { filename: "a.pdf", pageNumber: 1, pageCount: 2, pageLabel: { x: 1 }, widthPoints: 612, heightPoints: 792, rasterWidth: 1224, rasterHeight: 1584 };
+  const [line] = keptView(edit({ item: "placement", values: { sourcePdf } }), none).values;
+  assert.doesNotMatch(line, /\[object/);
+  assert.ok(line.includes('"pageLabel":{"x":1}'), line);
+  assert.match(keptView(edit({ item: "placement", values: { sourcePdf: { ...sourcePdf, pageLabel: "iv" } } }), none).values[0], /Page label: iv/);
 });
