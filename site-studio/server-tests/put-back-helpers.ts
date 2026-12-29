@@ -3,10 +3,10 @@ import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey } from "../shared/projectItems";
 import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import { keptCount, readKept, takeKept, writeKept } from "../src/account/keptEdits.js";
 import { groupKept } from "../src/account/keptOffer.js";
-import { putBackKept, rowId } from "../src/account/putBack.js";
+import { putBackKept, putBackPage, rowId } from "../src/account/putBack.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
-import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { ITEM_KINDS, everyItemIn, isOnlyOne, objectOf, takeLabels, withItem, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { editsToKeep } from "../src/sync/unsavedWork.js";
 
 // For the unit tests of "Put back" (version 6 story 2.3, story 7): a store of every kind of item that answers as the
@@ -91,6 +91,8 @@ export function memoryStore(uuid: () => string, heard: (change: Change, before: 
     const floorId = action === "add" ? change.floorId ?? null : now?.floorId ?? null;
     const missing = change.values ? names(change.values).filter((device) => items.get(key("device", device))?.floorId !== floorId) : [];
     if (action === "add") {
+      // One a floor, or one a project: another who added it first has made it, and the addition is from an old version.
+      if (isOnlyOne(item) && items.has(key(item, id))) return refused("item_changed", { current: [] });
       if (used.has(key(item, id))) return refused("item_exists");
       if (floorId !== null && !floors.some((one) => one.id === floorId)) return refused("item_not_found");
       if (missing.length) return refused("invalid_input", { field: "changes.0.values.fromDeviceId" });
@@ -264,7 +266,7 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     putBack(storage: Storage, isBusy: (of: { item: string; id: string }) => boolean = (of) => queue.isUnsaved(of)) {
       return putBackKept({
         rows: keptRows(storage, projectId),
-        page: { project: project as never, known: (of: object) => queue.known(of), busy: isBusy, openedAt, mayArrive: (of: object) => !queue.isUnsent(of) && !queue.known(of) },
+        page: putBackPage({ project: project as never, queue, busy: isBusy, openedAt }),
         take: (refs: never) => takeKept({ storage, accountId: ACCOUNT, refs }),
         queue,
         change: change as never,

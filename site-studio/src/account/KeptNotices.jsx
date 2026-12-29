@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { KeptOffers } from './keptContext.js';
 import { keptNotices, noticeText } from './keptOffer.js';
 import KeptPanel from './KeptPanel.jsx';
-import { NOTHING_LEFT, NOTHING_PUT, rowId, savedLine } from './putBack.js';
+import { NOTHING_LEFT, rowId, saidAfter } from './putBack.js';
 import './kept.css';
 
 const SHOW = 'Show them';
@@ -77,11 +77,16 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
     const ask = () => kept.forAccount({ ...options, isWanted: () => live.current && press.current === mine });
     // Two tabs that press at once: one has put back and saved its storage before the other reads it.
     const locks = what === 'putBack' ? navigator.locks : undefined;
-    const answer = await (locks ? locks.request(PUT_BACK_LOCK, ask) : ask());
-    if (!live.current || press.current !== mine) return 'unwanted';
-    press.current = null;
-    setPressed(null);
-    return answer;
+    try {
+      const answer = await (locks ? locks.request(PUT_BACK_LOCK, ask) : ask());
+      return live.current && press.current === mine ? answer : 'unwanted';
+    } finally {
+      // Also where the lock could not be asked for: the next press is taken.
+      if (press.current === mine) {
+        press.current = null;
+        if (live.current) setPressed(null);
+      }
+    }
   }
 
   // The edits went, or may not be shown any more: the panel goes with them, and is not opened again by itself.
@@ -158,11 +163,7 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
         const outcome = onPutBack(rowsNow().filter(row => wanted.has(rowId(row))), refs => kept.watch.discard(kept.accountId, refs));
         if (!outcome) return;
         setLeft(outcome.left);
-        const isIdle = !outcome.put && !outcome.saved.length;
-        const isCopyOnly = [...outcome.left.values()].every(one => one === 'copy');
-        if (isIdle && !rowsNow().length) setSaid([NOTHING_LEFT]);
-        // A press that did nothing says so, also where each row already says why.
-        else setSaid(isIdle && isCopyOnly ? [NOTHING_PUT] : outcome.saved.map(savedLine));
+        setSaid(saidAfter(outcome, !rowsNow().length));
       },
     });
     return isDone ? 'own' : answer;

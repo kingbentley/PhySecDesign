@@ -323,6 +323,18 @@ describe("Put back", () => {
     }
   });
 
+  it("has a store that answers an addition of settings that are there as changed, as the server does", () => {
+    const of = seeded();
+    for (const [item, id, floorId, values] of [
+      ["analysis", of.floor, of.floor, { area: null, targetHeight: 1 }], ["capacity", of.project, null, { retentionDays: 30 }],
+      ["placement", of.floor, of.floor, { lat: 41, lng: -87, width: 80, height: 50, rotation: 0, opacity: 0.5, visible: true, locked: false, name: "Survey", filename: "sheet.png", sourcePdf: null }],
+    ] as const) {
+      const add = { action: "add" as const, item, id, floorId, values };
+      expect(of.store.apply(add).status).toBe(200);
+      expect((of.store.apply(add) as { body: { error: { code: string } } }).body.error.code, item).toBe("item_changed");
+    }
+  });
+
   it("saves each once from two tabs, one after the other and both having taken them (E03-REQ-35)", async () => {
     const of = seeded();
     const { store, floor, north } = of;
@@ -421,6 +433,44 @@ describe("Put back", () => {
     await page.queue.mayEditChanged();
     await settled();
     expect(page.edits().filter(({ id }) => id === of.north).map(({ action, values, deletionNotSaved }) => [action, values, deletionNotSaved])).toEqual([["delete", undefined, true]]);
+  });
+
+  it("on a page opened before an item was added and its deletion kept says to reload, and keeps the deletion (E03-REQ-34, INV-5)", async () => {
+    const of = seeded();
+    const storage = browserStorage();
+    const older = open(of);
+    const later = open(of);
+    const wall = uuid();
+    set(later, "obstruction", wall, of.floor, wallValues("Fence"));
+    await later.saveAll();
+    later.queue.close();
+    remove(later, "obstruction", wall, of.floor);
+    later.keep(storage);
+    const answer = older.putBack(storage);
+    expect([answer.put, answer.saved, [...answer.left.values()], count(storage)]).toEqual([0, [], ["stale"], 1]);
+    await older.saveAll();
+    expect(older.sent).toEqual([]);
+    expect(of.store.holds("obstruction", wall)).not.toBeNull();
+  });
+
+  it("keeps what is listed of settings that were sent and found another's, when the page removes them, though the store holds nothing the page knows as its own (INV-2)", async () => {
+    const of = seeded();
+    const page = open(of);
+    set(page, "analysis", of.floor, of.floor, { area: null, targetHeight: 1 });
+    await settled();
+    await page.answer(0, NO_ANSWER);
+    // Someone else added the floor's settings first, and changed them since.
+    of.store.apply({ action: "add", item: "analysis", id: of.floor, floorId: of.floor, values: { area: null, targetHeight: 2 } });
+    of.store.apply({ action: "change", item: "analysis", id: of.floor, version: 1, values: { targetHeight: 3 } });
+    page.pass();
+    await settled();
+    await page.save(1);
+    page.readings.shift()!(page.found());
+    await settled();
+    remove(page, "analysis", of.floor, of.floor);
+    await settled();
+    expect(page.rows().map(({ item, state }) => [item, state])).toEqual([["analysis", "unsaved"]]);
+    expect(page.edits().map(({ item, action, version, sent }) => [item, action, version, sent])).toEqual([["analysis", "delete", null, [{ area: null, targetHeight: 1 }]]]);
   });
 
   it("sends a value put back to what the store holds, where an earlier sending of another may still arrive", async () => {

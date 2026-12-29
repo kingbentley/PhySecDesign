@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decidePutBack, leftLine, putBackKept, rowId, savedLine } from "../src/account/putBack.js";
+import { parseKept } from "../src/account/keptEdits.js";
+import { NOTHING_LEFT, NOTHING_PUT, decidePutBack, leftLine, putBackKept, putBackPage, rowId, saidAfter, savedLine } from "../src/account/putBack.js";
+import { ITEM_KINDS, objectOf } from "../src/sync/itemKinds.js";
 
 // What "Put back" does with each kept edit (version 6 story 2.3, story 7): every row of the table at the head of
 // account/putBack.js, and its promises over kept edits made at random. The page's and the queue's part is in
@@ -53,6 +55,8 @@ const CASES = [
   ["changed by someone else, as `why` has it", edit({ why: "changed" }), {}, "changed"],
   ["changed since it was sent, as `why` has it", edit({ why: "changedSince", sent: [{ height: 5 }], base: BASE }), {}, "changed"],
   ["deleted, as `why` has it, and gone", edit({ why: "deleted" }), { store: {} }, "deleted"],
+  ["deleted, as `why` has it, on a page read before that, which still has the item", edit({ why: "deleted" }), {}, "deleted"],
+  ["deleted since it was sent, on a page that still has the item", edit({ why: "deletedSince", sent: [{ height: 5 }], base: BASE }), {}, "deleted"],
   ["deleted since it was sent, and gone", added({ why: "used", sent: [WALL] }), { store: {} }, "deleted"],
   ["an addition that the store has nothing of", added(), { store: {} }, "put add null"],
   ["an addition that may have arrived, and did not", added({ sent: [WALL] }), { store: {} }, "put add null"],
@@ -234,4 +238,62 @@ test("At random: one edit of an item at most, none of a busy item, none but on t
     });
   }
   for (const outcome of ["put", "saved", "changed", "deleted", "mine", "later", "stale", "absent"]) assert.ok(seen[outcome] > 100, `${outcome} ${seen[outcome]}`);
+});
+
+test("The page that is judged by has when its project was read, and that an addition it sent may still arrive (E03-REQ-34, INV-5)", () => {
+  const queueOf = (isUnsent) => ({ known: () => null, isUnsent: () => isUnsent });
+  const judgedBy = (queue, openedAt) => decidePutBack(rowsOf(deletion()), putBackPage({ project: projectOf(), queue, busy: () => false, openedAt }))[0].outcome;
+  assert.equal(judgedBy(queueOf(true), 11), "saved");
+  assert.equal(judgedBy(queueOf(true), 10), "stale", "the page was read no later than the edit was kept");
+  assert.equal(judgedBy(queueOf(false), 11), "stale", "an addition of the page's may still arrive");
+});
+
+test("Where the browser gives up the wall and not the new floor that it is on, the wall stays too (INV-2)", () => {
+  const floor = added({ item: "floor", id: "new-floor", floorId: "new-floor", values: { name: "Roof", buildingId: "building-1" } });
+  const wall = added({ floorId: "new-floor" });
+  const asked = [];
+  const answer = putBackKept({
+    rows: rowsOf(floor, wall), page: pageOf({ store: {} }), take: (refs) => { asked.push(...refs.map((ref) => ref.item)); return refs.filter((ref) => ref.item !== "floor"); },
+    queue: { enter() {}, resume() {} }, change() {}, plan: {},
+  });
+  assert.deepEqual(asked, ["floor"]);
+  assert.deepEqual([answer.put, [...answer.left.values()]], [0, ["left", "noPlace"]]);
+});
+
+test("Of an edit with a half-typed text and a deletion that was not saved, what stays is of the form of a kept edit (E03-REQ-37)", () => {
+  const typed = [{ field: "Height", text: "1." }];
+  const full = edit({ sent: [{ height: 5 }, null], base: BASE, typed, deletionNotSaved: true, why: "access" });
+  const refs = [];
+  putBackKept({ rows: rowsOf(full), page: pageOf(), take: (asked) => (refs.push(...asked), []), queue: { enter() {}, resume() {} }, change() {}, plan: {} });
+  const { item, id, floorId, kind, name, place, version } = full;
+  assert.deepEqual(refs.map((ref) => ref.leaves), [{ item, id, floorId, kind, name, place, action: "delete", version, sent: [null], deletionNotSaved: true, why: "access", typed }]);
+  assert.notEqual(parseKept(JSON.stringify({ v: 1, projectId: "project-1", keptAt: 1, edits: [refs[0].leaves] })), null);
+});
+
+test("Every kind of item is made of its values and read back as the same ones, its texts as texts", () => {
+  const points = [{ lat: 1, lng: 2 }, { lat: 1, lng: 3 }, { lat: 2, lng: 3 }];
+  const device = ITEM_KINDS.device.values({ type: "camera", name: "Gate", lat: 1, lng: 2, bearing: 10, height: 3, fov: 90, range: 20, lens: 4, sensorWidth: 5, aspectRatio: 1.78, tilt: -15, targetHeight: 1.7, imageWidth: 1920, catalogId: "cam", model: "M1", mounting: "Pole", requirement: "Faces", notes: "North side", status: "installed" });
+  const each = {
+    placement: { lat: 1, lng: 2, width: 40, height: 30, rotation: 5, opacity: 0.5, visible: true, locked: true, name: "Survey", filename: "sheet.pdf", sourcePdf: { filename: "set.pdf", pageNumber: 2, pageCount: 3, pageLabel: "A-2", widthPoints: 612, heightPoints: 792, rasterWidth: 1224, rasterHeight: 1584 } },
+    device,
+    obstruction: { type: "wall", name: "North", points: points.slice(0, 2), height: 3, blocksViews: false },
+    route: { name: "Run", fromDeviceId: "cam-1", toDeviceId: "cam-2", via: points.slice(0, 1), cableType: "cat6", slackPercent: 10 },
+    zone: { name: "Yard", type: "perimeter", targetLevel: null, targetPercent: 80, points },
+    note: { title: "Post", notes: "Loose", measurements: [{ label: "Width", value: 2, unit: "m" }], anchor: { kind: "device", deviceId: "cam-1" } },
+    analysis: { area: { points }, targetHeight: 1.5 },
+    capacity: { retentionDays: 45 },
+  };
+  assert.deepEqual(Object.keys(each).sort(), Object.keys(ITEM_KINDS).filter((kind) => !ITEM_KINDS[kind].isName).sort());
+  for (const [item, values] of Object.entries(each)) assert.deepEqual(ITEM_KINDS[item].values(objectOf(item, "item-1", values, undefined)), values, item);
+  const numbered = objectOf("device", "item-1", device, { label: "CAM-07", provisional: true });
+  assert.deepEqual([numbered.label, numbered.provisional, numbered.name, numbered.notes], ["CAM-07", true, "Gate", "North side"]);
+});
+
+test("Nothing here can be put back is said only where rows were judged and left (E03-REQ-37)", () => {
+  const outcome = (left, more = {}) => ({ saved: [], put: 0, left: new Map(left), ...more });
+  assert.deepEqual(saidAfter(outcome([["a", "copy"]]), false), [NOTHING_PUT]);
+  assert.deepEqual(saidAfter(outcome([]), false), [], "another tab took what was asked for, and has kept something since");
+  assert.deepEqual(saidAfter(outcome([]), true), [NOTHING_LEFT]);
+  assert.deepEqual(saidAfter(outcome([["a", "changed"]]), false), []);
+  assert.deepEqual(saidAfter(outcome([["a", "copy"]], { saved: [{ name: "East", isDeletion: false }] }), false), ["East was saved after all."]);
 });

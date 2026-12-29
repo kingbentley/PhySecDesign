@@ -404,6 +404,50 @@ test("A press taken back with Escape while the session is read does nothing; a r
   await expect.poll(async () => (await heights(of)).North).toBe(4);
 });
 
+test("Where the browser gives no lock for tabs, the press ends, and the next one puts back (E03-REQ-31)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "nolock");
+  await keep(page, of, [wallEdit(of, "North", 4)]);
+  await show(page);
+  await page.evaluate(() => {
+    const real = navigator.locks.request;
+    navigator.locks.request = () => { navigator.locks.request = real; return Promise.reject(new DOMException("refused", "InvalidStateError")); };
+  });
+  await putBack(page).click();
+  await expect(panel(page)).not.toContainText("Checking the sign-in…");
+  expect((await entriesOf(page)).flatMap((entry) => entry.edits)).toHaveLength(1);
+  await putBack(page).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(async () => (await heights(of)).North).toBe(4);
+});
+
+test("An edit kept while the project is being read is of a page older than it: a deletion of what that page does not have is not called saved (E03-REQ-34, INV-5)", async ({ page, context, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "older");
+  const writer = await context.newPage();
+  await writer.goto(`${of.origin}/projects`);
+  await expect(writer.getByTestId("account-name")).toBeVisible();
+  let release, asked;
+  const held = new Promise((resolve) => { release = resolve; });
+  const isAsked = new Promise((resolve) => { asked = resolve; });
+  // The server has answered, and the page has not heard yet.
+  await page.route((url) => url.pathname === "/api/v1/project", async (route) => {
+    const response = await route.fetch();
+    asked();
+    await held;
+    await route.fulfill({ response });
+  });
+  await page.reload();
+  await isAsked;
+  const zone = edit(of, "zone", crypto.randomUUID(), "Yard", { action: "delete", version: 1 });
+  const value = JSON.stringify({ v: 1, projectId: of.project.id, keptAt: await writer.evaluate(() => Date.now()), edits: [zone] });
+  await writer.evaluate(([name, text]) => localStorage.setItem(name, text), [`${PREFIX}${of.accountId}:${crypto.randomUUID()}`, value]);
+  release();
+  await expect(page.locator("main.workspace")).toBeVisible();
+  await show(page);
+  await putBack(page).click();
+  await expect(keptRows(page)).toContainText("this page is older than this edit. Reload the page.");
+  expect((await entriesOf(page)).flatMap((entry) => entry.edits)).toHaveLength(1);
+});
+
 test("A Viewer has Copy and Discard and no Put back, also one who becomes a Viewer with the panel open (E03-REQ-36)", async ({ page, playwright }, testInfo) => {
   const of = await opened(page, playwright, testInfo, "viewer");
   await keep(page, of, [wallEdit(of, "North", 4)]);

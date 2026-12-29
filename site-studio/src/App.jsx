@@ -18,7 +18,7 @@ import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
 import { AccessListHost } from './sync/accessListHost.js';
 import KeptNotices from './account/KeptNotices.jsx';
-import { putBackKept } from './account/putBack.js';
+import { putBackKept, putBackPage } from './account/putBack.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
@@ -995,13 +995,14 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // "Put back" (version 6 story 2.3, story 7): the kept edits `rows` become the page's own unsaved edits, and are saved as
   // any other. `take(refs)` takes them out of the browser and answers those it took. All of it is done at once, so that
   // each edit is at every moment in the browser or on the page (account/putBack.js). Null for a person who may not edit.
-  const [openedAt]=useState(()=>Date.now());
+  // When the project that the page shows was read: an edit kept since may be of what it does not have.
+  const [openedAt]=useState(()=>shared?.readAt??Date.now());
   function putBack(rows,take){
     const now=working.current;
     if(!shared||!now.mayEdit)return null;
     // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
     const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openIds.includes(of.id)||(now.noteChanged&&editedNote.current===of.id)));
-    const page={project:now.project,known:of=>queue.known(of),busy,openedAt,mayArrive:of=>!queue.isUnsent(of)&&!queue.known(of)};
+    const page=putBackPage({project:now.project,queue,busy,openedAt});
     return putBackKept({rows,page,take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
   }
   // The typed values first: the queue then sends each item once, with them.

@@ -15,7 +15,7 @@
 // | the store holds it as made, and nothing sent without an answer can still make it other  | saved   |
 // | a later kept edit of the item is put back, or was saved after all                       | later, or laterSaved |
 // | a later kept edit of the item could not be taken out of the browser                     | left    |
-// | `why` says that someone else changed or deleted the item, or that it was since it was sent | changed, or deleted where the store has nothing of it |
+// | `why` says that someone else changed or deleted the item, or that it was since it was sent | deleted where `why` says so or the store has nothing of it, else changed |
 // | an addition, and the store has nothing of the item                                      | put     |
 // | an addition, the store has at version 1 just what was sent: it arrived                  | put, as a change |
 // | a deletion of an addition that had no answer, and the store has nothing of it           | absent  |
@@ -173,7 +173,9 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     }
     if (claimed.has(itemKey(of))) return { outcome: claimed.get(itemKey(of)) };
     if (held.has(itemKey(of))) return { outcome: 'left' };
-    if (OUTDATED.includes(why)) return { outcome: now ? 'changed' : isUnsure && !GONE_SINCE.includes(why) ? 'stale' : 'deleted' };
+    // A page that was read before the item was deleted still has it: it is called deleted all the same.
+    const isGone = why === 'deleted' || GONE_SINCE.includes(why);
+    if (OUTDATED.includes(why)) return { outcome: !now && isUnsure && !GONE_SINCE.includes(why) ? 'stale' : isGone || !now ? 'deleted' : 'changed' };
     const made = byVersion(edit, now, isUnsure);
     if (made.outcome !== 'put') return made;
     const without = noPlace(edit, made.action, places);
@@ -206,6 +208,14 @@ function leftBehind({ item, id, floorId, kind, name, place, action, version, sen
   }
   return typed ? { ...about, action: 'typed', version, sent: [], typed, ...access } : undefined;
 }
+
+/**
+ * What `decidePutBack` judges by, of a page with `project` and `queue` (sync/saveQueue.js). `busy(item)` is whether the
+ * page has an unsaved edit of it, and `openedAt` when the project was read.
+ */
+export const putBackPage = ({ project, queue, busy, openedAt }) => ({
+  project, busy, openedAt, known: of => queue.known(of), mayArrive: of => !queue.isUnsent(of) && !queue.known(of),
+});
 
 /** `project` with the edit of the decision `put` on it. A new floor has `plan`; a new device's number is worked out. */
 function withOne(project, { row: { edit }, action }, plan, taken) {
@@ -267,6 +277,14 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
 export const NOTHING_LEFT = 'Nothing is left to put back.';
 export const NOTHING_PUT = 'Nothing here can be put back. It can be copied.';
 export const savedLine = ({ name, isDeletion }) => `${isDeletion ? `The deletion of ${name}` : name} was saved after all.`;
+
+/** The lines that say what "Put back" did, `outcome` being `putBackKept`'s and `isEmpty` that no edit of the project is left. */
+export function saidAfter({ saved, put, left }, isEmpty) {
+  const isIdle = !put && !saved.length;
+  if (isIdle && isEmpty) return [NOTHING_LEFT];
+  // A press that did nothing says so, also where each row already says why; not where no row was judged.
+  return isIdle && left.size > 0 && [...left.values()].every(one => one === 'copy') ? [NOTHING_PUT] : saved.map(savedLine);
+}
 
 const NOT_PUT = {
   mine: 'this page has another edit of it.',

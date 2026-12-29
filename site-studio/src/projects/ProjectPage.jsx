@@ -89,9 +89,11 @@ export default function ProjectPage({
    */
   const read = useCallback(async ({ keepFound = false, isBack = false } = {}) => {
     const mine = ++generation.current;
+    // Taken before the reading is sent: what is kept from here on may be of what the answer does not hold.
+    const readAt = Date.now();
     const outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
     if (!live.current || mine !== generation.current) return undefined;
-    if (outcome.kind === 'found') { setRecord({ state: 'found', project: outcome.project }); return outcome; }
+    if (outcome.kind === 'found') { setRecord({ state: 'found', project: { ...outcome.project, readAt } }); return outcome; }
     if (keepFound && recordNow.current.state === 'found') {
       // Left as it is for one who is known to have no role: a new object would have the page go on as after any reading.
       // After a dialog over the page, `isBack`, it goes on all the same: what waited under it is taken up again.

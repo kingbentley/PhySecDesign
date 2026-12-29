@@ -73,6 +73,14 @@ test("What was really taken out is answered, so that nothing is put back that al
   assert.deepEqual(watch.discard("a", [ref("a", 1, "one")]), [ref("a", 1, "one")]);
 });
 
+test("An edit is not taken where what would stay of it is no edit of the form: the entry stays whole (INV-2)", () => {
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+  const whole = storage.getItem(keyOf("a", 1));
+  const refs = [{ key: keyOf("a", 1), item: "obstruction", id: "one", leaves: { item: "obstruction", id: "one" } }];
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs }), []);
+  assert.equal(storage.getItem(keyOf("a", 1)), whole);
+});
+
 test("A write that the storage takes and does not keep takes nothing out, and each edit is answered once", () => {
   const ref = (id) => ({ key: keyOf("a", 1), item: "obstruction", id });
   for (const setItem of [() => {}, function short(key, value) { this.map.set(key, value.slice(0, 10)); }]) {
