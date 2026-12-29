@@ -417,7 +417,6 @@ describe("Put back, in random orders", () => {
   it(`writes nothing over another's work, loses nothing and makes nothing twice, in ${RUNS} orders from seed ${FROM}`, { timeout: 3_600_000 }, async () => {
     const tally: Record<string, number> = {};
     for (let seed = FROM; seed < FROM + RUNS; seed += 1) await run(seed, tally);
-    console.log(JSON.stringify(tally));
     // The run reaches what it is for.
     for (const what of ["taken over", "pressed", "put back", "saved after all", "left: changed", "left: later", "left: mine", "left: deleted", "not kept"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
   });
