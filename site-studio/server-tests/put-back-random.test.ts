@@ -5,7 +5,7 @@ import { withAdded, withName } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, withPlaced } from "../src/sync/itemKinds.js";
 import { sameValue } from "../src/sync/sameValue.js";
 import {
-  PLAN, browserStorage, count, everyItemIn, keptRows, memoryStore, objectOf, openPage, refused, settled, withItem,
+  PLAN, browserStorage, count, everyItemIn, keptRows, memoryStore, objectOf, openPage, refused, rowId, settled, withItem,
   type Change, type Kept, type Page, type Request, type Values,
 } from "./put-back-helpers";
 
@@ -60,6 +60,10 @@ async function run(seed: number, tally: Record<string, number>) {
   const history = new Set<string>();
   /** The version that the page saw as each value was typed, or each deletion asked for. */
   const basis = new Map<string, number>();
+  /** The tab whose request the store has, and what a kept deletion was made on, by the row that holds it. */
+  let sender = 0;
+  const keptBasis = new Map<string, number>();
+  const deletedKey = (key: string, who: number) => `${key} deleted ${who}`;
   const wrong: string[] = [];
   const valueKey = (key: string, name: string, value: unknown) => `${key} ${name} ${JSON.stringify(value)}`;
 
@@ -74,14 +78,15 @@ async function run(seed: number, tally: Record<string, number>) {
         if (writers.get(key)!.get(version) !== "A") wrong.push(`${what} of ${key}, made on version ${seen}, was written over version ${version} of B's`);
       }
     };
-    if (sent === null) { since(basis.get(`${key} deleted`), "a deletion"); return; }
+    if (sent === null) { since(basis.get(deletedKey(key, sender)), "a deletion"); return; }
     for (const [name, value] of Object.entries(sent)) {
       if (!sameValue(now.values[name], value)) since(basis.get(valueKey(key, name, value)), `the ${name} ${JSON.stringify(value)}`);
     }
   });
   /** Has the store take a change, and notes who wrote what. */
-  function take(by: "A" | "B", operationId: string, change: Change) {
+  function take(by: "A" | "B", operationId: string, change: Change, who = 0) {
     actor = by;
+    sender = who;
     const reply = store.serve(operationId, change);
     if (reply.status === 200) {
       const body = reply.body as { buildings: { id: string; version: number }[]; floors: { id: string; version: number }[]; items: { item: string; id: string; version: number }[] };
@@ -99,8 +104,8 @@ async function run(seed: number, tally: Record<string, number>) {
   // The project.
   const building = uuid();
   const [ground, first] = [uuid(), uuid()];
-  take("B", "seed-1", { action: "add", item: "building", id: building, name: "Building A", floor: { id: ground, name: "Ground floor" } });
-  take("B", "seed-2", { action: "add", item: "floor", id: first, buildingId: building, name: "Level 1" });
+  take("B", "seed-building", { action: "add", item: "building", id: building, name: "Building A", floor: { id: ground, name: "Ground floor" } });
+  take("B", "seed-floor", { action: "add", item: "floor", id: first, buildingId: building, name: "Level 1" });
   const places = () => [{ lat: 41 + next() / 1e6, lng: -87 }, { lat: 41.1, lng: -87.1 }, { lat: 41.2, lng: -87 }];
   const camera = () => ITEM_KINDS.device.values({ type: "camera", name: `Device ${next()}`, lat: 41.5, lng: -87.5, bearing: 0, height: 3, fov: 90, range: 20, lens: 4, sensorWidth: 5, aspectRatio: 1.78, tilt: -15, targetHeight: 1.7, imageWidth: 1920 } as never) as Values;
   /** All the values of a new item of the kind `item` on the floor, or null where it can have none. */
@@ -139,10 +144,13 @@ async function run(seed: number, tally: Record<string, number>) {
       if (item === "device") devices.push(id);
     }
   }
+  // Nothing of the set-up was answered as an earlier operation of it, or refused.
+  expect([store.buildings.length, store.floors.length, [...store.items.values()].map((one) => one.item).sort()], said("the set-up"))
+    .toEqual([1, 2, ["analysis", "device", "device", "note", "obstruction", "obstruction", "route", "zone"]]);
   /** Every identifier that A or B has made. */
   const ids = new Set<string>();
   const storage = browserStorage();
-  const lost: { operationId: string; change: Change }[] = [];
+  const lost: { operationId: string; change: Change; who: number }[] = [];
   let intents: Intent[] = [];
   let pages: { page: Page; who: number }[] = [];
   let opened = 0;
@@ -218,8 +226,8 @@ async function run(seed: number, tally: Record<string, number>) {
       const key = `${item} ${id}`;
       // A device that something names stays, as the page's control takes what names it along.
       if (item === "device" && all.some((one) => JSON.stringify(one.object).includes(id) && one.id !== id)) return;
-      // The latest of the versions that a page of A's saw as it was asked for: which of them a sending carries is not told.
-      basis.set(`${key} deleted`, Math.max(version(target), basis.get(`${key} deleted`) ?? 0));
+      // The latest of the versions that this tab saw as it was asked for: which of them a sending carries is not told.
+      basis.set(deletedKey(key, who), Math.max(version(target), basis.get(deletedKey(key, who)) ?? 0));
       intents = intents.filter((one) => !(one.page === who && one.key === key));
       if (!page.queue.isUnsent({ item, id })) intents.push({ page: who, key, kind: "deleted" });
       // Removed for good, also from what another tab kept of it.
@@ -275,14 +283,14 @@ async function run(seed: number, tally: Record<string, number>) {
     const { operationId, changes: [change] } = request.body;
     const how = calm ? 1 : random();
     if (change.action === "add" && !ids.has(change.id)) wrong.push(`an addition under an identifier that no press made: ${change.item} ${change.id}`);
-    if (how < 0.08) { request.reply = NO_ANSWER; lost.push({ operationId, change }); }
+    if (how < 0.08) { request.reply = NO_ANSWER; lost.push({ operationId, change, who }); }
     else if (how < 0.13) request.reply = refused(pick(["updating", "two_step_setup_required", "not_signed_in"] as const));
     else if (how < 0.2) {
       // Too old, which says nothing of whether it was made; nothing of this identifier is taken from here on.
-      if (random() < 0.6) take("A", operationId, change);
+      if (random() < 0.6) take("A", operationId, change, who);
       request.reply = refused("operation_expired");
     } else {
-      const reply = take("A", operationId, change);
+      const reply = take("A", operationId, change, who);
       request.reply = !calm && how < 0.38 ? NO_ANSWER : reply;
     }
     log.push(`tab ${who}: ${change.action} ${change.item} ${change.id} -> ${request.reply === NO_ANSWER ? "no answer" : (request.reply as { status: number }).status}`);
@@ -293,8 +301,8 @@ async function run(seed: number, tally: Record<string, number>) {
   }
   function arrive() {
     if (!lost.length) return;
-    const [{ operationId, change }] = lost.splice(Math.floor(random() * lost.length), 1) as [{ operationId: string; change: Change }];
-    const reply = take("A", operationId, change);
+    const [{ operationId, change, who }] = lost.splice(Math.floor(random() * lost.length), 1) as [{ operationId: string; change: Change; who: number }];
+    const reply = take("A", operationId, change, who);
     log.push(`${change.action} ${change.item} ${change.id} arrives late: ${reply.status}`);
   }
   function read({ page }: { page: Page }, isFailed: boolean) {
@@ -303,6 +311,7 @@ async function run(seed: number, tally: Record<string, number>) {
   function putBack({ page, who }: { page: Page; who: number }) {
     if (!keptRows(storage, project).length) return;
     const before = count(storage);
+    const rows = keptRows(storage, project);
     const answer = page.putBack(storage);
     counted("pressed");
     counted("put back", answer.put);
@@ -310,6 +319,12 @@ async function run(seed: number, tally: Record<string, number>) {
     for (const outcome of answer.left.values()) counted(`left: ${outcome}`);
     log.push(`tab ${who} puts back ${answer.put} of ${before}, ${answer.saved.length} saved, left ${[...answer.left.values()]}`);
     if (!answer.put) return;
+    // A deletion that this tab sends now was made on what the tab that kept it saw.
+    for (const row of rows) {
+      if (row.edit.action !== "delete" || answer.left.has(rowId(row))) continue;
+      const key = `${row.item} ${row.id}`;
+      basis.set(deletedKey(key, who), Math.max(keptBasis.get(rowId(row)) ?? 0, basis.get(deletedKey(key, who)) ?? 0));
+    }
     // What this page now shows as its own unsaved edit is meant by it from now on.
     const shown = shownBy(page);
     intents = intents.map((intent) => (isShown(shown, page, intent) ? { ...intent, page: who } : intent));
@@ -331,6 +346,10 @@ async function run(seed: number, tally: Record<string, number>) {
 
   function replace(tab: { page: Page; who: number }) {
     if (!tab.page.keep(storage)) { counted("not kept"); return; }
+    for (const row of keptRows(storage, project)) {
+      const seen = basis.get(deletedKey(`${row.item} ${row.id}`, tab.who));
+      if (row.edit.action === "delete" && seen !== undefined && !keptBasis.has(rowId(row))) keptBasis.set(rowId(row), seen);
+    }
     counted("taken over");
     pages = pages.filter((one) => one !== tab);
     log.push(`B signs in, and tab ${tab.who} goes with ${count(storage)} kept`);
