@@ -246,3 +246,11 @@ export async function signInAgain(page, member) {
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(dialog).toHaveCount(0);
 }
+
+/**
+ * From here the page's checks for others' changes are answered that the server is updating (version 6 story 2.4), so that
+ * a test sees what a save or a reading tells the page without one.
+ */
+export const withoutChecks = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", (route) => route.fulfill({
+  status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "Updating." } }),
+}));

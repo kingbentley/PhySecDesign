@@ -543,22 +543,19 @@ test("A save, and a reading for an edit without an answer, answered as another a
   const first = await heldBack(changes, () => setHeight(page, "4"));
   await first(ANOTHER);
   await expect(status(page)).toHaveText("Saved");
-  // Too old to be sent again: the project is read for it. The session read after that reading names another account, as a
-  // reading made while one was signed in has it, and every later one the page's own again.
+  // Too old to be sent again: the project is read for it. That reading names another account, as one made while one was
+  // signed in has it, and every later one the page's own again (version 6 story 2.4, E04-REQ-08).
   await chooseWall(page, "South");
   const second = await heldBack(changes, () => setHeight(page, "5"));
-  let [readings, isNext, others] = [0, false, 0];
-  await page.route((url) => new URL(url).pathname === PROJECT_PATH, (route) => { readings += 1; isNext = readings === 1; return route.continue(); });
-  await page.route((url) => new URL(url).pathname === "/api/v1/session", async (route) => {
-    if (!isNext) return route.continue();
-    isNext = false;
-    others += 1;
+  let readings = 0;
+  await page.route((url) => new URL(url).pathname === PROJECT_PATH, async (route) => {
+    if ((readings += 1) > 1) return route.continue();
     const reply = await route.fetch();
     return route.fulfill({ response: reply, json: { ...await reply.json(), accountId: "00000000-0000-4000-8000-0000000000ff" } });
   });
   await second(refusal("operation_expired", 409, "This change is too old to apply."));
   await expect(status(page)).toHaveText("Saved", { timeout: 30_000 });
-  expect([others, readings > 1]).toEqual([1, true]);
+  expect(readings, "read again").toBeGreaterThan(1);
   expect(await byName()).toMatchObject({ North: 4, South: 5 });
   expect(await page.evaluate(() => window.stayed), "the page was not replaced").toBe(true);
   expect(await entriesOf(page)).toEqual([]);
@@ -726,8 +723,8 @@ test("Asking why the session ended with a reading under way as another member si
   await dialogOf(page).getByLabel("Password").fill(other.password);
   await dialogOf(page).getByRole("button", { name: "Sign in" }).click();
   await expect(dialogOf(page)).toContainText(NOT_KEPT);
-  // The held reading ends, with the session read that follows it, and the page has had its turn since.
-  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  // The held reading ends, and the page has had its turn since.
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
   go();
   await (await read).finished();
   await sessionOf(page);

@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
-import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
+import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor, withoutChecks } from "./wall-helpers.mjs";
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
@@ -247,6 +247,8 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
     const lose = await heldBack(changes, () => pressIn(inspector(page), "Remove wall"));
     await lose(MADE);
     await expect(status(page)).toHaveText("Unsaved 2");
+    // The refusal of the request sent again is what tells the page here; a check would tell it first.
+    await withoutChecks(page);
     await setRole(playwright, origin, project, member, role);
     const read = await readings(page, { fail: !isRead });
     await openList(page);
