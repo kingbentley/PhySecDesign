@@ -49,3 +49,9 @@ The page rounds, limits or works out what was typed, and the field may take the 
 A ticket's Notes may say that something could be a problem from a certain point on, and ask for a figure to be recorded. The figure alone settles nothing: ask what it means against the warning, and who judged it. For data taken in from outside, read its start, middle and end yourself, and ask whether a public repository should hold it: names, addresses and numbers of real people have shapes that a rule can miss.
 
 *Found in story 12.2: whole-story review, the end of the list of common passwords.*
+
+## Does the table of states say what comes late, twice or never?
+
+Where a page or the server keeps state over several requests, look for a table of its states and events, in a module without React; ask for one where it is missing. Then question the table itself, as random orders only repeat what it says. For each request, are "sent" and "answered" two events, and what may happen in between: a sign-out, a sign-in of the same or another account, a second press? For each cell, what does the person at the page see, and whose work is it? Can every state be left?
+
+*Found in story 2.3: whole-story review, F1, F2 and F5, and the check of their fixes.*
