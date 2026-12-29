@@ -253,6 +253,13 @@ export const PROJECT_MESSAGES = {
 };
 
 /**
+ * A session ended by deactivation, with the account that the server names in it: only for that account does the page's
+ * dialog then offer the unsaved edits to be copied (version 6 story 2.3, E03-REQ-18; 2.4, E04-REQ-08). One that names
+ * nobody is taken as a session that ended.
+ */
+const deactivatedOutcome = (signedOut, { accountId }) => (typeof accountId === 'string' ? { ...signedOut, deactivated: true, accountId } : signedOut);
+
+/**
  * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
  * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
@@ -272,8 +279,7 @@ export function recordOutcome(status, body, schema, id) {
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
   const signedOut = signedOutOutcome(error);
-  // Only a deactivation: the page's dialog then offers the unsaved edits to be copied (version 6 story 2.3, E03-REQ-18).
-  if (signedOut) return error.code === 'access_changed' ? { ...signedOut, deactivated: true } : signedOut;
+  if (signedOut) return error.code === 'access_changed' ? deactivatedOutcome(signedOut, error) : signedOut;
   return error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' };
 }
 
@@ -316,15 +322,83 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
 }
 
 /**
- * Reads project `id` as `readProject` does, for the account `accountId` that the page shows. The reply names no account: it
- * is for whoever is signed in in the browser by then. So the session is read after it, and unless that is the same account's
- * the reading counts as none (E01-REQ-61): `failed`, with `otherAccount: true` when it is someone else's, or `signedOut`.
+ * Reads project `id` as `readProject` does, for the account `accountId` that the page shows. The reply names the account
+ * that it is for, and so does a deactivated one's refusal: another's counts as none (E01-REQ-61; E04-REQ-08), `failed`
+ * with `otherAccount: true`. "Not found" names nobody, so the session is read after it, and unless that is the same
+ * account's the reading counts as none too, or is `signedOut`.
  */
 export async function readProjectFor(id, accountId, { read = readProject, session = readSession } = {}) {
   const outcome = await read(id);
-  if (outcome.kind !== 'found' && outcome.kind !== 'notFound') return outcome;
+  if (isAnothers(outcome, accountId)) return { kind: 'failed', otherAccount: true };
+  if (outcome.kind !== 'notFound') return outcome;
+  const whose = await whoseAnswer(accountId, session);
+  return whose ?? outcome;
+}
+
+/** Whether a reading's outcome names an account that is not `accountId`. */
+export function isAnothers(outcome, accountId) {
+  if (outcome.kind === 'found') return outcome.project.accountId !== accountId;
+  return Boolean(outcome.deactivated) && outcome.accountId !== accountId;
+}
+
+/** For an answer that names nobody: null when the session is `accountId`'s, else the outcome that takes the answer's place. */
+async function whoseAnswer(accountId, session) {
   const now = await session();
   if (now.kind === 'signedOut') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
   if (now.kind !== 'signedIn') return { kind: 'failed', ...(now.noAnswer ? { noAnswer: true } : {}) };
-  return now.accountId === accountId ? outcome : { kind: 'failed', otherAccount: true };
+  return now.accountId === accountId ? null : { kind: 'failed', otherAccount: true };
+}
+
+// The page's check for changes (version 6 story 2.4): the outcomes are those that newsChecks.js takes.
+
+export const NEWS_URL = '/api/v1/project/news';
+
+/** The server cannot answer for a while, and a reload would show no more. */
+const BRIEFLY = ['updating', 'data_newer_than_build', 'update_not_completed'];
+
+/** Maps a check's reply, checked against `schema` (`projectNewsReply`). */
+export function newsOutcome(status, body, schema) {
+  if (status >= 200 && status < 300) {
+    const parsed = schema.safeParse(body);
+    return parsed.success ? { kind: 'news', ...parsed.data } : { kind: 'unusable' };
+  }
+  const error = errorOf(body);
+  if (error.code === 'project_not_found') return { kind: 'notFound' };
+  const signedOut = signedOutOutcome(error);
+  if (signedOut) {
+    const outcome = error.code === 'access_changed' ? deactivatedOutcome(signedOut, error) : signedOut;
+    return { ...outcome, kind: outcome.deactivated ? 'deactivated' : 'signedOut' };
+  }
+  if (error.code === 'two_step_setup_required') return { kind: 'setupOwed' };
+  return { kind: 'unusable', ...(BRIEFLY.includes(error.code) ? { isBriefly: true } : {}) };
+}
+
+/**
+ * One check of project `id` for what came after the change log's number `since`; the caller ends it with `signal`. Never
+ * rejects. "Not found" has the session read, and answers for the account that it finds.
+ */
+export async function readNews(id, since, accountId, {
+  fetcher = fetch, signal, loadRules = () => import('../../shared/projectItems.ts'), session = readSession,
+} = {}) {
+  let answered = false;
+  try {
+    const [rules, response] = await Promise.all([
+      loadRules(),
+      fetcher(`${NEWS_URL}?${new URLSearchParams({ id, since })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal })
+        .then((reply) => { answered = true; noteAnswered(); return reply; }),
+    ]);
+    const body = await readJson(response);
+    if (body === NO_ANSWER) return { kind: 'unusable' };
+    noteTwoStepSetupRequired(body);
+    const outcome = newsOutcome(response.status, body, rules.projectNewsReply);
+    if (outcome.kind !== 'notFound') return outcome;
+    const whose = await whoseAnswer(accountId, session);
+    if (!whose) return outcome;
+    // Another account's, or nobody's: the session is read, as for any such answer. One not read says nothing.
+    if (whose.otherAccount) return { ...outcome, accountId: null };
+    if (whose.kind === 'signedOut') return whose;
+    return whose.noAnswer ? { kind: 'noAnswer' } : { kind: 'unusable' };
+  } catch {
+    return { kind: answered ? 'unusable' : 'noAnswer' };
+  }
 }

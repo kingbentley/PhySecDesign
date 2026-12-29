@@ -153,6 +153,10 @@ export const projectReply = projectIdentity
     floors: z.array(projectFloor),
     items: z.array(savedItem),
     serverTime: z.iso.datetime(),
+    /** The account that asked, by which a page knows that the reading is its own. */
+    accountId: z.string(),
+    /** The change log's number that the items were read at, from which a check asks. */
+    sequence: z.number().int().min(0),
   })
   .strict();
 

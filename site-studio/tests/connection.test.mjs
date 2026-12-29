@@ -200,7 +200,8 @@ test("a reply that began and did not end in time is an answer all the same", asy
 });
 
 test("a reading for the page's account says when the session got no answer", async () => {
-  const read = async () => ({ kind: "found", project: {} });
+  // "Not found" names no account, so the session is read after it.
+  const read = async () => ({ kind: "notFound", message: "" });
   assert.deepEqual(await readProjectFor("p", "a", { read, session: async () => ({ kind: "unknown", noAnswer: true }) }), { kind: "failed", noAnswer: true });
   assert.deepEqual(await readProjectFor("p", "a", { read, session: async () => ({ kind: "unknown" }) }), { kind: "failed" });
 });

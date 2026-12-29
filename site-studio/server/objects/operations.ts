@@ -88,6 +88,7 @@ export const OPERATIONS = {
   testChange: "change",
   // A project's room.
   readProject: "read",
+  readNews: "read",
   changeItems: "identified",
 } as const satisfies Record<string, OperationKind>;
 

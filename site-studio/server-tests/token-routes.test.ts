@@ -211,6 +211,7 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
   // Read.
   projects: nothing,
   project: ({ world }) => ({ input: { id: world.p } }),
+  projectNews: ({ world }) => ({ input: { id: world.p, since: "0" } }),
   // As a token sends it: no account, and new identifiers and a new name each time.
   projectChange: ({ world }) => ({
     input: {

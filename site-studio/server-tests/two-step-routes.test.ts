@@ -626,7 +626,7 @@ describe("a session ended by deactivation (story 1.9, D-2)", { timeout: 120_000 
     ] as const) {
       const response = await request();
       expect(response.status, what).toBe(403);
-      expect(await refusalOf(response, [GATE_PASSWORD]), what).toEqual({ code: "access_changed", message: REFUSALS.access_changed.message });
+      expect(await refusalOf(response, [GATE_PASSWORD]), what).toEqual({ code: "access_changed", message: REFUSALS.access_changed.message, accountId: pat.accountId });
     }
     const counted = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.signIn.counts());
     expect(counted.byEmail).toEqual([]);
@@ -790,6 +790,7 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
       projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office", scopeName: "Initial design" }, { cookies }),
       project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
+      projectNews: () => get(installed.env, `${ROUTES.projectNews.path}?id=${crypto.randomUUID()}&since=0`, { cookies }),
       projectChange: () => post(installed.env, ROUTES.projectChange.path, { ...PROJECT_STORE_ROUTES.projectChange!(crypto.randomUUID()), accountId: "another-account" }, { cookies }),
       // Story 1.12, spec 1: the administrator's read of every project; it holds no secret or code.
       allProjects: () => get(installed.env, ROUTES.allProjects.path, { cookies }),

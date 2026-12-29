@@ -30,6 +30,20 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS ${CHANGE_LOG_TABLE}_at ON ${CHANGE_LOG_TABLE} (at)`,
 ];
 
+/** The most operations one check is answered, and about the most characters of their changes. */
+const NEWS_MAX = 100;
+const NEWS_LENGTH_MAX = 1_000_000;
+
+/** One operation as the log holds it. */
+export interface LoggedOperation {
+  sequence: number;
+  at: number;
+  accountId: string;
+  name: string;
+  tokenName: string | null;
+  changes: LoggedChange[];
+}
+
 /** One item an operation added, changed or deleted: before it (null for an addition) and after it (null for a deletion). */
 export type LoggedChange =
   | { item: "building"; before: ProjectItem | null; after: ProjectItem }
@@ -63,6 +77,32 @@ export class ChangeLog {
       viaText(actor.via),
       JSON.stringify(changes),
     );
+  }
+
+  /** The number of the latest entry, 0 with none. */
+  latest(): number {
+    return this.storage.sql.exec<{ id: number }>(`SELECT COALESCE(MAX(id), 0) AS id FROM ${CHANGE_LOG_TABLE}`).one().id;
+  }
+
+  /**
+   * The operations after the number `since`, the earliest first: at most `NEWS_MAX` of them or about `NEWS_LENGTH_MAX`
+   * of their changes, and always one if there is any. `isMore` says that others follow.
+   */
+  after(since: number): { operations: LoggedOperation[]; isMore: boolean } {
+    const rows = this.storage.sql.exec<{ id: number; at: number; account_id: string; account_name: string; via: string | null; changes: string }>(
+      `SELECT id, at, account_id, account_name, via, changes FROM ${CHANGE_LOG_TABLE} WHERE id > ? ORDER BY id LIMIT ?`,
+      since,
+      NEWS_MAX + 1,
+    );
+    const operations: LoggedOperation[] = [];
+    let length = 0;
+    for (const row of rows) {
+      length += row.changes.length;
+      if (operations.length === NEWS_MAX || (operations.length > 0 && length > NEWS_LENGTH_MAX)) return { operations, isMore: true };
+      const tokenName = row.via === null ? null : (JSON.parse(row.via) as { tokenName: string }).tokenName;
+      operations.push({ sequence: row.id, at: row.at, accountId: row.account_id, name: row.account_name, tokenName, changes: JSON.parse(row.changes) as LoggedChange[] });
+    }
+    return { operations, isMore: false };
   }
 
   /** The latest time an operation was applied at, or null with none: the project's last activity. */

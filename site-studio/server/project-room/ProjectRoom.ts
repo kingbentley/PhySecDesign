@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { operationIdField } from "../../shared/accessTokens";
 import type { Env } from "../env";
-import { itemChanges, type ChangedItems } from "../../shared/projectItems";
+import { changeNumber, itemChanges, type ChangedItems, type ProjectNewsReply } from "../../shared/projectItems";
 import { ObjectBase, OperationRefusal, type ObjectOp } from "../objects/ObjectBase";
 import { operationCaller, TokenOperations } from "../objects/tokenOperations";
 import { projectAdmission, type ProjectAdmission } from "./admission";
@@ -20,6 +20,9 @@ import { ProjectItems, type ProjectContents } from "./projectItems";
 /** `readProject`'s input: the gate's decision alone. */
 export const readProjectInput = z.object({ admission: projectAdmission }).strict();
 
+/** `readNews`'s input: the gate's decision and the change log's number to answer after. */
+export const readNewsInput = z.object({ admission: projectAdmission, since: changeNumber }).strict();
+
 /**
  * `changeItems`'s input: the gate's decision, the operation's identifier, the hash of the whole request
  * (`operationRequestHash`), and its changes as the route checked them.
@@ -28,8 +31,13 @@ export const changeItemsInput = z
   .object({ admission: projectAdmission, operationId: operationIdField.unwrap(), requestHash: z.string().regex(/^[0-9a-f]{64}$/), changes: itemChanges })
   .strict();
 
-/** What opening a project reads from its room: what it holds, and when it was last changed, null when it never was. */
-export type ProjectOpened = ProjectContents & { lastChangeAt: number | null };
+/**
+ * What opening a project reads from its room: what it holds, the change log's number that it was read at, and when it was
+ * last changed, null when it never was.
+ */
+export type ProjectOpened = ProjectContents & { sequence: number; lastChangeAt: number | null };
+/** What a check reads from the room (`projectNewsReply`): the number now reached and the operations up to it. */
+export type NewsRead = Pick<ProjectNewsReply, "sequence" | "isMore" | "operations">;
 /** What an operation answers the entry: its items, and when it was applied. */
 export type ItemsChanged = ChangedItems & { at: number };
 
@@ -49,7 +57,19 @@ export class ProjectRoom extends ObjectBase<Env> {
 
     // What opening the project shows. Its only write is the first filling, which happens once, so it may
     // be retried after a bare reset.
-    this.ops.set("readProject", this.admittedOp(readProjectInput, (): ProjectOpened => ({ ...this.items.read(), lastChangeAt: this.changeLog.lastAt() })));
+    this.ops.set(
+      "readProject",
+      this.admittedOp(readProjectInput, (): ProjectOpened => ({ ...this.items.read(), sequence: this.changeLog.latest(), lastChangeAt: this.changeLog.lastAt() })),
+    );
+
+    // What was changed after a number of the log (version 6 story 2.4). It writes nothing but that first filling.
+    this.ops.set(
+      "readNews",
+      this.admittedOp(readNewsInput, ({ since }): NewsRead => {
+        const { operations, isMore } = this.changeLog.after(since);
+        return { sequence: operations.at(-1)?.sequence ?? this.changeLog.latest(), isMore, operations: operations.map(ProjectItems.news) };
+      }),
+    );
 
     // One operation on the project's items (AD-5), in one transaction with one reading of the clock: the
     // identifier's age, the stored result of the same request before, or the changes, their one log entry and the

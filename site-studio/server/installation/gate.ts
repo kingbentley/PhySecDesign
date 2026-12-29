@@ -212,6 +212,13 @@ export function mayCreateProject(role: AccountRole, standardUsersCreate: boolean
   return role === "administrator" || standardUsersCreate;
 }
 
+/** The refusal of a deactivated account's session, which names it: whoever holds that cookie is that account. */
+function deactivatedRefusal(accountId: string): OperationRefusal {
+  const refusal = new OperationRefusal("access_changed");
+  refusal.accountId = accountId;
+  return refusal;
+}
+
 export class Gate {
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -263,9 +270,10 @@ export class Gate {
 
     const account = this.sessionAccount(caller.tokenHash, decideAt);
     if (account === null || caller.tokenHash === null) {
-      throw new OperationRefusal(this.endedByDeactivation(caller.tokenHash, decideAt) ? "access_changed" : "not_signed_in");
+      const deactivated = this.endedByDeactivation(caller.tokenHash, decideAt);
+      throw deactivated === null ? new OperationRefusal("not_signed_in") : deactivatedRefusal(deactivated);
     }
-    if (!account.active) throw new OperationRefusal("access_changed");
+    if (!account.active) throw deactivatedRefusal(account.id);
     // Story 1.11 (D-16): a session confined to two-step set-up, from the same read as the session.
     if (account.setupRequired && !(SETUP_ONLY_ROUTES as readonly string[]).includes(gate.route)) throw new OperationRefusal("two_step_setup_required");
     if (bindsAccount && gate.account !== account.id) throw new OperationRefusal("account_changed");
@@ -413,22 +421,21 @@ export class Gate {
   }
 
   /**
-   * Whether the presented hash names a session a deactivation ended (story 1.9, D-1, D-2): kept in
+   * The account of the session that the presented hash names, if a deactivation ended it (story 1.9, D-1, D-2): kept in
    * `sessions_deactivated` with its `until` after the deciding time, and its account still inactive.
-   * Reactivation deletes the account's kept rows, so this answers false after it.
+   * Reactivation deletes the account's kept rows, so this answers null after it.
    */
-  private endedByDeactivation(tokenHash: string | null, decideAt: number): boolean {
-    if (tokenHash === null) return false;
-    return (
-      this.storage.sql
-        .exec(
-          `SELECT 1 FROM ${SESSIONS_DEACTIVATED_TABLE} k JOIN ${USERS_TABLE} u ON u.id = k.user_id
-             WHERE k.token_hash = ? AND k.until > ? AND u.active = 0`,
-          tokenHash,
-          decideAt,
-        )
-        .toArray().length > 0
-    );
+  private endedByDeactivation(tokenHash: string | null, decideAt: number): string | null {
+    if (tokenHash === null) return null;
+    const [kept] = this.storage.sql
+      .exec<{ id: string }>(
+        `SELECT u.id AS id FROM ${SESSIONS_DEACTIVATED_TABLE} k JOIN ${USERS_TABLE} u ON u.id = k.user_id
+           WHERE k.token_hash = ? AND k.until > ? AND u.active = 0`,
+        tokenHash,
+        decideAt,
+      )
+      .toArray();
+    return kept?.id ?? null;
   }
 
   private projectExists(projectId: string): boolean {

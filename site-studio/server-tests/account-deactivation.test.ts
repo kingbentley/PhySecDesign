@@ -241,7 +241,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
       for (const [route, request] of gatedRequests(eve, p, cookies)) {
         const response = await request();
         expect(response.status, `${label} on ${route}`).toBe(403);
-        expect(await refusalOf(response, []), `${label} on ${route}`).toEqual({ code: "access_changed", message: REFUSALS.access_changed.message });
+        expect(await refusalOf(response, []), `${label} on ${route}`).toEqual({ code: "access_changed", message: REFUSALS.access_changed.message, accountId: eve.accountId });
       }
     }
     // Criterion 10: the same change without a cookie is not_signed_in, a different code, status and text.

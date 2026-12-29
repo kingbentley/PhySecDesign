@@ -93,7 +93,7 @@ export const SHARED_NAME_RULES = {
  *   while it cannot open the project's data (standing rule 11). That does not say that nothing was saved. It has
  *   `isUnreadable: true` for a whole reply, not a 5xx, that this build cannot read: sending again may bring the same.
  */
-export function changeOutcome(reply) {
+export function changeOutcome(reply, accountId) {
   const unanswered = { kind: 'unanswered' };
   if (reply === NO_ANSWER) return { ...unanswered, noAnswer: true };
   const unreadable = reply.bodyUnreadable ? unanswered : { ...unanswered, isUnreadable: true };
@@ -109,6 +109,11 @@ export function changeOutcome(reply) {
   if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
+  // A deactivation's refusal names its account: another's says nothing of the page's (E04-REQ-08).
+  const named = reply.body.error.accountId;
+  if (code === 'access_changed' && typeof named === 'string' && accountId !== undefined && named !== accountId) {
+    return { kind: 'refused', code: 'account_changed', reason: REFUSALS.account_changed.message };
+  }
   // The gate's answer to a Viewer, and to a person who is no member any more.
   if (code === 'access_changed') return { kind: 'refused', code, reason: known, notEditor: true };
   // The server's own words name which limit was met.
@@ -248,7 +253,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     isTooOld: ({ operationId }) => operationIdAge(operationId, clock.now() ?? clock.guess()) === 'operation_expired',
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [asRouteChange(change)] }),
     send: async (request) => {
-      const outcome = changeOutcome(await ask(request));
+      const outcome = changeOutcome(await ask(request), accountId);
       if (outcome.kind === 'saved') {
         outcome.items = { ...outcome.items, items: asItems(outcome.items) };
         [wentOn, waited, wentAtOnce, roleBack] = [0, 0, false, false];

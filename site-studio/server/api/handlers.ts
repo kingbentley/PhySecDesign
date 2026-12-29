@@ -53,7 +53,7 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectsListed } from "../installation/projectStore";
 import type { ProjectAdmission } from "../project-room/admission";
-import type { ItemsChanged, ProjectOpened } from "../project-room/ProjectRoom";
+import type { ItemsChanged, NewsRead, ProjectOpened } from "../project-room/ProjectRoom";
 import type { AllProjectsReply, ProjectCreated, ProjectMember, ProjectMembersReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
@@ -1310,10 +1310,24 @@ export const HANDLERS: RouteHandlers = {
     const room = projectRoom(env, admission);
     const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission });
     if (!contents.ok) return contents;
-    const { scope, buildings, floors, items, lastChangeAt } = contents.value;
+    const { scope, buildings, floors, items, sequence, lastChangeAt } = contents.value;
     if (lastChangeAt !== null && lastChangeAt > admission.lastActivityAt) await noteActivity(env, admission.project.id, lastChangeAt);
     const serverTime = new Date().toISOString();
-    return { ok: true, value: { id: admission.project.id, name: admission.project.name, role: admission.membership, scope, buildings, floors, items, serverTime } };
+    const { project, membership: role, actor } = admission;
+    return { ok: true, value: { id: project.id, name: project.name, role, scope, buildings, floors, items, serverTime, accountId: actor.accountId, sequence } };
+  },
+
+  // A check for changes (version 6 story 2.4): decided as the reading is, then the room's operations after the number
+  // asked. A GET, so no use is recorded and the session's end stays where it was (E04-REQ-07). Both calls read.
+  async projectNews(input, env, context) {
+    const { namespace, id } = installation(env);
+    const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate });
+    if (!admitted.ok) return admitted;
+    const admission = admitted.value;
+    const room = projectRoom(env, admission);
+    const news = await callObject<NewsRead>(room.namespace, room.id, "readNews", { admission, since: Number(input.since) });
+    if (!news.ok) return news;
+    return { ok: true, value: { ...news.value, accountId: admission.actor.accountId, role: admission.membership, serverTime: new Date().toISOString() } };
   },
 
   // Changing a project's items, of any kind (stories 2.1 and 2.2; AD-5): the gate decides in the installation, then the project's own room

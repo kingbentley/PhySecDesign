@@ -3,7 +3,10 @@ import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
-import { PROJECT_MESSAGES as TEXT, readProject, readProjectFor } from './projectsClient.js';
+import { PROJECT_MESSAGES as TEXT, isAnothers, readNews, readProject, readProjectFor } from './projectsClient.js';
+import { createNewsChecks } from './newsChecks.js';
+import { noteNoAnswer, watchUnanswered } from '../sync/connection.js';
+import { REFUSALS } from '../../shared/refusal.ts';
 import { ITEM_SAVING } from './projectChanges.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
@@ -44,13 +47,22 @@ export default function ProjectPage({
   // Replaced by the canonical address: `Signed` then shows the page again for it (keyed by the
   // address), which reads the record; this one reads nothing.
   const replacing = canonical !== null && canonical !== path;
-  // { state: 'loading' } | { state: 'found', project } | { state: 'notFound', message } | { state: 'failed', message }
+  // { state: 'loading' } | { state: 'found', project, role, deactivated? } | { state: 'notFound', message } | { state: 'failed', message }
+  // `project` is the reading that opened it and is never replaced: a later reading and each check say the role alone.
   const [record, setRecord] = useState(() => (id === null ? { state: 'notFound', message: TEXT.notFound } : { state: 'loading' }));
   const recordNow = useRef(record);
   recordNow.current = record;
-  // How often the open project was read again without an answer: its unsaved edits go on all the same (story 2.2).
-  const [readInVain, setReadInVain] = useState(0);
-  const generation = useRef(0);
+  // How often the person was back after a dialog over the page: what waited under it is then taken up again.
+  const [backTimes, setBackTimes] = useState(0);
+  // What the checks say of being kept up to date (newsChecks.js).
+  const [upkeep, setUpkeep] = useState(null);
+  const checks = useRef(null);
+  /** Those who are to hear that a check was answered. */
+  const checkedListeners = useRef(new Set());
+  const onChecked = useCallback((listener) => {
+    checkedListeners.current.add(listener);
+    return () => checkedListeners.current.delete(listener);
+  }, []);
   const live = useRef(true);
   const retryButton = useRef(null);
   const notFoundHeading = useRef(null);
@@ -66,8 +78,20 @@ export default function ProjectPage({
   sessionLostNow.current = onSessionLost;
   const endedNow = useRef(ended);
   endedNow.current = ended;
-  /** The reading of the person's role that is under way, or null. */
-  const roleReading = useRef(null);
+  const confinedNow = useRef(confined);
+  confinedNow.current = confined;
+  const signingNow = useRef(false);
+  /** The reading of the project that is under way, or null: a later one waits for it or joins it. */
+  const reading = useRef(null);
+
+  const setRole = useCallback((role) => {
+    setRecord((kept) => (kept.state === 'found' && kept.role !== role ? { ...kept, role } : kept));
+  }, []);
+  // A save refused for access: a check on its way may have been answered before that.
+  const roleRefused = useCallback((role) => {
+    setRole(role);
+    checks.current?.again();
+  }, [setRole]);
 
   useEffect(() => {
     live.current = true;
@@ -81,67 +105,77 @@ export default function ProjectPage({
   /**
    * Reads the record. With `keepFound`, a reply that is not the record leaves a record already read
    * as it is, so an open project is never taken away by a later read. "Not found" says that the person has no role in
-   * it any more, so the open project can then only be viewed (story 2.1, story 4). Such a later read counts only when it
-   * is this account's (story 2.2, E01-REQ-61). One answered `access_changed` says that the account was deactivated: the
-   * project can then only be viewed, and the session-ended dialog offers the unsaved edits (version 6 story 2.3). One
-   * answered that nobody is signed in has the session read (E03-REQ-10). Answers the outcome, or undefined for a reading
-   * that a later one took the place of.
+   * it any more, so the open project can then only be viewed (story 2.1, story 4). A reading counts only when it names this
+   * account (story 2.2, E01-REQ-61; 2.4, E04-REQ-08); another's has the session read (E03-REQ-24). One answered
+   * `access_changed` for this account says that it was deactivated: the project can then only be viewed, and the
+   * session-ended dialog offers the unsaved edits (version 6 story 2.3). One answered that nobody is signed in has the
+   * session read (E03-REQ-10). Answers the outcome. Called through `readShared` alone, so that one is out at a time.
    */
-  const read = useCallback(async ({ keepFound = false, isBack = false } = {}) => {
-    const mine = ++generation.current;
+  const read = useCallback(async ({ keepFound = false } = {}) => {
     // Taken before the reading is sent: what is kept from here on may be of what the answer does not hold.
     const readAt = Date.now();
-    const outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
-    if (!live.current || mine !== generation.current) return undefined;
-    if (outcome.kind === 'found') { setRecord({ state: 'found', project: { ...outcome.project, readAt } }); return outcome; }
+    let outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
+    if (!keepFound && isAnothers(outcome, account.accountId)) outcome = { kind: 'failed', otherAccount: true };
+    if (!live.current) return undefined;
     if (keepFound && recordNow.current.state === 'found') {
-      // Left as it is for one who is known to have no role: a new object would have the page go on as after any reading.
-      // After a dialog over the page, `isBack`, it goes on all the same: what waited under it is taken up again.
-      if (outcome.kind === 'notFound') setRecord((kept) => (kept.project.role === null && !isBack ? kept : { ...kept, project: { ...kept.project, role: null } }));
-      else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, project: { ...kept.project, role: null } }));
-      // Under the session-ended dialog nothing goes on, a refused change least of all.
-      else if (!endedNow.current) setReadInVain((count) => count + 1);
+      if (outcome.kind === 'found') setRecord((kept) => ({ ...kept, role: outcome.project.role }));
+      else if (outcome.kind === 'notFound') setRole(null);
+      else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, role: null }));
       // Another account's reading has the session read too (version 6 story 2.3, E03-REQ-24).
       if ((outcome.kind === 'signedOut' || outcome.otherAccount) && !endedNow.current) sessionLostNow.current?.(outcome.message);
       return outcome;
     }
-    if (outcome.kind === 'notFound') { setRecord({ state: 'notFound', message: outcome.message }); return; }
+    if (outcome.kind === 'found') { setRecord({ state: 'found', project: { ...outcome.project, readAt }, role: outcome.project.role }); return outcome; }
+    if (outcome.kind === 'notFound') { setRecord({ state: 'notFound', message: outcome.message }); return outcome; }
     let message = TEXT.loadFailed;
-    if (outcome.kind === 'signedOut') {
+    if (outcome.kind === 'signedOut' || outcome.otherAccount) {
       // Story 1.6's E1: the session is read; signed out moves the page to the session-ended dialog
       // (or the sign-in page), which reads the record again after a same-account sign-in.
       const lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
-      if (!live.current || mine !== generation.current) return;
-      if (lost) message = lost;
+      if (!live.current) return outcome;
+      if (lost && !outcome.otherAccount) message = lost;
     }
     setRecord({ state: 'failed', message });
-  }, [id, account.accountId]);
+    return outcome;
+  }, [id, account.accountId, setRole]);
+
+  /** The one reading: joins the one that is out, else makes it. None retires another. */
+  const readShared = useCallback((options) => {
+    reading.current ??= read(options).finally(() => { reading.current = null; });
+    return reading.current;
+  }, [read]);
 
   useEffect(() => {
-    if (id !== null && !replacing) read();
-  }, [id, replacing, read]);
+    if (id !== null && !replacing) readShared();
+  }, [id, replacing, readShared]);
 
   /**
-   * The reading for the person's role that the workspace asks for (version 6 story 2.3, E03-REQ-39, 18): one at a time.
+   * The reading for the person's role that the workspace asks for under the dialog (version 6 story 2.3, E03-REQ-18).
    * With `anew`, one that began earlier is waited for and not taken for the answer. `isWanted` is asked again after that
    * wait: who asked may have stopped asking meanwhile, as the page was covered for another account, and then nothing is sent.
    */
   const readRole = useCallback(async ({ anew = false, isWanted } = {}) => {
-    if (anew) await roleReading.current;
+    if (anew) await reading.current;
     if (isWanted && !isWanted()) return undefined;
-    roleReading.current ??= read({ keepFound: true }).finally(() => { roleReading.current = null; });
-    return roleReading.current;
-  }, [read]);
+    return readShared({ keepFound: true });
+  }, [readShared]);
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the record is read again, as the list and My account read theirs again (D-8, review finding E11).
-  // So it is when the set-up-only dialog closes (story 1.11; whole-story review, finding 1).
+  // So it is when the set-up-only dialog closes (story 1.11; whole-story review, finding 1). The person is then back,
+  // whether the reading was answered or not (story 2.2): what waited goes on.
   const held = ended || confined;
   const wasHeld = useRef(held);
   useEffect(() => {
-    if (wasHeld.current && !held && id !== null && !replacing) read({ keepFound: true, isBack: true });
+    if (wasHeld.current && !held && id !== null && !replacing) {
+      (async () => {
+        await reading.current;
+        await readShared({ keepFound: true });
+        if (live.current && !endedNow.current && !confinedNow.current) setBackTimes((times) => times + 1);
+      })();
+    }
     wasHeld.current = held;
-  }, [held, id, replacing, read]);
+  }, [held, id, replacing, readShared]);
   // What a deactivation said of the account goes with the dialog, as the person is back.
   const wasEnded = useRef(ended);
   useEffect(() => {
@@ -153,6 +187,53 @@ export default function ProjectPage({
   // Recorded once the render is committed, so a render React discards never counts as mounted.
   useLayoutEffect(() => { wasOpen.current = open; }, [open]);
   const projectName = record.state === 'found' ? record.project.name : null;
+
+  // An open project is checked for what has changed (version 6 story 2.4; newsChecks.js).
+  const silence = useCallback(() => {
+    checks.current?.silence({ hidden: document.visibilityState === 'hidden', barred: endedNow.current || confinedNow.current || signingNow.current });
+  }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const heard = () => { for (const listener of checkedListeners.current) listener(); };
+    const made = createNewsChecks({
+      accountId: account.accountId,
+      since: recordNow.current.project.sequence,
+      ask: (since, signal) => readNews(id, since, account.accountId, { signal }),
+      take(outcome) {
+        if (outcome.kind === 'deactivated') { setRecord((kept) => ({ ...kept, deactivated: true, role: null })); return; }
+        setRole(outcome.kind === 'news' ? outcome.role : null);
+        heard();
+      },
+      readSession: (outcome) => sessionLostNow.current?.(outcome.message ?? (outcome.kind === 'otherAccount' ? REFUSALS.account_changed.message : undefined)),
+      onStatus: setUpkeep,
+      onNoAnswer: noteNoAnswer,
+    });
+    checks.current = made;
+    silence();
+    made.start();
+    const visibility = () => {
+      silence();
+      if (document.visibilityState === 'visible') made.back();
+    };
+    const back = () => made.back();
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('focus', back);
+    window.addEventListener('online', back);
+    const unwatch = watchUnanswered(made.isUnanswered);
+    return () => {
+      unwatch();
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('focus', back);
+      window.removeEventListener('online', back);
+      made.stop();
+      checks.current = null;
+    };
+  }, [open, id, account.accountId, setRole, silence]);
+  useLayoutEffect(silence, [ended, confined, silence]);
+  const signing = useCallback((busy) => {
+    signingNow.current = busy;
+    silence();
+  }, [silence]);
 
   // The title names the project once its record is read (`wording.md`).
   usePageTitle(TEXT.title(projectName), undefined, { enabled: projectName !== null });
@@ -175,8 +256,9 @@ export default function ProjectPage({
   if (open) {
     return (
       <App
-        shared={record.project} readInVain={readInVain} saving={ITEM_SAVING} account={account}
+        shared={record.project} role={record.role} onRole={roleRefused} saving={ITEM_SAVING} account={account}
         ended={ended} confined={confined} deactivated={record.deactivated === true} onReadRole={readRole}
+        backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onSigning={signing}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork} onKeeper={onKeeper}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
@@ -187,7 +269,7 @@ export default function ProjectPage({
   function retryRecord() {
     focusRetry.current = true;
     setRecord({ state: 'loading' });
-    read();
+    readShared();
   }
 
   function retryClaim() {

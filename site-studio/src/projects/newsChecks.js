@@ -1,0 +1,175 @@
+// The checks of an open shared project for what has changed (version 6 story 2.4, story 1; E04-REQ-01 to 14; AD-6):
+// when one is sent, and what its answer counts for. What a check is, how it is sent and what the page does with an answer
+// are given to it.
+//
+// The page is "silent" while it is hidden, or barred: under the session-ended or the set-up dialog, covered for another
+// account, or with a sign-in or a sign-out under way. "Back" is the page shown, focused or online again.
+//
+// | State       | back               | hidden          | barred              | wait over | answered                    | no answer in 10 s | left  |
+// | ----------- | ------------------ | --------------- | ------------------- | --------- | --------------------------- | ----------------- | ----- |
+// | waiting     | asks               | silent          | silent              | asks      | (a late one) nothing        | nothing           | ended |
+// | asking      | goes on; asks at   | silent, one out | silent; the one out | nothing   | own account: taken, then    | waits, longer     | ended |
+// |             | once if this one   |                 | is abandoned        |           | waiting, or asks at once    | each time         |       |
+// |             | ends with no answer|                 |                     |           | when there is more          |                   |       |
+// | silent, out | asking             | stays           | abandoned           | nothing   | taken, stays silent         | silent            | ended |
+// | silent      | asks               | stays           | stays               | nothing   | nothing                     | nothing           | ended |
+// | reading     | asks when read     | silent          | silent              | nothing   | nothing                     | nothing           | ended |
+// | ended       | nothing            | nothing         | nothing             | nothing   | nothing                     | nothing           |       |
+//
+// "Silent" ending, by the page being shown or a dialog or a sign-out being over, asks at once. An abandoned request's
+// answer is nothing, whenever it comes: it may be of before a sign-in.
+//
+// "Reading": the answer said that the session has ended, that the account was deactivated, or named another account. The
+// session is read, and no check is made until that reading has ended; then the wait begins.
+//
+// What the person at the page sees, by the answer. News: the role as it is now. "No such project": the project stays,
+// view only, with a line that it is not kept up to date, and the next check is 30 seconds on. No answer: the page says
+// that it is not connected; checks follow after 2, 5, 15 and then every 30 seconds. An answer that the page cannot use: the
+// same waits; after four in a row a line, until one succeeds. Ended or deactivated: the session-ended dialog, or the sign-in
+// page where nothing was done. Another account: nothing from the answer; the page goes for that account or is covered.
+//
+// A check reads. It sends nothing of the person's (E04-REQ-13): the queue is told only that the page looked.
+import { createWait, waitAfter } from '../sync/waits.js';
+
+export const CHECK_EVERY_MS = 3000;
+export const GONE_EVERY_MS = 30000;
+export const CHECK_LIMIT_MS = 10000;
+/** After how many answers in a row that the page cannot read it says so. */
+export const UNUSABLE_MAX = 4;
+
+/**
+ * The checks of the project that the account `accountId` has open, read at the change log's number `since`.
+ *
+ * `ask(since, signal)` sends one and resolves to `{ kind }`: 'news', with `accountId`, `role`, `sequence` and `isMore`;
+ * 'notFound'; 'signedOut'; 'deactivated', with `accountId`; 'setupOwed'; 'unusable', with `isBriefly` when a reload would
+ * show no more; or 'noAnswer'. One whose `accountId` is another's counts for nothing. `take(outcome)` hears of news, "not
+ * found" and the own account's deactivation. `readSession(outcome)` has the page read its session. `onStatus` hears
+ * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `later(run, ms)` is the clock.
+ */
+export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, later = (run, ms) => setTimeout(run, ms) }) {
+  let number = since;
+  let [started, left, hidden, barred, isReading, isUnheard] = [false, false, false, false, false, false];
+  /** The check that is out, `{ controller, isAsked }`, `isAsked` when one was asked for meanwhile; or null. */
+  let out = null;
+  let [tries, unusable] = [0, 0];
+  let status = { isGone: false, cannotLoad: null };
+  const wait = createWait(later, 'news'), limit = createWait(later, 'news-limit');
+  const isSilent = () => hidden || barred;
+
+  function say(next) {
+    if (next.isGone === status.isGone && next.cannotLoad === status.cannotLoad) return;
+    status = next;
+    onStatus(status);
+  }
+
+  function check() {
+    if (!started || left || out || isReading || isSilent()) return;
+    wait.drop();
+    const mine = { controller: new AbortController(), isAsked: false };
+    out = mine;
+    limit.after(CHECK_LIMIT_MS, () => { mine.controller.abort(); end(mine, { kind: 'noAnswer' }); });
+    Promise.resolve(ask(number, mine.controller.signal)).then((outcome) => end(mine, outcome), () => end(mine, { kind: 'noAnswer' }));
+  }
+
+  function rest(ms) {
+    if (!left && !isSilent()) wait.after(ms, check);
+  }
+
+  function abandon() {
+    out?.controller.abort();
+    out = null;
+    limit.drop();
+  }
+
+  /** One was asked for while the session was being read. */
+  let readAgain = false;
+
+  function read(outcome) {
+    isReading = true;
+    const done = () => {
+      isReading = false;
+      const isAsked = readAgain;
+      readAgain = false;
+      if (isAsked) check();
+      else rest(CHECK_EVERY_MS);
+    };
+    Promise.resolve(readSession(outcome)).then(done, done);
+  }
+
+  function end(mine, outcome) {
+    if (out !== mine) return;
+    out = null;
+    limit.drop();
+    const isAnothers = outcome.accountId !== undefined ? outcome.accountId !== accountId : outcome.kind === 'news' || outcome.kind === 'deactivated';
+    const kind = isAnothers ? 'otherAccount' : outcome.kind;
+    isUnheard = kind === 'noAnswer';
+    if (kind !== 'unusable') unusable = 0;
+    if (kind === 'noAnswer' || kind === 'unusable') {
+      if (kind === 'noAnswer') onNoAnswer();
+      else if (++unusable >= UNUSABLE_MAX) say({ ...status, cannotLoad: outcome.isBriefly ? 'briefly' : 'reload' });
+      if (kind === 'noAnswer' && mine.isAsked && !isSilent()) check();
+      else rest(waitAfter(tries++));
+      return;
+    }
+    tries = 0;
+    if (kind === 'news') {
+      const isMore = outcome.isMore && outcome.sequence > number;
+      number = outcome.sequence;
+      say({ isGone: false, cannotLoad: null });
+      if (isMore) check();
+      else rest(CHECK_EVERY_MS);
+      take(outcome);
+    } else if (kind === 'notFound') {
+      say({ isGone: true, cannotLoad: null });
+      rest(GONE_EVERY_MS);
+      take(outcome);
+    } else if (kind === 'signedOut' || kind === 'deactivated' || kind === 'otherAccount') {
+      if (kind === 'deactivated') take(outcome);
+      read(outcome);
+    } else {
+      rest(CHECK_EVERY_MS);
+    }
+  }
+
+  return {
+    /** The first check is made a wait after this: the project was just read. */
+    start() {
+      if (started || left) return;
+      started = true;
+      rest(CHECK_EVERY_MS);
+    },
+    /** The page was shown or focused again, or has its network back: one at once. */
+    back() {
+      if (left || isSilent()) return;
+      tries = 0;
+      if (out) out.isAsked = true;
+      else if (isReading) readAgain = true;
+      else check();
+    },
+    /** Whether the page is hidden, and whether it is covered or signing in or out. */
+    silence(next) {
+      if (left) return;
+      const was = isSilent();
+      [hidden, barred] = [next.hidden, next.barred];
+      if (barred) abandon();
+      if (isSilent()) { wait.drop(); return; }
+      if (!was) return;
+      tries = 0;
+      if (out) out.isAsked = true;
+      else check();
+    },
+    /** The page has heard something that the answer on its way may not know: it is asked anew. */
+    again() {
+      if (!out) return;
+      abandon();
+      check();
+    },
+    /** Whether the last check got no answer. */
+    isUnanswered: () => !left && isUnheard,
+    stop() {
+      left = true;
+      wait.drop();
+      abandon();
+    },
+  };
+}

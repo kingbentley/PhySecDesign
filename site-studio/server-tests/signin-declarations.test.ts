@@ -62,7 +62,7 @@ describe("the route declarations", () => {
     expect(flaggedNotPublic([...ROUTE_LIST, flagged, reading, undefinedFlag])).toEqual(["flaggedInvite", "readingProjects", "undefinedFlag"]);
   });
 
-  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the access token routes, the project routes, the membership routes, the account administration routes and the settings saves under /api/v1/; the session read, the two-step state read, the account read, the access token list, the project list, the project read, the read of every project, the members read, the accounts read, the account detail read, the activity log's read and the settings read are the only GETs among them", () => {
+  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the access token routes, the project routes, the membership routes, the account administration routes and the settings saves under /api/v1/; the session read, the two-step state read, the account read, the access token list, the project list, the project read, the check for changes, the read of every project, the members read, the accounts read, the account detail read, the activity log's read and the settings read are the only GETs among them", () => {
     const getting = ROUTE_LIST.filter((route) => getsSessionCookie(route));
     expect(getting.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
@@ -102,6 +102,7 @@ describe("the route declarations", () => {
       ["projectMemberRemove", "POST"],
       ["projectMemberRole", "POST"],
       ["projectMembers", "GET"],
+      ["projectNews", "GET"],
       ["projects", "GET"],
       ["secondStep", "POST"],
       ["session", "GET"],

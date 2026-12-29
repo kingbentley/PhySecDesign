@@ -333,6 +333,8 @@ export interface RefusalBody {
     retryAfterSeconds?: number;
     /** `item_changed` alone: each item named with an old version, as it is now. */
     current?: CurrentItem[];
+    /** `access_changed` for an account that was deactivated: that account, so that a page can tell whose answer it has. */
+    accountId?: string;
   };
 }
 
@@ -350,13 +352,14 @@ const FIELD_NAME = /^[A-Za-z0-9_.\[\]-]{1,80}$/;
 /** Builds a refusal body. A field is named only when it looks like a field name, never a value. */
 export function refusalBody(
   code: RefusalCode,
-  options: { field?: string; message?: string; retryAfterSeconds?: number; current?: CurrentItem[] } = {},
+  options: { field?: string; message?: string; retryAfterSeconds?: number; current?: CurrentItem[]; accountId?: string } = {},
 ): RefusalBody {
   const error: RefusalBody["error"] = { code, message: options.message ?? REFUSALS[code].message };
   if (options.field !== undefined && FIELD_NAME.test(options.field)) error.field = options.field;
   const wait = options.retryAfterSeconds;
   if (typeof wait === "number" && Number.isFinite(wait) && wait > 0) error.retryAfterSeconds = Math.ceil(wait);
   if (options.current !== undefined) error.current = options.current;
+  if (options.accountId !== undefined) error.accountId = options.accountId;
   return { error };
 }
 

@@ -16,6 +16,11 @@ export const SHARED_PROJECT_MESSAGES = {
   noticeViewOnly: 'This build does not save drawings. Do not use it for real project data.',
   // Version 6 story 2.3 (E03-REQ-06): while there is no connection.
   notConnected: 'Not connected. Your entries are kept on this page until you are back online. Keep this page open.',
+  // Version 6 story 2.4 (E04-REQ-10, 12, 14): why others' changes do not reach the page.
+  notConnectedViewing: 'Not connected. Changes other people make are not shown until you are back online.',
+  noAccess: 'You no longer have access to this project. What you see here is not kept up to date.',
+  cannotLoad: 'Other people\u2019s changes cannot be loaded at the moment. Reload the page to see the latest.',
+  cannotLoadBriefly: 'Other people\u2019s changes cannot be loaded at the moment.',
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
@@ -29,6 +34,18 @@ export const SHARED_PROJECT_MESSAGES = {
   drawingMissing: name => `${name} is placed on this floor, but the drawing is not saved yet. Import it again to see it.`,
   drawingMissingViewOnly: name => `${name} is placed on this floor, but drawings are not saved yet.`,
 };
+
+/**
+ * The line that the page shows of being kept up to date, or null. `isDown` is that there is no connection, `holdsEntries`
+ * that the page has, or may make, entries, and `upkeep` what the checks say (newsChecks.js).
+ */
+export function keptUpToDateLine({ isDown, holdsEntries, upkeep }) {
+  if (isDown && holdsEntries) return SHARED_PROJECT_MESSAGES.notConnected;
+  if (upkeep?.isGone) return SHARED_PROJECT_MESSAGES.noAccess;
+  if (isDown) return SHARED_PROJECT_MESSAGES.notConnectedViewing;
+  if (!upkeep?.cannotLoad) return null;
+  return SHARED_PROJECT_MESSAGES[upkeep.cannotLoad === 'briefly' ? 'cannotLoadBriefly' : 'cannotLoad'];
+}
 
 /**
  * The workspace's model of `contents` (the project read's reply): the server's name, buildings and floors

@@ -13,7 +13,7 @@ import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
-import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded, keptUpToDateLine } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
@@ -180,18 +180,15 @@ function BrowserWorkspace(props){
 const NEVER_CHANGES=()=>()=>{};
 const NOT_DOWN=()=>false;
 
-function SharedWorkspace({ shared, ...props }){
+function SharedWorkspace({ shared, role, ...props }){
   // The project as it was when opened: a later read of the same project never replaces what is on the page. A
   // save from this page does, with what the server then holds.
-  // The role does follow every later read, those of a save included, and is null once a save is refused for it.
-  const [latest, setLatest] = useState({ shared, role: shared.role });
-  if (latest.shared !== shared) setLatest({ shared, role: shared.role });
-  const mayEdit = latest.role === 'editor';
+  // The role is the page's (ProjectPage.jsx): it follows every later read and check, those of a save included.
+  const mayEdit = role === 'editor';
   const history = useProjectHistory(() => sharedProjectModel(shared), { mayEdit });
-  return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
-    onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
+  return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, backTimes = 0, upkeep = null, onChecked, onSigning, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -228,6 +225,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // without having been named.
   const appRef=useRef(null);
   const [signingOut,setSigningOut]=useState(false);
+  // The checks for others' changes wait for a sign-out on its way (version 6 story 2.4, E04-REQ-05).
+  useLayoutEffect(()=>{onSigning?.(signingOut)},[signingOut]);
   useLayoutEffect(()=>{
     if(!signingOut)return undefined;
     const made=[];
@@ -980,6 +979,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // is back or the page is shown again. A shared project's alone: the other has no server to reach.
   const [connection]=useState(()=>shared?createConnection(window):null);
   const isDown=useSyncExternalStore(connection?.subscribe??NEVER_CHANGES,connection?.isDown??NOT_DOWN);
+  // The one line that says the page is not kept up to date, or that its entries wait (E04-REQ-10, 12, 14).
+  const keptUpLine=keptUpToDateLine({isDown,holdsEntries:saveStatusShown,upkeep});
   useEffect(()=>{
     if(!queue)return undefined;
     connection.open();
@@ -1008,16 +1009,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   }
   // The typed values first: the queue then sends each item once, with them.
   function saveAgain(){typedValues.takeUp();queue.sendAgain()}
-  // While edits are held so, nothing tells the page that the role is back: it reads it when it is shown, gets the focus or
-  // has its network back (E03-REQ-39). Under a dialog over the page its reads are refused.
-  const holdsMarked=[...unsavedItems.values()].some(row=>row.marked),isCovered=ended||confined;
+  // While edits are held for the role that went, a check that is answered has the queue look again for those it could
+  // not look for in the project (E03-REQ-39). A check sends nothing (E04-REQ-13).
+  const holdsMarked=[...unsavedItems.values()].some(row=>row.marked);
   useEffect(()=>{
-    if(!holdsMarked||isCovered||!onReadRole)return undefined;
-    const ask=()=>{onReadRole().then(()=>queue.lookAgain())};
-    const leave=onBack(ask);
-    window.addEventListener('focus',ask);
-    return()=>{leave();window.removeEventListener('focus',ask)};
-  },[holdsMarked,isCovered,onReadRole]);
+    if(!holdsMarked||!onChecked)return undefined;
+    return onChecked(()=>queue.lookAgain());
+  },[holdsMarked,onChecked]);
   // A session found ended with edits unsaved: a reading of the project says whether a deactivation ended it, and then the
   // dialog offers them (E03-REQ-18). One that could not say is made again when the page is back.
   // Not while the list is barred: the session may then be another account's, and the answer would be taken for this one's.
@@ -1049,8 +1047,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useEffect(()=>{setUnsavedNews(null)},[isBarred]);
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
-  // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
-  useEffect(()=>{queue?.resume()},[queue,shared,readInVain]);
+  // The person is back: a dialog over the page has closed, and the project was read again or could not be. The same person
+  // is signed in again, or has set up two-step verification. Nothing else has the queue go on for a reading or a check.
+  useEffect(()=>{queue?.resume()},[queue,backTimes]);
   // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
   // open window or dialog makes the page behind it silent, so the line goes into the one on top then: a window of this page
   // (`Modal`), or a dialog over it, such as My account (modalLayer.js). It stays there, and is not said again on the page.
@@ -1248,7 +1247,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     </header>
     {/* Always there, so that a screen reader hears the banner come; no role, which would make a status elsewhere one of two.
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
-    {shared && <div className="connection-line" aria-live="polite">{isDown&&saveStatusShown&&<p className="ui-notice connection-banner">{SHARED_PROJECT_MESSAGES.notConnected}</p>}</div>}
+    {shared && <div className="connection-line" aria-live="polite">{keptUpLine&&<p className="ui-notice connection-banner">{keptUpLine}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
     {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>

@@ -198,22 +198,31 @@ describe("someone else's name", () => {
   });
 });
 
-describe("whose reading it is (E01-REQ-61)", () => {
+describe("whose reading it is (E01-REQ-61; E04-REQ-08)", () => {
   const session = (accountId: string) => async () => ({ kind: "signedIn", name: "A", accountId, role: "standard", installationName: null }) as never;
-  const found = { kind: "found", project: { id: PROJECT } } as never;
+  const found = (accountId: string) => ({ kind: "found", project: { id: PROJECT, accountId } }) as never;
+  const notFound = { kind: "notFound", message: "" } as never;
+  const none = async () => Promise.reject(new Error("The session was read."));
 
-  it("the project is read first and the session after it: another account's, an ended one's or one that cannot be read is no reading", async () => {
+  it("a reading names its account, and a deactivation's refusal too: another's is no reading, and no session is read", async () => {
+    const read = (outcome: unknown) => async () => outcome as never;
+    expect(await readProjectFor(PROJECT, "account-1", { read: read(found("account-1")), session: none })).toEqual(found("account-1"));
+    expect(await readProjectFor(PROJECT, "account-1", { read: read(found("account-2")), session: none })).toEqual({ kind: "failed", otherAccount: true });
+    const deactivated = (accountId: string) => ({ kind: "signedOut", message: "", deactivated: true, accountId });
+    expect(await readProjectFor(PROJECT, "account-1", { read: read(deactivated("account-1")), session: none })).toEqual(deactivated("account-1"));
+    expect(await readProjectFor(PROJECT, "account-1", { read: read(deactivated("account-2")), session: none })).toEqual({ kind: "failed", otherAccount: true });
+    expect(await readProjectFor(PROJECT, "account-1", { read: read({ kind: "failed" }), session: none })).toEqual({ kind: "failed" });
+  });
+
+  it("\"not found\" names nobody, so the session is read after it: another account's, an ended one's or one that cannot be read is no reading", async () => {
     const order: string[] = [];
-    const read = (outcome: unknown) => async () => (order.push("project"), outcome as never);
+    const read = async () => (order.push("project"), notFound);
     const then = (answer: () => Promise<never>) => async () => (order.push("session"), answer());
-    for (const outcome of [found, { kind: "notFound", message: "" }]) {
-      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(session("account-1")) })).toEqual(outcome);
-      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(session("account-2")) })).toEqual({ kind: "failed", otherAccount: true });
-      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(async () => ({ kind: "unknown" }) as never) })).toEqual({ kind: "failed" });
-      expect(await readProjectFor(PROJECT, "account-1", { read: read(outcome), session: then(async () => ({ kind: "signedOut", installationName: null }) as never) })).toMatchObject({ kind: "signedOut" });
-    }
-    expect(order).toEqual(Array.from({ length: 8 }, () => ["project", "session"]).flat());
-    expect(await readProjectFor(PROJECT, "account-1", { read: read({ kind: "failed" }), session: session("account-1") })).toEqual({ kind: "failed" });
+    expect(await readProjectFor(PROJECT, "account-1", { read, session: then(session("account-1")) })).toEqual(notFound);
+    expect(await readProjectFor(PROJECT, "account-1", { read, session: then(session("account-2")) })).toEqual({ kind: "failed", otherAccount: true });
+    expect(await readProjectFor(PROJECT, "account-1", { read, session: then(async () => ({ kind: "unknown" }) as never) })).toEqual({ kind: "failed" });
+    expect(await readProjectFor(PROJECT, "account-1", { read, session: then(async () => ({ kind: "signedOut", installationName: null }) as never) })).toMatchObject({ kind: "signedOut" });
+    expect(order).toEqual(Array.from({ length: 4 }, () => ["project", "session"]).flat());
   });
 });
 
