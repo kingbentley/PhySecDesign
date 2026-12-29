@@ -113,8 +113,8 @@ async function run(seed: number, tally: Record<string, number>) {
     /** Signed out elsewhere, and no reading sent since has found A. */
     let isSignedOut = false;
     let signedOutAt = 0;
-    let sends = 0;
-    let written = 0;
+    /** What was wrong inside a call of the machine's. */
+    const wrong: string[] = [];
     let isClosed = false;
     const fields = new Map<string, { field: object; text: string }>();
 
@@ -165,22 +165,23 @@ async function run(seed: number, tally: Record<string, number>) {
         return { projectId: PROJECT, edits: editsToKeep(queue, typed) };
       },
       keep(accountId: string, { projectId, edits }: { projectId: string; edits: Edit[] }) {
-        expect(accountId, said("kept under another account")).toBe(A);
-        expect(isSignedOut, said("edits are written after a sign-out")).toBe(false);
+        // The machine takes anything thrown here for edits that could not be kept, so what is wrong is said by `check`.
+        if (accountId !== A) wrong.push("kept under another account");
+        if (isSignedOut) wrong.push("edits are written after a sign-out");
         // Every sending that the queue has no answer to is kept with the edit.
         for (const { body, isDone } of requests) {
           const [change] = body.changes;
-          const edit = edits.find(({ id }) => id === change.id);
           const sent = change.action === "delete" ? null : change.values!;
-          if (!isDone) expect(edit?.sent, said(`${who}: a sending of ${change.id} without an answer is not kept`)).toContainEqual(sent);
+          const edit = edits.find(({ id }) => id === change.id);
+          if (!isDone && !edit?.sent.some((one) => JSON.stringify(one) === JSON.stringify(sent))) wrong.push(`a sending of ${change.id} without an answer is not kept`);
         }
         for (const edit of edits) {
-          if (edit.action !== "change" && edit.action !== "delete") continue;
-          expect(seen.has(`${edit.id}@${edit.version}`), said(`${who}: ${edit.id} is kept on version ${edit.version}, which the person never saw`)).toBe(true);
+          // A deletion of an addition that is not known to have arrived has no version.
+          if ((edit.action === "change" || (edit.action === "delete" && edit.version !== null)) && !seen.has(`${edit.id}@${edit.version}`)) wrong.push(`${edit.id} is kept on version ${edit.version}, which the person never saw`);
         }
         const isKept = writeKept({ storage, accountId, entry: { v: 1, projectId, keptAt: Date.parse(SERVER_TIME), edits } });
-        if (isKept) { written += 1; count("kept"); } else count("not kept");
-        expect(isKept, said("kept as the storage says")).toBe(mode === "ok");
+        if (isKept) count("kept"); else count("not kept");
+        if (isKept !== (mode === "ok")) wrong.push(`said to be ${isKept ? "" : "not "}kept by storage that ${mode}`);
         return isKept;
       },
       cover: () => { count("covered"); log.push(`${who} covered`); },
@@ -192,7 +193,6 @@ async function run(seed: number, tally: Record<string, number>) {
     /** The page reads its session; `then`, for a refusal's reading, is what the queue waits for. */
     function read(then?: (line: unknown) => void, reason?: string) {
       turn += 1;
-      sends += 1;
       readings.push({ answer: cookie, mark: machine.mark(), turn, settle: then && ((answer: unknown) => then(answer === "renewed" ? "renewed" : answer === "unread" ? reason : null)) });
     }
 
@@ -311,10 +311,10 @@ async function run(seed: number, tally: Record<string, number>) {
         queue.close();
         wanted.clear();
       },
-      written: () => written,
       forgetWanted() { if (isClosed) wanted.clear(); },
       /** Covered or going, the person at the page is not A; and A's edits are somewhere. */
       check() {
+        expect(wrong, said(who)).toEqual([]);
         if (!isClosed && found === B) expect(machine.isCovered(), said(`${who}: shown after B's session was read`)).toBe(true);
         const entries = [...data.values()].map((text) => parseKept(text)!.edits as Edit[]).flat();
         const here = isClosed ? [] : (editsToKeep(queue, typed) as Edit[]);
