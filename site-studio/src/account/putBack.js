@@ -196,11 +196,10 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
   }
   const at = { item, id, floorId };
   if (action === 'delete') return withItem(project, at, null);
-  const owner = ITEM_KINDS[item].namedByProject ? project : project.floors.find(floor => floor.id === floorId);
   const before = everyItemIn(project).find(found => itemKey(found) === itemKey(at))?.object;
   const full = { ...(before ? ITEM_KINDS[item].values(before) : {}), ...values };
   const object = objectOf(item, id, full, before);
-  if (item === 'device' && !before) return withPlaced(project, owner.id, { ...object, provisional: true }, DEVICE_PREFIXES[object.type], taken);
+  if (item === 'device' && !before) return withPlaced(project, floorId, { ...object, provisional: true }, DEVICE_PREFIXES[object.type], taken);
   return withItem(project, at, object);
 }
 
@@ -217,6 +216,9 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
 export function putBackKept({ rows, page, take, queue, change, plan, taken = [] }) {
   const unavailable = new Set();
   const [puts, saved] = [[], []];
+  // Nor is one taken out whose values the page cannot make an item of: an entry that another build wrote, say.
+  const fails = (decision) => { try { withOne(page.project, decision, plan, taken); return false; } catch { return true; } };
+  for (const decision of decidePutBack(rows, page)) if (decision.outcome === 'put' && fails(decision)) unavailable.add(rowId(decision.row));
   // Rank by rank, so that nothing is put back whose floor, building or device could not be taken out of the browser.
   for (const rank of RANKS) {
     const now = decidePutBack(rows, page, { unavailable }).filter(({ row, outcome }) => rankOf(row.edit) === rank && (outcome === 'put' || outcome === 'saved'));

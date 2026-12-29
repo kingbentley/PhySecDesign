@@ -35,11 +35,11 @@ const open = (of: Seeded) => openPage(of.store, of.project, uuid);
 
 /** An edit of an item as a control of the page makes it. */
 function set(page: Page, item: string, id: string, floorId: string, more: Values) {
-  const kind = ITEM_KINDS[item as "zone"];
+  const kind = ITEM_KINDS[item as "zone"] as unknown as { list?: string; read?: (owner: unknown) => unknown[]; values: (object: unknown) => Values };
   page.change((before) => {
     const owner = item === "capacity" ? before : before.floors.find((floor) => floor.id === floorId)!;
-    const object = ((kind.read?.(owner as never) ?? (owner as unknown as Record<string, unknown[]>)[kind.list!]) as { id: string }[] | undefined)?.find((one) => one.id === id);
-    const values = { ...(object ? (kind.values(object as never) as Values) : {}), ...more };
+    const object = ((kind.read?.(owner) ?? (owner as unknown as Record<string, unknown[]>)[kind.list!]) as { id: string }[] | undefined)?.find((one) => one.id === id);
+    const values = { ...(object ? kind.values(object) : {}), ...more };
     return withItem(before as never, { item, id, floorId } as never, objectOf(item, id, values, object) as never);
   });
 }

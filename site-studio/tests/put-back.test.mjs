@@ -128,6 +128,13 @@ test("Nothing is told to the queue or the page where the browser gives nothing u
   assert.deepEqual([answer.put, answer.saved, [...answer.left.values()], told], [0, [], ["left", "left"], []]);
 });
 
+test("An edit whose values the page cannot make an item of is not taken out of the browser (INV-2)", () => {
+  const broken = added({ item: "note", id: "post", values: { title: "Post", anchor: { kind: "point", lat: 0, lng: 0 } } });
+  const taken = [];
+  const answer = putBackKept({ rows: rowsOf(broken), page: pageOf({ store: {} }), take: (refs) => (taken.push(...refs), refs), queue: { enter() {}, resume() {} }, change() {}, plan: {} });
+  assert.deepEqual([answer.put, taken, [...answer.left.values()]], [0, [], ["left"]]);
+});
+
 test("The words of a row that stays: may have been saved of one that was sent, not saved only where that is known", () => {
   assert.equal(leftLine({ sent: [] }, "changed"), "not saved: this was changed since.");
   assert.equal(leftLine({ sent: [] }, "deleted"), "not saved: this was deleted since.");
