@@ -790,18 +790,21 @@ const idsKept = async (page) => (await entriesOf(page)).map(({ key }) => key.sli
  */
 async function lateSignOut(page, { isAnswered = true } = {}) {
   let go;
+  let reach;
   const held = new Promise((resolve) => { go = resolve; });
+  // The server has answered, or the request is held before it: only then, so that no late cookie meets the next sign-in.
+  const reached = new Promise((resolve) => { reach = resolve; });
   await page.route((url) => new URL(url).pathname === SIGN_OUT_PATH, async (route) => {
-    if (!isAnswered) { await held; return route.abort("connectionreset"); }
+    if (!isAnswered) { reach(); await held; return route.abort("connectionreset"); }
     const reply = await route.fetch();
+    reach();
     await held;
     return route.fulfill({ response: reply });
   });
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
-  const request = page.waitForRequest((one) => new URL(one.url()).pathname === SIGN_OUT_PATH);
   await page.getByRole("group", { name: WARNING }).getByRole("button", { name: "Sign out", exact: true }).click();
-  await request;
+  await reached;
   return go;
 }
 
