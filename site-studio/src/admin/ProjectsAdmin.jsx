@@ -2,9 +2,11 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Plus } from '@phosphor-icons/react';
 import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
 import { dateTimeText } from '../dateTimeText.js';
-import { scopeText } from '../projects/projectsClient.js';
+import { PROJECTS_MESSAGES, scopeText } from '../projects/projectsClient.js';
 import { projectAdminPath } from './administrationAddress.js';
 import { focusStayed } from './focusStayed.js';
+import { useRoleLost } from './RoleLost.jsx';
+import { REFUSALS } from '../../shared/refusal.ts';
 import {
   PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects, withCreatedProject,
 } from './projectsAdminClient.js';
@@ -17,10 +19,9 @@ import {
 // The read (D-2): every project, as `allProjects` answers it, in its order; the Name links to the
 // project's members address (D-5, spec 3a). It runs as the table mounts, again when the
 // session-ended or set-up-only dialog closes over it as the same account (`refresh`, raised by the
-// page), on Try again, after a create, and when a promotion is seen after a read answered
-// `administrator_only` (D-1). A read answered `administrator_only` shows the standard user's text in
-// place of the section's content and brings the session read, as the Users table does (story 1.10's
-// D-18); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
+// page) or the role is given back (the same count), on Try again, and after a create (D-1). A read
+// answered `administrator_only` brings the session read and shows the standard user's text in place
+// of the section's content, unless something is typed in the open form (SCRUM-274); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
 // read not be checked; any other outcome is the failure line with Try again.
 //
 // Create project (D-4): story 1.7's form, shared with the projects list (CreateProjectForm.jsx), opened
@@ -34,6 +35,62 @@ import {
 // Focus after a reply moves in a layout effect, as the element appears, and never behind an open
 // dialog (`aria-modal`): the request is dropped then, and the dialog sets focus when it closes
 // (story 1.12's I7, as AdministrationPage's guard).
+
+/**
+ * The Create project form, which is the projects list's too (src/projects/), held from here while
+ * the role is lost (SCRUM-274): its fields read-only, its send marked unavailable and described, and
+ * a submit stopped before the form sees it.
+ */
+function HeldCreateForm({ formRef, children }) {
+  const held = useRoleLost();
+  const reasonId = held.button()['aria-describedby'];
+  useLayoutEffect(() => {
+    if (!held.lost) return undefined;
+    const area = formRef.current;
+    const fields = [...area.querySelectorAll('input')];
+    const send = area.querySelector('button[type="submit"]');
+    const describedBy = (element) => (element.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+    const describe = () => {
+      for (const element of [...fields, send]) {
+        const ids = describedBy(element);
+        if (!ids.includes(reasonId)) element.setAttribute('aria-describedby', [...ids, reasonId].join(' '));
+      }
+    };
+    fields.forEach((field) => {
+      field.readOnly = true;
+      field.setAttribute('data-role-held', 'true');
+    });
+    send.setAttribute('aria-disabled', 'true');
+    send.setAttribute('data-role-held', 'true');
+    describe();
+    // The form writes a field's description anew as its error comes or goes: the reason is put back.
+    const observer = new MutationObserver(describe);
+    observer.observe(area, { subtree: true, attributeFilter: ['aria-describedby'] });
+    return () => {
+      observer.disconnect();
+      fields.forEach((field) => { field.readOnly = false; });
+      for (const element of [...fields, send]) {
+        element.removeAttribute('data-role-held');
+        const ids = describedBy(element).filter((id) => id !== reasonId);
+        if (ids.length > 0) element.setAttribute('aria-describedby', ids.join(' '));
+        else element.removeAttribute('aria-describedby');
+      }
+      send.removeAttribute('aria-disabled');
+    };
+  }, [held.lost, reasonId, formRef]);
+  function stop(event) {
+    if (!held.lost) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  return <div ref={formRef} className="role-lost-form" onSubmitCapture={stop}>{children}</div>;
+}
+
+/** Whether the open Create project form holds anything typed: a name, or another first work scope than the one filled in. */
+function typedIn(area) {
+  const [name, scope] = area ? area.querySelectorAll('input') : [];
+  return Boolean(name) && (name.value !== '' || scope.value !== PROJECTS_MESSAGES.scopeDefault);
+}
 
 /**
  * `account` is `{ name, role, accountId }` as the session shows it; `refresh` a count the page raises
@@ -59,15 +116,19 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   // read fail, whichever read it is (a Try again may replace the create's own read; pull request 24,
   // review round 1).
   const pendingCreated = useRef(null);
-  // A promotion the session showed while the table was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (pull request 24, review round 1).
-  const promotedUnseen = useRef(false);
+  // The latest read that has answered: an earlier number than `generation`'s means it is still out.
+  const answered = useRef(0);
   const headingId = useId();
   const heading = useRef(null);
   const createButton = useRef(null);
   const retryButton = useRef(null);
   const statusLine = useRef(null);
   const tableArea = useRef(null);
+  const formArea = useRef(null);
+  // While the role is lost (SCRUM-274) nothing is sent, and no read that would be refused is started.
+  const held = useRoleLost();
+  const lostNow = useRef(held.lost);
+  lostNow.current = held.lost;
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
   const focusAfter = useRef(null);
   const [, setFocusRequest] = useState(0);
@@ -87,48 +148,70 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   }, []);
 
   /**
+   * Puts a project just created into the table from the create's reply: added to the table shown,
+   * or, when it is not shown (its read failed, or one is running), to the last read that answered,
+   * so its link exists and takes focus (as the projects list does, D-4). It goes in the table's
+   * order, and not into a table cut at the cap, where focus goes to the status line instead, as for a
+   * project the read leaves out (whole-story review, finding 7). Until a read has answered the table,
+   * the failure line stays with it (pull request 24, review round 1).
+   */
+  const showCreated = useCallback((added) => {
+    setTable((current) => {
+      const base = current.state === 'loaded' ? current : { state: 'loaded', ...lastLoaded.current };
+      const shown = withCreatedProject(base, added);
+      if (shown !== base) lastLoaded.current = shown;
+      const next = shown === base ? base : { state: 'loaded', ...shown };
+      return readOnce.current ? next : { ...next, failure: TEXT.loadFailed };
+    });
+  }, []);
+
+  /**
    * Reads the table. A project just created (`pendingCreated`) is shown from the create's reply
    * should the read fail; it is kept while a newer read replaces this one, and dropped on a table
    * read, `administrator_only` or a lost session. Answers the outcome, or null when a newer read
    * replaced it.
    */
   const read = useCallback(async () => {
+    // It would be refused (SCRUM-274): a project made by a request already out is shown from its reply.
+    if (lostNow.current) {
+      if (pendingCreated.current) showCreated(pendingCreated.current);
+      // It stays pending only for the answer of a read still out, sent before the loss, which may not
+      // hold it.
+      if (answered.current === generation.current) pendingCreated.current = null;
+      return null;
+    }
     const mine = ++generation.current;
     const outcome = await readAllProjects();
     if (!live.current || mine !== generation.current) return null;
-    // Every read that answers settles the project just created: a table read holds it; any other
+    answered.current = mine;
+    // Every read that answers settles the project just created: a table read holds it, or is given it
+    // (one sent before the create); any other
     // answer but `administrator_only` or a lost session shows it from the create's reply.
     const added = pendingCreated.current;
     pendingCreated.current = null;
     if (outcome.kind === 'projects') {
       readOnce.current = true;
-      promotedUnseen.current = false;
-      lastLoaded.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
+      const loaded = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
+      lastLoaded.current = added ? withCreatedProject(loaded, added) : loaded;
       setTable({ state: 'loaded', ...lastLoaded.current });
       return outcome;
     }
     if (outcome.kind === 'adminOnly') {
       // The standard user's text in place of the table, and the session read (D-1), which takes
       // Administration out of the menu.
-      setTable({ state: 'adminOnly' });
+      // With something typed in the form, which the text would take away, the section stays as it
+      // is and the session read brings the notice (SCRUM-274). A project just made is shown from the
+      // create's reply: its name still fills the form, which then closes.
+      if (added) showCreated(added);
+      else if (typedIn(formArea.current)) {
+        setTable((current) => (current.state === 'loaded' ? current : { state: 'failed', message: REFUSALS.administrator_only.message }));
+      } else setTable({ state: 'adminOnly' });
       accountChangedNow.current?.();
       return outcome;
     }
     if (outcome.kind === 'accountChanged') accountChangedNow.current?.();
     if (added && outcome.kind !== 'signedOut') {
-      // The created project is shown from the create's reply: added to the table shown, or, when it
-      // is not shown (its read failed, or one is running), to the last read that answered, so its
-      // link exists and takes focus (as the projects list does, D-4). It goes in the table's order,
-      // and not into a table cut at the cap, where focus goes to the status line instead, as for a
-      // project the read leaves out (whole-story review, finding 7). Until a read has answered the
-      // table, the failure line stays with it (pull request 24, review round 1).
-      setTable((current) => {
-        const base = current.state === 'loaded' ? current : { state: 'loaded', ...lastLoaded.current };
-        const shown = withCreatedProject(base, added);
-        if (shown !== base) lastLoaded.current = shown;
-        const next = shown === base ? base : { state: 'loaded', ...shown };
-        return readOnce.current ? next : { ...next, failure: TEXT.loadFailed };
-      });
+      showCreated(added);
       return outcome;
     }
     let message = TEXT.loadFailed;
@@ -142,40 +225,23 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     }
     setTable({ state: 'failed', message });
     return outcome;
-  }, [sessionLost]);
+  }, [sessionLost, showCreated]);
 
   // The first read, as the table mounts.
   useEffect(() => {
     read();
   }, [read]);
 
-  // A dialog over the page closed as the same account (D-1): the table is read again.
+  // A dialog over the page closed as the same account, or the role was given back (D-1): the table
+  // is read again. A read sent before is replaced, whatever it answers.
   const shownRefresh = useRef(refresh);
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    read();
+    // The focused Try again goes with what answers: as a press of it (SCRUM-308).
+    if (retryButton.current && document.activeElement === retryButton.current) retry({ keepLine: true });
+    else read();
   }, [refresh, read]);
-
-  // Promoted again after a read answered `administrator_only`: the table is read again, at once
-  // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
-  // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
-  // that answer reads the table again, once (pull request 24, review round 1).
-  const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = false;
-    if (table.state !== 'adminOnly') {
-      if (rose) promotedUnseen.current = true;
-      return;
-    }
-    if (!rose && !promotedUnseen.current) return;
-    promotedUnseen.current = false;
-    read();
-  }, [isAdministrator, table.state, read]);
 
   // Focus after a reply (I7): a layout effect, as the element appears, never behind an open dialog.
   // A new project's link while its read is out (`waiting`) is waited for; once the read has answered,
@@ -200,11 +266,13 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     element.focus();
   });
 
-  async function retry() {
+  // `keepLine`: taken as pressed for focus alone, when the role returns, so no line goes unread.
+  async function retry({ keepLine = false } = {}) {
+    if (held.lost) return;
     // The pressed button goes: the heading holds focus while the list is read (SCRUM-308).
     const holder = heading.current;
     holder?.focus();
-    setStatus(null);
+    if (!keepLine) setStatus(null);
     setTable({ state: 'loading' });
     const outcome = await read();
     // Focus goes to the heading over what was read, or to the failure's Try again, which replaced the
@@ -216,6 +284,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   }
 
   function openForm() {
+    if (held.lost) return;
     setStatus(null);
     setFormOpen(true);
   }
@@ -247,7 +316,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     body = (
       <div className="users-failure" role="alert">
         <p>{table.message}</p>
-        <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (table.state === 'loaded') {
@@ -256,7 +325,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
         {table.failure && (
           <div className="users-failure" role="alert">
             <p>{table.failure}</p>
-            <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+            <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
           </div>
         )}
         {table.projects.length === 0
@@ -275,15 +344,17 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
         : (
           <>
             {!formOpen && (
-              <button ref={createButton} type="button" className="ui-button ui-button-primary users-button" onClick={openForm}>
+              <button ref={createButton} type="button" className="ui-button ui-button-primary users-button" {...held.button()} onClick={openForm}>
                 <Plus size={18} aria-hidden="true"/>{TEXT.create}
               </button>
             )}
             {formOpen && (
-              <CreateProjectForm
-                accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
-                onSessionLost={sessionLost} onAccountChanged={onAccountChanged}
-              />
+              <HeldCreateForm formRef={formArea}>
+                <CreateProjectForm
+                  accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
+                  onSessionLost={sessionLost} onAccountChanged={onAccountChanged}
+                />
+              </HeldCreateForm>
             )}
           </>
         )}

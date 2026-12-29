@@ -5,10 +5,12 @@ import { PROJECTS_PATH, userPath } from './administrationAddress.js';
 import { readUsers } from './usersClient.js';
 import { RoleChip, StateChip } from './UsersTable.jsx';
 import { focusStayed } from './focusStayed.js';
+import { useRoleLost } from './RoleLost.jsx';
 import {
   MEMBERS_MESSAGES as TEXT, addedDate, memberRoleText, offeredPeople, otherRole, readMembers, sendMemberChange,
 } from './membersClient.js';
 import { TWO_STEP_SETUP_REQUIRED_EVENT } from '../twoStepRequired.js';
+import { REFUSALS } from '../../shared/refusal.ts';
 
 // A project's members (S-31; story 1.12, spec 3a; CAP-3, CAP-6; D-1, D-5 to D-7, D-9, D-11 to D-13,
 // D-18; criterion 3). Shown by AdministrationPage at /administration/projects/<id>, in place of the
@@ -19,9 +21,10 @@ import { TWO_STEP_SETUP_REQUIRED_EVENT } from '../twoStepRequired.js';
 // administrator passes as Editor), its members (story 1.8's `projectMembers`) and the people (story
 // 1.10's Users read). Each shows its loading line while out and its failure line with Try again.
 // `project_not_found` shows "Project not found", unless the members read answered
-// `administrator_only` (a demoted non-member also gets `project_not_found` from the project read):
-// then, as for any read answered `administrator_only`, the standard user's text shows in place of the
-// page and the session is read. The add form is held until the members read has answered, so members
+// `administrator_only` (a demoted non-member also gets `project_not_found` from the project read).
+// Any read answered `administrator_only` brings the session read, and shows the standard user's text
+// in place of the page unless a choice is made in the add form, which the page then keeps (SCRUM-274).
+// The add form is held until the members read has answered, so members
 // can be left out of the person list (D-6). A read that fails while a request is refused for two-step
 // set-up shows no failure if set-up is due, or the session ended or changed: a failed part goes back
 // to its loading line, and one already read keeps what it had, until `refresh`. The members after a
@@ -56,8 +59,8 @@ import { TWO_STEP_SETUP_REQUIRED_EVENT } from '../twoStepRequired.js';
 // kept. If that read does not answer, or a newer read replaced it (whole-story review, finding 5),
 // the second no-answer line shows with Read again.
 //
-// A dialog over the page that closes as the same account raises `refresh` (AdministrationPage's
-// `detailRefresh`, D-1): the project, the members and the people are read again.
+// A dialog over the page that closes as the same account, or the role given back, raises `refresh`
+// (AdministrationPage, D-1): the project, the members and the people are read again.
 //
 // One status line (`role="status"`, class `project-members-status`), always rendered; it takes focus
 // after a reply, except a field check ("Choose a person."), which focuses Person. Focus moves in a
@@ -73,9 +76,6 @@ const ANNOUNCE_DELAY_MS = 100;
 /** A read held for set-up: a failure gives way to the loading line; what was read stays. */
 const heldPart = (part) => (part.state === 'failed' ? { state: 'loading' } : part);
 
-/** No promotion waiting on a list's read (`promotedUnseen`). */
-const NONE_UNSEEN = Object.freeze({ members: false, people: false });
-
 /**
  * `projectId` is the project's identifier from the address; `account` is `{ name, role, accountId }`
  * as the session shows it; `standardOnly` the standard user's text and link, shown in place of the
@@ -90,6 +90,11 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [adminOnly, setAdminOnly] = useState(false);
+  // As `adminOnly`, but at once: a refusal can be answered before the effect that reads again has run.
+  const adminOnlyNow = useRef(false);
+  // How many members and people reads are out, to tell a part that waits for nothing (SCRUM-274).
+  const [membersOut, setMembersOut] = useState(0);
+  const [peopleOut, setPeopleOut] = useState(0);
   // Whether the people read last failed; a read out again leaves it (SCRUM-328).
   const [peopleFailed, setPeopleFailed] = useState(false);
   // A change answered `project_not_found`: the project is gone (D-12); its message.
@@ -109,11 +114,6 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // Set when a read closed the step because its row changed or went (D-8), so Read again sends focus
   // to the status line rather than the Members heading.
   const stepClosedByRead = useRef(false);
-  // A promotion the session showed while the page was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (pull request 24, review round 1). Kept per list
-  // that can answer it, members and people, each cleared when that list's current read answers
-  // otherwise, as no older read of it can answer after that (pull request 24, review round 2).
-  const promotedUnseen = useRef(NONE_UNSEEN);
   // The project's name as last read, for the step's question while the project read is out again;
   // empty until one has answered, when the question says "this project" (whole-story review, finding 2).
   const projectName = useRef('');
@@ -155,6 +155,14 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const accountChangedNow = useRef(onAccountChanged);
   accountChangedNow.current = onAccountChanged;
   const sessionLost = useCallback((message) => sessionLostNow.current?.(message) ?? Promise.resolve(null), []);
+  // While the role is lost (SCRUM-274) nothing is sent, and no read that would be refused is started.
+  const held = useRoleLost();
+  const lostNow = useRef(held.lost);
+  lostNow.current = held.lost;
+  // A choice made in the add form and not sent: an `administrator_only` read then leaves the page as
+  // it is, so that the choice stays. A role alone counts only over lists that are shown.
+  const choiceMadeNow = useRef(false);
+  choiceMadeNow.current = chosen !== '' || (role !== 'viewer' && members.state === 'loaded' && people.state === 'loaded');
 
   useEffect(() => {
     live.current = true;
@@ -176,12 +184,19 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     setRemoving(null);
   }, []);
 
-  /** A read answered `administrator_only` (D-1): the standard user's text in place of the page, and the session read. */
+  /**
+   * A read answered `administrator_only` (D-1): the session is read, and the standard user's text
+   * takes the page's place, unless a choice has been made (SCRUM-274). Answers whether it did: a
+   * page kept reads again when the role is given back.
+   */
   const demoted = useCallback(() => {
+    accountChangedNow.current?.();
+    if (choiceMadeNow.current) return false;
+    adminOnlyNow.current = true;
     setAdminOnly(true);
     setStatus(null);
     closeStep();
-    accountChangedNow.current?.();
+    return true;
   }, [closeStep]);
 
   /**
@@ -231,20 +246,29 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /**
    * Reads the members; answers the outcome's kind, or null when a newer read replaced it or set-up
-   * holds it.
+   * holds it, or 'kept' for `administrator_only` on a page that is kept.
    * `onMembers` is given the list this read answered, so a caller checks that list and not one a
    * later read has shown since (pull request 24, review round 1). `changed`: the list shown may be out
    * of date, so until a read shows a list, a held read (this one or a newer one) leaves the loading line,
    * not that list (SCRUM-328).
    */
   const readMembersPart = useCallback(async ({ onMembers, changed = false } = {}) => {
-    const mine = ++membersGeneration.current;
     if (changed) listOutOfDate.current = true;
+    if (lostNow.current) {
+      if (!changed) return null;
+      // It would be refused (SCRUM-274): the rows from before the change give way to the refusal's line,
+      // and a read sent before is replaced.
+      membersGeneration.current += 1;
+      closeStep();
+      setMembers({ state: 'failed', message: REFUSALS.administrator_only.message });
+      return 'kept';
+    }
+    const mine = ++membersGeneration.current;
     const before = setupRefusals.current;
     const isCurrent = () => mine === membersGeneration.current;
-    const outcome = await readMembers(projectId);
+    setMembersOut((count) => count + 1);
+    const outcome = await readMembers(projectId).finally(() => setMembersOut((count) => count - 1));
     if (!live.current || !isCurrent()) return null;
-    if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, members: false };
     if (outcome.kind === 'members') {
       onMembers?.(outcome.members);
       listOutOfDate.current = false;
@@ -261,8 +285,15 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     }
     // Any other answer that is shown hides the table, so the step closes with it (no focus request of
     // its own).
-    if (outcome.kind === 'adminOnly') demoted();
-    else if (outcome.kind === 'projectGone') {
+    if (outcome.kind === 'adminOnly') {
+      if (demoted()) return outcome.kind;
+      // A list shown stays, unless it may be out of date; a part with none says why.
+      const outOfDate = listOutOfDate.current;
+      closeStep();
+      setMembers((part) => (part.state === 'loaded' && !outOfDate ? part : { state: 'failed', message: REFUSALS.administrator_only.message }));
+      return 'kept';
+    }
+    if (outcome.kind === 'projectGone') {
       closeStep();
       setMembers({ state: 'notFound', message: outcome.message });
     } else {
@@ -277,18 +308,23 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** Reads the people the add form offers (D-6); answers as `readMembersPart`. */
   const readPeoplePart = useCallback(async () => {
+    if (lostNow.current) return null;
     const mine = ++peopleGeneration.current;
     const before = setupRefusals.current;
     const isCurrent = () => mine === peopleGeneration.current;
-    const outcome = await readUsers();
+    setPeopleOut((count) => count + 1);
+    const outcome = await readUsers().finally(() => setPeopleOut((count) => count - 1));
     if (!live.current || !isCurrent()) return null;
-    if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, people: false };
     if (outcome.kind === 'users') {
       setPeopleFailed(false);
       setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
     }
-    else if (outcome.kind === 'adminOnly') demoted();
-    else {
+    else if (outcome.kind === 'adminOnly') {
+      if (demoted()) return outcome.kind;
+      setPeopleFailed(true);
+      setPeople((part) => (part.state === 'loaded' ? part : { state: 'failed', message: REFUSALS.administrator_only.message }));
+      return 'kept';
+    } else {
       const message = await failureText(outcome, TEXT.peopleFailed, isCurrent, before, setPeople);
       if (message === null) return null;
       setPeopleFailed(true);
@@ -307,42 +343,30 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     readPeoplePart();
   }, [readProjectPart, readMembersPart, readPeoplePart]);
 
-  // Promoted again after a read answered `administrator_only`: everything is read again, at once
-  // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
-  // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
-  // that answer reads everything again, once (pull request 24, review round 1). The rise stays kept
-  // until both the members and the people have answered otherwise since (round 2).
   const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
-  useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = NONE_UNSEEN;
-    if (!adminOnly) {
-      if (rose) promotedUnseen.current = { members: true, people: true };
-      return;
-    }
-    if (!rose && !promotedUnseen.current.members && !promotedUnseen.current.people) return;
-    promotedUnseen.current = NONE_UNSEEN;
-    setAdminOnly(false);
-    setProject({ state: 'loading' });
-    setMembers({ state: 'loading' });
-    setPeople({ state: 'loading' });
-    readProjectPart();
-    readMembersPart();
-    readPeoplePart();
-  }, [isAdministrator, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
 
-  // A dialog over the page closed as the same account (D-1): the project, the members and the people
-  // are read again, in place.
+  // A dialog over the page closed as the same account, or the role was given back (D-1): the
+  // project, the members and the people are read again, in place; from the standard user's text,
+  // afresh. A read sent before is replaced, whatever it answers.
   const shownRefresh = useRef(refresh);
   useEffect(() => {
     if (shownRefresh.current === refresh) return;
     shownRefresh.current = refresh;
-    readProjectPart();
-    readMembersPart();
-    readPeoplePart();
+    if (adminOnlyNow.current) {
+      adminOnlyNow.current = false;
+      setAdminOnly(false);
+      setProject({ state: 'loading' });
+      setMembers({ state: 'loading' });
+      setPeople({ state: 'loading' });
+    }
+    // A part's focused Try again goes with what answers: as a press of it (SCRUM-308).
+    const focused = document.activeElement;
+    for (const [button, read, again] of [
+      [projectRetry, readProjectPart, retryProject], [membersRetry, readMembersPart, retryMembers], [peopleRetry, readPeoplePart, retryPeople],
+    ]) {
+      if (button.current && button.current === focused) again();
+      else read();
+    }
   }, [refresh, readProjectPart, readMembersPart, readPeoplePart]);
 
   // The people the add form offers, once both lists have answered (D-6).
@@ -412,7 +436,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** Sends one change; its outcome on the status line, then, after a success, the lists read again (D-11, D-12). */
   async function sendChange(change, { memberId, role: newRole, version, name }) {
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     inFlight.current = true;
     const before = setupRefusals.current;
     setSending(change === 'add' ? 'add' : memberId);
@@ -506,7 +530,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   function add(event) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     if (!chosen) {
       // A field check (D-12): nothing is sent; focus goes to Person.
       setStatus(null);
@@ -523,7 +547,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** A row's Remove (D-8): opens the step with the row as it is now; nothing is sent. */
   function openRemove(member) {
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     const step = { accountId: member.accountId, version: member.version, name: member.name };
     removingNow.current = step;
     setRemoving(step);
@@ -545,7 +569,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   /** A stale refusal's Read again (D-12): the members and the people, then the line clears and focus goes to Members. */
   async function readAgain() {
-    if (inFlight.current) return;
+    if (held.lost || inFlight.current) return;
     inFlight.current = true;
     setSending('read');
     stepClosedByRead.current = false;
@@ -556,8 +580,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       inFlight.current = false;
       if (live.current) setSending(null);
     }
-    // Not read (held for set-up, or replaced by a newer read): the line and its button stay.
-    if (!live.current || membersKind === null) return;
+    // Not read (held for set-up, replaced by a newer read, or refused on a page kept): the line and
+    // its button stay.
+    if (!live.current || membersKind === null || membersKind === 'kept') return;
     setStatus(null);
     const answered = membersKind === 'members' || membersKind === 'projectGone' || membersKind === 'adminOnly';
     // A read that closed the Remove step sends focus to the status line instead (D-8).
@@ -572,6 +597,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
    * project's loading line, as its heading is empty then. Focus moved elsewhere meanwhile is left.
    */
   async function retry(setPart, readPart, headingTarget, retryTarget, holder) {
+    if (held.lost) return;
     setPart({ state: 'loading' });
     requestFocus(holder.target);
     const kind = await readPart();
@@ -581,18 +607,37 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     requestFocus(answered ? headingTarget : retryTarget);
   }
 
+  function retryProject() {
+    return retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading });
+  }
+
+  function retryMembers() {
+    return retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading });
+  }
+
+  function retryPeople() {
+    return retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading });
+  }
+
   const statusArea = (
     <div className="project-members-status-area">
       <div ref={statusLine} className="ui-focus-target project-members-status" role="status" tabIndex={-1}>
         {status && <p key={status.at} className="ui-notice">{status.message}</p>}
       </div>
       {status?.readAgain && (
-        <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" aria-disabled={sending ? 'true' : undefined} onClick={readAgain}>{TEXT.readAgain}</button>
+        <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button({ held: Boolean(sending) })} onClick={readAgain}>{TEXT.readAgain}</button>
       )}
     </div>
   );
 
-  if (adminOnly) {
+  // With the role lost, a part that waits for no read says why in place of its loading line. Where
+  // neither list was read and nothing is chosen, the standard user's text takes the page's place; the
+  // role given back reads it (SCRUM-274).
+  const membersParked = held.lost && members.state === 'loading' && membersOut === 0;
+  const peopleParked = held.lost && people.state === 'loading' && peopleOut === 0;
+  const unread = membersParked && people.state !== 'loaded' && chosen === '' && role === 'viewer';
+
+  if (adminOnly || unread) {
     return (
       <div className="administration-section project-members">
         <div ref={standardArea} role="status" tabIndex={-1} className="ui-focus-target project-members-standard">{standardOnly}</div>
@@ -664,21 +709,21 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     membersBody = (
       <div className="users-failure" role="alert">
         <p>{members.message}</p>
-        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry', { target: 'members', ref: membersHeading })}>{TEXT.tryAgain}</button>
+        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={retryMembers}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {
-    membersBody = <p className="projects-admin-quiet">{TEXT.loadingMembers}</p>;
+    membersBody = <p className="projects-admin-quiet">{membersParked ? REFUSALS.administrator_only.message : TEXT.loadingMembers}</p>;
   }
 
   let addBody = null;
   if (people.state === 'loading') {
-    addBody = <p className="projects-admin-quiet">{TEXT.loadingPeople}</p>;
+    addBody = <p className="projects-admin-quiet">{peopleParked ? REFUSALS.administrator_only.message : TEXT.loadingPeople}</p>;
   } else if (people.state === 'failed') {
     addBody = (
       <div className="users-failure" role="alert">
         <p>{people.message}</p>
-        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry', { target: 'add', ref: addHeading })}>{TEXT.tryAgain}</button>
+        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={retryPeople}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (offered && offered.length === 0) {
@@ -691,8 +736,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           <label htmlFor={personId}>{TEXT.personLabel}</label>
           <select
             id={personId} ref={personField} className="ui-field-control" value={chosen}
-            aria-invalid={personError ? 'true' : undefined} aria-describedby={personError ? personErrorId : undefined}
+            aria-invalid={personError ? 'true' : undefined} {...held.choice(personError ? personErrorId : undefined)}
             onChange={(event) => {
+              if (held.lost) return;
               setChosen(event.target.value);
               if (event.target.value) setPersonError(false);
             }}
@@ -708,13 +754,13 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           <legend>{TEXT.roleLegend}</legend>
           {['editor', 'viewer'].map((value) => (
             <label key={value}>
-              <input type="radio" className="ui-choice" name={roleName} value={value} checked={role === value} onChange={() => setRole(value)}/>
+              <input type="radio" className="ui-choice" name={roleName} value={value} checked={role === value} {...held.choice()} onChange={() => { if (!held.lost) setRole(value); }}/>
               {memberRoleText(value)}
             </label>
           ))}
         </fieldset>
         <div>
-          <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={busy ? 'true' : undefined}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" {...held.button({ held: busy })}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
         </div>
         {people.accountsTruncated && <p className="users-capped">{TEXT.peopleCapped}</p>}
       </form>
@@ -730,7 +776,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
       {project.state === 'failed' && (
         <div className="users-failure" role="alert">
           <p>{project.message}</p>
-          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry', { target: 'projectLoading', ref: projectLoading })}>{TEXT.tryAgain}</button>
+          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={retryProject}>{TEXT.tryAgain}</button>
         </div>
       )}
       <p className="project-members-open"><a href={projectPath(projectId)} className="ui-focus-ring">{TEXT.openProject}</a></p>
@@ -755,6 +801,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
  * begin with their labels and name the person by name and email (D-7, D-8).
  */
 function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onRemove, registerRemove }) {
+  const held = useRoleLost();
   const captionId = useId();
   return (
     <div className="ui-focus-ring users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
@@ -789,7 +836,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
                   <span className="project-members-actions">
                     <button
                       type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary project-members-action"
-                      aria-label={TEXT.rowLabel(label, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                      aria-label={TEXT.rowLabel(label, member.name, member.email)} {...held.button({ held: busy })}
                       onClick={() => onChangeRole(member)}
                     >
                       {label}
@@ -797,7 +844,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
                     <button
                       ref={(element) => registerRemove(member.accountId, element)}
                       type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary project-members-action"
-                      aria-label={TEXT.rowLabel(TEXT.remove, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                      aria-label={TEXT.rowLabel(TEXT.remove, member.name, member.email)} {...held.button({ held: busy })}
                       onClick={() => onRemove(member)}
                     >
                       {TEXT.remove}
@@ -820,6 +867,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
  * change is out) and Cancel.
  */
 function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) {
+  const held = useRoleLost();
   const headingId = useId();
   return (
     <div role="group" aria-labelledby={headingId} className="user-detail-step project-members-step">
@@ -827,7 +875,7 @@ function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) 
       <p>{TEXT.removeDetail}</p>
       {extra && <p className="project-members-step-extra">{extra}</p>}
       <div className="user-detail-step-actions">
-        <button type="button" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={busy ? 'true' : undefined} onClick={onConfirm}>{TEXT.remove}</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-dim users-button" {...held.button({ held: busy })} onClick={onConfirm}>{TEXT.remove}</button>
         <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
       </div>
     </div>

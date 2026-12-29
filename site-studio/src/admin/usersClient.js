@@ -77,7 +77,11 @@ export function invitedText(expiresAt, timeZone) {
   return `Invited, expires ${dateText(expiresAt, timeZone)}`;
 }
 
-/** The last sign-in (D-3): the date and a short time, as My account's session list shows them; "Never" when there is none. */
+/**
+ * The last sign-in (D-3): the date and a short time, as My account's session list shows them; "Never" when there is none.
+ * No date is truly never: the column was made with the accounts table, every new session writes it, and on a table
+ * without it every sign-in and the Users read fail.
+ */
 export function lastSignInText(lastSignedInAt, timeZone) {
   if (lastSignedInAt === null || lastSignedInAt === undefined) return USERS_MESSAGES.never;
   return dateTimeText(lastSignedInAt, timeZone);

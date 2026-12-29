@@ -56,6 +56,7 @@ function hasSessionCookie(header: string | null): boolean {
  * `Authorization: Bearer` for an access token's, shaped as one or not; or the refusal of both at once. Beside a
  * session cookie only a value that starts as ours is a token, so that a sign-in proxy's own header changes
  * nothing, and no made-up header takes a session's request out of the origin rule.
+ * One of the two reads of the `Cookie` header there are (tests/cookie-header.test.mjs).
  */
 export function presentedToken(request: Request): string | Response | null {
   const header = request.headers.get("authorization") ?? "";

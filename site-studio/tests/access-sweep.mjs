@@ -53,7 +53,7 @@ function parse(file, text) {
 const EXTENSIONS = ["", ".ts", ".mts", ".mjs", ".js", "/index.ts"];
 
 /** The sources as one program, so a name is followed to its declaration through scopes, imports and re-exports. */
-function programOf(sources) {
+export function programOf(sources) {
   const files = new Map(sources.map(({ file, text }) => [`/${file}`, text]));
   const resolve = (name, from) => {
     if (!name.startsWith(".")) return undefined;
@@ -101,7 +101,7 @@ const EITHER = new Set([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBa
 const ASKING = new Set(["includes", "indexOf", "lastIndexOf", "has", "startsWith", "endsWith", "localeCompare", "is", "search", "match"]);
 
 /** Works out the texts an expression can have, from the program's constants. */
-class Values {
+export class Values {
   constructor(checker) {
     this.checker = checker;
     this.open = new Set();

@@ -21,6 +21,8 @@ import { SettingsPage } from './SettingsPage.jsx';
 import { SETTINGS_MESSAGES } from './settingsClient.js';
 import { arrivalAt, noteShown, openInPage } from './openInPage.js';
 import { focusStayed } from './focusStayed.js';
+import { RoleLost, RoleLostNotice, ROLE_LOST_MESSAGES } from './RoleLost.jsx';
+import { roleHeld } from './roleHeld.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
 import './administration.css';
 
@@ -59,6 +61,11 @@ import './administration.css';
 // Users read still runs only at the Users and detail views. The latch and the standard user's text
 // apply there too, so a standard user sends no read of the settings.
 //
+// The role lost while the page stays (SCRUM-274, `RoleLost.jsx`): a notice under the heading, every
+// control that would be refused held, and no read started that would be. Where a section holds
+// something entered, an `administrator_only` read keeps it rather than put the standard user's text
+// in its place, and the session read brings the notice.
+//
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
 // session read shows the table at once; a role drop leaves the page as it is (the menu loses
@@ -75,8 +82,9 @@ import './administration.css';
 // Inviting (spec 5, D-8): "Invite a person" above the table loads and opens the invite panel, as the
 // account menu did (same dialog, fields, focus, Escape and load-failure text); closing it returns
 // focus to that button, and each invitation made reads Users again. Under the latch the button stays
-// after a role drop: a panel with unsaved fields stays, and a send is refused "Not saved: access
-// changed."; a panel showing a just-made link closes, as the demotion cancelled it (D-17 (a)).
+// after a role drop, held (below): a panel with unsaved fields stays, its send held once the session
+// shows the drop and refused "Not saved: access changed." before; a panel showing a just-made link
+// closes, as the demotion cancelled it (D-17 (a)).
 //
 // Late invitations (SCRUM-306, `lateInvitations.js`): an invite whose reply came after its panel
 // closed is told under the heading, at every Administration address, to the account that sent it
@@ -90,7 +98,7 @@ import './administration.css';
 // cancel by its link id, once; while it is out every Cancel is disabled. The outcome shows on the
 // section's status line, which then takes focus (a layout effect), as the row may be gone:
 // cancelled, `link_gone` and no answer read Users again (each may have changed the list; after no
-// answer the line clears if that read shows the row gone, as the cancel then landed); access
+// answer the line clears if a read shows the row gone, as the cancel then landed); access
 // changed reads the session (the latch keeps the rows, D-17); a lost session goes to story 1.6's
 // dialog; any other refusal is "Not saved: " and its message (story 1.10's D-17, D-18).
 
@@ -104,6 +112,23 @@ const LATE = { stamp: lateStamp, noteInvited, add: addLateInvitation };
 /** What Users says when the invite panel's code could not be loaded (the menu's text, story 1.4). */
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
 const INVITE_LABEL = 'Invite a person';
+
+/**
+ * The standard user's text and link, in place of the page or of a section. It tells the page it is
+ * shown, so that the role-lost notice does not say the same beside it.
+ */
+function StandardOnly({ onShown }) {
+  useLayoutEffect(() => {
+    onShown((count) => count + 1);
+    return () => onShown((count) => count - 1);
+  }, [onShown]);
+  return (
+    <div className="administration-standard">
+      <p>{TEXT.standardOnly}</p>
+      <a href={LIST_PATH} className="ui-button ui-button-secondary users-button secondary">{TEXT.toProjects}</a>
+    </div>
+  );
+}
 
 /** Whether the Users read's lists still hold the link `linkId`. */
 const listsHold = (loaded, linkId) => [...(loaded?.invitations ?? []), ...(loaded?.resetLinks ?? [])].some((entry) => entry.linkId === linkId);
@@ -166,6 +191,36 @@ export default function AdministrationPage({
     if (arrived) setArrived(focusStayed(standardHeading.current) || Boolean(standardMain.current?.contains(document.activeElement)));
   }
 
+  // The role lost since the page was opened by an administrator (SCRUM-274).
+  const lost = asAdministrator && !isAdministrator && !replacing;
+  const lostNow = useRef(lost);
+  lostNow.current = lost;
+  const reasonId = useId();
+  // Whether the notice has been given to a live region in this loss: on the page, or in the invite panel.
+  const [told, setTold] = useState(false);
+  if (told && !lost) setTold(false);
+  const onTold = useCallback(() => setTold(true), []);
+  const roleLost = useMemo(() => (lost ? { reasonId, told, onTold } : null), [lost, reasonId, told, onTold]);
+  const role = roleHeld(lost ? reasonId : null);
+  // What the Users table here and each section read again on: a dialog over the page closed as the same
+  // account (`closed`; another account reloads), and the role given back (`returned`), which reads what
+  // would have been read meanwhile. Counted while drawing, so that both of one render read once, and a
+  // section sees the role and the counts change together. A dialog that closes while the role is lost
+  // is counted when it returns: every read it starts would be refused.
+  const covered = ended || confined;
+  const [seen, setSeen] = useState({ lost: false, covered, skipped: false });
+  const [closed, setClosed] = useState(0);
+  const [returned, setReturned] = useState(0);
+  if (lost !== seen.lost || covered !== seen.covered) {
+    const back = seen.lost && !lost;
+    const closing = seen.covered && !covered && asAdministrator && !replacing;
+    setSeen({ lost, covered, skipped: lost && (seen.skipped || closing) });
+    if (back) setReturned((count) => count + 1);
+    if (!lost && (closing || (back && seen.skipped))) setClosed((count) => count + 1);
+  }
+  // How many standard user's texts are shown (`StandardOnly`).
+  const [standardShown, setStandardShown] = useState(0);
+
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
   // | { state: 'loaded', accounts, invitations, resetLinks, activeAdministrators, accountsTruncated,
   //     invitationsTruncated, resetLinksTruncated }
@@ -177,8 +232,8 @@ export default function AdministrationPage({
   const usersHeading = useRef(null);
   const retryButton = useRef(null);
   const linksStatus = useRef(null);
-  // The lists of the latest read that answered, for Unused links' check after no answer.
-  const loadedNow = useRef(null);
+  // The link of the Cancel whose no-answer line stands; a read without it shows the cancel landed.
+  const unansweredLink = useRef(null);
   const listId = useId();
   const usersHeadingId = useId();
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
@@ -227,12 +282,13 @@ export default function AdministrationPage({
   const inviteButton = useRef(null);
 
   async function openInvite() {
+    if (lostNow.current) return;
     setInviteError('');
     setLateError(null);
     setPanelResult(null);
     setOpeningLate(null);
     // Unused links' line about an earlier Cancel does not stay over the list the invitation changes.
-    setLinksMessage('');
+    showLinksMessage('');
     const mine = ++inviteRequest.current;
     try {
       // Loaded only when chosen, as from the menu before (story 1.4, review finding 27).
@@ -252,7 +308,7 @@ export default function AdministrationPage({
   // whether the invitation still waits. The notice goes as the panel opens: the link is shown once.
   async function showLate(entry) {
     setInviteError('');
-    setLinksMessage('');
+    showLinksMessage('');
     setLateError(null);
     setOpeningLate(entry.id);
     const mine = ++inviteRequest.current;
@@ -294,6 +350,8 @@ export default function AdministrationPage({
 
   /** Reads the Users table; answers the outcome's kind, or null when a newer read replaced it. */
   const read = useCallback(async () => {
+    // It would be refused (SCRUM-274).
+    if (lostNow.current) return null;
     const mine = ++generation.current;
     const startedAt = lateStamp();
     lastReadAt.current = startedAt;
@@ -301,7 +359,16 @@ export default function AdministrationPage({
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'users') {
       const { kind, ...loaded } = outcome;
-      loadedNow.current = loaded;
+      // After no answer, a read that answers without the row shows the cancel landed: the line clears
+      // (the orchestrator's ruling of 2026-12-05, as spec 5's R12).
+      if (unansweredLink.current && !listsHold(loaded, unansweredLink.current)) {
+        unansweredLink.current = null;
+        // A focused line about to empty gives focus to the Users heading first, so focus is never left
+        // on a line clipped from view (pull request 23, review round 1).
+        const status = linksStatus.current;
+        if (status && document.activeElement === status && status.textContent === UNUSED_LINKS_MESSAGES.noAnswer) usersHeading.current?.focus();
+        setLinksMessage((shown) => (shown === UNUSED_LINKS_MESSAGES.noAnswer ? '' : shown));
+      }
       endLateInvitations((entry) => entry.accountId === shownAccount.current && goneByRead(entry, loaded, startedAt));
       setUsers({ state: 'loaded', ...loaded });
       return kind;
@@ -335,39 +402,37 @@ export default function AdministrationPage({
     read();
   }, [asAdministrator, readsUsers, read]);
 
-  // Promoted again after a read answered `administrator_only` (the latch was already set, so the
-  // first read's effect does not run again): the table is read again, at once (D-17). Only on the
-  // role's rise, so a session read that still shows the old role cannot start a loop of reads.
-  const shownRole = useRef(isAdministrator);
+  // The session-ended dialog closed over this page as the same account, or the role was given back
+  // (the latch was already set, so the first read's effect does not run again): the table is read
+  // again, as the projects list reads its list again, also after a read answered `administrator_only`
+  // (D-17). Only on a change of the counts, so a session read that still shows the old role cannot
+  // start a loop of reads.
+  // A detail reads its person again then too, the Projects table its projects and a project's members
+  // page its project, members and people (as their `refresh`; story 1.12, D-1). So it is when the
+  // set-up-only dialog closes (story 1.11; whole-story review, finding 1).
+  const refresh = closed + returned;
+  const readFor = useRef(refresh);
   useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    if (rose && users.state === 'adminOnly' && readsUsers) read();
-  }, [isAdministrator, users.state, readsUsers, read]);
+    if (readFor.current === refresh) return;
+    readFor.current = refresh;
+    if (!readsUsers) return;
+    // The focused Try again goes with what answers: as a press of it (SCRUM-308).
+    if (retryButton.current && document.activeElement === retryButton.current) retry({ keepLine: true });
+    else read();
+  }, [refresh, readsUsers, read]);
 
-  // The session-ended dialog closed over this page as the same account (another account reloads):
-  // the table is read again, as the projects list reads its list again.
-  // A detail reads its person again then too (`detailRefresh`), the Projects table its projects and a
-  // project's members page its project, members and people (the same count, as their `refresh`;
-  // story 1.12, D-1). So it is when the set-up-only dialog closes (story 1.11; whole-story review,
-  // finding 1). "Show the link"'s line about a session it could not check goes then too (SCRUM-306).
-  const held = ended || confined;
-  const wasHeld = useRef(held);
-  const [detailRefresh, setDetailRefresh] = useState(0);
+  // "Show the link"'s line about a session it could not check goes as the dialog closes (SCRUM-306).
+  const wasCovered = useRef(covered);
   useEffect(() => {
-    if (wasHeld.current && !held && asAdministrator && !replacing) {
-      setLateError(null);
-      if (readsUsers) read();
-      setDetailRefresh((count) => count + 1);
-    }
-    wasHeld.current = held;
-  }, [held, asAdministrator, replacing, readsUsers, read]);
+    if (wasCovered.current && !covered && asAdministrator && !replacing) setLateError(null);
+    wasCovered.current = covered;
+  }, [covered, asAdministrator, replacing]);
 
   // The set-up dialog could not be loaded: a project's members page, which held its reads for it,
   // reads again and shows what they answer (SCRUM-328).
   const wasUndrawn = useRef(setupUndrawn);
   useEffect(() => {
-    if (setupUndrawn && !wasUndrawn.current && view.view === 'members') setDetailRefresh((count) => count + 1);
+    if (setupUndrawn && !wasUndrawn.current && view.view === 'members' && !lostNow.current) setClosed((count) => count + 1);
     wasUndrawn.current = setupUndrawn;
   }, [setupUndrawn, view.view]);
 
@@ -430,15 +495,20 @@ export default function AdministrationPage({
   // Unused links' status line and the link id being cancelled (null when none is out).
   const [linksMessage, setLinksMessage] = useState('');
   const [cancelling, setCancelling] = useState(null);
+  /** Sets the line; `linkId` is the link of a Cancel that got no answer, which any other line forgets. */
+  function showLinksMessage(message, linkId = null) {
+    unansweredLink.current = linkId;
+    setLinksMessage(message);
+  }
   const cancellingNow = useRef(false);
 
   async function cancelLink(row) {
-    if (cancellingNow.current) return;
+    if (cancellingNow.current || lostNow.current) return;
     // Every Cancel stays held (aria-disabled) until the read after the reply settles, so a row already
     // cancelled cannot be pressed again before it goes (review, edge case 1).
     cancellingNow.current = true;
     setCancelling(row.linkId);
-    setLinksMessage('');
+    showLinksMessage('');
     // Taken at the press: a notice held while the reply is out may not be of the one cancelled (SCRUM-306).
     const pressedAt = lateStamp();
     try {
@@ -452,7 +522,7 @@ export default function AdministrationPage({
       else if (result.kind === 'signedOut') message = lost ?? '';
       else if (result.kind === 'noAnswer') message = UNUSED_LINKS_MESSAGES.noAnswer;
       else message = result.message;
-      setLinksMessage(message);
+      showLinksMessage(message, result.kind === 'noAnswer' ? row.linkId : null);
       // What the cancelled row stands for has nothing more to tell (SCRUM-306).
       if (result.kind === 'cancelled' && row.kind === 'invitation') {
         endLateInvitations((entry) => entry.accountId === account.accountId && cancelledBy(entry, row, pressedAt));
@@ -469,16 +539,6 @@ export default function AdministrationPage({
         requestFocus({ retry: true });
         return;
       }
-      // After no answer, a read that answers without the row shows the cancel landed: the line clears
-      // (the orchestrator's ruling of 2026-12-05, as spec 5's R12). If the row is still there, or the
-      // read did not answer, the line stays.
-      if (result.kind === 'noAnswer' && kind === 'users' && !listsHold(loadedNow.current, row.linkId)) {
-        // A focused line about to empty gives focus to the Users heading first, so focus is never left
-        // on a line clipped from view (pull request 23, review round 1).
-        const status = linksStatus.current;
-        if (status && document.activeElement === status && status.textContent === UNUSED_LINKS_MESSAGES.noAnswer) usersHeading.current?.focus();
-        setLinksMessage((shown) => (shown === UNUSED_LINKS_MESSAGES.noAnswer ? '' : shown));
-      }
     } finally {
       cancellingNow.current = false;
       if (live.current) setCancelling(null);
@@ -487,16 +547,19 @@ export default function AdministrationPage({
 
   // A person's detail asks for the count again (SCRUM-308): 'loading' while it is read.
   function readAgainForDetail() {
+    if (lostNow.current) return;
     setUsers({ state: 'loading' });
     read();
   }
 
-  async function retry() {
+  // `keepLine`: taken as pressed for focus alone, when the role returns, so no line goes unread.
+  async function retry({ keepLine = false } = {}) {
+    if (lostNow.current) return;
     // The pressed button goes: the heading holds focus while the table is read (SCRUM-308).
     const holder = usersHeading.current;
     holder?.focus();
     // A line about an earlier Cancel does not stay over what is read now.
-    setLinksMessage('');
+    if (!keepLine) showLinksMessage('');
     setUsers({ state: 'loading' });
     const kind = await read();
     // Focus goes to the Users heading over what was read, or to the failure's Try again, which
@@ -504,13 +567,7 @@ export default function AdministrationPage({
     if (live.current && kind && focusStayed(holder)) requestFocus(kind === 'users' || kind === 'adminOnly' ? { heading: true } : { retry: true });
   }
 
-  const standardOnly = (
-    <div className="administration-standard">
-      <p>{TEXT.standardOnly}</p>
-      <a href={LIST_PATH} className="ui-button ui-button-secondary users-button secondary">{TEXT.toProjects}</a>
-    </div>
-  );
-
+  const standardOnly = <StandardOnly onShown={setStandardShown}/>;
   let main = null;
   if (replacing) {
     main = null;
@@ -525,6 +582,9 @@ export default function AdministrationPage({
     main = (
       <main className="administration-main">
         <h1 ref={pageHeading} id={listId} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
+        {/* What the held controls are described by, also behind a dialog. */}
+        {lost && <span id={reasonId} hidden>{ROLE_LOST_MESSAGES.reason}</span>}
+        {standardShown === 0 && <RoleLostNotice/>}
         {isAdministrator && (
           <LateInvitationNotices
             entries={ownLate} openingId={openingLate} error={lateError} onShow={showLate}
@@ -552,31 +612,31 @@ export default function AdministrationPage({
           </nav>
           {view.view === 'projects' ? (
             <ProjectsAdmin
-              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              account={account} refresh={refresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : inSettings ? (
             <SettingsPage
-              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              account={account} refresh={refresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : inActivity ? (
             <ActivityPage
-              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              account={account} refresh={closed} returned={returned} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : view.view === 'members' ? (
             // A project's members (story 1.12, spec 3a; D-5), keyed by the project, so another project's
             // address mounts it afresh; it reads again when a dialog over it closes (spec 3b; D-1).
             <ProjectMembers
-              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={refresh}
               isSetupDue={isSetupDue} setupUndrawn={setupUndrawn}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : detailId !== null ? (
             <div className="administration-section">
               <UserDetail
-                key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+                key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={refresh}
                 arrived={arrived}
                 activeAdministrators={users.state === 'loaded' ? users.activeAdministrators : null}
                 countState={users.state === 'loading' || users.state === 'failed' ? users.state : null} onCountAgain={readAgainForDetail}
@@ -592,7 +652,7 @@ export default function AdministrationPage({
                 : (
                   <>
                     <div className="users-actions">
-                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" onClick={() => openInvite()}>{INVITE_LABEL}</button>
+                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" {...role.button()} onClick={() => openInvite()}>{INVITE_LABEL}</button>
                       {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
                     </div>
                     <UsersTable users={users} onRetry={retry} retryRef={retryButton} onOpen={unsavedName ? null : openPerson}/>
@@ -609,6 +669,7 @@ export default function AdministrationPage({
   }
 
   return (
+    <RoleLost.Provider value={roleLost}>
     <div className="administration-page">
       <header className="app-header administration-header">
         <span className="brand"><BrandMark size={32}/><span>Phy<b>Sec</b></span></span>
@@ -625,8 +686,10 @@ export default function AdministrationPage({
         <InvitePanel
           accountId={account.accountId} administrator={isAdministrator} onClose={closeInvite}
           onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read} initialResult={panelResult} late={LATE}
+          held={role} heldNotice={<RoleLostNotice/>}
         />
       )}
     </div>
+    </RoleLost.Provider>
   );
 }

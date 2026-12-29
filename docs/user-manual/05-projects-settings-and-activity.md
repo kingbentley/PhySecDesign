@@ -1,6 +1,6 @@
 # 5. Projects, settings and activity
 
-This chapter is for administrators. Open **Administration** from the menu under your name.
+This chapter is for administrators. Open **Administration** from the menu under your name. If you stop being an administrator while it is open, the page says so and nothing on it can be changed, as [People](04-people.md#open-administration) describes.
 
 ## Create a project
 

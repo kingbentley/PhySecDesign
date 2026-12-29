@@ -8,6 +8,8 @@ import {
 import { exportActivity, exportFileName } from './activityExport.js';
 import { readUsers } from './usersClient.js';
 import { focusStayed } from './focusStayed.js';
+import { useRoleLost } from './RoleLost.jsx';
+import { REFUSALS } from '../../shared/refusal.ts';
 import './activity.css';
 
 // Administration's Activity (S-36; story 1.14, spec 4; CAP-4; D-7 to D-10, D-19; criteria 1 and 9,
@@ -35,11 +37,12 @@ import './activity.css';
 //
 // The reads (D-8, D-9): 100 entries, then Show older entries reads the next 100 with the cursor. Every
 // read takes the next sequence number, and an answer that is not the latest is dropped, so a stale
-// answer never replaces or extends the table. A read answered `administrator_only` shows the standard
-// user's text and brings the session read; a lost session goes to story 1.6's dialog; `invalid_input`
+// answer never replaces or extends the table. A read answered `administrator_only` brings the session
+// read, and the standard user's text shows unless something is entered in the filters; a lost session goes to story 1.6's dialog; `invalid_input`
 // shows its line; anything else is the failure line with Try again. The section reads again when a
-// dialog over the page closes as the same account (`refresh`), and on a promotion seen after a read
-// answered `administrator_only`, as the Projects section does.
+// dialog over the page closes as the same account (`refresh`). The role given back (`returned`,
+// SCRUM-274) reads only what is not shown: a loaded table stays, with its older rows. A people list
+// that has not loaded is read again on either.
 //
 // Focus after a read the person started (Apply, Clear, Try again, Show older entries) moves in a
 // layout effect, as the element appears, never behind an open dialog: to the status line when it
@@ -84,14 +87,18 @@ function saveFile(text, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Whether anything is entered in the filters. */
+const isEnteredForm = (form) => Object.keys(EMPTY_FORM).some((key) => form[key] !== EMPTY_FORM[key]);
+
 /** Whether any filter is applied (the empty table's line differs, wording.md). */
 const isFiltered = (filters) => Object.keys(filters).length > 0;
 
 /**
  * `account` is `{ name, role, accountId }` as the session shows it; `refresh` a count the page raises
- * when a dialog over it closes as the same account; `standardOnly` the standard user's text and link.
+ * when a dialog over it closes as the same account, also one that closed while the role was lost;
+ * `returned` one it raises when the role is given back; `standardOnly` the standard user's text and link.
  */
-export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost, onAccountChanged }) {
+export function ActivityPage({ account, refresh = 0, returned = 0, standardOnly, onSessionLost, onAccountChanged }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'invalid' } | { state: 'adminOnly' }
   // | { state: 'loaded', entries, next, filtered }
   const [table, setTable] = useState({ state: 'loading' });
@@ -100,6 +107,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   // { state: 'loading' } | { state: 'failed' } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [form, setForm] = useState(EMPTY_FORM);
+  // While the role is lost (SCRUM-274) no read that would be refused is started. What is entered in
+  // the filters, which the standard user's text would take away, keeps the section on such an answer.
+  const held = useRoleLost();
+  const enteredNow = useRef(false);
+  enteredNow.current = isEnteredForm(form);
   // The form's refusal, { text, fields, blocksExport }: its line, the date fields it is about, and
   // whether an export would ignore one of them (no value for it in the filters applied).
   const [formError, setFormError] = useState(null);
@@ -117,7 +129,16 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   // The filters the shown rows were read with; Show older entries reads with them.
   const applied = useRef({});
   const generation = useRef(0);
+  const peopleGeneration = useRef(0);
+  // True from the start of a read in place until a read's answer resets the rows.
+  const inPlaceOwed = useRef(false);
+  // While a read in place is out, Show older entries is held: it would drop that read.
+  const [inPlaceOut, setInPlaceOut] = useState(false);
+  const tableRetry = useRef(null);
   const live = useRef(true);
+  // Both of the page's counts, for a refusal to tell whether it started before the latest of them.
+  const readsDue = useRef('');
+  readsDue.current = `${refresh}.${returned}`;
   const headingId = useId();
   const fieldIds = {
     person: useId(), group: useId(), agents: useId(), from: useId(), to: useId(), hint: useId(), error: useId(), people: useId(), capped: useId(),
@@ -133,10 +154,6 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     focusAfter.current = target;
     setFocusRequest((count) => count + 1);
   }, []);
-  // A promotion the session showed while the section was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (as ProjectsAdmin.jsx; pull request 24, review
-  // round 1).
-  const promotedUnseen = useRef(false);
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
   const accountChangedNow = useRef(onAccountChanged);
@@ -154,31 +171,47 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   /**
    * Reads the log with `filters` from the cursor `before` (null for the newest). Without `before`
    * the rows and the cursor are reset first; with it, the answer is added below the rows shown.
-   * Answers the outcome, or null when a newer read replaced this one.
+   * `inPlace` leaves the rows shown until the answer. Answers the outcome, or null when a newer read
+   * replaced this one.
    */
-  const read = useCallback(async (filters, before = null) => {
+  const read = useCallback(async (filters, before = null, inPlace = false) => {
     const mine = ++generation.current;
     const older = before !== null;
+    const startedAt = readsDue.current;
     if (older) setMore('loading');
     else {
-      setTable({ state: 'loading' });
+      inPlaceOwed.current = inPlace;
+      setInPlaceOut(inPlace);
+      if (!inPlace) setTable({ state: 'loading' });
+      // A failed older page's Try again gives way to Show older entries, which takes its focus.
+      else if (olderRetry.current && document.activeElement === olderRetry.current) requestFocus('older');
       setMore('idle');
     }
     const outcome = await readActivity(filters, before);
     if (!live.current || mine !== generation.current) return null;
+    if (!older) setInPlaceOut(false);
     if (outcome.kind === 'entries') {
-      promotedUnseen.current = false;
       if (older) {
         setTable((current) => (current.state === 'loaded' ? { ...current, entries: [...current.entries, ...outcome.entries], next: outcome.next } : current));
       } else {
         setTable({ state: 'loaded', entries: outcome.entries, next: outcome.next, filtered: isFiltered(filters) });
+        inPlaceOwed.current = false;
       }
       setMore('idle');
       return outcome;
     }
     if (outcome.kind === 'adminOnly') {
       // The standard user's text in place of the section, and the session read (story 1.10's D-18).
-      setTable({ state: 'adminOnly' });
+      // A refusal from before the role was given back is not the last word: older rows then only
+      // failed to load.
+      if (startedAt !== readsDue.current) {
+        setMore(older ? 'failed' : 'idle');
+        accountChangedNow.current?.();
+        return { kind: 'stale' };
+      }
+      if (!enteredNow.current) setTable({ state: 'adminOnly' });
+      else if (older) setMore('idle');
+      else setTable({ state: 'failed', message: REFUSALS.administrator_only.message });
       accountChangedNow.current?.();
       return outcome;
     }
@@ -200,50 +233,46 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     setMore('idle');
     setTable(outcome.kind === 'invalidInput' ? { state: 'invalid' } : { state: 'failed', message });
     return outcome;
-  }, []);
+  }, [requestFocus]);
 
   // The first read, as the section mounts, and the Person list's read beside it.
   useEffect(() => {
     read(applied.current);
   }, [read]);
 
-  useEffect(() => {
-    let current = true;
-    readUsers().then((outcome) => {
-      if (!current || !live.current) return;
-      if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
-      else setPeople({ state: 'failed' });
-    });
-    return () => { current = false; };
+  const readPeople = useCallback(async () => {
+    const mine = ++peopleGeneration.current;
+    const outcome = await readUsers();
+    if (!live.current || mine !== peopleGeneration.current) return;
+    if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
+    else setPeople({ state: 'failed' });
   }, []);
 
-  // A dialog over the page closed as the same account: the log is read again with the applied filters.
-  const shownRefresh = useRef(refresh);
   useEffect(() => {
-    if (shownRefresh.current === refresh) return;
-    shownRefresh.current = refresh;
-    read(applied.current);
-  }, [refresh, read]);
+    readPeople();
+  }, [readPeople]);
 
-  // Promoted again after a read answered `administrator_only`: the log is read again, once, on the
-  // role's rise only, so a session read that still shows the old role cannot start a loop of reads. A
-  // rise seen before a read sent earlier answers `administrator_only` is kept, and that answer reads
-  // the log again, once (as ProjectsAdmin.jsx; pull request 24, review round 1).
-  const isAdministrator = account.role === 'administrator';
-  const shownRole = useRef(isAdministrator);
+  // A dialog over the page closed as the same account, or the role was given back: the log is read
+  // again with the applied filters, and a read sent before is replaced, whatever it answers. A loaded
+  // table is left alone when only the role came back, and read in place when a dialog closed too.
+  const shown = useRef({ refresh, returned });
+  const loadedNow = useRef(false);
+  loadedNow.current = table.state === 'loaded';
+  const peopleLoaded = useRef(false);
+  peopleLoaded.current = people.state === 'loaded';
   useEffect(() => {
-    const rose = isAdministrator && !shownRole.current;
-    shownRole.current = isAdministrator;
-    // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = false;
-    if (table.state !== 'adminOnly') {
-      if (rose) promotedUnseen.current = true;
-      return;
-    }
-    if (!rose && !promotedUnseen.current) return;
-    promotedUnseen.current = false;
-    read(applied.current);
-  }, [isAdministrator, table.state, read]);
+    const closed = shown.current.refresh !== refresh;
+    const back = shown.current.returned !== returned;
+    if (!closed && !back) return;
+    shown.current = { refresh, returned };
+    if (!peopleLoaded.current) readPeople();
+    const keep = back && loadedNow.current;
+    // A read in place not yet answered is made again: its refusal would be from before this return.
+    if (keep && !closed && !inPlaceOwed.current) return;
+    // The focused Try again goes as the log is read: as a press of it (SCRUM-308).
+    if (tableRetry.current && document.activeElement === tableRetry.current) retry();
+    else read(applied.current, null, keep);
+  }, [refresh, returned, read, readPeople]);
 
   // The standard user's text replaces the section, Export CSV with it: a running export stops, as on
   // leaving the section.
@@ -306,6 +335,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
   function apply(event) {
     event.preventDefault();
+    if (held.lost) return;
     const result = appliedFilters(form);
     const unread = ['from', 'to'].filter((field) => dateInputs[field].current?.validity?.badInput
       || (!result.ok && result.reason === 'badDate' && result.fields.includes(field)));
@@ -325,6 +355,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function clear() {
+    if (held.lost) return;
     // A field holding part of a date already reads '', so the empty form would not reach it: it is
     // emptied here (review round 2). This relies on EMPTY_FORM's dates being '', the value React then
     // holds for both fields.
@@ -337,6 +368,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function retry() {
+    if (held.lost) return;
     // The pressed button goes: the status line, which says the log is loading, holds focus (SCRUM-308).
     const holder = statusLine.current;
     holder?.focus();
@@ -345,18 +377,20 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   async function showOlder() {
-    if (more === 'loading' || table.state !== 'loaded' || !table.next) return;
+    if (held.lost || inPlaceOut || more === 'loading' || table.state !== 'loaded' || !table.next) return;
     const outcome = await read(applied.current, table.next);
-    if (!live.current || !outcome) return;
+    // Focus moved elsewhere meanwhile is left.
+    if (!live.current || !outcome || !focusStayed(olderButton.current)) return;
     requestFocus(outcome.kind === 'entries' ? 'older' : outcome.kind === 'signedOut' || outcome.kind === 'adminOnly' ? 'status' : 'olderRetry');
   }
 
   /** Exports the log with a copy of the applied filters, and saves the file only when every read answered. */
   async function startExport() {
-    if (exportRun.current || formError?.blocksExport) return;
+    if (held.lost || exportRun.current || formError?.blocksExport) return;
     const controller = new AbortController();
     exportRun.current = controller;
     const mine = ++exportCount.current;
+    const startedAt = readsDue.current;
     const filters = { ...applied.current };
     setExported({ state: 'running', count: 0 });
     requestFocus('exportCancel');
@@ -389,7 +423,8 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       // place of the section, and both it and a changed account bring the session read.
       // A table read still pending is dropped first, so its rows never come back over the text (pull
       // request 26, review round 1).
-      if (outcome.kind === 'adminOnly') {
+      // A refusal from before a read made again since (the role given back) is not the last word.
+      if (outcome.kind === 'adminOnly' && !enteredNow.current && startedAt === readsDue.current) {
         generation.current += 1;
         setTable({ state: 'adminOnly' });
       }
@@ -403,11 +438,13 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   const setField = (field) => (event) => {
+    if (held.lost) return;
     const { value } = event.target;
     setForm((current) => ({ ...current, [field]: value }));
   };
 
   const setAgents = (event) => {
+    if (held.lost) return;
     const { checked } = event.target;
     setForm((current) => ({ ...current, agents: checked }));
   };
@@ -443,7 +480,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
           <div className="activity-fields">
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.person}>{TEXT.personLabel}</label>
-              <select id={fieldIds.person} className="ui-field-control" value={form.person} onChange={setField('person')} aria-describedby={personHelp}>
+              <select id={fieldIds.person} className="ui-field-control" value={form.person} onChange={setField('person')} {...held.choice(personHelp)}>
                 <option value="">{TEXT.everyone}</option>
                 {people.state === 'loaded' && people.accounts.map((person) => (
                   <option key={person.id} value={person.id}>{personChoice(person)}</option>
@@ -454,14 +491,14 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
             </div>
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.group}>{TEXT.kindLabel}</label>
-              <select id={fieldIds.group} className="ui-field-control" value={form.group} onChange={setField('group')}>
+              <select id={fieldIds.group} className="ui-field-control" value={form.group} onChange={setField('group')} {...held.choice()}>
                 <option value="">{TEXT.allKinds}</option>
                 {ACTIVITY_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
               </select>
             </div>
             <div className="ui-field activity-field activity-check">
               <div className="activity-inline">
-                <input id={fieldIds.agents} className="ui-choice ui-focus-ring" type="checkbox" checked={form.agents} onChange={setAgents}/>
+                <input id={fieldIds.agents} className="ui-choice ui-focus-ring" type="checkbox" checked={form.agents} onChange={setAgents} {...held.choice()}/>
                 <label htmlFor={fieldIds.agents}>{TEXT.agentsLabel}</label>
               </div>
             </div>
@@ -469,22 +506,22 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
               <label htmlFor={fieldIds.from}>{TEXT.fromLabel}</label>
               <input
                 ref={dateInputs.from} id={fieldIds.from} className="ui-field-control" type="date" value={form.from} onChange={setField('from')}
-                aria-describedby={dateHelp('from')} aria-invalid={refused('from') ? 'true' : undefined}
+                {...held.field(dateHelp('from'))} aria-invalid={refused('from') ? 'true' : undefined}
               />
             </div>
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.to}>{TEXT.toLabel}</label>
               <input
                 ref={dateInputs.to} id={fieldIds.to} className="ui-field-control" type="date" value={form.to} onChange={setField('to')}
-                aria-describedby={dateHelp('to')} aria-invalid={refused('to') ? 'true' : undefined}
+                {...held.field(dateHelp('to'))} aria-invalid={refused('to') ? 'true' : undefined}
               />
             </div>
           </div>
           <p id={fieldIds.hint} className="ui-field-hint activity-hint">{TEXT.datesHint}</p>
           {formError && <p id={fieldIds.error} className="ui-field-error activity-error" role="alert">{formError.text}</p>}
           <div className="activity-buttons">
-            <button type="submit" className="ui-button ui-button-primary users-button">{TEXT.apply}</button>
-            <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={clear}>{TEXT.clear}</button>
+            <button type="submit" className="ui-button ui-button-primary users-button" {...held.button()}>{TEXT.apply}</button>
+            <button type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={clear}>{TEXT.clear}</button>
           </div>
         </fieldset>
       </form>
@@ -497,7 +534,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
           {statusText && <p className="ui-notice">{statusText}</p>}
         </div>
         {table.state === 'failed' && (
-          <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+          <button ref={tableRetry} type="button" className="ui-button ui-button-secondary users-button secondary" {...held.button()} onClick={retry}>{TEXT.tryAgain}</button>
         )}
       </div>
       {table.state === 'loaded' && table.entries.length > 0 && (
@@ -507,12 +544,12 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
             {more === 'failed' ? (
               <>
                 <p role="alert" className="ui-field-error activity-error">{TEXT.olderFailed}</p>
-                <button ref={olderRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}>{TEXT.tryAgain}</button>
+                <button ref={olderRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" {...held.button()} onClick={showOlder}>{TEXT.tryAgain}</button>
               </>
             ) : table.next && (
               <button
                 ref={olderButton} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}
-                aria-disabled={more === 'loading' ? 'true' : undefined}
+                {...held.button({ held: more === 'loading' || inPlaceOut })}
               >
                 {more === 'loading' ? TEXT.loadingOlder : TEXT.showOlder}
               </button>
@@ -526,6 +563,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
 /** Export CSV, its Cancel while it runs, and its status line (wording.md, Export). */
 function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blockedBy }) {
+  const held = useRoleLost();
   const running = exported.state === 'running';
   let status = '';
   if (running) status = exportingText(exported.count);
@@ -537,7 +575,7 @@ function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blo
       <div className="activity-buttons">
         <button
           ref={exportRef} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onExport}
-          disabled={running || Boolean(blockedBy)} aria-describedby={blockedBy ?? undefined}
+          disabled={!held.lost && (running || Boolean(blockedBy))} {...held.button({ describedBy: blockedBy ?? undefined })}
         >
           {TEXT.exportButton}
         </button>

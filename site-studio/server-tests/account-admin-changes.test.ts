@@ -9,7 +9,9 @@ import type { Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
+  ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
+  MARKER_FAILURES_TABLE,
   PENDING_TABLE,
   SESSION_DETAILS_TABLE,
   SESSION_ROTATIONS_TABLE,
@@ -132,6 +134,15 @@ async function snapshot(installed: Installed): Promise<string> {
   const out: Record<string, unknown> = {};
   for (const table of tables) out[table] = await rows(installed, `SELECT * FROM ${table} ORDER BY 1`);
   return JSON.stringify(out, (key, value) => (key === "last_used_at" ? undefined : value));
+}
+
+/** A live count of ten failures against `email`, well past the free ones. */
+function countAgainst(installed: Installed, email: string): Promise<void> {
+  return runInDurableObject(installed.stub, async (instance: Installation, state) => {
+    const key = await instance.signIn.emailKey(email);
+    const now = Date.now();
+    state.storage.sql.exec(`INSERT INTO ${EMAIL_FAILURES_TABLE} (email_key, failures, last_failure_at, clears_at) VALUES (?, 10, ?, ?)`, key, now, now + 60 * 60_000);
+  });
 }
 
 /** A presented cookie set's session hash, as the gate makes it. */
@@ -324,6 +335,71 @@ describe("the administrator's email change (D-11, D-12, D-14; criteria 6 and 10;
     expect((await changeEmail(admin, tess.accountId, "tess.new@acme.test", 1)).status).toBe(200);
     expect((await signIn(admin.installed.env, "tess.new@acme.test", GATE_PASSWORD)).status).toBe(200);
     expect(await answer(await signIn(admin.installed.env, "tess@acme.test", GATE_PASSWORD, { address: "198.51.100.20" }))).toEqual({ status: 401, code: "signin_failed" });
+  });
+
+  it("clears the old address's failure count, keeping the network address's and marker's, so a later holder of the address meets no wait", async () => {
+    const admin = await gateAdministrator("account-admin-changes-email-oldcount", undefined, { name: "Ann Admin", email: "ann@acme.test" });
+    const { installed } = admin;
+    const tess = await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Standard" });
+    await countAgainst(installed, "tess@acme.test");
+    await runInDurableObject(installed.stub, (_instance, state) => {
+      const later = Date.now() + 60 * 60_000;
+      state.storage.sql.exec(`INSERT INTO ${ADDRESS_FAILURES_TABLE} (address, at, clears_at) VALUES ('198.51.100.40', ?, ?)`, Date.now(), later);
+      state.storage.sql.exec(`INSERT INTO ${MARKER_FAILURES_TABLE} (marker_id, failures, last_failure_at, clears_at) VALUES ('made-up-marker', 3, ?, ?)`, Date.now(), later);
+    });
+    const kept = () => Promise.all([ADDRESS_FAILURES_TABLE, MARKER_FAILURES_TABLE].map((table) => rows(installed, `SELECT * FROM ${table}`)));
+    const before = await kept();
+    expect((await changeEmail(admin, tess.accountId, "tess.new@acme.test", 1)).status).toBe(200);
+    expect(await rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE}`)).toEqual([]);
+    expect(await kept()).toEqual(before);
+    // The address's next holder signs in from a fresh network address at once.
+    await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Second" });
+  });
+
+  it("clears neither address's count for any refusal, or for the address the account already has", async () => {
+    const admin = await gateAdministrator("account-admin-changes-email-counts-kept", undefined, { name: "Ann Admin", email: "ann@acme.test" });
+    const { installed } = admin;
+    const tess = await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Standard" });
+    const sam = await gateAccountOn(installed, { email: "sam@acme.test", name: "Sam Standard" });
+    const invited = await post(installed.env, ROUTES.invite.path, { accountId: admin.accountId, email: "ivy@acme.test", name: "Ivy Invited", role: "standard" }, { cookies: admin.cookies });
+    expect(invited.status, await invited.clone().text()).toBe(200);
+    await invited.arrayBuffer();
+    for (const email of ["tess@acme.test", "tess.new@acme.test", "sam@acme.test", "ivy@acme.test"]) await countAgainst(installed, email);
+    const counts = () => rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE} ORDER BY email_key`);
+    const before = await counts();
+    const cases: [string, () => Promise<Response>, string | number][] = [
+      ["another version", () => changeEmail(admin, tess.accountId, "tess.new@acme.test", 2), "user_changed"],
+      ["unknown account", () => changeEmail(admin, crypto.randomUUID(), "tess.new@acme.test", 1), "account_not_found"],
+      ["taken", () => changeEmail(admin, tess.accountId, "sam@acme.test", 1), "account_email_taken"],
+      ["invited", () => changeEmail(admin, tess.accountId, "ivy@acme.test", 1), "account_email_invited"],
+      ["standard caller", () => changeEmail(sam, tess.accountId, "tess.new@acme.test", 1), "administrator_only"],
+      ["signed out", () => changeEmail(admin, tess.accountId, "tess.new@acme.test", 1, { cookies: {} }), "not_signed_in"],
+      ["the address she has", () => changeEmail(admin, tess.accountId, "tess@acme.test", 1), 200],
+    ];
+    for (const [what, change, expected] of cases) {
+      const result = await answer(await change());
+      expect(result.code ?? result.status, what).toBe(expected);
+      expect(await counts(), what).toEqual(before);
+    }
+  });
+
+  it("refuses user_changed when the stored email is not the one the old address's key was made for, writing nothing", async () => {
+    const admin = await gateAdministrator("account-admin-changes-email-overtaken", undefined, { name: "Ann Admin", email: "ann@acme.test" });
+    const { installed } = admin;
+    const tess = await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Standard" });
+    await countAgainst(installed, "tess@acme.test");
+    const counts = await rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE}`);
+    // The stored email changes while the keys are being made, the version left as the request has it.
+    await runInDurableObject(installed.stub, (instance: Installation, state) => {
+      const make = instance.signIn.emailKey.bind(instance.signIn);
+      instance.signIn.emailKey = (email) => {
+        state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET email = 'tess.other@acme.test' WHERE id = ?`, tess.accountId);
+        return make(email);
+      };
+    });
+    expect(await answer(await changeEmail(admin, tess.accountId, "tess.new@acme.test", 1))).toEqual({ status: 409, code: "user_changed" });
+    expect(await account(installed, tess.accountId)).toMatchObject({ email: "tess.other@acme.test", version: 1 });
+    expect(await rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE}`)).toEqual(counts);
   });
 
   it("clears the new address's failure counts, so a first sign-in with it is not held by a wait recorded against it before", async () => {

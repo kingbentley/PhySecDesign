@@ -326,6 +326,36 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
   });
 });
 
+// Why the page may say "Never" for a date that is not there: every new session writes it (the tests above;
+// the two here hold the rest).
+describe("an account with no last sign-in has never signed in (story 1.10, row 4)", { timeout: 300_000 }, () => {
+  it("has no way to a session but writeSession, which writes the date, and rotateSession, which moves a session that exists", () => {
+    const sources = import.meta.glob<string>(["../server/**/*.ts"], { query: "?raw", import: "default", eager: true });
+    const inserting = (text: string): (string | undefined)[] => {
+      const source = text.replace(/\r\n/g, "\n");
+      // Over the whole text, so that an insert split over lines is found.
+      return [...source.matchAll(/INSERT[^`]*?INTO\s+(?:\$\{SESSIONS_TABLE\}|sessions\b)/g)].map((match) =>
+        // The method it stands in: the nearest line above at a class member's indent that opens one.
+        [...source.slice(0, match.index).matchAll(/^  (?:private |async )*(\w+)\(/gm)].at(-1)?.[1]);
+    };
+    const split = "class A {\n  other() {\n    sql.exec(`INSERT\n      INTO ${SESSIONS_TABLE} (token_hash) VALUES (?)`);\n  }\n}\n";
+    expect(inserting(split)).toEqual(["other"]);
+    const found = Object.entries(sources).flatMap(([path, text]) => inserting(text).map((method) => `${path}:${method}`));
+    expect(found.sort()).toEqual(["../server/installation/signInStore.ts:rotateSession", "../server/installation/signInStore.ts:writeSession"]);
+  });
+
+  it("fails the Users read and a sign-in, rather than showing no date, on an accounts table from before the column", async () => {
+    const admin = await gateAdministrator("users-read:no-column");
+    await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
+    const sessions = () => runInDurableObject(admin.installed.stub, (_instance, state) => state.storage.sql.exec("SELECT token_hash FROM sessions").toArray().length);
+    const before = await sessions();
+    await runInDurableObject(admin.installed.stub, (_instance, state) => void state.storage.sql.exec(`ALTER TABLE ${USERS_TABLE} DROP COLUMN last_signed_in_at`));
+    expect(await answer(await accounts(admin))).toEqual({ status: 500, code: "internal_error" });
+    expect((await signIn(admin.installed.env, "sam@acme.test", GATE_PASSWORD)).status).toBe(500);
+    expect(await sessions()).toBe(before);
+  });
+});
+
 describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
   it("answers each account with exactly its entry fields, the live invitations, the active administrators and both flags, and nothing else", async () => {
     const admin = await gateAdministrator("users-read:shape");

@@ -709,7 +709,7 @@ test("Demoted, Try again: a read answered administrator_only shows the standard 
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Promoted before a stale refusal: a read sent while the session showed a standard user, answered administrator_only after the session showed the promotion, reads the table again once, and the table returns (D-1; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+test("Promoted before a stale refusal: a read sent before the session showed a standard user, answered administrator_only after the session showed the promotion, reads the table again once, and the table returns (D-1; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "promotedbefore", testInfo, "Pbr Promoted Before");
   // The first read fails, so the page offers Try again.
@@ -719,10 +719,8 @@ test("Promoted before a stale refusal: a read sent while the session showed a st
   await expect(failure).toBeVisible();
   await page.unroute(pathIs(ALL_PROJECTS));
   await markDocument(page);
-  // Demoted, and the session shows it; the page stays (story 1.10's D-17).
+  // Demoted, and the page has not read it yet: once it has, Try again is held (SCRUM-274).
   await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
-  await reread(page);
-  await menuOffersAdministration(page, false, "the session shows a standard user");
   // Try again's read is held; promoted meanwhile, and the session shows it; then the held read is
   // answered administrator_only, as it was sent before the promotion.
   const stale = gate();
@@ -736,6 +734,9 @@ test("Promoted before a stale refusal: a read sent while the session showed a st
   const reads = watchRequests(page, ALL_PROJECTS);
   await failure.getByRole("button", { name: "Try again" }).click();
   await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  // The session now shows a standard user; the page stays (story 1.10's D-17).
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
   await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
   await reread(page);
   await menuOffersAdministration(page, true, "the session shows the promotion");
@@ -757,9 +758,8 @@ test("Promoted before a refusal, refused again (mocked): when the read after a s
   const failure = page.getByRole("alert").filter({ hasText: LOAD_FAILED });
   await expect(failure).toBeVisible();
   await page.unroute(pathIs(ALL_PROJECTS));
+  // Demoted, and the page has not read it yet: once it has, Try again is held (SCRUM-274).
   await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
-  await reread(page);
-  await menuOffersAdministration(page, false, "the session shows a standard user");
   // Every read from now on is answered administrator_only; the first is held until the session
   // shows the promotion.
   const stale = gate();
@@ -771,6 +771,9 @@ test("Promoted before a refusal, refused again (mocked): when the read after a s
   });
   await failure.getByRole("button", { name: "Try again" }).click();
   await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  // The session now shows a standard user; the page stays (story 1.10's D-17).
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
   await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
   await reread(page);
   await menuOffersAdministration(page, true, "the session shows the promotion");
