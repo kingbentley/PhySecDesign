@@ -49,7 +49,8 @@ export async function reviewRequest(access, action, body, { version, signal } = 
     throw new Error('This address does not have the review service. Use the local Site Survey Design server.');
   }
   const result = await response.json();
-  if (!response.ok) throw Object.assign(new Error(result.error || 'The review action failed.'), { status: response.status });
+  // The development server names the reason as text; the deployed Worker as a refusal with a message.
+  if (!response.ok) throw Object.assign(new Error(result.error?.message || result.error || 'The review action failed.'), { status: response.status });
   return result;
 }
 

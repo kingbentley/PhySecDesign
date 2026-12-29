@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { createReviewApi } from '../server/reviewApi.mjs';
 import { createBlankPlan, createDemoProject, createProjectRevision } from '../src/projectModel.js';
 import { normalizeReviewRevision } from '../src/reviewModel.js';
+import { reviewRequest } from '../src/reviewClient.js';
+import { refusalBody } from '../shared/refusal.ts';
 
 const ownerToken = '1'.repeat(64);
 const otherToken = '0'.repeat(64);
@@ -106,4 +108,14 @@ test('specific invitation holders can pin comments and approve only their immuta
   assert.equal(restored.decisions.length, 2);
   const disk = await readFile(join(directory, roomId + '.json'), 'utf8');
   assert.equal(disk.includes(a) || disk.includes(b) || disk.includes(ownerToken), false);
+});
+
+test('the review page says the reason of a refusal as text, however the server gives it', async t => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  const refusal = refusalBody('not_available');
+  for (const [body, said] of [[refusal, refusal.error.message], [{ error: 'Review not found.' }, 'Review not found.'], [{}, 'The review action failed.']]) {
+    globalThis.fetch = async () => new Response(JSON.stringify(body), { status: 404, headers: { 'content-type': 'application/json' } });
+    await assert.rejects(reviewRequest({ id: roomId, token: ownerToken }), error => error.message === said && error.status === 404);
+  }
 });
