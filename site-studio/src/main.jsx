@@ -1657,7 +1657,8 @@ function Start() {
     if (confined && dueOffer !== null && !offerHolding) setTwoStepOffer(null);
   }, [confined, dueOffer, offerHolding]);
   const offerShown = signedInNow && !setupShown && dueOffer !== null && typeof dueOffer === "object";
-  // Skip for now, or a failed load of the set-up's code: the offer and any hold go.
+  // Skip for now, or the two-step dialogs' code that could not be loaded: the offer and any hold go. A set-up whose own code
+  // cannot be loaded leaves the offer as it is (TwoStepOffer.jsx).
   const continueFromOffer = useCallback(() => { setOfferSetupHeld(null); setTwoStepOffer(null); }, []);
   // The offer's recovery codes' closing button (D-15): the session is read, as the set-up-only
   // dialog's is, and the hold and the offer go once that read answers. Confined and with no answer,
