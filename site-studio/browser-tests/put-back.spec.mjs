@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { logOf } from "./change-log.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { buildings, person, setUpSecondServer, stayLocal } from "./project-test-helpers.mjs";
+import { buildings, person, setUpSecondServer, showBuildings, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { inspector, pressIn } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
@@ -165,7 +165,8 @@ test("A new name of a floor, a new building and a new floor in it: the building 
   await expect(status(page)).toHaveText("Saved");
   await expect.poll(() => sent.map(({ changes: [{ action, item, version }] }) => `${action} ${item} ${version ?? ""}`.trim())).toEqual(["add building", "rename floor 1", "add floor"]);
   await expect.poll(() => logged().length - before).toBe(3);
-  // The floor that was shown stays shown.
+  // The floor that was shown stays shown. A phone has the list behind "Project & layers".
+  await showBuildings(page);
   await expect(buildings(page).locator(".floor-select[aria-current=page]")).toHaveAttribute("title", "Lobby");
   await expect(buildings(page).locator(".floor-select")).toContainText(["Lobby", "Level 2", "Ground floor", "Roof"]);
 });
