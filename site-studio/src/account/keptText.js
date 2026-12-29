@@ -9,10 +9,10 @@ const MAY = 'This may have been saved.';
 const NOT_KNOWN_DEVICE = 'a device whose name is not known here';
 const SINCE = { changedSince: 'changed', deletedSince: 'deleted', used: 'deleted' };
 /** What the list's lines ask of a person on the page that holds the edit, or say of that page. None of it is said here. */
-const OF_THE_OTHER_PAGE = /\b(Reload|sent again|Save again|sign in|signed in|Finish typing|set up|Ask someone|cannot open this project)/i;
+const OF_THE_OTHER_PAGE = /\b(Reload(ing)?|sent again|Save again|sign in|signed in|Finish typing|set up|Ask someone|cannot open this project)/i;
 
-/** The sentences of a line of the list that are still true, or ''. */
-const stillTrue = line => line.split(/(?<=\.)\s+/).filter(sentence => !OF_THE_OTHER_PAGE.test(sentence)).join(' ');
+/** The sentences of a line of the list that are true away from the page that holds the edit, or ''. */
+export const stillTrue = line => line.split(/(?<=\.)\s+/).filter(sentence => !OF_THE_OTHER_PAGE.test(sentence)).join(' ');
 
 /**
  * Whether one of the sendings without an answer would make each of the values shown, so that it is they that may be saved.

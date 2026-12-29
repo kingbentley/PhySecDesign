@@ -121,6 +121,8 @@ const TwoStepOfferDialog = lazy(() => loadTwoStepDialogs().then((module) => ({ d
 
 const SESSION_ENDED_HEADING = "Your session has ended";
 const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
+// For a deactivated account, which cannot (version 6 story 2.3, E03-REQ-18).
+const DEACTIVATED_TEXT = "Your account has been deactivated, so you cannot sign in again.";
 // In the place of that line, where another account is signed in and this browser keeps none of the page's edits (version 6
 // story 2.3, E03-REQ-23): it says that there are edits, and nothing of them.
 const EDITS_NOT_KEPT = "This page still holds edits of the account that was signed in here before. They are not kept in this browser.";
@@ -159,7 +161,7 @@ function strongerSource(a, b) {
  * sign-in) and putting focus back on the element that had it before the dialog opened, when it
  * closes.
  */
-function SessionEndedDialog({ listRef, onMaybeSignedIn, unkept = 0, onDiscard, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+function SessionEndedDialog({ listRef, isDeactivated = false, onMaybeSignedIn, unkept = 0, onDiscard, notice = null, installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -232,7 +234,7 @@ function SessionEndedDialog({ listRef, onMaybeSignedIn, unkept = 0, onDiscard, n
       onClosed={({ previous }) => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); }}
     >
       <h2 id="session-ended-heading" ref={heading} tabIndex={-1} className="ui-focus-target">{SESSION_ENDED_HEADING}</h2>
-      <p className="signin-lead" aria-live="polite">{unkept ? EDITS_NOT_KEPT : SESSION_ENDED_TEXT}</p>
+      <p className="signin-lead" aria-live="polite">{unkept ? EDITS_NOT_KEPT : isDeactivated ? DEACTIVATED_TEXT : SESSION_ENDED_TEXT}</p>
       {/* Not on a covered page: it is of the first account, and another may be reading (INV-1). */}
       {notice && !unkept && <p className="ui-notice signin-status">{notice}</p>}
       {/* The workspace's own place in the dialog: the unsaved edits of a deactivated person (version 6 story 2.3). */}
@@ -378,6 +380,7 @@ function Signed({ keptOffers, onKeeper, session, claim, onRetryClaim, onLandingU
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   const [accessListHost, setAccessListHost] = useState(null);
+  const [isDeactivated, setDeactivated] = useState(false);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
     const withAccount = session.kind !== "none";
@@ -433,9 +436,9 @@ function Signed({ keptOffers, onKeeper, session, claim, onRetryClaim, onLandingU
     return (
       <>
         <KeptOffers.Provider value={keptOffers}>
-          <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList) }}>{page}</AccessListHost.Provider>
+          <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList), sayDeactivated: setDeactivated }}>{page}</AccessListHost.Provider>
         </KeptOffers.Provider>
-        {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
+        {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} isDeactivated={isDeactivated} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
   }

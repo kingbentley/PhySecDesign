@@ -813,3 +813,25 @@ test("A deactivated person's page and a sign-out in another tab that cannot be c
   // Read again by itself, and nobody is signed in.
   await expect(accessList(page).locator("strong")).toHaveCount(1, { timeout: 45_000 });
 });
+
+test("Deactivated with a wall that someone else changed among the edits: the dialog names no other cause than the change, asks for no reload and no sign-in (E03-REQ-18; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { origin, member, changes, other } = await withWalls(page, playwright, testInfo, "stale", [{ name: "North" }, { name: "South" }]);
+  await chooseWall(page, "South");
+  const first = await heldBack(changes, () => setHeight(page, "5"));
+  await other("South", { action: "change", values: { height: 9 } });
+  await first();
+  await chooseWall(page, "North");
+  const go = await heldBack(changes, () => setHeight(page, "4"));
+  await deactivate(playwright, origin, member);
+  const clip = await clipboard(page);
+  await go();
+  await shownAgain(page);
+  await expect(accessList(page).locator(".save-reason")).toHaveText(["not saved: someone else changed this.", ACCESS]);
+  await expect(accessList(page).locator("p").first(), "the other was refused for another cause").toHaveText(DIALOG_MAY_BE);
+  await accessList(page).getByRole("button", { name: "Copy all", exact: true }).click();
+  await expect.poll(clip).toContain("someone else changed this.");
+  expect(await clip()).not.toContain("Reload");
+  await expect(dialogOf(page)).not.toContainText("Reload");
+  await expect(dialogOf(page)).not.toContainText("Sign in again to carry on.");
+  await expect(dialogOf(page)).toContainText("Your account has been deactivated, so you cannot sign in again.");
+});

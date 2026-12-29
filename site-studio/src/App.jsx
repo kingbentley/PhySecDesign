@@ -1020,7 +1020,14 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // A session found ended with edits unsaved: a reading of the project says whether a deactivation ended it, and then the
   // dialog offers them (E03-REQ-18). One that could not say is made again when the page is back.
   // Not while the list is barred: the session may then be another account's, and the answer would be taken for this one's.
-  const {host:accessListHost,isBarred}=useContext(AccessListHost);
+  const {host:accessListHost,isBarred,sayDeactivated}=useContext(AccessListHost);
+  // The session-ended dialog asks a deactivated person for no sign-in; not while the session may be another's (INV-1).
+  const isSaidDeactivated=Boolean(shared&&ended&&deactivated&&!isBarred);
+  useEffect(()=>{
+    if(!isSaidDeactivated)return undefined;
+    sayDeactivated?.(true);
+    return ()=>sayDeactivated?.(false);
+  },[isSaidDeactivated]);
   const isAskingWhy=ended&&!deactivated&&!isBarred&&unsavedItems.size>0;
   useEffect(()=>{
     if(!isAskingWhy||!onReadRole)return undefined;

@@ -22,7 +22,7 @@ const LINE = {
   deleted: "not saved: someone else deleted this.",
   access: "not saved: access changed",
   refused: "not saved: the server did not accept the height.",
-  empty: "All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.",
+  empty: "Nothing on this page is waiting to be saved. Drawings are never saved: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.",
 };
 const toast = (page) => page.locator(".toast");
 

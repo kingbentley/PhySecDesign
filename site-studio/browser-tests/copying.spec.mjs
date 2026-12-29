@@ -24,7 +24,7 @@ const CHANGED = "not saved: someone else changed this. Reload the page to see th
 const UNANSWERED = "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.";
 const ACCESS = "not saved: access changed";
 const NOT_ALLOWED = "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it.";
-const EMPTY = "All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.";
+const EMPTY = "Nothing on this page is waiting to be saved. Drawings are never saved: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.";
 /** A note's text of 5,000 characters, the most it can be, in 100 lines. */
 const LONG = Array.from({ length: 100 }, (_, index) => `${String(index).padStart(3, "0")} ${"x".repeat(45)}`).join("\n").padEnd(5000, "y");
 

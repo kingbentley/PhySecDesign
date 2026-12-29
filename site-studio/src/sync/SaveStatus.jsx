@@ -12,7 +12,7 @@ const TEXT = {
   close: 'Close the list',
   copyAll: 'Copy all',
   saveAgain: 'Save again',
-  empty: 'All edits are saved. Drawings are not: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.',
+  empty: 'Nothing on this page is waiting to be saved. Drawings are never saved: import them again after you reload the page. A note, a shape or a name you have not finished is not saved.',
 };
 
 /**
