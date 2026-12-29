@@ -64,6 +64,8 @@ Notes: The [coverage accuracy study](../../../../../../experiments/coverage-accu
 | Validate | 500 | 80 |
 | Scrutinize | 1500 | 240 |
 
+The pixels across a face are whole pixels, rounded down.
+
 - The first three are the standard's low pixel density group, for perimeters and open ground; the other four its high one. The levels hold for people who look at video, not for video analytics or thermal cameras, and Scrutinize also needs a suitable angle. The app is to say so.
 - Recommended with the decision and accepted with it: the edition is stored with each zone; a target of an earlier level is shown and a new choice asked for, never converted by itself. The source gives no way from the old levels to the new.
 - To amend at refinement: PRD FR-14, FR-15 and its glossary, the UX document, the user manual, the reports, `site-studio/src/dori.js` and the zone's stored target.

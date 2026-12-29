@@ -61,7 +61,7 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
   /** Takes away the field of a text that could not be copied; the focus, when it is in there, goes to the button pressed. */
   function closeText() {
     if (document.activeElement?.closest('.copy-text-refused')) {
-      (document.querySelector(`.kept-panel [data-copy="${copying.said.id}"]`) ?? heading.current).focus();
+      (document.querySelector(`.kept-panel [data-copy="${CSS.escape(copying.said.id)}"]`) ?? heading.current).focus();
     }
     copying.forget();
   }
@@ -97,14 +97,14 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard, onPut
     <p className="kept-panel-line">{noticeText(notice)}</p>
     {rows.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} text={() => allText(rows.map(({ view }) => view.text))}/>}
     <CopyRefused copying={copying} onClose={closeText}/>
-    <ul className="kept-list">{rows.map(({ view }, place) => <li key={place}>
+    <ul className="kept-list">{rows.map((row, place) => { const { view } = row; const rowKey = rowId(row); return <li key={rowKey}>
       <div className="kept-row">
         <strong id={`${id}-name-${place}`}>{view.name}</strong>
         <RowDetails kind={view.kind} place={view.place} typed={view.typed} reasons={view.reasons}/>
         {view.values.length > 0 && <span className="kept-values">{view.values.join('\n')}</span>}
       </div>
-      <CopyButton copying={copying} id={`row-${place}`} describedBy={`${id}-name-${place}`} text={() => view.text}/>
-    </li>)}</ul>
+      <CopyButton copying={copying} id={`row-${rowKey}`} describedBy={`${id}-name-${place}`} text={() => view.text}/>
+    </li>; })}</ul>
     <p className="kept-panel-line">{TEXT.unfinished}</p>
     {/* Both on the page from the start, so that a screen reader is told of the lines. */}
     <div className="kept-said" aria-live="polite">{said.map((line, at) => <p key={at}>{line}</p>)}</div>

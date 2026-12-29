@@ -72,9 +72,9 @@ const OF = {
   unlisted: () => 'in a project that is not in this list',
 };
 
-export function noticeText({ count, until, reach, name }) {
+export function noticeText({ count, until, reach, name }, timeZone) {
   const [edits, they] = count === 1 ? ['1 edit', 'It is'] : [`${count} edits`, 'They are'];
-  return `${edits} ${OF[reach](name)} may not be saved. ${they} kept in this browser until ${dateText(until)}.`;
+  return `${edits} ${OF[reach](name)} may not be saved. ${they} kept in this browser until ${dateText(until, timeZone)}.`;
 }
 
 /**

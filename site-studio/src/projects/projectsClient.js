@@ -176,9 +176,10 @@ export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_M
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
-      fetcher(PROJECTS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+      // Answered as soon as the request is, whether or not the rules are loaded by then.
+      fetcher(PROJECTS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        .then((reply) => { noteAnswered(); return reply; }),
     ]);
-    noteAnswered();
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
     // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.
@@ -293,10 +294,10 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
-      fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+      // Answered as soon as the request is, whether or not the rules are loaded by then.
+      fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+        .then((reply) => { answered = true; noteAnswered(); return reply; }),
     ]);
-    answered = true;
-    noteAnswered();
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
     noteTwoStepSetupRequired(body);

@@ -127,3 +127,13 @@ test("a building and a floor have their name; an item without a name of its own 
 test("several texts are one with an empty line between, in their order", () => {
   assert.equal(allText(["a\nb", "c", "d"]), "a\nb\n\nc\n\nd");
 });
+
+test("A yes-or-no value that is neither, which only a kept edit can hold, is written as it is held (INV-5)", () => {
+  for (const [item, name, called] of [["placement", "visible", "Whether it is shown"], ["placement", "locked", "Whether it is locked"], ["obstruction", "blocksViews", "Whether it blocks views"], ["device", "networked", "Whether it uses the network"]]) {
+    const real = ITEM_KINDS[item].fields[name].called;
+    const capital = real[0].toUpperCase() + real.slice(1);
+    for (const [value, written] of [["false", '"false"'], [0, "0"], [null, "null"], [true, "Yes"], [false, "No"]]) {
+      assert.equal(text({ item, values: { [name]: value } }), lines(`${capital}: ${written}`), `${item}.${name} ${written}`);
+    }
+  }
+});

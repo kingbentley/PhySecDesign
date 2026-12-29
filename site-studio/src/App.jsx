@@ -3,6 +3,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
 import { AccountMenu, PendingNotice } from './AccountMenu.jsx';
+import { Message } from './ui/Message.jsx';
 import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
@@ -86,7 +87,7 @@ class PdfPickerBoundary extends React.Component {
   render(){
     const {failed,Picker}=this.state;
     if(!failed)return this.props.children(Picker);
-    return <div ref={this.box} className="pdf-opening"><p role="alert">{failed}</p><button type="button" className="button secondary" onClick={()=>this.tryAgain()}>Try again</button></div>;
+    return <div ref={this.box} className="pdf-opening"><Message className="pdf-failed">{failed}</Message><button type="button" className="ui-button ui-button-secondary button secondary" onClick={()=>this.tryAgain()}>Try again</button></div>;
   }
 }
 

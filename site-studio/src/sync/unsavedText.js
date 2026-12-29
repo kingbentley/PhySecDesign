@@ -98,6 +98,7 @@ export const TYPED_UNITS = { Opacity: '%' };
 const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
 
 const isNumber = value => typeof value === 'number';
+const isYesNo = value => typeof value === 'boolean';
 const isString = value => typeof value === 'string';
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 /** A value that is written as it is, or by a word for it. */
@@ -114,10 +115,13 @@ const PDF_NUMBERS = ['pageNumber', 'pageCount', 'widthPoints', 'heightPoints', '
 const SHAPES = {
   placement: {
     opacity: isNumber,
+    visible: isYesNo,
+    locked: isYesNo,
     sourcePdf: value => value === null || (isObject(value) && isString(value.filename) && (value.pageLabel === undefined || isString(value.pageLabel))
       && PDF_NUMBERS.every(name => isNumber(value[name]))),
   },
-  obstruction: { points: isPositions },
+  device: { networked: isYesNo },
+  obstruction: { points: isPositions, blocksViews: isYesNo },
   route: { via: isPositions },
   zone: { points: isPositions },
   note: {

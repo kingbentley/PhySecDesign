@@ -14,8 +14,8 @@ const NOT_SHOWN = 'They cannot be shown now: the sign-in could not be checked. T
 const CHECKING = 'Checking the sign-in…';
 const NEVER_CHANGES = () => () => {};
 const NO_VERSION = () => 0;
-/** The browser's lock for tabs, held while one of them puts edits back; a page at a plain HTTP address has none. */
-const PUT_BACK_LOCK = 'site-survey-design:put-back';
+/** The browser's lock for tabs, held while one of them takes edits out: to put them back or to discard them (keptEdits.js). */
+const TAKE_LOCK = 'site-survey-design:put-back';
 const NONE_LEFT = new Map();
 
 /**
@@ -75,10 +75,10 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
     press.current = mine;
     setPressed(mine);
     const ask = () => kept.forAccount({ ...options, isWanted: () => live.current && press.current === mine });
-    // Two tabs that press at once: one has put back and saved its storage before the other reads it.
-    const locks = what === 'putBack' ? navigator.locks : undefined;
+    // Two tabs that press at once: one has taken its edits and written its storage before the other reads it.
+    const locks = what === 'show' ? undefined : navigator.locks;
     try {
-      const answer = await (locks ? locks.request(PUT_BACK_LOCK, ask) : ask());
+      const answer = await (locks ? locks.request(TAKE_LOCK, ask) : ask());
       return live.current && press.current === mine ? answer : 'unwanted';
     } finally {
       // Also where the lock could not be asked for: the next press is taken.

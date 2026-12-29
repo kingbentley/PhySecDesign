@@ -742,3 +742,22 @@ test("Signing out after discarding says nothing of kept edits, and the menu's wa
   await expect(notices(page)).toHaveCount(0);
   await signOut(page);
 });
+
+test("A row above goes as another tab removes its entry: the focus stays on the same edit's Copy (E03-REQ-26)", async ({ page, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "focus");
+  const first = await seed(page, accountId, project.id, [wallEdit("a", "North")], Date.now() - DAY);
+  await seed(page, accountId, project.id, [wallEdit("b", "South")]);
+  await seed(page, accountId, project.id, [wallEdit("c", "East")]);
+  await open(page, origin, project);
+  await showThem(page).click();
+  await expect(rows(page)).toHaveCount(3);
+  const copy = rows(page).filter({ hasText: "South" }).getByRole("button", { name: "Copy", exact: true });
+  await copy.focus();
+  // As the page hears of what another tab did to its storage.
+  await page.evaluate((key) => {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, first);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(copy).toBeFocused();
+});

@@ -37,6 +37,11 @@
 //   - `floor`: `{ id, name }`, of a new building alone: its first floor, made by the same change.
 //
 // Never an email, an account's or a project's name, an image, a key, a password or a token.
+//
+// An entry is changed by reading it and writing it again (`takeKept`). "Put back" and "Discard" hold the browser's lock for
+// tabs while they do (KeptNotices.jsx). A page at a plain HTTP address has no lock: there, two tabs that take from one entry
+// at the same instant can write over each other, so that an edit one of them took is in the entry again and is offered again.
+// No edit that neither took is lost, and one put back twice is saved once, by the store's versions and identifiers.
 
 export const KEPT_PREFIX = 'site-survey-design:unsaved:';
 /** 7 days: an entry this old or older is removed. */
@@ -219,21 +224,20 @@ export function takeKept({ storage, accountId, refs }) {
       if (after === null) storage.removeItem(key);
       else storage.setItem(key, after);
       isWritten = true;
-      if (storage.getItem(key) === after) taken.push(...out);
-      else restore(storage, key, before);
+      if (storage.getItem(key) === after || !restore(storage, key, before)) taken.push(...out);
     } catch {
       // Before the writing nothing is changed. After it, the reading back failed: it is read once more.
       if (!isWritten) continue;
       try {
-        if (storage.getItem(key) === after) taken.push(...out);
-        else restore(storage, key, before);
+        if (storage.getItem(key) === after || !restore(storage, key, before)) taken.push(...out);
       } catch {
         // Nothing says how it stands: what was there is written once more, so that no edit is gone and said to be kept.
         try {
           storage.setItem(key, before);
+          if (storage.getItem(key) !== before) taken.push(...out);
         } catch {
-          // Neither read nor written: it goes on the page rather than be nowhere. Were it still in the storage too, the
-          // store's versions and identifiers keep it from being saved twice.
+          // Not to be written, or not to be read back: it goes on the page rather than be nowhere. Were it still in the
+          // storage too, the store's versions and identifiers keep it from being saved twice.
           taken.push(...out);
         }
       }
@@ -243,12 +247,15 @@ export function takeKept({ storage, accountId, refs }) {
 }
 
 /**
- * Writes `before` under `key` again where the writing left something that is no entry. Where nothing is there, or an
- * entry, another tab may have removed or written it, a sign-out say, and that stands.
+ * Writes `before` under `key` again where the writing left something that is no entry, and reads it back. Where nothing is
+ * there, or an entry, another tab may have removed or written it, a sign-out say, and that stands. Answers false where the
+ * writing back was taken and not kept.
  */
 function restore(storage, key, before) {
   const now = storage.getItem(key);
-  if (now !== null && !parseKept(now)) storage.setItem(key, before);
+  if (now === null || parseKept(now)) return true;
+  storage.setItem(key, before);
+  return storage.getItem(key) === before;
 }
 
 /** Removes the account's entries, whatever they hold, and no other account's (E03-REQ-29). */

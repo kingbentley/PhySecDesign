@@ -190,12 +190,13 @@ test("The front page opens the one project only while no edits of another are ke
 });
 
 test("The words of a notice", () => {
-  const until = Date.UTC(2027, 0, 4, 12);
-  assert.equal(noticeText({ count: 1, until, reach: "here" }), "1 edit you made here may not be saved. It is kept in this browser until 4 January 2027.");
-  assert.equal(noticeText({ count: 4, until, reach: "here" }), "4 edits you made here may not be saved. They are kept in this browser until 4 January 2027.");
-  assert.equal(noticeText({ count: 2, until, reach: "listed", name: "Plant <b>" }), "2 edits in Plant <b> may not be saved. They are kept in this browser until 4 January 2027.");
-  assert.equal(noticeText({ count: 2, until, reach: "unreachable" }), "2 edits in a project that you cannot open may not be saved. They are kept in this browser until 4 January 2027.");
-  assert.equal(noticeText({ count: 2, until, reach: "unlisted" }), "2 edits in a project that is not in this list may not be saved. They are kept in this browser until 4 January 2027.");
+  // Late in the day in UTC, and the next day further east: the date is that of the zone given.
+  const until = Date.UTC(2027, 0, 4, 23);
+  assert.equal(noticeText({ count: 1, until, reach: "here" }, "UTC"), "1 edit you made here may not be saved. It is kept in this browser until 4 January 2027.");
+  assert.equal(noticeText({ count: 4, until, reach: "here" }, "UTC"), "4 edits you made here may not be saved. They are kept in this browser until 4 January 2027.");
+  assert.equal(noticeText({ count: 2, until, reach: "listed", name: "Plant <b>" }, "UTC"), "2 edits in Plant <b> may not be saved. They are kept in this browser until 4 January 2027.");
+  assert.equal(noticeText({ count: 2, until, reach: "unreachable" }, "UTC"), "2 edits in a project that you cannot open may not be saved. They are kept in this browser until 4 January 2027.");
+  assert.equal(noticeText({ count: 2, until, reach: "unlisted" }, "UTC"), "2 edits in a project that is not in this list may not be saved. They are kept in this browser until 4 January 2027.");
 });
 
 /** A watch over `storage` whose session readings are answered by hand. */
@@ -358,5 +359,19 @@ test("Any order of events: nothing of another account, nothing that is to go, no
         assert.ok([...storage.map.values()].some((text) => text.includes(`"${id}"`)), `${id} is lost`);
       }
     }
+  }
+});
+
+test("A write back that neither throws nor keeps is read back: what is not in the storage is answered as taken (INV-2)", () => {
+  const ref = { key: keyOf("a", 1), item: "obstruction", id: "one" };
+  for (const isUnread of [false, true]) {
+    const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+    const read = storage.getItem;
+    let [reads, writes] = [0, 0];
+    // The first writing leaves half an entry, and the writing back is taken without being kept.
+    storage.setItem = (key, value) => { if ((writes += 1) === 1) storage.map.set(key, value.slice(0, 10)); };
+    // With `isUnread`, the reading back of the first writing and the one after it throw too.
+    storage.getItem = (key) => { if (isUnread && (reads += 1) > 1 && reads < 4) throw new Error("denied"); return read(key); };
+    assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref] }), [ref], `the reading ${isUnread ? "failed" : "worked"}`);
   }
 });
