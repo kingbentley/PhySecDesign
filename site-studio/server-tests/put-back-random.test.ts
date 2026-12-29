@@ -1,0 +1,424 @@
+import { describe, expect, it } from "vitest";
+import { NO_ANSWER } from "../src/admin/postJson.js";
+import { parseKept } from "../src/account/keptEdits.js";
+import { withAdded, withName } from "../src/projects/sharedProject.js";
+import { ITEM_KINDS, withPlaced } from "../src/sync/itemKinds.js";
+import { sameValue } from "../src/sync/sameValue.js";
+import {
+  PLAN, browserStorage, count, everyItemIn, keptRows, memoryStore, objectOf, openPage, refused, settled, withItem,
+  type Change, type Kept, type Page, type Request, type Values,
+} from "./put-back-helpers";
+
+// "Put back" at random (version 6 story 2.3, story 7; INV-2, INV-3): account A in up to two tabs, over every kind of
+// item, against a store that answers as the server does; account B, who signs in and takes a page over, and works on the
+// project meanwhile; replies that are lost or late, requests that arrive after all, readings that fail, a browser
+// storage that fails in every way, and "Put back" at any step. The same seed makes the same run.
+//
+// What is checked:
+// - INV-3: a change or a deletion that the store makes of A's is on a version since which nobody but A has written the
+//   item: none since the page that typed the value saw it.
+// - INV-2: each value that A typed is in the store's past, or kept in the browser, or on a page as an unsaved edit; and
+//   each addition and deletion likewise.
+// - Nothing is made twice: an addition of A's has an identifier that a press made, and no name is two items'.
+// - Every kept edit is one that the form of account/keptEdits.js takes.
+//
+// What is accepted and not looked for (accepted-limits.md, story 2.3): an item removed from a page while its addition may
+// still arrive.
+//
+// A larger run is this file copied, with other figures here: the Workers runtime passes no variables of the shell on.
+
+const RUNS = 250;
+const FROM = 1;
+const STEPS = 100;
+
+const randomFrom = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+interface At { item: string; id: string; floorId: string | null }
+interface Intent { page: number; key: string; kind: "value" | "exists" | "deleted"; name?: string; value?: unknown }
+
+async function run(seed: number, tally: Record<string, number>) {
+  const random = randomFrom(seed);
+  const pick = <T>(of: readonly T[]) => of[Math.floor(random() * of.length)]!;
+  const log: string[] = [];
+  const said = (what: string) => `seed ${seed}: ${what}\n${log.slice(-80).join("\n")}`;
+  const counted = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
+  let made = 0;
+  const uuid = () => `00000000-0000-4000-8000-${String((made += 1)).padStart(12, "0")}`;
+  /** A number no value has had. */
+  let number = 0;
+  const next = () => (number += 1);
+
+  /** Who the store is at the request of. */
+  let actor: "A" | "B" = "B";
+  /** Who wrote each version of each item, and every value each item has had. */
+  const writers = new Map<string, Map<number, string>>();
+  const history = new Set<string>();
+  /** The version that the page saw as each value was typed, or each deletion asked for. */
+  const basis = new Map<string, number>();
+  const wrong: string[] = [];
+  const valueKey = (key: string, name: string, value: unknown) => `${key} ${name} ${JSON.stringify(value)}`;
+
+  const store = memoryStore(uuid, (change, before) => {
+    const key = `${change.item} ${change.id}`;
+    if (actor !== "A" || change.action === "add") return;
+    const now = store.holds(change.item, change.id)!;
+    const sent = change.action === "rename" ? { name: change.name } : change.action === "delete" ? null : change.values!;
+    const since = (seen: number | undefined, what: string) => {
+      if (seen === undefined) { wrong.push(`${what} of ${key} was sent and A never made it`); return; }
+      for (let version = seen + 1; version <= before!.version; version += 1) {
+        if (writers.get(key)!.get(version) !== "A") wrong.push(`${what} of ${key}, made on version ${seen}, was written over version ${version} of B's`);
+      }
+    };
+    if (sent === null) { since(basis.get(`${key} deleted`), "a deletion"); return; }
+    for (const [name, value] of Object.entries(sent)) {
+      if (!sameValue(now.values[name], value)) since(basis.get(valueKey(key, name, value)), `the ${name} ${JSON.stringify(value)}`);
+    }
+  });
+  /** Has the store take a change, and notes who wrote what. */
+  function take(by: "A" | "B", operationId: string, change: Change) {
+    actor = by;
+    const reply = store.serve(operationId, change);
+    if (reply.status === 200) {
+      const body = reply.body as { buildings: { id: string; version: number }[]; floors: { id: string; version: number }[]; items: { item: string; id: string; version: number }[] };
+      for (const { item, id, version } of [...body.buildings.map((one) => ({ ...one, item: "building" })), ...body.floors.map((one) => ({ ...one, item: "floor" })), ...body.items]) {
+        const key = `${item} ${id}`;
+        if (!writers.has(key)) writers.set(key, new Map());
+        if (!writers.get(key)!.has(version)) writers.get(key)!.set(version, by);
+        const now = store.holds(item, id);
+        for (const [name, value] of Object.entries(now?.values ?? {})) history.add(valueKey(key, name, value));
+      }
+    }
+    return reply;
+  }
+
+  // The project.
+  const building = uuid();
+  const [ground, first] = [uuid(), uuid()];
+  take("B", "seed-1", { action: "add", item: "building", id: building, name: "Building A", floor: { id: ground, name: "Ground floor" } });
+  take("B", "seed-2", { action: "add", item: "floor", id: first, buildingId: building, name: "Level 1" });
+  const places = () => [{ lat: 41 + next() / 1e6, lng: -87 }, { lat: 41.1, lng: -87.1 }, { lat: 41.2, lng: -87 }];
+  const camera = () => ITEM_KINDS.device.values({ type: "camera", name: `Device ${next()}`, lat: 41.5, lng: -87.5, bearing: 0, height: 3, fov: 90, range: 20, lens: 4, sensorWidth: 5, aspectRatio: 1.78, tilt: -15, targetHeight: 1.7, imageWidth: 1920 } as never) as Values;
+  /** All the values of a new item of the kind `item` on the floor, or null where it can have none. */
+  function valuesOf(item: string, devices: string[]): Values | null {
+    if (item === "obstruction") return { type: "wall", name: `Wall ${next()}`, points: places().slice(0, 2), height: 3, blocksViews: true };
+    if (item === "device") return camera();
+    if (item === "route") return devices.length < 2 ? null : { name: `Run ${next()}`, fromDeviceId: devices[0], toDeviceId: devices[devices.length - 1], via: [], cableType: "cat6", slackPercent: 10 };
+    if (item === "zone") return { name: `Zone ${next()}`, type: "perimeter", targetLevel: null, targetPercent: 80, points: places() };
+    if (item === "note") return { title: `Note ${next()}`, notes: "", measurements: [], anchor: devices.length && random() < 0.5 ? { kind: "device", deviceId: pick(devices) } : { kind: "point", lat: 41, lng: -87 } };
+    if (item === "analysis") return { area: null, targetHeight: next() / 1000 };
+    if (item === "capacity") return { retentionDays: next() % 3000 + 1 };
+    return { lat: 41, lng: -87, width: 80, height: 50, rotation: 0, opacity: 0.5, visible: true, locked: false, name: `Plan ${next()}`, filename: "plan.png", sourcePdf: null };
+  }
+  /** A value of an item of the kind `item` that can be typed anew: its name and what it is. */
+  function newValue(item: string): [string, unknown] {
+    if (item === "obstruction") return random() < 0.6 ? ["height", 1 + next() / 1000] : ["name", `Wall ${next()}`];
+    if (item === "device") return pick<() => [string, unknown]>([() => ["height", 1 + next() / 1000], () => ["name", `Device ${next()}`], () => ["lat", 41 + next() / 1e5]])();
+    if (item === "note") return ["title", `Note ${next()}`];
+    if (item === "analysis") return ["targetHeight", next() / 1000];
+    if (item === "capacity") return ["retentionDays", next() % 3000 + 1];
+    if (item === "zone") return random() < 0.5 ? ["name", `Zone ${next()}`] : ["targetPercent", 1 + (next() % 990) / 10];
+    if (item === "route") return ["name", `Run ${next()}`];
+    if (item === "placement") return ["name", `Plan ${next()}`];
+    return ["name", `${item} ${next()}`];
+  }
+  const KINDS = ["obstruction", "obstruction", "obstruction", "device", "device", "route", "zone", "note", "analysis", "placement", "capacity"];
+  const isOnly = (item: string) => ["analysis", "placement", "capacity"].includes(item);
+  const project = uuid();
+  const idOf = (item: string, floorId: string) => (item === "capacity" ? project : isOnly(item) ? floorId : uuid());
+  const floorOf = (item: string, floorId: string) => (item === "capacity" ? null : floorId);
+  {
+    const devices: string[] = [];
+    for (const item of ["device", "device", "obstruction", "obstruction", "route", "zone", "note", "analysis"]) {
+      const id = idOf(item, ground);
+      take("B", `seed-${next()}`, { action: "add", item, id, floorId: floorOf(item, ground), values: valuesOf(item, devices)! });
+      if (item === "device") devices.push(id);
+    }
+  }
+  /** Every identifier that A or B has made. */
+  const ids = new Set<string>();
+  const storage = browserStorage();
+  const lost: { operationId: string; change: Change }[] = [];
+  let intents: Intent[] = [];
+  let pages: { page: Page; who: number }[] = [];
+  let opened = 0;
+  function open() {
+    pages.push({ page: openPage(store, project, uuid), who: (opened += 1) });
+    log.push(`tab ${opened} opens`);
+  }
+  open();
+
+  const meant = (who: number, key: string, name: string | undefined, intent: Omit<Intent, "page" | "key" | "name">) => {
+    intents = intents.filter((one) => !(one.page === who && one.key === key && (name === undefined || one.name === name || one.kind === "deleted")));
+    intents.push({ page: who, key, name, ...intent });
+  };
+
+  /** One edit of the kind the page's controls make. */
+  function edit({ page, who }: { page: Page; who: number }) {
+    const now = page.project();
+    const how = random();
+    const all = everyItemIn(now as never) as unknown as (At & { object: Values })[];
+    const openFloors = now.floors.filter((floor) => page.queue.isHeld({ item: "floor", id: floor.id }));
+    const version = (at: At) => (page.queue.describe(at as never) as { version: number | null }).version ?? 0;
+    if (how < 0.06) {
+      const item = random() < 0.4 ? "building" : "floor";
+      const [id, floorId, name] = [uuid(), uuid(), `${item} ${next()}`];
+      const buildingId = item === "building" ? undefined : pick(now.buildings).id;
+      ids.add(id).add(floorId);
+      meant(who, `${item} ${id}`, undefined, { kind: "exists" });
+      page.change((before) => withAdded(before as never, { item, id, buildingId, floorId: item === "building" ? floorId : id, name } as never, PLAN));
+      log.push(`tab ${who} adds ${item} ${id}`);
+    } else if (how < 0.3) {
+      const item = pick(KINDS);
+      const floor = pick(openFloors.length ? openFloors : now.floors);
+      if (!page.queue.isHeld({ item: "floor", id: floor.id })) return;
+      const devices = floor.devices.map(({ id }) => id);
+      const id = idOf(item, floor.id);
+      if (isOnly(item) && all.some((one) => one.item === item && one.id === id)) return;
+      // A device or a note that was removed keeps its identifier, so a kind named by its floor is made once on a page.
+      const values = valuesOf(item, devices);
+      if (!values) return;
+      const floorId = floorOf(item, floor.id);
+      const key = `${item} ${id}`;
+      ids.add(id);
+      meant(who, key, undefined, { kind: "exists" });
+      for (const [name, value] of Object.entries(values)) basis.set(valueKey(key, name, value), 0);
+      const object = objectOf(item, id, values, undefined) as Values;
+      if (item === "device") page.change((before) => withPlaced(before as never, floor.id, { ...object, provisional: true } as never, "C", []));
+      else page.change((before) => withItem(before as never, { item, id, floorId } as never, object as never));
+      log.push(`tab ${who} adds ${key}`);
+    } else if (how < 0.85) {
+      if (!all.length) return;
+      // Mostly an item of another kind than a name.
+      const target = random() < 0.85 ? pick(all.filter((one) => one.item !== "building" && one.item !== "floor").length ? all.filter((one) => one.item !== "building" && one.item !== "floor") : all) : pick(all);
+      const { item, id, floorId, object } = target;
+      const key = `${item} ${id}`;
+      // The first floor of a building that is not saved has no addition to carry a new name, and no form (App.jsx).
+      if (item === "floor" && !page.queue.isHeld({ item, id }) && !page.queue.isUnsaved({ item, id })) return;
+      const [name, value] = newValue(item);
+      basis.set(valueKey(key, name, value), version(target));
+      meant(who, key, name, { kind: "value", value });
+      log.push(`tab ${who} sets ${name} of ${key} to ${JSON.stringify(value)}, seen at ${version(target)}`);
+      if (item === "building" || item === "floor") {
+        page.change((before) => withName(before as never, item, id, value as string));
+        return;
+      }
+      const kind = ITEM_KINDS[item as "zone"];
+      const values = { ...(kind.values(object as never) as Values), [name]: value };
+      page.change((before) => withItem(before as never, { item, id, floorId } as never, objectOf(item, id, values, object) as never));
+    } else {
+      const removable = all.filter(({ item, id }) => ["obstruction", "route", "zone"].includes(item) || (["device", "note"].includes(item) && page.queue.isUnsent({ item, id })));
+      if (!removable.length) return;
+      const target = pick(removable);
+      const { item, id, floorId } = target;
+      const key = `${item} ${id}`;
+      // A device that something names stays, as the page's control takes what names it along.
+      if (item === "device" && all.some((one) => JSON.stringify(one.object).includes(id) && one.id !== id)) return;
+      // The latest of the versions that a page of A's saw as it was asked for: which of them a sending carries is not told.
+      basis.set(`${key} deleted`, Math.max(version(target), basis.get(`${key} deleted`) ?? 0));
+      intents = intents.filter((one) => !(one.page === who && one.key === key));
+      if (!page.queue.isUnsent({ item, id })) intents.push({ page: who, key, kind: "deleted" });
+      // Removed for good, also from what another tab kept of it.
+      else intents = intents.filter((one) => one.key !== key);
+      const wasKnown = Boolean(page.queue.known({ item, id }));
+      page.change((before) => withItem(before as never, { item, id, floorId } as never, null));
+      log.push(`tab ${who} removes ${key}`);
+      // Accepted (limit 12): an item that the store is not known to have goes with no trace, unless its sending is open,
+      // though an earlier one may still arrive.
+      if (!wasKnown && !page.edits().some((one) => one.item === item && one.id === id)) intents = intents.filter((one) => one.key !== key);
+    }
+  }
+
+  /** B, or an agent, at work on the project. */
+  function colleague() {
+    const { buildings, floors, items } = store;
+    const how = random();
+    if (how < 0.15) {
+      const item = pick(["capacity", "analysis", "placement", "obstruction"]);
+      const floorId = pick(floors).id;
+      const id = idOf(item, floorId);
+      const reply = take("B", `b-${next()}`, { action: "add", item, id, floorId: floorOf(item, floorId), values: valuesOf(item, [])! });
+      if (reply.status === 200) { ids.add(id); log.push(`B adds ${item} ${id}`); }
+      return;
+    }
+    if (how < 0.3) {
+      const item = random() < 0.4 ? "building" : "floor";
+      const one = pick(item === "building" ? buildings : floors);
+      take("B", `b-${next()}`, { action: "rename", item, id: one.id, version: one.version, name: `${item} ${next()}` });
+      log.push(`B renames ${item} ${one.id}`);
+      return;
+    }
+    const all = [...items.values()];
+    if (!all.length) return;
+    // Mostly what A has lately edited.
+    const edited = all.filter((one) => intents.some((intent) => intent.key === `${one.item} ${one.id}`));
+    const one = edited.length && random() < 0.7 ? pick(edited) : pick(all);
+    const { item, id, version, floorId } = one;
+    if (how < 0.4 && ["obstruction", "route", "zone"].includes(item)) {
+      take("B", `b-${next()}`, { action: "delete", item, id, version });
+      log.push(`B deletes ${item} ${id}`);
+      return;
+    }
+    const [name, value] = newValue(item);
+    take("B", `b-${next()}`, { action: "change", item, id, floorId, version, values: { [name]: value } });
+    log.push(`B sets ${name} of ${item} ${id} to ${JSON.stringify(value)}`);
+  }
+
+  /** The server takes the oldest request of the page that has had no reply, or does not. */
+  function serve({ page, who }: { page: Page; who: number }, calm = false) {
+    const request = page.sent.find((one) => !one.isDone && one.reply === undefined) as Request | undefined;
+    if (!request) return;
+    const { operationId, changes: [change] } = request.body;
+    const how = calm ? 1 : random();
+    if (change.action === "add" && !ids.has(change.id)) wrong.push(`an addition under an identifier that no press made: ${change.item} ${change.id}`);
+    if (how < 0.08) { request.reply = NO_ANSWER; lost.push({ operationId, change }); }
+    else if (how < 0.13) request.reply = refused(pick(["updating", "two_step_setup_required", "not_signed_in"] as const));
+    else if (how < 0.2) {
+      // Too old, which says nothing of whether it was made; nothing of this identifier is taken from here on.
+      if (random() < 0.6) take("A", operationId, change);
+      request.reply = refused("operation_expired");
+    } else {
+      const reply = take("A", operationId, change);
+      request.reply = !calm && how < 0.38 ? NO_ANSWER : reply;
+    }
+    log.push(`tab ${who}: ${change.action} ${change.item} ${change.id} -> ${request.reply === NO_ANSWER ? "no answer" : (request.reply as { status: number }).status}`);
+  }
+  async function deliver({ page }: { page: Page }) {
+    const at = page.sent.findIndex((one) => !one.isDone && one.reply !== undefined);
+    if (at >= 0) await page.answer(at, page.sent[at]!.reply);
+  }
+  function arrive() {
+    if (!lost.length) return;
+    const [{ operationId, change }] = lost.splice(Math.floor(random() * lost.length), 1) as [{ operationId: string; change: Change }];
+    const reply = take("A", operationId, change);
+    log.push(`${change.action} ${change.item} ${change.id} arrives late: ${reply.status}`);
+  }
+  function read({ page }: { page: Page }, isFailed: boolean) {
+    page.readings.shift()?.(isFailed ? {} : page.found());
+  }
+  function putBack({ page, who }: { page: Page; who: number }) {
+    if (!keptRows(storage, project).length) return;
+    const before = count(storage);
+    const answer = page.putBack(storage);
+    counted("pressed");
+    counted("put back", answer.put);
+    counted("saved after all", answer.saved.length);
+    for (const outcome of answer.left.values()) counted(`left: ${outcome}`);
+    log.push(`tab ${who} puts back ${answer.put} of ${before}, ${answer.saved.length} saved, left ${[...answer.left.values()]}`);
+    if (!answer.put) return;
+    // What this page now shows as its own unsaved edit is meant by it from now on.
+    const shown = shownBy(page);
+    intents = intents.map((intent) => (isShown(shown, page, intent) ? { ...intent, page: who } : intent));
+  }
+  const shownBy = (page: Page) => new Map((everyItemIn(page.project() as never) as unknown as (At & { object: Values })[]).map((one) => [`${one.item} ${one.id}`, one]));
+  /** Whether the page shows what the intent meant, as an edit that it lists as unsaved. */
+  function isShown(items: ReturnType<typeof shownBy>, page: Page, { key, kind, name, value }: Intent) {
+    const { item, id } = splitKey(key);
+    const now = items.get(key);
+    // A deletion that the page has not saved, or has taken back and says so.
+    if (kind === "deleted") return (!now && page.queue.isUnsaved({ item, id })) || page.edits().some((one) => one.item === item && one.id === id && Boolean(one.deletionNotSaved));
+    if (!now) return false;
+    if (kind === "exists") return true;
+    const values = ITEM_KINDS[item as "zone"].values(now.object as never) as Values;
+    return page.queue.isUnsaved({ item, id }) && Object.hasOwn(values, name!) && sameValue(values[name!], value);
+  }
+  const splitKey = (key: string) => ({ item: key.split(" ")[0]!, id: key.split(" ")[1]! });
+  const keptEdits = () => [...storage.data.values()].flatMap((text) => (parseKept(text)?.edits ?? []) as Kept[]);
+
+  function replace(tab: { page: Page; who: number }) {
+    if (!tab.page.keep(storage)) { counted("not kept"); return; }
+    counted("taken over");
+    pages = pages.filter((one) => one !== tab);
+    log.push(`B signs in, and tab ${tab.who} goes with ${count(storage)} kept`);
+  }
+
+  function check() {
+    expect(wrong, said("")).toEqual([]);
+    for (const [, text] of storage.data) expect(parseKept(text), said(`an entry that is not of the form: ${text}`)).not.toBeNull();
+    for (const { page, who } of pages) {
+      const edits = page.edits();
+      if (edits.length) expect(parseKept(JSON.stringify({ v: 1, projectId: project, keptAt: 1, edits })), said(`tab ${who} would keep what the form refuses: ${JSON.stringify(edits)}`)).not.toBeNull();
+    }
+    const kept = keptEdits();
+    const live = pages.map(({ page }) => ({ page, items: shownBy(page) }));
+    for (const intent of intents) {
+      const { key, kind, name, value } = intent;
+      const { item, id } = splitKey(key);
+      const of = kept.filter((one) => one.item === item && one.id === id);
+      const has = (values: Values | null | undefined) => Boolean(values) && Object.hasOwn(values!, name!) && sameValue(values![name!], value);
+      const isThere = live.some(({ page, items }) => isShown(items, page, intent))
+        || (kind === "exists" ? writers.has(key) || of.length > 0
+          : kind === "deleted" ? !store.holds(item, id) || of.some((one) => one.action === "delete" || one.deletionNotSaved)
+            : history.has(valueKey(key, name!, value)) || of.some((one) => has(one.values) || one.sent.some(has)));
+      expect(isThere, said(`${kind} ${key} ${name ?? ""} ${JSON.stringify(value) ?? ""} of tab ${intent.page} is nowhere: ${JSON.stringify([of, store.holds(item, id), live.map(({ items }) => items.get(key)?.object)])}`)).toBe(true);
+    }
+    const named = [...store.items.values()].map((one) => ((one.values.name ?? one.values.title) as { value?: string } | undefined)?.value).filter(Boolean);
+    expect(new Set(named).size, said(`one thing was made twice: ${named}`)).toBe(named.length);
+  }
+
+  const acts = [
+    ["edit", 26], ["serve", 16], ["deliver", 15], ["arrive", 3], ["read", 7], ["pass", 5], ["resume", 3], ["colleague", 9],
+    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4],
+  ] as const;
+  const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
+  for (let step = 0; step < STEPS; step += 1) {
+    if (!pages.length) open();
+    let at = random() * total;
+    const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
+    const tab = pick(pages);
+    if (act === "edit") edit(tab);
+    else if (act === "serve") serve(tab);
+    else if (act === "deliver") await deliver(tab);
+    else if (act === "arrive") arrive();
+    else if (act === "read") read(tab, random() < 0.2);
+    else if (act === "pass") tab.page.pass();
+    else if (act === "resume") void (random() < 0.3 ? tab.page.queue.sendAgain() : tab.page.queue.resume());
+    else if (act === "colleague") colleague();
+    else if (act === "replace") replace(tab);
+    else if (act === "open") { if (pages.length < 2) open(); }
+    else if (act === "putBack") putBack(tab);
+    else {
+      storage.state.mode = pick(["ok", "ok", "ok", "ok", "ok", "throws", "full", "keeps nothing", "written, then unreadable", "unreadable"]);
+      log.push(`storage ${storage.state.mode}`);
+    }
+    await settled();
+    // What storage that cannot be read holds is looked at once it can be.
+    const mode = storage.state.mode;
+    storage.state.mode = "ok";
+    check();
+    storage.state.mode = mode === "written, then unreadable" || mode === "unreadable" ? "ok" : mode;
+  }
+  // Everything answers from here on, and what is kept is put back once more.
+  storage.state.mode = "ok";
+  if (!pages.length) open();
+  putBack(pages[0]!);
+  for (let turn = 0; turn < 40; turn += 1) {
+    await settled();
+    let isBusy = false;
+    for (const tab of pages) {
+      const { page } = tab;
+      read(tab, false);
+      serve(tab, true);
+      await deliver(tab);
+      page.pass();
+      if (turn % 8 === 0) void page.queue.resume();
+      isBusy ||= page.sent.some((one) => !one.isDone) || page.readings.length > 0 || page.waits() > 0;
+    }
+    check();
+    if (!isBusy) break;
+  }
+}
+
+describe("Put back, in random orders", () => {
+  it(`writes nothing over another's work, loses nothing and makes nothing twice, in ${RUNS} orders from seed ${FROM}`, { timeout: 3_600_000 }, async () => {
+    const tally: Record<string, number> = {};
+    for (let seed = FROM; seed < FROM + RUNS; seed += 1) await run(seed, tally);
+    console.log(JSON.stringify(tally));
+    // The run reaches what it is for.
+    for (const what of ["taken over", "pressed", "put back", "saved after all", "left: changed", "left: later", "left: mine", "left: deleted", "not kept"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
+  });
+});

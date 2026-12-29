@@ -26,8 +26,8 @@ import { KEPT_MAX_AGE_MS, KEPT_PREFIX, readKept, takeKept } from './keptEdits.js
 
 /**
  * The entries of `readKept` by project, the project whose edits go first at the front: `{ projectId, count, until, rows }`.
- * `until` is when the first of them goes, so that the date is true of every one. A row is one edit, `{ key, item, id, edit }`,
- * by which it can be taken out alone.
+ * `until` is when the first of them goes, so that the date is true of every one. A row is one edit,
+ * `{ key, item, id, keptAt, edit }`, `keptAt` being its entry's, by which it can be taken out alone.
  */
 export function groupKept(entries) {
   const groups = new Map();
@@ -35,7 +35,7 @@ export function groupKept(entries) {
     const { projectId } = entry;
     const group = groups.get(projectId) ?? { projectId, count: 0, until: entry.keptAt + KEPT_MAX_AGE_MS, rows: [] };
     group.until = Math.min(group.until, entry.keptAt + KEPT_MAX_AGE_MS);
-    group.rows.push(...entry.edits.map(edit => ({ key, item: edit.item, id: edit.id, edit })));
+    group.rows.push(...entry.edits.map(edit => ({ key, item: edit.item, id: edit.id, keptAt: entry.keptAt, edit })));
     group.count = group.rows.length;
     groups.set(projectId, group);
   }

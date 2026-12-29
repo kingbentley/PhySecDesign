@@ -21,13 +21,16 @@ const projectOf = ({ walls = ["wall-1"], devices = [], buildings = 1, floors = 1
 const edit = (more = {}) => ({ item: "obstruction", id: "wall-1", floorId: "floor-1", kind: "Wall", name: "North", place: "", action: "change", version: 2, values: { height: 5 }, sent: [], ...more });
 const added = (more = {}) => edit({ id: "new-wall", action: "add", version: null, values: WALL, ...more });
 const deletion = (more = {}) => edit({ action: "delete", values: undefined, ...more });
-const rowsOf = (...edits) => edits.map((each, n) => ({ key: `key-${n}`, item: each.item, id: each.id, edit: each }));
+/** The entries are kept one after another, from time 10. */
+const rowsOf = (...edits) => edits.map((each, n) => ({ key: `key-${n}`, item: each.item, id: each.id, keptAt: 10 + n, edit: each }));
 
 /** The page: `store` is what it knows of each item, `busy` the items with an unsaved edit. */
-const pageOf = ({ store = { "wall-1": { version: 2, values: WALL } }, busy = [], ...project } = {}) => ({
+const pageOf = ({ store = { "wall-1": { version: 2, values: WALL } }, busy = [], openedAt, arriving = [], ...project } = {}) => ({
   project: projectOf(project),
   known: ({ id }) => store[id] ?? null,
   busy: ({ id }) => busy.includes(id),
+  openedAt,
+  mayArrive: ({ id }) => arriving.includes(id),
 });
 const at = (version, values = WALL) => ({ "wall-1": { version, values } });
 const judged = (edits, page = pageOf()) => decidePutBack(rowsOf(...edits), page).map(({ outcome, action, version }) => (outcome === "put" ? `put ${action} ${version}` : outcome));
@@ -59,6 +62,12 @@ const CASES = [
   ["a deletion of an unanswered addition that is not there", deletion({ version: null, sent: [WALL] }), { store: {} }, "absent"],
   ["a deletion of an unanswered addition that arrived", deletion({ version: null, sent: [WALL] }), { store: at(1) }, "put delete 1"],
   ["a deletion of an unanswered addition, and the item is another's", deletion({ version: null, sent: [{ ...WALL, height: 7 }] }), { store: at(1) }, "changed"],
+  ["a change of an item that the page does not have, the page read before the edit was kept", edit(), { store: {}, openedAt: 10 }, "stale"],
+  ["a deletion of it", deletion(), { store: {}, openedAt: 10 }, "stale"],
+  ["a deletion of it, the page read after it was kept", deletion(), { store: {}, openedAt: 11 }, "saved"],
+  ["a deletion of an item of which an addition of the page's may still arrive", deletion(), { store: {}, arriving: ["wall-1"] }, "stale"],
+  ["a deletion of an unanswered addition that the page may have yet to see", deletion({ version: null, sent: [WALL] }), { store: {}, openedAt: 10 }, "stale"],
+  ["found changed, not on a page read before it was kept", edit({ why: "changed" }), { store: {}, openedAt: 10 }, "stale"],
   ["a change of an item that is gone", edit(), { store: {} }, "deleted"],
   ["at the kept version", edit(), {}, "put change 2"],
   ["a deletion at the kept version", deletion(), {}, "put delete 2"],

@@ -20,11 +20,17 @@
 // | an addition, the store has at version 1 just what was sent: it arrived                  | put, as a change |
 // | a deletion of an addition that had no answer, and the store has nothing of it           | absent  |
 // | such a deletion, the store has at version 1 just what was sent                          | put     |
+// | the store has nothing of the item, and the page was opened before the edit was kept, or an addition of the page's may still arrive | stale |
 // | the store has nothing of the item                                                       | deleted |
 // | the store has it at the kept version                                                    | put     |
 // | the store has it at the next one, and it is `base` with one of `sent` over it           | put, on that one |
 // | the store has it at an earlier version: the page is older than the edit                 | stale   |
 // | any other                                                                               | changed |
+//
+// That the store has nothing of an item is taken from the page only where it can know: not where it was opened before the
+// edit was kept, as the item may have been made since, nor while an addition that the page sent may still arrive. Such an
+// edit is `stale`, never called saved or deleted, unless the entry itself says that it was found deleted. Of an addition
+// the store says it, by the identifier.
 //
 // A change or an addition that would be put back is left after all where what it belongs to is neither on the page nor
 // among the kept additions that are put back: `noPlace` (its floor, its building, a device that it names, or for a
@@ -34,6 +40,9 @@
 // every sending without an answer would make those values, as one that would not may still arrive; the edit is then put
 // back, and goes. A deletion is saved when the store has nothing of the item, but not one of an addition that had no
 // answer: that may still arrive.
+//
+// Of an edit that is put back or was saved, the half-typed texts stay in its entry, and that the item's deletion was not
+// saved where the edit says so (`leftBehind`).
 import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_PREFIXES } from '../../shared/deviceRules.ts';
 import { withAdded, withName } from '../projects/sharedProject.js';
@@ -56,8 +65,8 @@ const RANKS = [0, 1, 2, 3];
 const hasAll = (other, values) => Object.entries(values).every(([name, value]) => sameValue(other[name], value));
 
 /** Whether the store, holding `now` of the item, holds the edit as it was made (E03-REQ-34). */
-function isHeldAsMade({ action, version, values, sent, why }, now) {
-  if (action === 'delete') return now === null && (version !== null || GONE_SINCE.includes(why));
+function isHeldAsMade({ action, version, values, sent, why }, now, isUnsure) {
+  if (action === 'delete') return now === null && (GONE_SINCE.includes(why) || (version !== null && !isUnsure));
   if (!now || Object.keys(values).length === 0 || !hasAll(now.values, values)) return false;
   if (action === 'add') return true;
   if (now.version !== version) return now.version > version;
@@ -69,7 +78,7 @@ function isHeldAsMade({ action, version, values, sent, why }, now) {
  * What the version of `now` allows, for an edit that the store does not hold as made and that no earlier rule settles:
  * `{ outcome: 'put', action, version }`, or another outcome of the table.
  */
-function byVersion({ action, version, sent, base }, now) {
+function byVersion({ action, version, sent, base }, now, isUnsure) {
   const put = (as, on) => ({ outcome: 'put', action: as, version: on });
   /** Whether the item is just what one of the sendings made of `before`. */
   const isSent = before => sent.some(each => each !== null && sameValue(now.values, { ...before, ...each }));
@@ -77,6 +86,7 @@ function byVersion({ action, version, sent, base }, now) {
     if (!now) return put('add', null);
     return now.version === 1 && isSent({}) ? put('change', 1) : { outcome: 'changed' };
   }
+  if (!now && isUnsure) return { outcome: 'stale' };
   if (version === null) {
     if (!now) return { outcome: 'absent' };
     return now.version === 1 && isSent({}) ? put(action, 1) : { outcome: 'changed' };
@@ -124,28 +134,30 @@ function addTo(places, { item, id, floorId, floor }) {
 /**
  * The outcome of each of `rows`, `{ key, item, id, edit }`, the oldest first (`groupKept` of keptOffer.js), in their
  * order: `{ row, outcome }`, and for 'put' the `action` and `version` it goes as. `page` is
- * `{ project, known(item), busy(item) }`: the project as the page has it, what the store holds of `{ item, id }` as the
- * page knows it (`{ version, values }` or null), and whether the page has an unsaved edit of it. `unavailable` holds the
+ * `{ project, known(item), busy(item), openedAt, mayArrive(item) }`: the project as the page has it, what the store holds
+ * of `{ item, id }` as the page knows it (`{ version, values }` or null), whether the page has an unsaved edit of it, when
+ * the page read the project, and whether an addition it sent may still arrive of an item it has nothing of. `unavailable` holds the
  * `rowId` of those that cannot be taken out of the browser.
  */
-export function decidePutBack(rows, { project, known, busy }, { unavailable = new Set() } = {}) {
+export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false }, { unavailable = new Set() } = {}) {
   const places = placesOf(project);
   /** The items of which a later edit is put back or saved, and those of which a later one stays for the storage. */
   const [claimed, held] = [new Set(), new Set()];
   const decided = new Array(rows.length);
-  function judge({ edit, ...row }) {
+  function judge({ edit, keptAt, ...row }) {
     const { action, values, deletionNotSaved, why } = edit;
     const of = { item: edit.item, id: edit.id };
     if (action === 'typed' || (action === 'delete' && deletionNotSaved) || (action === 'change' && Object.keys(values).length === 0)) return { outcome: 'copy' };
     if (busy(of)) return { outcome: 'mine' };
     const now = known(of);
-    const isSaved = isHeldAsMade(edit, now);
+    const isUnsure = !now && (keptAt >= openedAt || mayArrive(of));
+    const isSaved = isHeldAsMade(edit, now, isUnsure);
     if (unavailable.has(rowId(row))) { held.add(itemKey(of)); return { outcome: 'left' }; }
     if (isSaved) { claimed.add(itemKey(of)); return { outcome: 'saved' }; }
     if (claimed.has(itemKey(of))) return { outcome: 'later' };
     if (held.has(itemKey(of))) return { outcome: 'left' };
-    if (OUTDATED.includes(why)) return { outcome: now ? 'changed' : 'deleted' };
-    const made = byVersion(edit, now);
+    if (OUTDATED.includes(why)) return { outcome: now ? 'changed' : isUnsure && !GONE_SINCE.includes(why) ? 'stale' : 'deleted' };
+    const made = byVersion(edit, now, isUnsure);
     if (made.outcome !== 'put') return made;
     const without = noPlace(edit, made.action, places);
     if (without) return { outcome: without };
@@ -159,10 +171,20 @@ export function decidePutBack(rows, { project, known, busy }, { unavailable = ne
   return decided;
 }
 
-/** The half-typed texts of an edit that has values too, as what stays in its entry (E03-REQ-37), or undefined. */
-function typedLeft({ item, id, floorId, kind, name, place, action, version, typed, why }) {
-  if (!typed || action === 'typed') return undefined;
-  return { item, id, floorId, kind, name, place, action: 'typed', version, sent: [], typed, ...(why === 'access' ? { why } : {}) };
+/**
+ * What stays in its entry of an edit that leaves the offer, put back or saved, or undefined where nothing does:
+ * - that the deletion of the item was not saved, where the edit has values too, so that the line which says so is not gone
+ *   with them. Not of an addition, whose item the person then sees added again;
+ * - the half-typed texts, which are only copied (E03-REQ-37).
+ */
+function leftBehind({ item, id, floorId, kind, name, place, action, version, sent, typed, why, deletionNotSaved }) {
+  const about = { item, id, floorId, kind, name, place };
+  const access = why === 'access' ? { why } : {};
+  if (action === 'typed') return undefined;
+  if (deletionNotSaved && version !== null) {
+    return { ...about, action: 'delete', version, sent: sent.filter(each => each === null), deletionNotSaved: true, ...access, ...(typed ? { typed } : {}) };
+  }
+  return typed ? { ...about, action: 'typed', version, sent: [], typed, ...access } : undefined;
 }
 
 /** `project` with the edit of the decision `put` on it. A new floor has `plan`; a new device's number is worked out. */
@@ -199,7 +221,7 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
   for (const rank of RANKS) {
     const now = decidePutBack(rows, page, { unavailable }).filter(({ row, outcome }) => rankOf(row.edit) === rank && (outcome === 'put' || outcome === 'saved'));
     if (!now.length) continue;
-    const refs = now.map(({ row }) => ({ key: row.key, item: row.item, id: row.id, leaves: typedLeft(row.edit) }));
+    const refs = now.map(({ row }) => ({ key: row.key, item: row.item, id: row.id, leaves: leftBehind(row.edit) }));
     const out = new Set(take(refs));
     now.forEach((decision, at) => {
       if (!out.has(refs[at])) unavailable.add(rowId(decision.row));
@@ -225,7 +247,7 @@ const NOT_PUT = {
   later: 'a later edit of it was.',
   noRoom: `a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`,
   noPlace: 'what it belongs to is not in the project.',
-  stale: 'this page shows an earlier version of it. Reload the page.',
+  stale: 'this page is older than this edit. Reload the page.',
   absent: 'it is not in the project, so there is nothing to delete.',
 };
 

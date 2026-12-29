@@ -186,7 +186,8 @@ export function keptCount({ storage, accountId, now }) {
 }
 
 /**
- * Takes the edits that `refs` name, `{ key, item, id }`, out of the account's entries, and no other's. An entry keeps its
+ * Takes the edits that `refs` name, `{ key, item, id }`, out of the account's entries, and no other's. A ref may have
+ * `leaves`, an edit that takes the place of the one taken: what of it stays in the offer (putBack.js). An entry keeps its
  * key and its time with what is left of it, and goes when nothing is. It is read back, as some browsers take a value
  * without keeping it: one that cannot be written back stays whole.
  * Answers the refs whose edits this call took out: nothing else may be put back, or it would stay in the offer too.
@@ -204,10 +205,11 @@ export function takeKept({ storage, accountId, refs }) {
       before = storage.getItem(key);
       const entry = parseKept(before);
       if (!entry) continue;
-      const edits = entry.edits.filter(({ item, id }) => {
-        const ref = refs.find(each => each.key === key && each.item === item && each.id === id);
-        if (ref) out.add(ref);
-        return !ref;
+      const edits = entry.edits.flatMap((edit) => {
+        const ref = refs.find(each => each.key === key && each.item === edit.item && each.id === edit.id);
+        if (!ref) return [edit];
+        out.add(ref);
+        return ref.leaves ? [ref.leaves] : [];
       });
       if (out.size === 0) continue;
       after = edits.length === 0 ? null : keptText({ ...entry, edits });
