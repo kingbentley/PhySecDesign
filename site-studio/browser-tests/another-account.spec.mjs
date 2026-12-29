@@ -7,7 +7,7 @@ import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
   CHANGE_PATH, changesOf, chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, open, setHeight, signInAgain, status, store, walls, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
-import { field, inspector, pressIn } from "./workspace-helpers.mjs";
+import { field, fillHidden, inspector, pressIn } from "./workspace-helpers.mjs";
 
 // Another account neither sees nor sends my unsaved edits (version 6 story 2.3, story 5; E03-REQ-20 to 24, 28, 29): when
 // another person signs in over a page with unsaved edits, the page is kept for its own account before it goes, or stays
@@ -37,6 +37,13 @@ test.beforeEach(async ({ request, context }, testInfo) => {
 const dialogOf = (page) => page.getByRole("dialog", { name: ENDED });
 const discard = (page) => dialogOf(page).getByRole("button", { name: "Discard them and go on" });
 const nameField = (page) => field(inspector(page), "Wall name");
+/** Types a name in the chosen wall's field and leaves it, also where a phone has the field out of sight. */
+const rename = (page, name) => fillHidden(nameField(page), name);
+/** Types a name and does not leave the field, so that it stays typed and not committed. */
+const typeName = (page, name) => nameField(page).evaluate((input, text) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}, name);
 const refusal = (code, status, message) => ({ status, contentType: "application/json", body: JSON.stringify({ error: { code, message } }) });
 const NOT_SIGNED_IN = refusal("not_signed_in", 401, "Sign in to do this.");
 const ANOTHER = refusal("account_changed", 409, "Another account is signed in in this browser. Reload the page.");
@@ -69,18 +76,14 @@ async function twoPeople(page, playwright, testInfo, label, names = [{ name: "No
 async function fourUnsaved(page, changes) {
   await holdTimers(page, 2000);
   await chooseWall(page, "North");
-  const answer = await heldBack(changes, async () => {
-    await nameField(page).fill(`${WORD} One`);
-    await nameField(page).press("Enter");
-  });
+  const answer = await heldBack(changes, () => rename(page, `${WORD} One`));
   changes.hold = true;
   await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
-  await nameField(page).fill(`${WORD} Two`);
-  await nameField(page).press("Enter");
+  await rename(page, `${WORD} Two`);
   await chooseWall(page, "East");
   await pressIn(inspector(page), "Remove wall");
   await chooseWall(page, "South");
-  await nameField(page).fill(`${WORD} Half`);
+  await typeName(page, `${WORD} Half`);
   await expect(status(page)).toHaveText("Unsaved 1");
   return answer;
 }
@@ -462,7 +465,7 @@ test("Covered with nothing unsaved but a value typed and not left: still covered
   const { origin, project, member, other } = people;
   await holdTimers(page, 2000);
   await chooseWall(page, "North");
-  await nameField(page).fill(`${WORD} Typed`);
+  await typeName(page, `${WORD} Typed`);
   await expect(status(page)).toHaveText("Unsaved 1");
   await breakStorage(page, "throws");
   const tab = await context.newPage();
