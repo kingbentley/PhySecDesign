@@ -34,6 +34,7 @@
 //   taken back: the page is given the item again
 //   (`onPutBack`), and it counts as not saved until the person changes or deletes it. An item that is not in the store,
 //   as its addition was refused or never sent or someone else deleted it, is gone with its deletion, and nothing is sent.
+//   So is one that someone else added first, where nothing of this page's may have been saved.
 // - Refused before the store looked (a session that ended, a role that changed): the queue stops until `resume` or the
 //   next edit, and keeps what it holds. So it does when a request cannot be made: nothing was sent. When either came
 //   while that request was being made, it tries once more for it.
@@ -318,6 +319,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const { stuck, asked, refused, last } = entry;
       if (entry.object !== null || entry === onItsWay) continue;
       if (GONE.includes(stuck)) Object.assign(entry, { held: null, stuck: null });
+      // Nothing of it is in the store that the page knows of as its own, and no sending of it may have been saved: the
+      // deletion takes the page's edit with it, also one held back as someone else added the item first. What is listed
+      // or kept of it else would be a deletion of nothing.
+      else if (entry.held === null && !asked && unansweredOf(entry).length === 0) entry.stuck = null;
       if (asked && (asked.change.action === 'delete' || !isBarred())) continue;
       if (entry.held === null && !asked) continue;
       // Also one found not made, or still waiting, once the role is back: what was held is never deleted by "Save again".

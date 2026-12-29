@@ -482,6 +482,33 @@ describe("What is kept of the page's unsaved edits", () => {
   });
 });
 
+describe("A kind a floor has one of, which someone else added first (the queue must write no entry that the form refuses)", () => {
+  it("leaves nothing of the page's own once the person removes it, before it was ever sent", async () => {
+    const page = north();
+    const settings = (targetHeight?: number) => page.set((now) => ({
+      ...now,
+      floors: now.floors.map((floor) => {
+        const { coverageArea: _, coverageTargetHeight: __, ...rest } = floor as typeof floor & { coverageArea?: unknown; coverageTargetHeight?: number };
+        return targetHeight === undefined ? rest : { ...rest, coverageTargetHeight: targetHeight };
+      }) as typeof now.floors,
+    }));
+    await page.edit(WALL, { height: 4 });
+    await settings(2);
+    // The wall's request is too old, so the project is read, and it holds someone else's settings.
+    page.reading.answer = async () => {
+      const found = page.found();
+      return { ...found, project: { ...found.project, items: [...found.project.items, { item: "analysis", id: FLOOR, version: 1, floorId: FLOOR, values: { area: null, targetHeight: 5 } }] } };
+    };
+    page.make(0);
+    await page.refuse(0, "operation_expired");
+    expect(page.states()).toEqual([[FLOOR, "unsaved"]]);
+    await settings();
+    expect(kept(page.queue)).toEqual([]);
+    expect(page.states()).toEqual([]);
+    expect(page.sent).toHaveLength(1);
+  });
+});
+
 describe("What the offer says of entries the queue writes, which hold more values than were sent (INV-5)", () => {
   const view = (queue: unknown) => kept(queue).map((edit) => keptView(edit as never, () => null));
   const listed = (values: string[]) => values.filter((line) => line.startsWith("Sent without an answer:"));
