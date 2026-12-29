@@ -216,6 +216,8 @@ async function run(seed: number, tally: Record<string, number>) {
             if (!isOne) wrong.push(`${edit.id} on version ${edit.version} is kept with a sending that was not made on it: ${JSON.stringify(sent)}`);
             if (sent === null) count("a deletion's sending");
           }
+          // Changed by someone else before any deletion of this page's: none can arrive on the version it was made on.
+          if (edit.why === "changed" && edit.sent.includes(null)) wrong.push(`${edit.id} is kept with a deletion that can no longer arrive`);
           // A deletion of an addition that is not known to have arrived has no version.
           if ((edit.action === "change" || (edit.action === "delete" && edit.version !== null)) && !seen.has(`${edit.id}@${edit.version}`)) wrong.push(`${edit.id} is kept on version ${edit.version}, which the person never saw`);
           // What the store had at the version; of an item that additions of several values were open for, only one is known.
@@ -287,6 +289,15 @@ async function run(seed: number, tally: Record<string, number>) {
       machine.another(answer);
       showsAnother();
       reading.settle?.(null);
+    }
+
+    /** Answers the page's next request with `reply`, the store untouched, and lets the page take it. */
+    async function answerNext(reply: unknown, id: string) {
+      const request = requests.find((one) => one.reply === undefined && one.body.changes[0].id === id);
+      if (!request) return undefined;
+      request.reply = reply;
+      await page.deliver();
+      return request;
     }
 
     const page = {
@@ -382,6 +393,63 @@ async function run(seed: number, tally: Record<string, number>) {
         machine.discard();
         wanted.clear();
       },
+      /**
+       * A wall is deleted, its deletion is too old to say whether it arrived, and the project read finds it not made: the
+       * first may still arrive on its version while another goes. Then a colleague changes the wall, or nothing does.
+       */
+      async staleDeletion() {
+        if (isClosed || machine.isCovered() || !barriers().length || requests.some((one) => !one.isDone)) return;
+        const { id } = pick(barriers());
+        log.push(`${who} deletes ${id}, and the deletion is too old to say`);
+        dropField(id);
+        wanted.set(id, "deleted");
+        removed.add(id);
+        show((all) => all.filter((one) => one.id !== id));
+        await settled();
+        await answerNext(refused("operation_expired"), id);
+        const how = random();
+        // Refused before the store looked: nothing is open, and the first may still arrive.
+        if (how < 0.4) await answerNext(refused("two_step_setup_required"), id);
+        const now = store.get(id);
+        if (now && how >= 0.3) { log.push(`a colleague changes ${id}`); put(id, { ...now, version: now.version + 1, height: (typedNumber += 1) }); }
+      },
+      /**
+       * A wall is added and typed on while the answers say nothing, so that additions with two heights have gone for it.
+       * One of them arrives, a colleague changes the wall, and the person sets the first height again or leaves the second.
+       */
+      async twoAdditions() {
+        if (isClosed || machine.isCovered() || requests.some((one) => !one.isDone)) return;
+        const id = wall((typedNumber += 1));
+        const first = typedNumber;
+        additions.add(id);
+        log.push(`${who} adds ${id}, and types on while nothing is answered`);
+        wanted.set(id, first);
+        show((all) => [...all, { id, name: `Wall ${id}`, kind: "wall", points: POINTS, height: first, enabled: true }]);
+        await settled();
+        const earlier = await answerNext(refused("operation_expired"), id);
+        if (!barriers().some((one) => one.id === id)) return;
+        setHeight(id, (typedNumber += 1));
+        await answerNext(refused("operation_expired"), id);
+        page.pass();
+        await settled();
+        const later = await answerNext(NO_ANSWER, id);
+        const arrived = random() < 0.5 ? earlier : later;
+        if (arrived) { log.push(`the addition with ${arrived.body.changes[0].values!.height} arrives`); note(apply(arrived.body, arrived.sentAs)); }
+        const now = store.get(id);
+        if (!now) return;
+        log.push(`a colleague changes ${id}`);
+        put(id, { ...now, version: now.version + 1, height: (typedNumber += 1) });
+        if (random() < 0.6 && barriers().some((one) => one.id === id)) setHeight(id, first);
+        await settled();
+        // Mostly the last one goes again, too old to say anything, and the project is read for it.
+        if (random() < 0.7) {
+          page.pass();
+          await settled();
+          await answerNext(refused("operation_expired"), id);
+          page.pass();
+          await settled();
+        }
+      },
       /** The person's own sign-out in this tab, confirmed: its edits are given up. */
       signOutHere() {
         isClosed = true;
@@ -437,7 +505,7 @@ async function run(seed: number, tally: Record<string, number>) {
   };
 
   const acts = [
-    ["race", 4], ["edit", 24], ["process", 14], ["deliver", 14], ["arrive", 3], ["answer", 14], ["pass", 5], ["shown", 4],
+    ["stale", 2], ["additions", 2], ["race", 4], ["edit", 24], ["process", 14], ["deliver", 14], ["arrive", 3], ["answer", 14], ["pass", 5], ["shown", 4],
     ["ends", 2], ["b", 4], ["a", 5], ["signOut", 2], ["storage", 5], ["discard", 1], ["colleague", 4],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
@@ -447,6 +515,8 @@ async function run(seed: number, tally: Record<string, number>) {
     const tab = pick(live());
     if (act === "edit") tab.edit();
     else if (act === "race") race(tab);
+    else if (act === "stale") await tab.staleDeletion();
+    else if (act === "additions") await tab.twoAdditions();
     else if (act === "process") tab.process();
     else if (act === "deliver") await tab.deliver();
     else if (act === "arrive") tab.arrive();

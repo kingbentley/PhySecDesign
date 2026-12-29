@@ -212,6 +212,26 @@ describe("What is kept of the page's unsaved edits", () => {
     }
   });
 
+  it("drops such a deletion also where the version moved under an edit made after a refused value", async () => {
+    const page = north();
+    page.reading.answer = async () => page.found("viewer");
+    await page.remove(WALL);
+    // The role goes: the deletion is not found made, and the wall is back on the page.
+    page.editing.may = false;
+    await page.refuse(0, "operation_expired");
+    await page.queue.mayEditChanged();
+    page.editing.may = true;
+    page.reading.answer = async () => page.found();
+    await page.queue.resume();
+    await page.edit(WALL, { height: 500 });
+    await page.refuse(1, "invalid_input", { field: "changes.0.values.height" });
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "refused", sent: [null] })]);
+    page.theirs(WALL, { height: 9 });
+    await page.edit(WALL, { height: 6 });
+    await page.refuse(2, "item_changed", { current: [] });
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "changed", version: 1, sent: [] })]);
+  });
+
   it("keeps the item's values as the store had them at the version, where a change has no answer (INV-3)", async () => {
     const page = north();
     const before = { type: "wall", name: "North", points: POINTS, height: 3, blocksViews: true };
