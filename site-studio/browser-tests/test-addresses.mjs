@@ -57,6 +57,8 @@ const FILES = {
   "access-lost.spec.mjs": 23,
   // Version 6 story 2.3, story 5: another account over unsaved edits. It makes no failed sign-in today.
   "another-account.spec.mjs": 24,
+  // Version 6 story 2.3, story 6: the offer of kept edits. It makes no failed sign-in today.
+  "kept-offer.spec.mjs": 25,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

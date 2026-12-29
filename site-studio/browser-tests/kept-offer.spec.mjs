@@ -1,0 +1,464 @@
+import { expect, test } from "@playwright/test";
+import { signInServers } from "./playwright.config.mjs";
+import { SECOND, person, secondServerProjects, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
+import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
+import {
+  chooseWall, drawWall, expectAccessible, heldBack, holdTimers, open, originOf, setRole, signInAgain, status, store, withWalls,
+} from "./wall-helpers.mjs";
+import { field, fillHidden, inspector, pressIn } from "./workspace-helpers.mjs";
+
+// My kept edits are offered to me again (version 6 story 2.3, story 6; E03-REQ-25, 26, 27, 30): the notices on the
+// project's page, the projects list and "Project not found", and the panel with Copy and Discard; to the account of the
+// entry alone. Against the real built Worker, with real accounts on each browser project's second sign-in server. Where a
+// test is not about how edits come to be kept (another-account.spec.mjs is), it writes the entry itself, in the form that
+// account/keptEdits.js checks. Every password here is made up.
+
+test.describe.configure({ timeout: 120_000 });
+test.use({ actionTimeout: 20_000 });
+
+/** In every name that the first person types, and nowhere else. */
+const WORD = "Quokka";
+const PREFIX = "site-survey-design:unsaved:";
+const APP = { "x-site-survey-design": "1" };
+const DAY = 24 * 3_600_000;
+
+test.beforeEach(async ({ request, context }, testInfo) => {
+  await stayLocal(context);
+  const [first, second] = signInServers(testInfo.project.name);
+  await completeSetupThroughApi(request, first);
+  await setUpSecondServer(request, second);
+});
+
+const sessionOf = (page) => page.evaluate((headers) => fetch("/api/v1/session", { headers }).then((reply) => reply.json()), APP);
+const storageOf = (page) => page.evaluate((prefix) => Object.keys(localStorage).filter((key) => key.startsWith(prefix)).map((key) => ({ key, ...JSON.parse(localStorage.getItem(key)) })), PREFIX);
+const show = (page, state) => page.evaluate((next) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => next });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, state);
+async function shownAgain(page) {
+  await show(page, "hidden");
+  await show(page, "visible");
+}
+
+const notices = (page) => page.locator(".kept-notice");
+const showThem = (page) => page.getByRole("button", { name: "Show them" });
+const panel = (page) => page.getByRole("dialog", { name: "Edits that may not be saved" });
+const rows = (page) => panel(page).getByRole("listitem");
+const dated = (keptAt) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(keptAt + 7 * DAY));
+const notSaved = (edits, where, keptAt) => `${edits} ${where} may not be saved. ${edits === "1 edit" ? "It is" : "They are"} kept in this browser until ${dated(keptAt)}.`;
+
+/** A kept change of a wall's height. */
+const wallEdit = (id, name, more = {}) => ({ item: "obstruction", id, floorId: "floor-1", kind: "Wall", name, place: "Building A · Ground floor", action: "change", version: 1, values: { height: 5 }, sent: [], ...more });
+
+/** Writes an entry as a replaced page would, and answers its key. */
+async function seed(page, accountId, projectId, edits, keptAt = Date.now()) {
+  const key = `${PREFIX}${accountId}:${crypto.randomUUID()}`;
+  await page.evaluate(([name, value]) => localStorage.setItem(name, value), [key, JSON.stringify({ v: 1, projectId, keptAt, edits })]);
+  return key;
+}
+
+/** The page's clipboard, read back: Chromium's own, and in WebKit, which gives none, a stand-in. */
+async function clipboard(page, testInfo) {
+  if (testInfo.project.name === "chromium") {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: originOf(testInfo) });
+    await page.evaluate(() => navigator.clipboard.writeText(""));
+    return () => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"));
+  }
+  await page.evaluate(() => {
+    window.copied = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text) => { window.copied = text; return Promise.resolve(); } } });
+  });
+  return () => page.evaluate(() => window.copied);
+}
+
+/** A new Editor of new projects named `names`, signed in in the page. */
+async function memberOf(page, playwright, testInfo, label, count = 1) {
+  const origin = originOf(testInfo);
+  const names = Array.from({ length: count }, (_, place) => `Kept ${label} ${place + 1} ${testInfo.project.name}`);
+  const projects = await secondServerProjects(playwright, origin, names);
+  const member = await person(playwright, origin, { email: emailFor(label, testInfo, "kept"), name: `Kept ${label}`, projects: projects.map(({ id }) => ({ projectId: id, role: "editor" })) });
+  await signInThroughApi(page.context(), origin, member);
+  await page.goto(`${origin}/projects`);
+  await expect(page.getByTestId("account-name")).toHaveText(member.name);
+  const { accountId } = await sessionOf(page);
+  return { origin, projects, member, accountId };
+}
+
+async function signOut(page) {
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+}
+async function signInOnPage(page, who) {
+  await page.getByLabel("Email").fill(who.email);
+  await page.getByLabel("Password").fill(who.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByTestId("account-name")).toHaveText(who.name);
+}
+
+/** Nothing of the first person's edits in the page's text, its accessible names or its title, and no notice. */
+async function expectNothingOfTheFirst(page, where) {
+  await expect(notices(page)).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.outerHTML), `${where}: the page's text and attributes`).not.toContain(WORD);
+  expect(await page.locator("body").ariaSnapshot(), `${where}: its accessible names`).not.toContain(WORD);
+  expect(await page.title(), `${where}: its title`).not.toContain(WORD);
+}
+
+for (const width of [1280, 375]) {
+  test(`Four edits kept for another account, ${width} wide: nothing of them for the second, and for the first the notice with 4, in the same tab and in a new one, with the panel, Copy and Discard (E03-REQ-25, 26, 27; INV-1, INV-5)`, async ({ page, context, playwright }, testInfo) => {
+    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `four${width}`, [{ name: "North" }, { name: "South" }, { name: "East" }], { spec: "kept" });
+    const other = await person(playwright, origin, { email: emailFor(`four${width}other`, testInfo, "kept"), name: "Another Other", projects: [{ projectId: project.id, role: "editor" }] });
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 800 });
+    const nameField = field(inspector(page), "Wall name");
+    await holdTimers(page, 2000);
+    await chooseWall(page, "North");
+    const answer = await heldBack(changes, () => fillHidden(nameField, `${WORD} One`));
+    changes.hold = true;
+    await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
+    await fillHidden(nameField, `${WORD} Two`);
+    await chooseWall(page, "East");
+    await pressIn(inspector(page), "Remove wall");
+    await chooseWall(page, "South");
+    await nameField.evaluate((input, text) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, `${WORD} Half`);
+    await expect(status(page)).toHaveText("Unsaved 1");
+    await context.clearCookies();
+    await answer({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "not_signed_in", message: "Sign in to do this." } }) });
+    await signInAgain(page, other);
+    await expect(page.getByTestId("account-name")).toHaveText(other.name);
+    await expect(page.locator("main.workspace")).toBeVisible();
+
+    await expectNothingOfTheFirst(page, "the project's page");
+    await page.goto(`${origin}/projects`);
+    await expect(page.getByRole("link", { name: project.name })).toBeVisible();
+    await expectNothingOfTheFirst(page, "the projects list");
+    await page.getByRole("button", { name: /^Account:/ }).click();
+    await page.getByRole("button", { name: "My account" }).click();
+    await expect(page.getByTestId("account-profile")).toBeVisible();
+    await expectNothingOfTheFirst(page, "My account");
+    await page.goto(`${origin}/projects/${crypto.randomUUID()}`);
+    await expect(page.getByRole("heading", { name: "Project not found" })).toBeVisible();
+    await expectNothingOfTheFirst(page, "Project not found");
+    const [entry] = await storageOf(page);
+    expect(entry.edits).toHaveLength(4);
+
+    await page.goto(`${origin}/projects`);
+    await signOut(page);
+    await signInOnPage(page, member);
+    // The one project opens, with the notice.
+    await expect(page.locator("main.workspace")).toBeVisible();
+    const says = notSaved("4 edits", "you made here", entry.keptAt);
+    await expect(notices(page)).toHaveText(`${says}Show them`);
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width, height: width === 375 ? 812 : 800 });
+    await tab.goto(`${origin}/projects`);
+    await expect(notices(tab)).toContainText(notSaved("4 edits", `in ${project.name}`, entry.keptAt));
+    await expectAccessible(tab, ".kept-notice");
+    await expectSharedClasses(tab, { within: ".kept-notice" });
+    await tab.close();
+
+    await expectAccessible(page, ".kept-notice");
+    await expectSharedClasses(page, { within: ".kept-notice" });
+    const copied = await clipboard(page, testInfo);
+    await showThem(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(panel(page).getByRole("heading", { name: "Edits that may not be saved" })).toBeFocused();
+    await expect(rows(page)).toHaveCount(4);
+    await expect(rows(page).nth(0)).toContainText(`${WORD} One`);
+    // Its sending was answered, as not signed in, so it is known not to be saved.
+    await expect(rows(page).nth(0)).toContainText("not saved: this was still waiting to be saved.");
+    await expect(rows(page).nth(1)).toContainText("not saved: this was still waiting to be saved.");
+    await expect(rows(page).nth(2)).toContainText("East");
+    await expect(rows(page).nth(3)).toContainText(`The name: ${WORD} Half`);
+    await expect(panel(page)).toContainText("Shapes, notes and names you had not finished were not kept.");
+    await expectAccessible(page, ".kept-panel");
+    await expectSharedClasses(page, { within: ".kept-panel" });
+    await rows(page).nth(0).getByRole("button", { name: "Copy" }).click();
+    await expect(rows(page).nth(0).getByText("Copied.")).toBeVisible();
+    expect(await copied()).toBe([`Wall: ${WORD} One`, "Building A · Ground floor", "not saved: this was still waiting to be saved.", `The name: ${WORD} One`].join("\n"));
+    await panel(page).getByRole("button", { name: "Copy all" }).click();
+    await expect.poll(copied).toContain(`The name: ${WORD} Half`);
+    expect((await copied()).split("\n\n")).toHaveLength(4);
+
+    // Discard asks once more: cancelled, all is still there; confirmed, nothing is, and the project is as it was.
+    await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(panel(page)).toContainText("Discard these edits? They cannot be brought back.");
+    await expect(panel(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+    await panel(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(panel(page).getByRole("button", { name: "Discard", exact: true })).toBeFocused();
+    await expect(rows(page)).toHaveCount(4);
+    await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+    const before = await store(playwright, origin, project);
+    await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(notices(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Account:/ })).toBeFocused();
+    expect(await storageOf(page)).toEqual([]);
+    expect(await store(playwright, origin, project)).toEqual(before);
+    await page.reload();
+    await expect(page.locator("main.workspace")).toBeVisible();
+    await expect(notices(page)).toHaveCount(0);
+  });
+}
+
+test("Two entries of one project make one notice with the sum; edits in two projects make a line each on the list (E03-REQ-25)", async ({ page, playwright }, testInfo) => {
+  const { origin, projects: [one, two], accountId } = await memberOf(page, playwright, testInfo, "sum", 2);
+  const keptAt = Date.now() - DAY;
+  await seed(page, accountId, one.id, [wallEdit("a", "North"), wallEdit("b", "South")], keptAt);
+  await seed(page, accountId, one.id, [wallEdit("c", "East")]);
+  await seed(page, accountId, two.id, [wallEdit("d", "West")]);
+  await page.reload();
+  await expect(notices(page)).toHaveCount(2);
+  await expect(notices(page).nth(0)).toContainText(notSaved("3 edits", `in ${one.name}`, keptAt));
+  await expect(notices(page).nth(1)).toContainText(`1 edit in ${two.name} may not be saved. It is kept in this browser until`);
+  await open(page, origin, one);
+  await expect(notices(page)).toHaveCount(1);
+  await expect(notices(page)).toContainText(notSaved("3 edits", "you made here", keptAt));
+});
+
+test("A person with one project signs in at the front page: the project opens and shows the notice; with edits of another project kept, the list is shown (E03-REQ-25, 30)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, projects: [project], member, accountId } = await memberOf(page, playwright, testInfo, "front");
+  await seed(page, accountId, project.id, [wallEdit("a", "North")]);
+  await context.clearCookies();
+  await page.goto(`${origin}/`);
+  await signInOnPage(page, member);
+  await expect(page).toHaveURL(`${origin}/projects/${project.id}`);
+  await expect(notices(page)).toContainText("1 edit you made here may not be saved.");
+  await seed(page, accountId, crypto.randomUUID(), [wallEdit("b", "South")]);
+  await context.clearCookies();
+  await page.goto(`${origin}/`);
+  await signInOnPage(page, member);
+  await expect(notices(page)).toHaveCount(2);
+  await expect(page).toHaveURL(`${origin}/projects`);
+});
+
+test("Removed from the project meanwhile: the front page shows the list with the offer and no name of the project, and its address says Project not found with the offer, with Copy and Discard (E03-REQ-30)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, projects: [gone, stays], member, accountId } = await memberOf(page, playwright, testInfo, "gone", 2);
+  await seed(page, accountId, gone.id, [wallEdit("a", "North")]);
+  await setRole(playwright, origin, gone, member, null);
+  await context.clearCookies();
+  await page.goto(`${origin}/`);
+  await signInOnPage(page, member);
+  await expect(page).toHaveURL(`${origin}/projects`);
+  await expect(page.getByRole("link", { name: stays.name })).toBeVisible();
+  await expect(notices(page)).toContainText("1 edit in a project that you cannot open may not be saved.");
+  await expect(page.locator("body")).not.toContainText(gone.name);
+  await expect(page.locator(`a[href*="${gone.id}"]`)).toHaveCount(0);
+  await showThem(page).click();
+  await expect(rows(page)).toHaveText([/North/]);
+  await expect(panel(page)).not.toContainText(gone.name);
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(showThem(page)).toBeFocused();
+  await page.goto(`${origin}/projects/${gone.id}`);
+  await expect(page.getByRole("heading", { name: "Project not found" })).toBeVisible();
+  await expect(notices(page)).toContainText("1 edit in a project that you cannot open may not be saved.");
+  await showThem(page).click();
+  const copied = await clipboard(page, testInfo);
+  await rows(page).getByRole("button", { name: "Copy" }).click();
+  await expect.poll(copied).toContain("The height: 5");
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(notices(page)).toHaveCount(0);
+  expect(await storageOf(page)).toEqual([]);
+});
+
+test("Nothing is said of a project out of reach until the list is read; a list cut without the project says no more than that (E03-REQ-30; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { projects: [project], accountId } = await memberOf(page, playwright, testInfo, "cut");
+  await seed(page, accountId, crypto.randomUUID(), [wallEdit("a", "North")]);
+  await seed(page, accountId, project.id, [wallEdit("b", "South")]);
+  const listPath = (url) => new URL(url).pathname === "/api/v1/projects";
+  await page.route(listPath, (route) => route.abort("connectionreset"));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(notices(page)).toHaveCount(0);
+  await page.unroute(listPath);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(notices(page)).toHaveCount(2);
+  await page.route(listPath, async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    await route.fulfill({ response: reply, json: { ...body, projects: [], projectsTruncated: true } });
+  });
+  await page.reload();
+  await expect(notices(page)).toHaveCount(2);
+  for (const each of await notices(page).all()) {
+    await expect(each).toContainText("1 edit in a project that is not in this list may not be saved.");
+    await expect(each).not.toContainText(project.name);
+  }
+});
+
+test("Discarded in one tab, the offer goes in the other; another account's edits stay (E03-REQ-27; INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "tabs");
+  await seed(page, "someone-else", project.id, [wallEdit("x", "Theirs")]);
+  await seed(page, accountId, project.id, [wallEdit("a", "North")]);
+  await open(page, origin, project);
+  const second = await context.newPage();
+  await open(second, origin, project);
+  await showThem(second).click();
+  await expect(rows(second)).toHaveCount(1);
+  await showThem(page).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(panel(second)).toHaveCount(0);
+  await expect(notices(second)).toHaveCount(0);
+  const left = await storageOf(page);
+  expect(left.map(({ edits }) => edits[0].name)).toEqual(["Theirs"]);
+});
+
+test("An edit of each kind, a deletion, a half-typed text, a floor's new name, a new building with its first floor and one that may have been saved: each with its kind, name, place, values and reason, and Copy gives story 3's text (E03-REQ-26; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "each");
+  const places = [{ lat: 41.8898, lng: -87.6366 }, { lat: 41.8899, lng: -87.6364 }];
+  const base = (item, id, kind, name, more) => ({ item, id, floorId: "floor-1", kind, name, place: "Building A · Ground floor", action: "add", version: null, sent: [], ...more });
+  await seed(page, accountId, project.id, [
+    base("placement", "floor-1", "Drawing", "Ground plan", { values: { opacity: 0.5, name: "Ground plan" }, action: "change", version: 1 }),
+    base("device", "d1", "Camera", "C-09 · provisional", { values: { type: "camera", name: "Door", lat: 41.8898, lng: -87.6366 } }),
+    base("obstruction", "w1", "Wall", "North", { values: { type: "wall", name: "North", points: places, height: 3, blocksViews: true } }),
+    base("route", "r1", "Cable route", "Cable route 2", { values: { name: "", fromDeviceId: "d1", toDeviceId: "d-elsewhere", via: [], cableType: "fiber", slackPercent: 10 } }),
+    base("zone", "z1", "Security zone", "Gate", { values: { name: "Gate", type: "restricted", targetLevel: "recognize", targetPercent: 90, points: places } }),
+    base("note", "n1", "Survey note", "Door", { values: { title: "Door", notes: "Line", anchor: { kind: "device", deviceId: "d1" }, measurements: [] } }),
+    base("analysis", "floor-1", "Analysis settings", "Analysis settings", { values: { targetHeight: 1.25 }, action: "change", version: 2 }),
+    base("capacity", project.id, "Capacity settings", "Capacity settings", { floorId: null, place: "", values: { retentionDays: 45 }, action: "change", version: 2 }),
+    base("obstruction", "w2", "Wall", "East", { action: "delete", version: 1, sent: [null] }),
+    base("obstruction", "w3", "Wall", "South", { action: "typed", version: 1, typed: [{ field: "Height above floor", text: "4." }] }),
+    base("floor", "f2", "Floor", "Cellar", { action: "change", version: 1, values: { name: "Cellar" }, place: "Building A · Level 2" }),
+    base("building", "b2", "Building", "Annex", { values: { name: "Annex" }, floor: { id: "f3", name: "Ground floor" }, place: "Annex" }),
+    wallEdit("w4", "West", { values: { height: 7.125 }, sent: [{ height: 6 }], base: { height: 3 } }),
+  ]);
+  await open(page, origin, project);
+  await showThem(page).click();
+  await expect(rows(page)).toHaveCount(13);
+  const expected = [
+    ["Ground plan", "Drawing", "The opacity: 50%"], ["C-09 · provisional", "Camera", "Its type: Camera", "The position: 41.8898, -87.6366"],
+    ["North", "Wall", "Whether it blocks views: Yes"], ["Cable route 2", "The first device: C-09 · provisional", "The second device: a device whose name is not known here"],
+    ["Gate", "Security zone", "The DORI target: Recognize"], ["Door", "Survey note", "The place of the note: device C-09 · provisional"],
+    ["Analysis settings", "The target height: 1.25"], ["Capacity settings", "The retention: 45"], ["East", "This may have been saved."],
+    ["South", "Height above floor: “4.”", "not saved: this was still being typed."], ["Cellar", "Floor", "Building A · Level 2", "The name: Cellar"],
+    ["Annex", "Building", "First floor: Ground floor"], ["West", "This may have been saved.", "The height: 7.125"],
+  ];
+  for (const [place, texts] of expected.entries()) {
+    for (const text of texts) await expect(rows(page).nth(place), `row ${place + 1}`).toContainText(text);
+  }
+  await expect(rows(page).nth(12)).not.toContainText("not saved");
+  await expect(panel(page)).not.toContainText("a value this page does not know");
+  const copied = await clipboard(page, testInfo);
+  await rows(page).nth(12).getByRole("button", { name: "Copy" }).click();
+  await expect.poll(copied).toBe(["Wall: West", "Building A · Ground floor", "This may have been saved.", "The height: 7.125"].join("\n"));
+  await rows(page).nth(8).getByRole("button", { name: "Copy" }).click();
+  await expect.poll(copied).toBe(["Wall: East", "Building A · Ground floor", "This may have been saved.", "deleted"].join("\n"));
+});
+
+test("40 edits at 375 wide, a note of 5,000 characters among them: all of it is reached by scrolling, markup is text, and Escape and Close give the focus back to Show them (E03-REQ-26)", async ({ page, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "long");
+  const markup = '<img src=x onerror="window.ran=true">';
+  const long = `${"a".repeat(2500)} ${"word ".repeat(499)}end`.padEnd(5000, "z").slice(0, 5000);
+  const edits = [
+    { item: "note", id: "note-1", floorId: "floor-1", kind: "Survey note", name: markup, place: markup, action: "add", version: null, values: { title: markup, notes: long, anchor: { kind: "point", lat: 1, lng: 2 }, measurements: [] }, sent: [] },
+    ...Array.from({ length: 39 }, (_, place) => wallEdit(`wall-${place}`, `Wall ${place + 1}`)),
+  ];
+  await seed(page, accountId, project.id, edits);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await open(page, origin, project);
+  await showThem(page).click();
+  await expect(rows(page)).toHaveCount(40);
+  await expect(rows(page).first()).toContainText(markup);
+  await expect(rows(page).first()).toContainText(long);
+  await expect(panel(page).locator("img")).toHaveCount(0);
+  expect(await page.evaluate(() => window.ran)).toBeUndefined();
+  // Nothing is wider than what holds it, and the last button can be brought into view.
+  expect(await panel(page).evaluate((dialog) => [dialog, ...dialog.querySelectorAll("*")].filter((element) => element.scrollWidth > element.clientWidth + 1 && getComputedStyle(element).position !== "absolute" && !element.classList.contains("sr-only")).map((element) => element.className))).toEqual([]);
+  const last = panel(page).getByRole("button", { name: "Discard", exact: true });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await rows(page).last().scrollIntoViewIfNeeded();
+  await expect(rows(page).last()).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(showThem(page)).toBeFocused();
+  await showThem(page).click();
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(showThem(page)).toBeFocused();
+});
+
+test("The page left with the offer open or not looked at: no warning, and it is offered the next time (E03-REQ-26; INV-2)", async ({ page, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "leave");
+  await seed(page, accountId, project.id, [wallEdit("a", "North")]);
+  await open(page, origin, project);
+  const warns = () => page.evaluate(() => {
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    return leaving.defaultPrevented;
+  });
+  await expect(notices(page)).toHaveCount(1);
+  expect(await warns()).toBe(false);
+  await showThem(page).click();
+  await expect(panel(page)).toBeVisible();
+  expect(await warns()).toBe(false);
+  await page.reload();
+  await expect(page.locator("main.workspace")).toBeVisible();
+  await expect(notices(page)).toContainText("1 edit you made here may not be saved.");
+});
+
+test("Kept edits that are 7 days old while the page is open go when it is shown again, with the panel (INV-5)", async ({ page, playwright }, testInfo) => {
+  await page.clock.install({ time: Date.now() });
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "week");
+  await seed(page, accountId, project.id, [wallEdit("a", "North")], Date.now() - 7 * DAY + 3_600_000);
+  await open(page, origin, project);
+  await showThem(page).click();
+  await expect(panel(page)).toBeVisible();
+  await page.clock.setSystemTime(Date.now() + 7_200_000);
+  await shownAgain(page);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(notices(page)).toHaveCount(0);
+  expect(await storageOf(page)).toEqual([]);
+});
+
+test("Another account signed in and the page not yet told: an entry written meanwhile is not shown, and Show them shows nothing but loads the page as the other (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "stale");
+  const other = await person(playwright, origin, { email: emailFor("staleother", testInfo, "kept"), name: "Another Other", projects: [{ projectId: project.id, role: "editor" }] });
+  await seed(page, accountId, project.id, [wallEdit("a", "North")]);
+  await open(page, origin, project);
+  await expect(notices(page)).toContainText("1 edit you made here");
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/projects`);
+  await expect(tab.getByTestId("account-name")).toBeVisible();
+  await signInThroughApi(context, origin, other);
+  const asked = page.waitForResponse((reply) => new URL(reply.url()).pathname === "/api/v1/session");
+  await seed(tab, accountId, project.id, [wallEdit("b", `${WORD} late`)]);
+  await asked;
+  await expect(notices(page)).toContainText("1 edit you made here");
+  await showThem(page).click();
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expectNothingOfTheFirst(page, "the page as the other");
+  expect(await storageOf(page)).toHaveLength(2);
+});
+
+test("A session that ends, with the panel open: nothing of the edits is left under the dialog, and it is back for the same account alone (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, projects: [project], member, accountId } = await memberOf(page, playwright, testInfo, "ended");
+  await seed(page, accountId, project.id, [wallEdit("a", `${WORD} North`)]);
+  await open(page, origin, project);
+  await showThem(page).click();
+  await expect(rows(page)).toHaveText([new RegExp(WORD)]);
+  await context.clearCookies();
+  await shownAgain(page);
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  await expect(notices(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain(WORD);
+  await signInAgain(page, member);
+  await expect(notices(page)).toContainText("1 edit you made here");
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("Signing out after discarding says nothing of kept edits, and the menu's warning goes with them (E03-REQ-29)", async ({ page, playwright }, testInfo) => {
+  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "signout");
+  await seed(page, accountId, project.id, [wallEdit("a", "North")]);
+  await open(page, origin, project);
+  await showThem(page).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(notices(page)).toHaveCount(0);
+  await signOut(page);
+});
