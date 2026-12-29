@@ -207,7 +207,10 @@ async function run(seed: number, tally: Record<string, number>) {
       const key = `${item} ${id}`;
       // The first floor of a building that is not saved has no addition to carry a new name, and no form (App.jsx).
       if (item === "floor" && !page.queue.isHeld({ item, id }) && !page.queue.isUnsaved({ item, id })) return;
-      const [name, value] = newValue(item);
+      let [name, value] = newValue(item);
+      // Now and then back to what the store holds, where an earlier sending of another value may still arrive.
+      const known = page.queue.known(target as never)?.values as Values | undefined;
+      if (known && Object.hasOwn(known, name) && random() < 0.25) value = known[name];
       basis.set(valueKey(key, name, value), version(target));
       meant(who, key, name, { kind: "value", value });
       log.push(`tab ${who} sets ${name} of ${key} to ${JSON.stringify(value)}, seen at ${version(target)}`);
