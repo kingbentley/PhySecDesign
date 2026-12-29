@@ -175,7 +175,8 @@ async function run(seed: number, tally: Record<string, number>) {
           const sent = change.action === "delete" ? null : change.values!;
           const edit = edits.find(({ id }) => id === change.id);
           const couldArrive = change.action === "add" ? !used.has(change.id) : store.get(change.id)?.version === change.version;
-          const isUnheard = reply === NO_ANSWER && !replies.has(body.operationId) && couldArrive;
+          const isNothing = reply === NO_ANSWER || (reply as { body?: { error?: { code?: string } } } | undefined)?.body?.error?.code === "operation_expired";
+          const isUnheard = isNothing && !replies.has(body.operationId) && couldArrive;
           if ((!isDone || (isUnheard && edit)) && !edit?.sent.some((one) => JSON.stringify(one) === JSON.stringify(sent))) wrong.push(`a sending of ${change.id} without an answer is not kept`);
         }
         for (const edit of edits) {
