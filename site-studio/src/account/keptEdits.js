@@ -162,16 +162,46 @@ export function purgeKept({ storage, now }) {
   }
 }
 
-/** How many edits are kept for the account, of the entries that are not yet to go. */
-export function keptCount({ storage, accountId, now }) {
-  if (!storage) return 0;
+const prefixOf = accountId => `${KEPT_PREFIX}${accountId}:`;
+
+/**
+ * The account's entries that are not yet to go, `{ key, entry }`, the oldest first: read by its own key alone, so no other
+ * account's is ever opened (INV-1). Never throws.
+ */
+export function readKept({ storage, accountId, now }) {
+  if (!storage || !accountId) return [];
   try {
-    return keysOf(storage, `${KEPT_PREFIX}${accountId}:`).reduce((count, key) => {
-      const entry = parseKept(storage.getItem(key));
-      return !entry || isExpired(entry, now) ? count : count + entry.edits.length;
-    }, 0);
+    return keysOf(storage, prefixOf(accountId))
+      .map(key => ({ key, entry: parseKept(storage.getItem(key)) }))
+      .filter(({ entry }) => entry && !isExpired(entry, now))
+      .sort((a, b) => a.entry.keptAt - b.entry.keptAt || (a.key < b.key ? -1 : 1));
   } catch {
-    return 0;
+    return [];
+  }
+}
+
+/** How many edits are kept for the account. */
+export function keptCount({ storage, accountId, now }) {
+  return readKept({ storage, accountId, now }).reduce((count, { entry }) => count + entry.edits.length, 0);
+}
+
+/**
+ * Takes the edits that `refs` name, `{ key, item, id }`, out of the account's entries, and no other's. An entry keeps its
+ * key and its time with what is left of it, and goes when nothing is. One that cannot be written back stays whole.
+ */
+export function takeKept({ storage, accountId, refs }) {
+  if (!storage || !accountId) return;
+  for (const key of new Set(refs.map(ref => ref.key))) {
+    if (!key.startsWith(prefixOf(accountId))) continue;
+    try {
+      const entry = parseKept(storage.getItem(key));
+      if (!entry) continue;
+      const edits = entry.edits.filter(({ item, id }) => !refs.some(ref => ref.key === key && ref.item === item && ref.id === id));
+      if (edits.length === 0) storage.removeItem(key);
+      else if (edits.length < entry.edits.length) storage.setItem(key, keptText({ ...entry, edits }));
+    } catch {
+      // Nothing is lost by leaving it.
+    }
   }
 }
 
@@ -179,7 +209,7 @@ export function keptCount({ storage, accountId, now }) {
 export function removeKept({ storage, accountId }) {
   if (!storage) return;
   try {
-    for (const key of keysOf(storage, `${KEPT_PREFIX}${accountId}:`)) storage.removeItem(key);
+    for (const key of keysOf(storage, prefixOf(accountId))) storage.removeItem(key);
   } catch {
     // Nothing to remove that can be reached.
   }
