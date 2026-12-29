@@ -26,7 +26,7 @@ export const PROJECTS_MESSAGES = {
   title: 'Projects · Site Survey Design',
   heading: 'Projects',
   noticeLabel: 'Testing only',
-  notice: 'This build does not save drawings: import them again after you reload the page. An edit made just before you close the page may be lost. Do not use it for real project data.',
+  notice: 'This build does not save drawings: import them again after you reload the page. If you leave the page while it says Saving or Unsaved, those edits are lost. Do not use it for real project data.',
   create: 'Create project',
   standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
   administratorEmpty: 'There are no projects yet.',

@@ -92,7 +92,7 @@ function line(called, value) {
 }
 
 /** What follows a number typed in the field that the list calls so: the drawing's opacity is typed in percent. */
-const TYPED_UNITS = { placement: { Opacity: '%' } };
+export const TYPED_UNITS = { Opacity: '%' };
 
 /** A device's latitude and longitude are one value by name, "the position": both are given when either is not saved. */
 const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
@@ -172,7 +172,7 @@ export function unsavedText({ item, kind, name, place, reasons = [], values = {}
     ...(deletionNotSaved ? [DELETION_NOT_SAVED] : []),
     ...(isDeleted ? [DELETED] : []),
     ...(lines ?? valueLines(item, values, page, device)),
-    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}${own(TYPED_UNITS[item], field) ?? ''}”`)),
+    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}${own(TYPED_UNITS, field) ?? ''}”`)),
   ].join('\n');
 }
 
