@@ -229,7 +229,9 @@ export function takeKept({ storage, accountId, refs }) {
         try {
           storage.setItem(key, before);
         } catch {
-          // Nothing more can be done.
+          // Neither read nor written: it goes on the page rather than be nowhere. Were it still in the storage too, the
+          // store's versions and identifiers keep it from being saved twice.
+          taken.push(...out);
         }
       }
     }

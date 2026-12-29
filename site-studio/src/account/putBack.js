@@ -13,7 +13,7 @@
 // | a change of no value                                                                    | copy    |
 // | the page has an unsaved edit of the item                                                | mine    |
 // | the store holds it as made, and nothing sent without an answer can still make it other  | saved   |
-// | a later kept edit of the item is put back, or was saved after all                       | later   |
+// | a later kept edit of the item is put back, or was saved after all                       | later, or laterSaved |
 // | a later kept edit of the item could not be taken out of the browser                     | left    |
 // | `why` says that someone else changed or deleted the item, or that it was since it was sent | changed, or deleted where the store has nothing of it |
 // | an addition, and the store has nothing of the item                                      | put     |
@@ -49,6 +49,7 @@ import { withAdded, withName } from '../projects/sharedProject.js';
 import { ITEM_KINDS, everyItemIn, objectOf, withItem, withPlaced } from '../sync/itemKinds.js';
 import { sameValue } from '../sync/sameValue.js';
 import { itemKey } from '../sync/saveState.js';
+import { savedSubjects } from './keptText.js';
 
 /** Why nothing of an edit is sent that was kept as one of these (account/keptEdits.js). */
 const OUTDATED = ['changed', 'changedSince', 'deleted', 'deletedSince', 'used'];
@@ -57,9 +58,19 @@ const GONE_SINCE = ['deletedSince', 'used'];
 
 export const rowId = ({ key, item, id }) => `${key}|${item}|${id}`;
 
-/** A building with its first floor goes first, then floors, then devices, then the rest, among it what names them. */
-const rankOf = ({ item, action }) => (action === 'add' ? { building: 0, floor: 1, device: 2 }[item] ?? 3 : 3);
 const RANKS = [0, 1, 2, 3];
+/**
+ * A building with its first floor goes first, then floors, then devices, then the rest, among it what names them: of each
+ * item of `rows` by key. All the edits of one item go at the place of its addition, so that the latest of them is first.
+ */
+function ranksOf(rows) {
+  const ranks = new Map();
+  for (const { edit } of rows) {
+    const rank = edit.action === 'add' ? { building: 0, floor: 1, device: 2 }[edit.item] ?? 3 : 3;
+    ranks.set(itemKey(edit), Math.min(rank, ranks.get(itemKey(edit)) ?? 3));
+  }
+  return ranks;
+}
 
 /** Whether `values`, the edit's, are all as `other` has them. */
 const hasAll = (other, values) => Object.entries(values).every(([name, value]) => sameValue(other[name], value));
@@ -141,8 +152,11 @@ function addTo(places, { item, id, floorId, floor }) {
  */
 export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false }, { unavailable = new Set() } = {}) {
   const places = placesOf(project);
-  /** The items of which a later edit is put back or saved, and those of which a later one stays for the storage. */
-  const [claimed, held] = [new Set(), new Set()];
+  /**
+   * The items of which a later edit is put back or saved, each with which, and those of which a later one stays for the
+   * storage.
+   */
+  const [claimed, held] = [new Map(), new Set()];
   const decided = new Array(rows.length);
   function judge({ edit, keptAt, ...row }) {
     const { action, values, deletionNotSaved, why } = edit;
@@ -153,20 +167,26 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     const isUnsure = !now && (keptAt >= openedAt || mayArrive(of));
     const isSaved = isHeldAsMade(edit, now, isUnsure);
     if (unavailable.has(rowId(row))) { held.add(itemKey(of)); return { outcome: 'left' }; }
-    if (isSaved) { claimed.add(itemKey(of)); return { outcome: 'saved' }; }
-    if (claimed.has(itemKey(of))) return { outcome: 'later' };
+    if (isSaved) {
+      if (!claimed.has(itemKey(of))) claimed.set(itemKey(of), 'laterSaved');
+      return { outcome: 'saved' };
+    }
+    if (claimed.has(itemKey(of))) return { outcome: claimed.get(itemKey(of)) };
     if (held.has(itemKey(of))) return { outcome: 'left' };
     if (OUTDATED.includes(why)) return { outcome: now ? 'changed' : isUnsure && !GONE_SINCE.includes(why) ? 'stale' : 'deleted' };
     const made = byVersion(edit, now, isUnsure);
     if (made.outcome !== 'put') return made;
     const without = noPlace(edit, made.action, places);
-    if (without) return { outcome: without };
+    // A page that was read before the edit was kept cannot know that what it belongs to is gone.
+    if (without) return { outcome: without === 'noPlace' && keptAt >= openedAt ? 'stale' : without };
     if (made.action === 'add') addTo(places, edit);
-    claimed.add(itemKey(of));
+    claimed.set(itemKey(of), 'later');
     return made;
   }
   // What another may belong to first, and of each rank the latest first.
-  const order = rows.map((_, at) => at).sort((a, b) => rankOf(rows[a].edit) - rankOf(rows[b].edit) || b - a);
+  const ranks = ranksOf(rows);
+  const rankAt = at => ranks.get(itemKey(rows[at].edit));
+  const order = rows.map((_, at) => at).sort((a, b) => rankAt(a) - rankAt(b) || b - a);
   for (const at of order) decided[at] = { row: rows[at], ...judge(rows[at]) };
   return decided;
 }
@@ -199,6 +219,8 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
   const before = everyItemIn(project).find(found => itemKey(found) === itemKey(at))?.object;
   const full = { ...(before ? ITEM_KINDS[item].values(before) : {}), ...values };
   const object = objectOf(item, id, full, before);
+  // The queue reads the values back from it: what cannot be read so is found here, not once it is out of the browser.
+  ITEM_KINDS[item].values(object);
   if (item === 'device' && !before) return withPlaced(project, floorId, { ...object, provisional: true }, DEVICE_PREFIXES[object.type], taken);
   return withItem(project, at, object);
 }
@@ -210,8 +232,8 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
  * edits out of the browser and answers those it took (`takeKept` of keptEdits.js): the others stay in the offer, and
  * nothing is done with them. `plan` is a new floor's, and `taken` every label the store has named to the page.
  *
- * Answers `{ saved, put, left }`: the names of those that were saved after all, how many were put back, and by `rowId` the
- * outcome of each that stays.
+ * Answers `{ saved, put, left }`: `{ name, isDeletion }` of each that was saved after all, how many were put back, and by
+ * `rowId` the outcome of each that stays.
  */
 export function putBackKept({ rows, page, take, queue, change, plan, taken = [] }) {
   const unavailable = new Set();
@@ -220,8 +242,9 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
   const fails = (decision) => { try { withOne(page.project, decision, plan, taken); return false; } catch { return true; } };
   for (const decision of decidePutBack(rows, page)) if (decision.outcome === 'put' && fails(decision)) unavailable.add(rowId(decision.row));
   // Rank by rank, so that nothing is put back whose floor, building or device could not be taken out of the browser.
+  const ranks = ranksOf(rows);
   for (const rank of RANKS) {
-    const now = decidePutBack(rows, page, { unavailable }).filter(({ row, outcome }) => rankOf(row.edit) === rank && (outcome === 'put' || outcome === 'saved'));
+    const now = decidePutBack(rows, page, { unavailable }).filter(({ row, outcome }) => ranks.get(itemKey(row.edit)) === rank && (outcome === 'put' || outcome === 'saved'));
     if (!now.length) continue;
     const refs = now.map(({ row }) => ({ key: row.key, item: row.item, id: row.id, leaves: leftBehind(row.edit) }));
     const out = new Set(take(refs));
@@ -238,15 +261,18 @@ export function putBackKept({ rows, page, take, queue, change, plan, taken = [] 
     change(before => puts.reduce((project, each) => withOne(project, each, plan, taken), before));
     void queue.resume();
   }
-  return { saved: saved.map(({ row }) => row.edit.name), put: puts.length, left };
+  return { saved: saved.map(({ row }) => ({ name: row.edit.name, isDeletion: row.edit.action === 'delete' })), put: puts.length, left };
 }
 
 export const NOTHING_LEFT = 'Nothing is left to put back.';
-export const savedLine = name => `${name} was saved after all.`;
+export const NOTHING_PUT = 'Nothing here can be put back. It can be copied.';
+export const savedLine = ({ name, isDeletion }) => `${isDeletion ? `The deletion of ${name}` : name} was saved after all.`;
 
 const NOT_PUT = {
   mine: 'this page has another edit of it.',
   later: 'a later edit of it was.',
+  laterSaved: 'a later edit of it was saved.',
+  left: 'it could not be taken out of the browser.',
   noRoom: `a project holds at most ${BUILDINGS_MAX} buildings and ${FLOORS_MAX} floors.`,
   noPlace: 'what it belongs to is not in the project.',
   stale: 'this page is older than this edit. Reload the page.',
@@ -254,14 +280,16 @@ const NOT_PUT = {
 };
 
 /**
- * What the panel says of an edit that "Put back" left, in place of its reason, or null where the reason it had stands:
- * "may have been saved" of one with a sending that had no answer (INV-5).
+ * The lines that the panel shows of an edit that "Put back" left, in place of its reason, or null where the reason it had
+ * stands: what of it may have been saved is named as before (INV-5).
  */
-export function leftLine({ sent, why }, outcome) {
-  const may = sent.length > 0 || why === 'changedSince' || GONE_SINCE.includes(why);
+export function leftLine(edit, outcome) {
+  const { deletion, may } = savedSubjects(edit);
+  const before = deletion ? [deletion] : [];
   if (outcome === 'changed' || outcome === 'deleted') {
-    return may ? `This may have been saved, and was ${outcome} since.` : `not saved: this was ${outcome} since.`;
+    const isMay = may || edit.why === 'changedSince' || GONE_SINCE.includes(edit.why);
+    return [...before, isMay ? `${may ?? 'This'} may have been saved, and was ${outcome} since.` : `not saved: this was ${outcome} since.`];
   }
   if (!Object.hasOwn(NOT_PUT, outcome)) return null;
-  return `${may ? 'This may have been saved. ' : ''}not put back: ${NOT_PUT[outcome]}`;
+  return [...before, ...(may ? [`${may} may have been saved.`] : []), `not put back: ${NOT_PUT[outcome]}`];
 }

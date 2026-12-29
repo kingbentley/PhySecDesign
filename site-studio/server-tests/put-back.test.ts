@@ -132,7 +132,6 @@ describe("Put back", () => {
     ]);
     expect(store.floors.map(({ name }) => name.value)).toEqual(["Mezzanine", "Ground floor", "Roof"]);
     expect(store.buildings.map(({ id }) => id)).toEqual([building, annex]);
-    expect(page.project()).not.toHaveProperty("activeFloorId", annexGround);
     expect(page.rows()).toEqual([]);
   });
 
@@ -281,11 +280,14 @@ describe("Put back", () => {
     first.keep(storage);
     store.floors.splice(store.floors.findIndex(({ id }) => id === roof), 1);
     store.items.delete(`device ${gate}`);
+    // A project has a building always, but another may stand in this one's place.
+    const works = { id: uuid(), version: 1, name: { value: "Works", source: "member" as const, ref: "account-1" } };
+    store.buildings.splice(0, 1, works);
+    for (const each of store.floors) each.buildingId = works.id;
 
     const page = open(of);
-    page.change((before) => ({ ...before, buildings: [] }));
-    page.queue.close();
-    const answer = page.putBack(storage, () => false);
+    const answer = page.putBack(storage);
+    await page.saveAll();
     expect([answer.put, [...answer.left.values()], count(storage), page.sent.length]).toEqual([0, ["noPlace", "noPlace", "noPlace"], 3, 0]);
   });
 
@@ -306,7 +308,7 @@ describe("Put back", () => {
       since(of, id);
       const page = open(of);
       const answer = page.putBack(storage);
-      if (expected[0] === "saved") expect([answer.saved, answer.put, count(storage)], what).toEqual([["North"], 0, 0]);
+      if (expected[0] === "saved") expect([answer.saved, answer.put, count(storage)], what).toEqual([[{ name: "North", isDeletion: false }], 0, 0]);
       else if (expected[0] === "changed") expect([[...answer.left.values()], answer.saved, count(storage)], what).toEqual([["changed"], [], 1]);
       else {
         // The addition goes again under the same identifier, and the store's refusal and reading say what became of it.

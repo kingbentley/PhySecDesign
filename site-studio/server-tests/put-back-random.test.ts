@@ -411,6 +411,13 @@ async function run(seed: number, tally: Record<string, number>) {
     check();
     if (!isBusy) break;
   }
+  // Nothing is left on its way: each edit still on a page says why it is not saved.
+  await settled();
+  for (const { page, who } of pages) {
+    const waiting = page.rows().filter((row) => row.state !== "unsaved" || !row.reason);
+    if (!page.sent.some((one) => !one.isDone) && !page.readings.length && !page.waits()) expect(waiting, said(`tab ${who} is left with edits that neither go nor say why`)).toEqual([]);
+    else counted("still busy");
+  }
 }
 
 describe("Put back, in random orders", () => {

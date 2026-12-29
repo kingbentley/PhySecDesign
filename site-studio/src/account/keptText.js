@@ -29,22 +29,30 @@ function isAmong(values, sent, base) {
 }
 
 /**
- * The reason of one kept edit, as one or two lines. "May have been saved" is said of each edit with a sending that had no
- * answer, and names what that sending was: what is shown, an earlier change where no sending holds what is shown, a
- * deletion, or a change made before a deletion that was never sent.
- * "Not saved" is said only of what is known not to be.
+ * What of a kept edit may have been saved (INV-5): `may`, which names what had no answer and is null where nothing of the
+ * edit's values had one, and `deletion`, the line on a deletion beside them, or null. "May have been saved" is said of each
+ * edit with a sending that had no answer, and names what that sending was: what is shown, an earlier change where no
+ * sending holds what is shown, a deletion, or a change made before a deletion that was never sent.
  */
-export function keptReasons({ why, line, sent, action, name, values, base, deletionNotSaved = false }) {
+export function savedSubjects({ sent, action, name, values, base, deletionNotSaved = false }) {
   const mayBeDeleted = sent.includes(null);
   const mayBeChanged = sent.some(values => values !== null);
   const isDeletion = action === 'delete' && !deletionNotSaved;
-  // A line on the deletion, and what the line after it may say has been saved, or null.
   let deletion = null;
   let may = mayBeChanged ? 'This' : null;
   if (deletionNotSaved) deletion = `The deletion of ${name} ${mayBeDeleted ? 'may have been saved' : 'was not saved'}.`;
   else if (isDeletion && mayBeDeleted) may = 'This';
   else if (mayBeDeleted) deletion = 'Its deletion may have been saved.';
   if (mayBeChanged && ((isDeletion && !mayBeDeleted) || (action === 'delete' && deletionNotSaved) || !isAmong(values, sent, base))) may = 'An earlier change of it';
+  return { deletion, may, mayBeDeleted };
+}
+
+/**
+ * The reason of one kept edit, as one or two lines. "Not saved" is said only of what is known not to be.
+ */
+export function keptReasons(edit) {
+  const { why, line, action } = edit;
+  const { deletion, may, mayBeDeleted } = savedSubjects(edit);
 
   const lines = deletion ? [deletion] : [];
   const before = may ? `${may} may have been saved.` : '';
@@ -95,14 +103,14 @@ function shownValues({ item, values, sent, base, floor }, device) {
 
 /**
  * One kept edit as the panel shows it, `{ kind, name, place, reasons, typed, values }`, and as it is copied, `text`.
- * `left` is what "Put back" said as it left the edit (account/putBack.js), which takes the place of its reason.
+ * `left` are the lines that "Put back" said as it left the edit (account/putBack.js), which take the place of its reason.
  */
 export function keptView(edit, device, left = null) {
   const { item, kind, place, action, typed = [], deletionNotSaved = false } = edit;
   const isDeleted = action === 'delete' && !deletionNotSaved;
   // Marked as the list marks a deleted item.
   const name = isDeleted ? `${edit.name} (deleted)` : edit.name;
-  const reasons = left ? [left] : keptReasons(edit);
+  const reasons = left ?? keptReasons(edit);
   const values = shownValues(edit, device);
   const text = unsavedText({ item, kind, name, place, reasons, typed, isDeleted, lines: values }, device);
   return { kind, name, place, reasons, typed, values, text };

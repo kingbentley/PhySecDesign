@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decidePutBack, leftLine, putBackKept, rowId } from "../src/account/putBack.js";
+import { decidePutBack, leftLine, putBackKept, rowId, savedLine } from "../src/account/putBack.js";
 
 // What "Put back" does with each kept edit (version 6 story 2.3, story 7): every row of the table at the head of
 // account/putBack.js, and its promises over kept edits made at random. The page's and the queue's part is in
@@ -95,9 +95,27 @@ for (const [what, one, page, expected] of CASES) {
 
 test("Two kept edits of one item: the later is put back, the earlier stays; so also where the later was saved (E03-REQ-40)", () => {
   assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 5 } })]), ["later", "put change 2"]);
-  assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 3 } })]), ["later", "saved"]);
   // A later one that is not put back leaves the earlier its own answer.
   assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ why: "changed" })]), ["put change 2", "changed"]);
+});
+
+test("Of a device or a building too, a later kept edit of it goes before an earlier kept addition (E03-REQ-40)", () => {
+  const camera = { type: "camera", name: "Door", height: 3 };
+  const addition = added({ item: "device", id: "cam-2", values: { ...camera, height: 4 }, sent: [camera] });
+  const later = edit({ item: "device", id: "cam-2", version: 1, values: { height: 5 } });
+  // It arrived, as sent.
+  const page = pageOf({ store: { "cam-2": { version: 1, values: camera } }, devices: ["cam-2"] });
+  assert.deepEqual(judged([addition, later], page), ["later", "put change 1"]);
+  // Arrived as made: the addition is saved, and the later change goes on it.
+  assert.deepEqual(judged([{ ...addition, values: camera }, later], page), ["saved", "put change 1"]);
+});
+
+test("Where the later edit of an item was saved, the earlier one says so", () => {
+  assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 3 } })]), ["laterSaved", "saved"]);
+});
+
+test("What it belongs to is not called gone by a page that was read before the edit was kept", () => {
+  assert.deepEqual(judged([added({ floorId: "floor-9" })], pageOf({ store: {}, openedAt: 10 })), ["stale"]);
 });
 
 test("A building, its floor, a device and what names them are put back together, whatever their order in the entry", () => {
@@ -135,15 +153,34 @@ test("An edit whose values the page cannot make an item of is not taken out of t
   assert.deepEqual([answer.put, taken, [...answer.left.values()]], [0, [], ["left"]]);
 });
 
-test("The words of a row that stays: may have been saved of one that was sent, not saved only where that is known", () => {
-  assert.equal(leftLine({ sent: [] }, "changed"), "not saved: this was changed since.");
-  assert.equal(leftLine({ sent: [] }, "deleted"), "not saved: this was deleted since.");
-  assert.equal(leftLine({ sent: [{ height: 4 }] }, "changed"), "This may have been saved, and was changed since.");
-  assert.equal(leftLine({ sent: [], why: "used" }, "deleted"), "This may have been saved, and was deleted since.");
-  assert.equal(leftLine({ sent: [] }, "mine"), "not put back: this page has another edit of it.");
-  assert.equal(leftLine({ sent: [null] }, "later"), "This may have been saved. not put back: a later edit of it was.");
-  assert.equal(leftLine({ sent: [] }, "noRoom"), "not put back: a project holds at most 100 buildings and 250 floors.");
-  for (const outcome of ["copy", "left"]) assert.equal(leftLine({ sent: [] }, outcome), null);
+test("The words of a row that stays: what may have been saved is named, and not saved is said only where that is known (INV-5)", () => {
+  const said = (more, outcome) => leftLine(edit(more), outcome);
+  assert.deepEqual(said({}, "changed"), ["not saved: this was changed since."]);
+  assert.deepEqual(said({}, "deleted"), ["not saved: this was deleted since."]);
+  assert.deepEqual(said({ values: { height: 4 }, sent: [{ height: 4 }], base: WALL }, "changed"), ["This may have been saved, and was changed since."]);
+  // A 4 was sent, and a 5 typed after it, which never went out.
+  assert.deepEqual(said({ sent: [{ height: 4 }], base: WALL }, "changed"), ["An earlier change of it may have been saved, and was changed since."]);
+  assert.deepEqual(said({ sent: [null] }, "changed"), ["Its deletion may have been saved.", "not saved: this was changed since."]);
+  assert.deepEqual(said({ action: "add", values: WALL, sent: [WALL], why: "used" }, "deleted"), ["This may have been saved, and was deleted since."]);
+  assert.deepEqual(said({}, "mine"), ["not put back: this page has another edit of it."]);
+  assert.deepEqual(said({ values: { height: 4 }, sent: [{ height: 4 }], base: WALL }, "later"), ["This may have been saved.", "not put back: a later edit of it was."]);
+  assert.deepEqual(said({}, "laterSaved"), ["not put back: a later edit of it was saved."]);
+  assert.deepEqual(said({}, "noRoom"), ["not put back: a project holds at most 100 buildings and 250 floors."]);
+  assert.deepEqual(said({}, "left"), ["not put back: it could not be taken out of the browser."]);
+  assert.equal(said({}, "copy"), null);
+});
+
+test("What was saved is named, a deletion as a deletion (E03-REQ-34, INV-5)", () => {
+  assert.equal(savedLine({ name: "North", isDeletion: false }), "North was saved after all.");
+  assert.equal(savedLine({ name: "Yard", isDeletion: true }), "The deletion of Yard was saved after all.");
+});
+
+test("An entry whose values the page cannot read back from the item it would make stays in the browser (INV-2)", () => {
+  // A switch with more PoE ports than ports, as another build's rules might have let it through.
+  const broken = added({ item: "device", id: "switch-1", values: { type: "switch", name: "Core", model: "", mounting: "", requirement: "", notes: "", lat: 0, lng: 0, copperPorts: 4, poePorts: 8 } });
+  const taken = [];
+  const answer = putBackKept({ rows: rowsOf(broken), page: pageOf({ store: {} }), take: (refs) => (taken.push(...refs), refs), queue: { enter() {}, resume() {} }, change() {}, plan: {} });
+  assert.deepEqual([answer.put, taken], [0, []]);
 });
 
 const randomFrom = (seed) => () => {

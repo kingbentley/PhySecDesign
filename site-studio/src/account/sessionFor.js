@@ -1,6 +1,6 @@
 // "Read the session for this account, then do this" (version 6 story 2.3, story 6; INV-1, INV-2): what a press or an event
 // that acts for one account asks before it acts, so that no place decides for itself what a late, missing or changed answer
-// means. "Show them", "Discard" and the storage event use it, and so will story 7's "Put back". No React and no DOM, so that
+// means. "Show them", "Put back", "Discard" and the storage event use it. No React and no DOM, so that
 // any order of events can be run against it (tests/session-for.test.mjs).
 //
 // `run(accountId, { isWanted, act, orSilent })` answers one of 'own', 'other', 'unknown' and 'unwanted', and calls `act()`,

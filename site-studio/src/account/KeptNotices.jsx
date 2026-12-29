@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { KeptOffers } from './keptContext.js';
 import { keptNotices, noticeText } from './keptOffer.js';
 import KeptPanel from './KeptPanel.jsx';
-import { NOTHING_LEFT, rowId, savedLine } from './putBack.js';
+import { NOTHING_LEFT, NOTHING_PUT, rowId, savedLine } from './putBack.js';
 import './kept.css';
 
 const SHOW = 'Show them';
@@ -151,13 +151,18 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
         isOwnTaking.current = true;
         press.current = null;
         setPressed(null);
+        // Read from the storage as it is now: another tab may have taken some, of which its event has not been heard.
+        kept.watch.changed();
         const rowsNow = () => kept.watch.shown(kept.accountId).find(group => group.projectId === projectId)?.rows ?? [];
         const wanted = new Set(asked.map(rowId));
         const outcome = onPutBack(rowsNow().filter(row => wanted.has(rowId(row))), refs => kept.watch.discard(kept.accountId, refs));
         if (!outcome) return;
         setLeft(outcome.left);
-        const isNothing = !outcome.put && !outcome.saved.length && !rowsNow().length;
-        setSaid(isNothing ? [NOTHING_LEFT] : outcome.saved.map(savedLine));
+        const isIdle = !outcome.put && !outcome.saved.length;
+        const isCopyOnly = [...outcome.left.values()].every(one => one === 'copy');
+        if (isIdle && !rowsNow().length) setSaid([NOTHING_LEFT]);
+        // A press that did nothing says so, also where each row already says why.
+        else setSaid(isIdle && isCopyOnly ? [NOTHING_PUT] : outcome.saved.map(savedLine));
       },
     });
     return isDone ? 'own' : answer;
@@ -169,10 +174,12 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
     setOpenOf(null);
   }
 
+  // Untrue as soon as something is kept again.
+  const lines = notices.length ? said.filter(line => line !== NOTHING_LEFT) : said;
   return <>
     {/* On the page from the start, so that a screen reader is told of the line. It stands where the notice was, and stays
         until the page is left (E03-REQ-34, 35). */}
-    <div className="kept-said" aria-live="polite">{kept?.isShown && said.map((line, at) => <p key={at}>{line}</p>)}</div>
+    <div className="kept-said" aria-live="polite">{kept?.isShown && lines.map((line, at) => <p key={at}>{line}</p>)}</div>
     {notices.map((notice, place) => <section key={notice.projectId} className="kept-notice" aria-labelledby={`${id}-${place}`} inert={inert}>
       <p id={`${id}-${place}`} className="kept-notice-text">{noticeText(notice)}</p>
       <button ref={button => { if (button) buttons.current.set(notice.projectId, button); else buttons.current.delete(notice.projectId); }}

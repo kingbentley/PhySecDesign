@@ -118,6 +118,16 @@ test("Written and then not readable back: the entry from before is written again
   assert.deepEqual(parseKept(read(keyOf("a", 1))), entryOf("p1", ["two"]));
 });
 
+test("Taken out, not to be read back and not to be written back: it is answered as taken, so that it goes on the page (INV-2)", () => {
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["one", "two"])]]);
+  const { getItem: read, setItem: write } = storage;
+  let [reads, writes] = [0, 0];
+  storage.getItem = (key) => { if ((reads += 1) > 1) throw new Error("denied"); return read(key); };
+  storage.setItem = (key, value) => { if ((writes += 1) > 1) throw new Error("denied"); write(key, value); };
+  const ref = { key: keyOf("a", 1), item: "obstruction", id: "one" };
+  assert.deepEqual(takeKept({ storage, accountId: "a", refs: [ref] }), [ref]);
+});
+
 test("What another tab removed meanwhile, as a sign-out does, is not written back; what is no entry is", () => {
   const ref = { key: keyOf("a", 1), item: "obstruction", id: "one" };
   for (const [what, found, stays] of [["removed", () => null, null], ["another's writing", () => keptText(entryOf("p1", ["three"])), keptText(entryOf("p1", ["three"]))], ["cut off", () => "{", "whole"]]) {

@@ -3,6 +3,7 @@ import { logOf } from "./change-log.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { buildings, person, setUpSecondServer, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
+import { inspector, pressIn } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
   CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls,
@@ -122,6 +123,65 @@ for (const width of [1280, 375]) {
     expect(one("placement").values).toMatchObject({ width: 40, filename: { value: "sheet.png" } });
   });
 }
+
+const CAMERA = { type: "camera", lat: 41.8897, lng: -87.6367, bearing: 0, height: 3, fov: 2 * Math.atan(6.4 / 8) * 180 / Math.PI, range: 20, lens: 4, catalogId: "", model: "", mounting: "", requirement: "", notes: "", status: "proposed", sensorWidth: 6.4, aspectRatio: 16 / 9, tilt: 25, targetHeight: 0, imageWidth: 1920, poeWatts: 15.4, networked: true, bitrateMbps: 4, recordingPercent: 100 };
+
+test("A new device with a new route and a new note on it: the device goes first and gets the server's number, then the two, and nothing is left waiting (E03-REQ-31)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "device");
+  const [door, gate, route, note] = [1, 2, 3, 4].map(() => crypto.randomUUID());
+  const sent = changesSent(page);
+  await keep(page, of, [
+    edit(of, "route", route, "Run", { values: { name: "Run", fromDeviceId: door, toDeviceId: gate, via: [], cableType: "cat6", slackPercent: 10 } }),
+    edit(of, "note", note, "Post", { values: { title: "Post", notes: "", measurements: [], anchor: { kind: "device", deviceId: door } } }),
+    edit(of, "device", door, "C-07", { values: { ...CAMERA, name: "Door" } }),
+    edit(of, "device", gate, "C-08", { values: { ...CAMERA, name: "Gate", lng: -87.6365 } }),
+  ]);
+  await show(page);
+  await putBack(page).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  await expect.poll(() => sent.map(({ changes: [{ item }] }) => item)).toEqual(["device", "device", "route", "note"]);
+  const items = await of.read();
+  expect(items.filter(({ item }) => item === "device").map(({ values }) => values.label).sort()).toEqual(["C-01", "C-02"]);
+  await expect(page.locator(".sidebar")).not.toContainText("provisional");
+  await expect(page.locator("main.workspace")).not.toContainText("Waiting for");
+});
+
+test("A new name of a floor, a new building and a new floor in it: the building goes with its first floor as one change, the name on the version it was made on, then the floor; none is opened (E03-REQ-31)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "names");
+  const [annex, annexGround, roof] = [1, 2, 3].map(() => crypto.randomUUID());
+  const ground = of.floor;
+  const sent = changesSent(page);
+  const logged = logOf(of.project.id);
+  const before = logged().length;
+  await keep(page, of, [
+    { item: "building", id: annex, floorId: annexGround, kind: "Building", name: "Annex", place: "Annex", action: "add", version: null, values: { name: "Annex" }, sent: [], floor: { id: annexGround, name: "Ground floor" } },
+    { item: "floor", id: ground, floorId: ground, kind: "Floor", name: "Lobby", place: "Building A · Ground floor", action: "change", version: 1, values: { name: "Lobby" }, sent: [] },
+    { item: "floor", id: roof, floorId: roof, kind: "Floor", name: "Roof", place: "Annex · Roof", action: "add", version: null, values: { name: "Roof", buildingId: annex }, sent: [] },
+  ]);
+  await show(page);
+  await putBack(page).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(status(page)).toHaveText("Saved");
+  await expect.poll(() => sent.map(({ changes: [{ action, item, version }] }) => `${action} ${item} ${version ?? ""}`.trim())).toEqual(["add building", "rename floor 1", "add floor"]);
+  await expect.poll(() => logged().length - before).toBe(3);
+  // The floor that was shown stays shown.
+  await expect(buildings(page).locator(".floor-select[aria-current=page]")).toHaveAttribute("title", "Lobby");
+  await expect(buildings(page).locator(".floor-select")).toContainText(["Lobby", "Level 2", "Ground floor", "Roof"]);
+});
+
+test("A wall whose shape is being edited has an edit of the page: its kept edit stays with that reason, and another's is saved (E03-REQ-40, INV-2)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "shape");
+  await keep(page, of, [wallEdit(of, "North", 4), wallEdit(of, "South", 5)]);
+  await chooseWall(page, "North");
+  await pressIn(inspector(page), "Edit shape");
+  await show(page);
+  await putBack(page).click();
+  await expect(keptRows(page)).toHaveCount(1);
+  await expect(keptRows(page)).toContainText("North");
+  await expect(keptRows(page)).toContainText("not put back: this page has another edit of it.");
+  await expect.poll(() => heights(of)).toEqual({ North: 3, South: 5, East: 3 });
+});
 
 test("Two walls are kept as another member signs in; they change one of them and delete a third: Put back saves the other, and the two stay with their reasons and Copy, their value in the store (E03-REQ-33, INV-3)", async ({ page, context, playwright }, testInfo) => {
   const of = await opened(page, playwright, testInfo, "real");
