@@ -22,6 +22,8 @@ import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from 
 import { createConfirmHold } from "./confirmHold.js";
 import { createHeldWork, holdsWork } from "./sync/unsavedWork.js";
 import { keptCount, purgeKept, removeKept, writeKept } from "./account/keptEdits.js";
+import { createKeptWatch } from "./account/keptOffer.js";
+import { KeptOffers } from "./account/keptContext.js";
 import { SIGN_OUT_UNCONFIRMED_EVENT, createPageAccount } from "./account/pageAccount.js";
 import { noteNoAnswer, onBack, watchUnanswered } from "./sync/connection.js";
 import { createWait, waitAfter } from "./sync/waits.js";
@@ -371,7 +373,7 @@ function wellFormedReviewLink(hash) {
 // over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
 // and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
 // does, since its reads were refused `two_step_setup_required` while it was true.
-function Signed({ onKeeper, session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onWork, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
+function Signed({ keptOffers, onKeeper, session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onWork, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false, isSetupDue, setupUndrawn }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   const [accessListHost, setAccessListHost] = useState(null);
@@ -429,7 +431,9 @@ function Signed({ onKeeper, session, claim, onRetryClaim, onLandingUsed, onSigne
     }
     return (
       <>
-        <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList) }}>{page}</AccessListHost.Provider>
+        <KeptOffers.Provider value={keptOffers}>
+          <AccessListHost.Provider value={{ host: ended?.hasNoList ? null : accessListHost, isBarred: session.kind === "ended" && Boolean(ended?.hasNoList) }}>{page}</AccessListHost.Provider>
+        </KeptOffers.Provider>
         {session.kind === "ended" && <SessionEndedDialog listRef={setAccessListHost} installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
@@ -603,6 +607,19 @@ function Start() {
     holdOffer({ accountId, value: offered.value, changedAt: offered.changedAt, own: Boolean(mine) });
   }, [holdOffer]);
 
+  // Version 6 story 2.3, story 6: what is kept in the browser, for the notices, the panel, the projects list and where the
+  // front page goes (account/keptOffer.js). A reading of the session says whether an account is still the one signed in.
+  const keptWatch = useRef(null);
+  if (keptWatch.current === null) {
+    keptWatch.current = createKeptWatch({
+      storage: pageStorage(),
+      confirm: async (accountId) => {
+        const next = await readSession();
+        return next.kind === "signedIn" && next.accountId === accountId;
+      },
+    });
+  }
+
   // The purge (D-14, ruling for finding 19) whenever the page becomes visible, before the session
   // read the visibility change starts (this listener is added first); at the load it runs before
   // the page is drawn (below, beside `createRoot`). This tab's own value goes too once 7 days old.
@@ -614,6 +631,9 @@ function Start() {
       purgePending({ storage: pageStorage(), now: () => Date.now() });
       // Version 6 story 2.3 (E03-REQ-28): and the edits kept for any account.
       purgeKept({ storage: pageStorage(), now: () => Date.now() });
+      // What is offered of them is read again: some may have gone, here or by their age.
+      keptWatch.current.changed();
+      keptWatch.current.recheck(shownAccountId());
       if (pendingNow.current && pendingExpired(pendingNow.current.changedAt, now)) holdPending(null);
       if (offerNow.current && pendingExpired(offerNow.current.changedAt, now)) holdOffer(null);
     }
@@ -628,6 +648,8 @@ function Start() {
   // tab's newer typing replaces what it offers, and a removed entry takes it away.
   useEffect(() => {
     function changed(event) {
+      // Kept edits written or removed by another tab (version 6 story 2.3, story 6), all of storage cleared among them.
+      keptWatch.current.heard(event, shownAccountId());
       if (typeof event.key !== "string") return;
       const offered = offerNow.current;
       if (offered && event.key === pendingKey(offered.accountId)) {
@@ -743,7 +765,10 @@ function Start() {
   const applySession = useCallback((next) => {
     if (!live.current) return;
     // A covered page goes on once its own account is back.
-    if (next.kind === "signedIn") pageAccount.current.shows(next.accountId);
+    if (next.kind === "signedIn") {
+      pageAccount.current.shows(next.accountId);
+      keptWatch.current.confirmed(next.accountId);
+    }
     if (next.installationName !== undefined) installationName.current = next.installationName;
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
@@ -1045,6 +1070,18 @@ function Start() {
     return () => { unwatch(); leave(); lostWait.current.drop(); };
   }, []);
 
+  // Before the offer of kept edits is opened (version 6 story 2.3, story 6; INV-1): the session is read, and where it is not
+  // this account's the page does what it does for that. One that cannot be read says nothing against it, as for the page
+  // itself, so that a person without a connection can still copy.
+  const mayShowKept = useCallback(async () => {
+    const accountId = shownAccountId();
+    const next = await readSession();
+    if (next.kind === "signedIn" && next.accountId === accountId) return true;
+    if (next.kind !== "signedIn" && next.kind !== "signedOut") return true;
+    accountChanged();
+    return false;
+  }, [accountChanged]);
+
   // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
   // Only the three callers below send it: the page opening, a sign-in in place, and a deliberate
   // opening; never a timer, a visibility change (but a hidden load's first show), a message or a
@@ -1215,10 +1252,13 @@ function Start() {
       // Each change of the workspace's answer, and of the name, here or in another tab.
       subscribe: (listener) => {
         const leave = heldWork.subscribe(listener);
+        // The kept edits, as the offer on this page may discard them.
+        const leaveKept = keptWatch.current.subscribe(listener);
         nameListeners.current.add(listener);
         window.addEventListener("storage", listener);
         return () => {
           leave();
+          leaveKept();
           nameListeners.current.delete(listener);
           window.removeEventListener("storage", listener);
         };
@@ -1236,6 +1276,7 @@ function Start() {
         if (accountId !== null) removePending({ storage: pageStorage(), accountId });
         // E03-REQ-29: this account's kept edits, and no other's.
         if (accountId !== null) removeKept({ storage: pageStorage(), accountId });
+        keptWatch.current.changed();
         holdPending(null);
         holdOffer(null);
       },
@@ -1995,6 +2036,12 @@ function Start() {
       onWork={workChanged}
       onRetry={retriedFromPage}
       onKeeper={heldWork.provide}
+      // Version 6 story 2.3, story 6: shown to the account of the page alone, while the page shows it signed in (INV-1):
+      // not under the session-ended dialog, nor where the session must set up two-step verification first.
+      keptOffers={session.kind === "signedIn" || session.kind === "ended" ? {
+        watch: keptWatch.current, accountId: session.accountId, mayShow: mayShowKept,
+        isShown: session.kind === "signedIn" && !pageConfined && session.twoStepSetupRequired !== true,
+      } : null}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.
       onDeliberateOpening={deliberateOpening}

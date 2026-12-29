@@ -7,6 +7,7 @@ import { PROJECT_MESSAGES as TEXT, readProject, readProjectFor } from './project
 import { ITEM_SAVING } from './projectChanges.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
 import { usePageTitle } from '../ui/usePageTitle.js';
+import KeptNotices from '../account/KeptNotices.jsx';
 import './project-page.css';
 
 // A project's address (story 1.7, spec 4; CAP-3, CAP-4; D-4, D-6, D-8). `main.jsx`'s `Signed` shows
@@ -231,6 +232,8 @@ export default function ProjectPage({
         />
       </header>
       {pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard}/>}
+      {/* Edits kept for a project that cannot be opened are offered here (version 6 story 2.3, E03-REQ-30). */}
+      {record.state === 'notFound' && id !== null && <KeptNotices where={{ page: 'notFound', projectId: id }}/>}
       <main className="project-page-main">{body}</main>
     </div>
   );

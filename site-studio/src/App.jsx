@@ -17,6 +17,7 @@ import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
 import { AccessListHost } from './sync/accessListHost.js';
+import KeptNotices from './account/KeptNotices.jsx';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
@@ -1046,10 +1047,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
   },[unsavedItems]);
   // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
+  const labelInProject=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
   function textOfUnsaved({row,kind,name,place,reasons}){
     const saved={...queue.unsaved(row),typed:typedValues.texts(row)};
-    const label=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
-    return unsavedText({item:row.item,kind,name,place,reasons,...saved},label);
+    return unsavedText({item:row.item,kind,name,place,reasons,...saved},labelInProject);
   }
   // Choosing an item in the list of the save status: its floor, with it selected and its properties' heading in focus; for a
   // building's or a floor's name the list of floors with its form, the floor shown staying, so that a drawing under way
@@ -1227,6 +1228,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
     {shared && <div className="connection-line" aria-live="polite">{isDown&&saveStatusShown&&<p className="ui-notice connection-banner">{SHARED_PROJECT_MESSAGES.notConnected}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inert={alignment?true:undefined}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>
