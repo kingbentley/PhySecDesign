@@ -1,0 +1,84 @@
+// The panel of one project's kept edits (version 6 story 2.3, story 6; E03-REQ-26, 27): each edit with its values and its
+// reason, with Copy and Copy all, and Discard, which asks once more. The row and the text for Copy are those of the list of
+// unsaved edits (sync/RowDetails.jsx, sync/unsavedText.js), the words around them this offer's. Everything that is read from
+// an entry is shown as text.
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { X } from '@phosphor-icons/react';
+import { PanelDialog } from '../ui/PanelDialog.jsx';
+import { CopyButton, CopyRefused, useCopying } from '../sync/CopyText.jsx';
+import RowDetails from '../sync/RowDetails.jsx';
+import { allText } from '../sync/unsavedText.js';
+import { noticeText } from './keptOffer.js';
+import { deviceNames, keptView } from './keptText.js';
+import '../sync/save-state.css';
+
+const TEXT = {
+  title: 'Edits that may not be saved',
+  close: 'Close',
+  copyAll: 'Copy all',
+  unfinished: 'Shapes, notes and names you had not finished were not kept.',
+  discard: 'Discard',
+  ask: 'Discard these edits? They cannot be brought back.',
+  cancel: 'Cancel',
+};
+
+/**
+ * `notice` as `keptNotices` answers it. `inProject(id)` answers the label of a device of the open project. `onClose()`
+ * closes the panel, and `onDiscard(rows)` takes the rows out of the browser.
+ */
+export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
+  const id = useId();
+  const heading = useRef(null);
+  const copying = useCopying();
+  /** The rows that "Discard" was pressed for, or null: what comes meanwhile was not seen then, and stays. */
+  const [asked, setAsked] = useState(null);
+  const cancel = useRef(null);
+  const discard = useRef(null);
+  const wasAsked = useRef(false);
+  const device = deviceNames(notice.rows, inProject);
+  const rows = notice.rows.map(row => ({ ...row, view: keptView(row.edit, device) }));
+
+  useLayoutEffect(() => { heading.current.focus(); }, []);
+  useEffect(() => {
+    if (asked) cancel.current.focus();
+    else if (wasAsked.current) discard.current.focus();
+    wasAsked.current = Boolean(asked);
+  }, [asked]);
+
+  /** Takes away the field of a text that could not be copied; the focus, when it is in there, goes to the button pressed. */
+  function closeText() {
+    if (document.activeElement?.closest('.copy-text-refused')) {
+      (document.querySelector(`.kept-panel [data-copy="${copying.said.id}"]`) ?? heading.current).focus();
+    }
+    copying.forget();
+  }
+  function escape() {
+    if (copying.said?.status === 'refused') closeText();
+    else if (asked) setAsked(null);
+    else onClose();
+  }
+
+  return <PanelDialog className="kept-backdrop" panelClassName="kept-panel" labelledBy={`${id}-title`} onRequestClose={escape}>
+    <div className="kept-panel-heading">
+      <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.title}</h2>
+      <button type="button" className="ui-button ui-button-quiet kept-panel-close" aria-label={TEXT.close} title={TEXT.close} onClick={onClose}><X size={18} aria-hidden="true"/></button>
+    </div>
+    <p className="kept-panel-line">{noticeText(notice)}</p>
+    {rows.length > 1 && <CopyButton copying={copying} id="all" label={TEXT.copyAll} text={() => allText(rows.map(({ view }) => view.text))}/>}
+    <CopyRefused copying={copying} onClose={closeText}/>
+    <ul className="kept-list">{rows.map(({ view }, place) => <li key={place}>
+      <div className="kept-row">
+        <strong id={`${id}-name-${place}`}>{view.name}</strong>
+        <RowDetails kind={view.kind} place={view.place} typed={view.typed} reasons={view.reasons}/>
+        {view.values.length > 0 && <span className="kept-values">{view.values.join('\n')}</span>}
+      </div>
+      <CopyButton copying={copying} id={`row-${place}`} describedBy={`${id}-name-${place}`} text={() => view.text}/>
+    </li>)}</ul>
+    <p className="kept-panel-line">{TEXT.unfinished}</p>
+    {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>
+      <p id={`${id}-ask`}>{TEXT.ask}</p>
+      <button type="button" className="ui-button ui-button-danger ui-button-compact kept-discard-confirm" aria-describedby={`${id}-ask`} onClick={() => onDiscard(asked)}>{TEXT.discard}</button>
+      <button ref={cancel} type="button" className="ui-button ui-button-quiet ui-button-compact kept-discard-cancel" aria-describedby={`${id}-ask`} onClick={() => setAsked(null)}>{TEXT.cancel}</button>
+    </div> : <button ref={discard} type="button" className="ui-button ui-button-danger ui-button-compact kept-discard" onClick={() => setAsked(notice.rows)}>{TEXT.discard}</button>}
+  </PanelDialog>;
+}

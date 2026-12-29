@@ -4,7 +4,8 @@ export default function RowDetails({ kind, place, typed, reasons }) {
   return <>
     <span className="save-list-place">{[kind, place].filter(Boolean).join(' · ')}</span>{' '}
     {/* The browser gives no text for some of what a number field shows. */}
-    {typed.map(({ field, text, isUnreadable }) => <span key={field}>{field}: {isUnreadable ? 'not a number' : text.trim() === '' ? 'left empty' : `“${text}”`}{' '}</span>)}
-    {reasons.map(reason => <span key={reason} className="save-reason">{reason}{' '}</span>)}
+    {/* By their places: a kept edit's texts are data, and two may be alike. */}
+    {typed.map(({ field, text, isUnreadable }, place) => <span key={place}>{field}: {isUnreadable ? 'not a number' : text.trim() === '' ? 'left empty' : `“${text}”`}{' '}</span>)}
+    {reasons.map((reason, place) => <span key={place} className="save-reason">{reason}{' '}</span>)}
   </>;
 }

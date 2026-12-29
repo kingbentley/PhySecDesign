@@ -1228,7 +1228,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
     {shared && <div className="connection-line" aria-live="polite">{isDown&&saveStatusShown&&<p className="ui-notice connection-banner">{SHARED_PROJECT_MESSAGES.notConnected}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
-    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inert={alignment?true:undefined}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>
