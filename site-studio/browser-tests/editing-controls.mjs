@@ -86,8 +86,9 @@ export const WITH_UNSAVED = [
 
 /**
  * The notice of edits kept in this browser offers this, to a Viewer too (version 6 story 2.3, story 6): it opens the panel,
- * which copies and discards what is kept and changes nothing of the project. The walks keep nothing; kept-offer.spec.mjs
- * shows the notice and the panel's buttons, which are in a window of its own.
+ * which copies and discards what is kept and changes nothing of the project; "Put back" in it, which does, is there for a
+ * person who may edit alone (put-back.spec.mjs). The walks keep nothing; kept-offer.spec.mjs shows the notice and the
+ * panel's buttons, which are in a window of its own.
  */
 export const WITH_KEPT = [/^page \/ button \/ Show them$/];
 
