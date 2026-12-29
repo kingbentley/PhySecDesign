@@ -190,6 +190,13 @@ async function run(seed: number, tally: Record<string, number>) {
     });
     machine.shows(A);
 
+    /** The versions that the person's own change made are ones they have seen. */
+    function note(answer: unknown) {
+      const reply = answer as { status: number; body: { items?: { id: string; version: number }[] } };
+      if (reply.status === 200) for (const { id, version } of reply.body.items ?? []) seen.add(`${id}@${version}`);
+      return reply;
+    }
+
     /** The page reads its session; `then`, for a refusal's reading, is what the queue waits for. */
     function read(then?: (line: unknown) => void, reason?: string) {
       turn += 1;
@@ -232,10 +239,12 @@ async function run(seed: number, tally: Record<string, number>) {
       changed: () => read(),
       answerReading,
       hasReadings: () => readings.length > 0,
-      edit() {
+      /** An item added on this page whose answer is still to come, if the store has it. */
+      addedOpen: () => requests.find(({ body, isDone }) => !isDone && body.changes[0].action === "add" && store.has(body.changes[0].id))?.body.changes[0].id,
+      edit(of?: string) {
         if (isClosed || machine.isCovered() || !barriers().length) return;
-        const { id } = pick(barriers());
-        const how = random();
+        const id = of !== undefined && barriers().some((one) => one.id === of) ? of : pick(barriers()).id;
+        const how = of === undefined ? random() : 0;
         if (how < 0.4) {
           log.push(`${who} sets ${id} to ${typedNumber + 1}`);
           dropField(id);
@@ -274,10 +283,13 @@ async function run(seed: number, tally: Record<string, number>) {
         const how = random();
         if (!calm && how < 0.1) request.reply = refused(pick(["updating", "two_step_setup_required"] as const));
         else if (!calm && how < 0.2) { request.reply = NO_ANSWER; lost.push(request); }
-        else {
-          const reply = apply(request.body, request.sentAs) as { status: number; body: { items?: { id: string; version: number }[] } };
-          if (reply.status === 200) for (const { id, version } of reply.body.items ?? []) seen.add(`${id}@${version}`);
-          request.reply = !calm && how < 0.35 ? NO_ANSWER : reply;
+        // Too old, which says nothing of whether it was made: the project is read for it.
+        else if (!calm && how < 0.3) {
+          if (random() < 0.7) note(apply(request.body, request.sentAs));
+          request.reply = refused("operation_expired");
+        } else {
+          const reply = note(apply(request.body, request.sentAs));
+          request.reply = !calm && how < 0.45 ? NO_ANSWER : reply;
         }
       },
       async deliver() {
@@ -290,8 +302,7 @@ async function run(seed: number, tally: Record<string, number>) {
       arrive() {
         const request = lost.splice(Math.floor(random() * lost.length), 1)[0];
         if (!request) return;
-        const reply = apply(request.body, request.sentAs) as { status: number; body: { items?: { id: string; version: number }[] } };
-        if (reply.status === 200) for (const { id, version } of reply.body.items ?? []) seen.add(`${id}@${version}`);
+        note(apply(request.body, request.sentAs));
       },
       pass() {
         const now = waits;
@@ -349,8 +360,18 @@ async function run(seed: number, tally: Record<string, number>) {
     for (const tab of tabs) tab.check();
   };
 
+  /** A colleague changes an addition whose refusal as too old is on its way, and the person types on. */
+  const race = (tab: ReturnType<typeof open>) => {
+    const id = tab.addedOpen();
+    const now = id === undefined ? undefined : store.get(id);
+    if (!now) return;
+    log.push(`a colleague changes ${id}, and ${tab.who} goes on with it`);
+    put(id!, { ...now, version: now.version + 1, height: (typedNumber += 1) });
+    tab.edit(id);
+  };
+
   const acts = [
-    ["edit", 24], ["process", 14], ["deliver", 14], ["arrive", 3], ["answer", 14], ["pass", 5], ["shown", 4],
+    ["race", 4], ["edit", 24], ["process", 14], ["deliver", 14], ["arrive", 3], ["answer", 14], ["pass", 5], ["shown", 4],
     ["ends", 2], ["b", 4], ["a", 5], ["signOut", 2], ["storage", 5], ["discard", 1], ["colleague", 4],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
@@ -359,6 +380,7 @@ async function run(seed: number, tally: Record<string, number>) {
     const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
     const tab = pick(live());
     if (act === "edit") tab.edit();
+    else if (act === "race") race(tab);
     else if (act === "process") tab.process();
     else if (act === "deliver") await tab.deliver();
     else if (act === "arrive") tab.arrive();
@@ -384,7 +406,8 @@ async function run(seed: number, tally: Record<string, number>) {
       log.push(`storage ${mode}`);
     } else if (act === "discard") tab.discard();
     else if (act === "colleague" && store.size) {
-      const id = pick([...store.keys()]);
+      // Now and then the newest, which may be an addition that the page has no answer to.
+      const id = random() < 0.5 ? [...store.keys()].at(-1)! : pick([...store.keys()]);
       if (random() < 0.25) { log.push(`a colleague deletes ${id}`); store.delete(id); }
       else { const now = store.get(id)!; log.push(`a colleague sets ${id} to ${typedNumber + 1}`); put(id, { ...now, version: now.version + 1, height: (typedNumber += 1) }); }
     }
