@@ -2223,7 +2223,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
   summary: Edits are now kept in the browser and offered nowhere. The offer has to read them with `parseKept` of `account/keptEdits.js`, whose head says what each part means, and to show each reason from `why` (and `line` for a refused value) in its own words, as the list's line "Reload the page to see the latest" is not true there. A route's and a note's devices are identifiers in `values`: their labels come from the project, where it can be read. Story 5 is not merged without it.
   owner: version 6 story 2.3, its story 6.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): built by story 2.3, story 6 (SCRUM-438). The offer is on the project's page, the projects list and "Project not found", with its own words for each reason.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
   summary: Putting kept edits back has to go by what an entry says (`account/keptEdits.js`). `version` is the one the edit was made on, and `sent` holds the values of each sending that had no answer, so that `whatBecame` of `sync/arrived.js` can tell what became of it. An edit with `why` 'access' is never sent by itself; with `deletionNotSaved` and `action` 'delete' it is not put back; `typed` is only copied; `floor` is a new building's first floor, to be added under that identifier. The queue has no way yet to take in an edit made on an earlier version.
@@ -2264,3 +2264,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Story 1.3 row 24 and story 1.5 row 48 in `accepted-limits.md`. The file was not to be touched in the round.
   owner: the next change to that file after version 6 story 2.3.
   Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.3, its sixth story (2026-12-29)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-my-kept-edits-are-offered-to-me-again.md`
+  summary: "Put back" goes into `site-studio/src/account/KeptPanel.jsx`, beside "Discard". One edit of an entry is taken out by `takeKept` of `account/keptEdits.js`, named by its entry's key, its kind of item and its identifier; a row of a notice holds those three. What is put back is taken out this way, and what stays in the offer keeps its entry's key and time. The offer's reasons are `keptReasons` of `account/keptText.js`; a row that cannot be put back needs its line there. A project's edits come from more than one entry, the oldest first (`groupKept` of `account/keptOffer.js`), which says which of two edits of one item is the later. A lock for tabs is not there yet, and `takeKept` reads an entry and writes it in two steps.
+  owner: version 6 story 2.3, its story 7.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-my-kept-edits-are-offered-to-me-again.md`
+  summary: The user manual does not yet say that edits kept for an account are offered to it on the project's page and the projects list, that they can be copied or discarded there, or that they are offered for a project it can no longer open.
+  owner: version 6 story 2.3, its story 7 (E03-REQ-38).
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
