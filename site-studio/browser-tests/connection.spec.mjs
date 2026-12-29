@@ -272,11 +272,23 @@ async function sessionReads(page) {
   return { count: () => held.length, release: () => Promise.all(held.splice(0).map((route) => route.abort("connectionreset"))) };
 }
 
+/** Every reading of the session gets no answer while `state.drop`; `state.dropped` counts those. */
+async function droppedReads(page) {
+  const state = { drop: true, dropped: 0 };
+  await page.route(at(SESSION_PATH), (route) => {
+    if (!state.drop) return route.fallback();
+    state.dropped += 1;
+    return route.abort("connectionreset");
+  });
+  return state;
+}
+
 test("Shown again while a wait for the session and the page's own check are due: the session is read once (E03-REQ-09)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "oneshown", [{ name: "North" }]);
   await chooseWall(page, "North");
   const answer = await heldBack(changes, () => setHeight(page, "4"));
-  const reads = await sessionReads(page);
+  // The reading the page makes for another account's refusal gets no answer, so the page and the queue wait.
+  const state = await droppedReads(page);
   // Each wait for the session runs only when the page makes it at once: by itself one would run out after 2 seconds,
   // which a busy computer may let pass before the page is shown.
   await page.evaluate(() => {
@@ -286,6 +298,8 @@ test("Shown again while a wait for the session and the page's own check are due:
   await answer(refusalFor("account_changed"));
   await openList(page);
   await expect(rows(page)).toContainText("another account is signed in in this browser");
+  await expect.poll(() => state.dropped).toBeGreaterThanOrEqual(1);
+  const reads = await sessionReads(page);
   await setShown(page, "hidden");
   await setShown(page, "visible");
   await expect.poll(reads.count).toBe(1);
@@ -327,46 +341,35 @@ test("The session ends under the set-up dialog, and the reading of it fails: it 
   expect(dropped).toBeGreaterThan(1);
 });
 
-test("A reading of the session made again finds another account while an edit is unsaved: the page is not loaded again, and the edit is there (E03-REQ-10, INV-2)", async ({ page, context, playwright }, testInfo) => {
+test("A reading of the session made again finds another account while an edit is unsaved: the page goes for it, and the edit is kept (E03-REQ-10, 22; INV-2)", async ({ page, context, playwright }, testInfo) => {
   const { origin, changes } = await withWalls(page, playwright, testInfo, "kept", [{ name: "North" }]);
   await chooseWall(page, "North");
-  const state = { drop: false, dropped: 0, read: 0 };
-  await page.route(at(SESSION_PATH), (route) => {
-    if (state.drop) { state.dropped += 1; return route.abort("connectionreset"); }
-    state.read += 1;
-    return route.fallback();
-  });
-  state.drop = true;
-  await page.evaluate(() => { window.stayed = true; });
   const answer = await heldBack(changes, () => setHeight(page, "4"));
   // The other account is signed in before the refusal comes; the first reading of the session fails, and the next is made
   // by the page again.
   await signInThroughApi(context, origin, SECOND);
-  const refused = page.waitForResponse((response) => at(CHANGE_PATH)(response.url()) && response.status() === 409, { timeout: 30_000 });
+  const state = await droppedReads(page);
   await answer(refusalFor("not_signed_in"));
   await expect.poll(() => state.dropped).toBeGreaterThanOrEqual(1);
   state.drop = false;
-  // The request sent again is refused for the account, and by then the reading made again has been answered.
-  await refused;
-  await expect.poll(() => state.read).toBeGreaterThanOrEqual(1);
-  await expect(page.locator(".view-only-mark")).toHaveCount(0);
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
-  expect(await page.evaluate(() => window.stayed)).toBe(true);
-  await expect(heightShown(page)).toHaveValue("4");
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(page.getByTestId("account-name")).toHaveText(SECOND.name, { timeout: 30_000 });
+  const kept = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("site-survey-design:unsaved:")).map((key) => JSON.parse(localStorage.getItem(key)).edits.map(({ values }) => values)));
+  expect(kept).toEqual([[{ height: 4 }]]);
 });
 
-test("Another account is signed in, then signs out: the session-ended dialog opens and the line is gone; the same account signs in and the wall is Saved (E03-REQ-10, INV-5)", async ({ page, context, playwright }, testInfo) => {
+test("Another account is signed in and cannot be read, then nobody is: the session-ended dialog opens and the line is gone; the same account signs in and the wall is Saved (E03-REQ-10, INV-5)", async ({ page, context, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "other", [{ name: "North" }]);
   await chooseWall(page, "North");
   const answer = await heldBack(changes, async () => {
     await setHeight(page, "4");
   });
   await signInThroughApi(context, origin, SECOND);
+  const state = await droppedReads(page);
   await answer();
   await openList(page);
   await expect(rows(page)).toContainText("another account is signed in in this browser");
   await context.clearCookies();
+  state.drop = false;
   // The wait for the session is made at once.
   await event(page, "online");
   const dialog = endedDialog(page);

@@ -456,6 +456,69 @@ for (const how of ["as usual", "that throws"]) {
   });
 }
 
+test("Covered with nothing unsaved but a value typed and not left: still covered after the other signs out, and the first account back finds it saved (E03-REQ-23; INV-2)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "typed", [{ name: "North" }]);
+  const { origin, project, member, other } = people;
+  await holdTimers(page, 2000);
+  await chooseWall(page, "North");
+  await nameField(page).fill(`${WORD} Typed`);
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await breakStorage(page, "throws");
+  const tab = await context.newPage();
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  // The other signs out in a second tab: nobody is signed in, and the page is kept all the same.
+  await tab.goto(`${origin}/projects`);
+  await tab.getByRole("button", { name: /^Account:/ }).click();
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await tab.getByRole("button", { name: "Sign out", exact: true }).click();
+  await (await read).finished();
+  await expect(tab.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  await signInAgain(page, member);
+  await expect(status(page)).toHaveText("Saved");
+  expect((await store(playwright, origin, project)).map(({ values }) => values.name.value)).toEqual([`${WORD} Typed`]);
+});
+
+test("Covered already, and the other signs in again in the dialog: the form is empty again, and nothing else changes (E03-REQ-23)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "again");
+  const { origin, other, changes } = people;
+  await fourUnsaved(page, changes);
+  await breakStorage(page, "throws");
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  await dialogOf(page).getByLabel("Email").fill(other.email);
+  await dialogOf(page).getByLabel("Password").fill(other.password);
+  await dialogOf(page).getByRole("button", { name: "Sign in" }).click();
+  await expect(dialogOf(page).getByLabel("Password")).toHaveValue("");
+  await expectCovered(page, sent);
+});
+
+test("Sign out confirmed here and its answer lost, then another member signs in: covered, and nothing of the project is kept (E03-REQ-23; INV-4)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "lostout");
+  const { origin, project, other, changes } = people;
+  await fourUnsaved(page, changes);
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
+    // The server ends the session; the page never hears of it.
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("group", { name: "Sign out and lose what is not saved?" }).getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByText("You may still be signed in. Sign out again.")).toBeVisible();
+  await signInThroughApi(context, origin, other);
+  const sent = sentFrom(page);
+  await shownAgain(page);
+  await expectCovered(page, sent);
+  expect(JSON.stringify(await storageOf(page))).not.toContain(project.id);
+});
+
 test("A save, and a reading for an edit without an answer, answered as another account's with the first back before the page reads the session: nothing is kept or replaced, and both go by themselves (E03-REQ-24)", async ({ page, playwright }, testInfo) => {
   const { changes, byName } = await twoPeople(page, playwright, testInfo, "back", [{ name: "North" }, { name: "South" }]);
   // No wait of 2 seconds ever runs out, so what goes does so at once, not after the queue has waited for the session.
