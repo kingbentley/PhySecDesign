@@ -6,7 +6,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  chooseWall, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor,
+  chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
 import { field, inspector, pressIn } from "./workspace-helpers.mjs";
 
@@ -48,20 +48,6 @@ function readingsOf(page) {
   const readings = [];
   page.on("request", (request) => { if (new URL(request.url()).pathname === PROJECT_PATH) readings.push(request.url()); });
   return readings;
-}
-/** An administrator deactivates the person's account. */
-async function deactivate(playwright, origin, member) {
-  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    await signInThroughApi({ request: admin }, origin, SECOND);
-    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
-    const { accounts } = await (await admin.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
-    const { id, version } = accounts.find(({ email }) => email === member.email);
-    const reply = await admin.post(`${origin}/api/v1/accounts/deactivate`, { headers: { origin, ...APP }, data: { accountId, userId: id, version } });
-    expect(reply.status(), "the account is deactivated").toBe(200);
-  } finally {
-    await admin.dispose();
-  }
 }
 /** Each change of the log after its first `from` entries, as `[action, item, id]`. */
 const logged = (log, from) => log().slice(from).flat().map(({ before, after }) => [before ? (after ? "change" : "delete") : "add", (after ?? before).id]);

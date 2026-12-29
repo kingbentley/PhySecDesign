@@ -8,8 +8,11 @@ import { expect } from "@playwright/test";
 
 const LOCAL = join(dirname(fileURLToPath(import.meta.url)), ".local");
 
-/** The change log of the project `id`, read from the test server's own store: each entry's changes, in their order. */
-export function logOf(id) {
+/**
+ * The change log of the project `id`, read from the test server's own store: each entry's changes, in their order; with
+ * `whole`, each entry with everything it holds, who made it among it.
+ */
+export function logOf(id, { whole = false } = {}) {
   let file;
   // The server holds the file and may be writing to it as it is read: a reading waits for the lock.
   const open = (path) => {
@@ -32,7 +35,8 @@ export function logOf(id) {
     }
     const database = open(file);
     try {
-      return database.prepare("SELECT changes FROM change_log ORDER BY id").all().map(({ changes }) => JSON.parse(changes));
+      return whole ? database.prepare("SELECT * FROM change_log ORDER BY id").all()
+        : database.prepare("SELECT changes FROM change_log ORDER BY id").all().map(({ changes }) => JSON.parse(changes));
     } finally {
       database.close();
     }

@@ -55,6 +55,8 @@ const FILES = {
   "copying.spec.mjs": 22,
   // Version 6 story 2.3, story 4: access taken away, with a sign-in under the session-ended dialog.
   "access-lost.spec.mjs": 23,
+  // Version 6 story 2.3, story 5: another account over unsaved edits. It makes no failed sign-in today.
+  "another-account.spec.mjs": 24,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */
