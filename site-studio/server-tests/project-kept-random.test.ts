@@ -196,7 +196,7 @@ async function run(seed: number, tally: Record<string, number>) {
           const sent = change.action === "delete" ? null : change.values!;
           const edit = edits.find(({ id }) => id === change.id);
           const couldArrive = change.action === "add" ? !used.has(change.id) : store.get(change.id)?.version === change.version;
-          const isNothing = reply === NO_ANSWER || codeOf(reply) === "operation_expired";
+          const isNothing = reply === NO_ANSWER || ["operation_expired", "operation_from_future"].includes(codeOf(reply)!);
           const isUnheard = isNothing && !replies.has(body.operationId) && couldArrive;
           // Made on the version that the edit is kept on; an addition makes the first.
           const isOnIt = edit && (change.action === "add" ? edit.version === null || edit.version === 1 : change.version === edit.version);
