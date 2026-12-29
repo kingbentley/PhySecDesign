@@ -108,6 +108,13 @@ async function expectNotSeen(page, where) {
   expect(await page.title(), `${where}: its title`).not.toContain(WORD);
 }
 
+/** The page's text but for its testing notice, which speaks of unsaved edits to everyone. */
+const textBesideTheNotice = (page) => page.evaluate(() => {
+  const body = document.body.cloneNode(true);
+  for (const note of body.querySelectorAll('[role="note"]')) note.remove();
+  return body.textContent;
+});
+
 /**
  * The page is the other person's: nothing of the edits, no count and no notice on the project's page, the projects list or My
  * account; nothing of them sent; the store has none of them; and the browser holds one entry, the first account's.
@@ -119,7 +126,7 @@ async function expectTheOthers(page, playwright, { origin, project, other, first
   await expect(dialogOf(page)).toHaveCount(0);
   const says = /may not be saved|not saved|kept in this browser|Unsaved/;
   await expectNotSeen(page, "the project's page");
-  await expect(page.locator("body")).not.toContainText(says);
+  expect(await textBesideTheNotice(page)).not.toMatch(says);
   // Only the first person's edits, as its own account's, and none of them taken: the page may have sent one on before it had
   // heard of the other sign-in.
   for (const { path, text, status: answered } of wordIn(sent)) {
@@ -130,7 +137,7 @@ async function expectTheOthers(page, playwright, { origin, project, other, first
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
   await expect(page.getByRole("link", { name: project.name })).toBeVisible();
   await expectNotSeen(page, "the projects list");
-  await expect(page.locator("body")).not.toContainText(says);
+  expect(await textBesideTheNotice(page)).not.toMatch(says);
   await page.getByRole("button", { name: /^Account:/ }).click();
   await page.getByRole("button", { name: "My account" }).click();
   await expect(page.getByTestId("account-profile")).toBeVisible();

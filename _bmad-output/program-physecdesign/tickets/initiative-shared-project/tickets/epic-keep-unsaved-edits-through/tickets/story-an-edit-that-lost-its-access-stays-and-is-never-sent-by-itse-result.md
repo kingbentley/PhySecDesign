@@ -1,7 +1,7 @@
 ---
 title: "An edit that lost its access stays, and is never sent by itself"
 ticket: 4
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

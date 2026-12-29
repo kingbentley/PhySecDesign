@@ -1,7 +1,7 @@
 ---
 title: "Leaving never loses an edit unasked"
 ticket: 1
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

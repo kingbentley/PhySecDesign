@@ -1,7 +1,7 @@
 ---
 title: "The page says when it is not connected, and goes on at once"
 ticket: 2
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

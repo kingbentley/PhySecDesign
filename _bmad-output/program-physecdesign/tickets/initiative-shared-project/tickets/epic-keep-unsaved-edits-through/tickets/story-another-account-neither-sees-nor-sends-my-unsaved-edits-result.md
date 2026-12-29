@@ -1,7 +1,7 @@
 ---
 title: "Another account neither sees nor sends my unsaved edits"
 ticket: 5
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

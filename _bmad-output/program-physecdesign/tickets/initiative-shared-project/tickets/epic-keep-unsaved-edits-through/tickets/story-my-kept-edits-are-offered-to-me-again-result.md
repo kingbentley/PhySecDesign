@@ -1,7 +1,7 @@
 ---
 title: "My kept edits are offered to me again"
 ticket: 6
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

@@ -1,7 +1,7 @@
 ---
 title: "Every unsaved edit can be copied"
 ticket: 3
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

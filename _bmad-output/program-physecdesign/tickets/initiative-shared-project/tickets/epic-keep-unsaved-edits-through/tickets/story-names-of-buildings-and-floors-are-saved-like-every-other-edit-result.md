@@ -1,7 +1,7 @@
 ---
 title: "Names of buildings and floors are saved like every other edit"
 ticket: 8
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"

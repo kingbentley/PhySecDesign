@@ -2138,8 +2138,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-leaving-never-loses-an-edit-unasked.md`
   summary: An error while the workspace draws itself (not a failed load, which the PDF window now keeps to itself) is caught by the page's boundary. It replaces the whole project page, and unsaved edits go without a question. No such error is known; the zone analysis in `App.jsx` alone is worked out without a `try`.
   owner: the whole-story review of version 6 story 2.3.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: closed as a limit (2026-12-29).
   update (2026-12-28, story 2.3, story 5, built): not taken. Edits are written to the browser only as the page goes for another account (INV-4), so a page that fails while it draws itself still loses them (Claude, accepted on the product owner's instruction).
+  update (2026-12-29, review of the whole story): still so; an accepted limit now (`accepted-limits.md`, story 2.3, row 30).
 
 ## Deferred from: story 2.3, its second story (2026-12-27)
 
@@ -2302,3 +2303,60 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The ticket asks for the whole of the epic's "Done when" to be walked through by hand with two accounts at 1280 and 375 wide and written into the result file. It was not done with the second step.
   owner: version 6 story 2.3, its story 7, in its last step or the review of the whole story.
   Status: done (2026-12-29): walked through by the orchestrator, with two people at 1280 and 375 wide, and written into the story's result file (SCRUM-439).
+
+## Deferred from: story 2.3, the review of the whole story (2026-12-29)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: The workspace resumes the save queue at every new reading of the project (`App.jsx`). A check made regularly would restart a stopped queue and send refused requests again: "read again" and "go on" have to be told apart first.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: The queue takes in a reading only for items with an open request, or ones it had nothing of; `known`, `saved` and `mayHold` rest on that. It needs one way in for others' changes.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: `putBack.js` judges by `openedAt`. Once others' changes arrive, that has to be the time of the last intake, or "this page is older than this edit" becomes untrue, and the reasons in an open panel have to be worked out again.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: `readProjectFor` reads the session after every reading of the project, past `sessionFor`, so a check costs two requests. The project's reply should name its account, which also settles row 1 of story 2.3 in `accepted-limits.md`.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: In `ProjectPage.read` a newer reading retires an older one, so that a frequent check can starve `readRole`, which the dialog of a deactivated person waits for. The readings should share one.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: A page that is covered for another account must not check for changes.
+  owner: version 6 story 2.4.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: A kept edit has `base` only beside a sending without an answer. Comparing two values needs it always.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: A kept entry has version 1 of its format, and what cannot be parsed is purged, also by an older tab still open. Decide this before changing the format.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: Reasons are recognised by comparing sentences (`whyKept`), and `keptText.js` filters them with an expression over English. Use codes.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: An item held as `stuck: 'changed'` keeps the version that the edit was made on, and not the other person's present value.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: A name has a rule of its own in the form for a change made since it was opened. Bring it under the same choice.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).

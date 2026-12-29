@@ -1,7 +1,7 @@
 ---
 title: "Kept edits are put back and saved"
 ticket: 7
-status: built
+status: done
 interactive: false
 baseline_revision: "aff5d89bc6d7c5b3134a5249e4f72555902db6c8"
 ---
@@ -273,3 +273,39 @@ On the fixed code, on the Windows workstation:
 - Browser, WebKit (`webkit-iphone`): `put-back`, 19 pass.
 
 **Not verified.** Every other browser file, the review page in a browser among them: CI runs them. The fixes have had no second reading by another agent. A plain HTTP address is tried only by a unit test. The walk through the app was made before these fixes.
+
+## Review of the whole story (2026-12-29)
+
+A fresh agent on Opus 5.6, with two helpers asked for at high effort, reviewed `origin/develop...8d9c9c0`: 1 high, 3 medium, the rest low. CodeRabbit reviewed the pull request. Every finding was judged, and this is what became of each.
+
+| Finding | Severity | What became of it |
+| --- | --- | --- |
+| F1: a sign-out confirmed late on a covered page left the page covered for the next account (INV-1, E03-REQ-20, 22) | high | Fixed: a covered page leaves then, and a page shown signed out or not to be checked is no account's (`left` of `pageAccount.js`). Unit, random and browser tests |
+| F2: the same late answer dropped edits made after signing in again (INV-2) | medium | Fixed: the session is read and nothing is taken as signed out. Unit, random and browser tests |
+| F3: the dialog of a deactivated person named a wrong cause, advised a reload and asked for a sign-in | medium | Fixed: lost access is named only where it is the only reason, its rows and Copy say what the offer says, and its first line says that the account was deactivated. Browser test |
+| F4: "All edits are saved." stood beside "edits … may not be saved" | medium | Fixed: "Nothing on this page is waiting to be saved." |
+| F5: a reading that still found the account while its confirmed sign-out was on its way cleared the mark (INV-1, INV-4) | low | Fixed: no reading clears it until the answer. Unit, random and browser tests |
+| CodeRabbit: a `signed-out` message whose reading could not be checked drew a deactivated person's edits (INV-1) | | Fixed: withheld until a reading sent since says that nobody is signed in (`isInDoubt` of `sessionFor.js`), and read again by itself. Unit and browser tests |
+| CodeRabbit: Discard without the lock of Put back; a write back that neither throws nor keeps; rows of the panel keyed by place; a read counted as answered only once its rules were loaded; a yes-or-no value that is neither; a date's zone in a test; a target size written out; the PDF window's failure outside the shared parts; one sentence of the DORI ticket | | Fixed, with tests for the write back, the rows, the read and the value. The head of `keptEdits.js` says what holds without a lock |
+| CodeRabbit: the floor list's Remove button without the shared button classes | | Not changed: it and its neighbours have one shape in a prototype stylesheet, and the shared button would give each a border; the story that rebuilds the list converts them together |
+| CodeRabbit: a deactivated person's edits in a browser without a tab channel | | Stays accepted (`accepted-limits.md`, story 2.3, row 1); story 2.4 is to have the project's reply name its account |
+| CodeRabbit: an opacity past 15 digits; `mayHold` of a deleted item | | Not changed: the slider cannot make such a value, and nothing asks `mayHold` of a deleted item |
+| The testing notice was out of date; a half-typed opacity read differently in the list and in Copy; the manual left out "Project not found", four reasons and when the same name can be tried again; a class without a rule; no test put back an edit kept as refused | low | Fixed; the manual's PDF rebuilt |
+| The other small faults of state and words, code written more than once, and an error while the workspace draws itself | low | Accepted: `accepted-limits.md`, story 2.3, rows 27, 29 and 30 |
+
+What a later story has to know is in `deferred-work.md`, under "story 2.3, the review of the whole story".
+
+A check of the first fix and of `e297e2d`, by one reviewer on Opus 5.6 without helpers, found `e297e2d` right and one medium fault in the fix: a person who signed in on the full sign-in page was not counted as having signed in, so that an older sign-out confirmed afterwards was applied to them and their edits went unasked (INV-2). Fixed: a page that takes another account counts a sign-in. Also fixed: a sign-out whose client code could not be loaded left its choice behind. Its other small findings are accepted (row 28). The fix of that fault has had no reading by another agent.
+
+Rulings (Claude, accepted on the product owner's instruction, 2026-12-29):
+
+- After a sign-out confirmed late that is not applied, the other tabs are told that the session changed, not that it was signed out.
+- A deactivated account's first line in the dialog is "Your account has been deactivated, so you cannot sign in again." It is not said while the session may be another's.
+
+Checks after these fixes, on the Windows workstation:
+
+- Type check and build pass; `npm test` 2,138 pass; the random orders of `pageAccount.js` with 1,000,000 seeds pass.
+- Server test files `project-kept-random`, `project-save-kept`, `put-back`, `put-back-random` and `setup-client`: 80 pass.
+- Browser, Chromium, the files that the fixes could break, 437 tests: 427 passed, and the other 10 passed on a second run. Eight had failed because the new testing notice says "Unsaved", which `another-account.spec.mjs` looked for in the whole page: it now leaves the notices out. The other two passed unchanged: in one the project page's code did not load ("The project page could not be loaded"), in the other the page was loaded again while the test was still changing its visibility. Why is not known for either.
+
+**Not verified.** WebKit and the other browser files: CI runs them. No look by eye at the new words or at the PDF window's failure.
