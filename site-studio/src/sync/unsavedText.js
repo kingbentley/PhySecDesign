@@ -38,6 +38,9 @@ function pdfPage({ filename, pageNumber, pageCount, pageLabel, widthPoints, heig
   ]);
 }
 
+/** What `map` itself holds under `key`, which may be any text: an edit that was kept in the browser is only data. */
+const own = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : undefined);
+
 /** How a value that is not a plain text or number is written, by kind and name. `device(id)` is a device's label. */
 const WORDS = {
   placement: {
@@ -47,31 +50,31 @@ const WORDS = {
     sourcePdf: value => (value ? pdfPage(value) : 'none'),
   },
   device: {
-    type: value => DEVICE_TYPES[value]?.singular ?? value,
+    type: value => own(DEVICE_TYPES, value)?.singular ?? value,
     catalogId: value => (value ? catalogItem(value)?.name ?? 'an entry that this page does not know' : 'none'),
-    status: value => STATUS[value] ?? value,
+    status: value => own(STATUS, value) ?? value,
     aspectRatio: value => RATIOS.get(value) ?? String(value),
     networked: yesNo,
   },
   obstruction: {
-    type: value => OBSTRUCTION_TYPES[value] ?? value,
+    type: value => own(OBSTRUCTION_TYPES, value) ?? value,
     points: points => listOfLines(points.map(position)),
     blocksViews: yesNo,
   },
   route: {
-    fromDeviceId: (id, device) => device(id) ?? NO_DEVICE,
-    toDeviceId: (id, device) => device(id) ?? NO_DEVICE,
+    fromDeviceId: (id, device, noDevice) => device(id) ?? noDevice,
+    toDeviceId: (id, device, noDevice) => device(id) ?? noDevice,
     via: points => listOfLines(points.map(position)),
-    cableType: value => CABLE_TYPES[value]?.label ?? value,
+    cableType: value => own(CABLE_TYPES, value)?.label ?? value,
   },
   zone: {
-    type: value => ZONE_TYPES[value] ?? value,
+    type: value => own(ZONE_TYPES, value) ?? value,
     targetLevel: value => (value ? ZONE_DORI_LEVELS.find(({ id }) => id === value)?.label ?? value : 'No requirement'),
     points: points => listOfLines(points.map(position)),
   },
   note: {
     measurements: rows => listOfLines(rows.map(({ label, value, unit }) => `${label || '(no label)'}: ${value} ${unit}`)),
-    anchor: (anchor, device) => (anchor.kind === 'device' ? `device ${device(anchor.deviceId) ?? NO_DEVICE}` : position(anchor)),
+    anchor: (anchor, device, noDevice) => (anchor.kind === 'device' ? `device ${device(anchor.deviceId) ?? noDevice}` : position(anchor)),
   },
   analysis: {
     area: area => (area ? listOfLines(area.points.map(position)) : 'the default area'),
@@ -94,28 +97,50 @@ const TYPED_UNITS = { placement: { Opacity: '%' } };
 /** A device's latitude and longitude are one value by name, "the position": both are given when either is not saved. */
 const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
 
-/** The lines of the values `values` of an item of the kind `item`, in the order the list names them. */
-function valueLines(item, values, page, device) {
+/** What a value that could not be written comes out as, when it is written all the same. */
+const GARBLED = /undefined|NaN|\[object |function /;
+
+/** The line of a value; one of a shape that cannot be written as this page writes it, as it is held. */
+function written(called, value, write) {
+  try {
+    const made = line(called, write ? write(value) : value);
+    if ((!write && typeof value === 'string') || !GARBLED.test(made)) return made;
+  } catch {
+    // Said as it is held.
+  }
+  return line(called, JSON.stringify(value));
+}
+
+/**
+ * The lines of the values `values` of an item of the kind `item`, in the order the list names them. With `showsAll`, a value
+ * that the kind does not have is said too, by its own name and as it is held.
+ */
+export function valueLines(item, values, page, device, { showsAll = false, noDevice = NO_DEVICE } = {}) {
   const { fields } = ITEM_KINDS[item];
   const done = new Set();
-  return Object.entries(fields).flatMap(([name, { called }]) => {
-    if (done.has(name) || values[name] === undefined) return [];
-    const pair = PAIRS[item]?.[name];
+  const lines = Object.entries(fields).flatMap(([name, { called }]) => {
+    if (done.has(name) || !Object.hasOwn(values, name) || values[name] === undefined) return [];
+    const pair = own(PAIRS[item], name);
     if (pair) {
       for (const half of pair) done.add(half);
-      return [line(called, position({ lat: values.lat ?? page.lat, lng: values.lng ?? page.lng }))];
+      const both = { lat: values.lat ?? page.lat, lng: values.lng ?? page.lng };
+      return [written(called, both, position)];
     }
-    const write = WORDS[item]?.[name];
-    return [line(called, write ? write(values[name], device) : values[name])];
+    const write = own(WORDS[item], name);
+    return [written(called, values[name], write && (value => write(value, device, noDevice)))];
   });
+  if (!showsAll) return lines;
+  const unknown = Object.keys(values).filter(name => !Object.hasOwn(fields, name));
+  return [...lines, ...unknown.map(name => `${name} (a value this page does not know): ${JSON.stringify(values[name])}`)];
 }
 
 /**
  * The text of one unsaved edit: `{ item, kind, name, place, reasons }` as the list has them; `values`, those not saved, and
  * `page`, all the page has, as `unsaved` of saveQueue.js answers them, with `isDeleted` and `deletionNotSaved`; and
  * `typed`, `{ field, text, isUnreadable }` for each text typed and not committed. `device(id)` answers the label of a device, or null.
+ * `lines`, where given, are the lines of the values as `valueLines` made them (account/keptText.js).
  */
-export function unsavedText({ item, kind, name, place, reasons = [], values = {}, page = values, isDeleted = false, deletionNotSaved = false, typed = [] }, device = () => null) {
+export function unsavedText({ item, kind, name, place, reasons = [], values = {}, page = values, isDeleted = false, deletionNotSaved = false, typed = [], lines = null }, device = () => null) {
   // An item without a name of its own is listed under its kind.
   const title = name === kind || name === `${kind} (deleted)` ? name : `${kind}: ${name}`;
   return [
@@ -124,8 +149,8 @@ export function unsavedText({ item, kind, name, place, reasons = [], values = {}
     ...reasons,
     ...(deletionNotSaved ? [DELETION_NOT_SAVED] : []),
     ...(isDeleted ? [DELETED] : []),
-    ...valueLines(item, values, page, device),
-    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}${TYPED_UNITS[item]?.[field] ?? ''}”`)),
+    ...(lines ?? valueLines(item, values, page, device)),
+    ...typed.map(({ field, text, isUnreadable }) => line(field, isUnreadable ? UNREADABLE : text.trim() === '' ? '' : `“${text}${own(TYPED_UNITS[item], field) ?? ''}”`)),
   ].join('\n');
 }
 
