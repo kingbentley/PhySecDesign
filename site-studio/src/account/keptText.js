@@ -8,33 +8,42 @@ const MAY = 'This may have been saved.';
 const NOT_KNOWN_DEVICE = 'a device whose name is not known here';
 const SINCE = { changedSince: 'changed', deletedSince: 'deleted', used: 'deleted' };
 /** What the list's lines ask of a person on the page that holds the edit, or say of that page. None of it is said here. */
-const OF_THE_OTHER_PAGE = /Reload|sent again|Save again|sign in|signed in|Finish typing|set up|Ask someone|cannot open this project/i;
+const OF_THE_OTHER_PAGE = /\b(Reload|sent again|Save again|sign in|signed in|Finish typing|set up|Ask someone|cannot open this project)/i;
 
 /** The sentences of a line of the list that are still true, or ''. */
 const stillTrue = line => line.split(/(?<=\.)\s+/).filter(sentence => !OF_THE_OTHER_PAGE.test(sentence)).join(' ');
 
 /**
  * The reason of one kept edit, as one or two lines. "May have been saved" is said of each edit with a sending that had no
- * answer, and "not saved" of none of those.
+ * answer, and names what that sending was: a change, a deletion, or a change made before a deletion that was never sent.
+ * "Not saved" is said only of what is known not to be.
  */
 export function keptReasons({ why, line, sent, action, name, deletionNotSaved = false }) {
-  const lines = [];
   const mayBeDeleted = sent.includes(null);
-  if (deletionNotSaved) lines.push(`The deletion of ${name} ${mayBeDeleted ? 'may have been saved' : 'was not saved'}.`);
-  // Beside a deletion that was not saved, what may have been saved is an earlier change.
-  const may = deletionNotSaved && !mayBeDeleted && sent.length ? 'An earlier change of it may have been saved.' : MAY;
-  const isOpen = sent.length > 0;
+  const mayBeChanged = sent.some(values => values !== null);
+  const isDeletion = action === 'delete' && !deletionNotSaved;
+  // A line on the deletion, and what the line after it may say has been saved, or null.
+  let deletion = null;
+  let may = mayBeChanged ? 'This' : null;
+  if (deletionNotSaved) deletion = `The deletion of ${name} ${mayBeDeleted ? 'may have been saved' : 'was not saved'}.`;
+  else if (isDeletion && mayBeDeleted) may = 'This';
+  else if (mayBeDeleted) deletion = 'Its deletion may have been saved.';
+  if (mayBeChanged && ((isDeletion && !mayBeDeleted) || (action === 'delete' && deletionNotSaved))) may = 'An earlier change of it';
 
-  if (Object.hasOwn(SINCE, why)) lines.push(`This may have been saved, and was ${SINCE[why]} since.`);
-  else if (why === 'access') lines.push(isOpen ? `${may} Your access had changed.` : 'not saved: access changed');
-  else if (why === 'changed' || why === 'deleted') lines.push(isOpen ? `${may} Someone else ${why} it.` : `not saved: someone else ${why} this.`);
+  const lines = deletion ? [deletion] : [];
+  const before = may ? `${may} may have been saved.` : '';
+  const after = text => lines.push([before, text].filter(Boolean).join(' '));
+  if (Object.hasOwn(SINCE, why)) lines.push(`${may ?? 'This'} may have been saved, and was ${SINCE[why]} since.`);
+  // A deletion that may have been saved is not called anything that says it was not.
+  else if (why === 'access') after(may || mayBeDeleted ? 'Your access had changed.' : 'not saved: access changed');
+  else if (why === 'changed' || why === 'deleted') after(may || mayBeDeleted ? `Someone else ${why} it.` : `not saved: someone else ${why} this.`);
   else if (why === 'refused') {
     const said = stillTrue(line ?? '');
-    if (!isOpen) lines.push(said || 'not saved: this was still waiting to be saved.');
-    else if (said.startsWith('not saved: ')) lines.push(`${may} A save of it was refused: ${said.slice('not saved: '.length)}`);
-    else lines.push(may);
-  } else if (isOpen) lines.push(may);
-  else if (!deletionNotSaved) lines.push(action === 'typed' ? 'not saved: this was still being typed.' : 'not saved: this was still waiting to be saved.');
+    const refused = said.startsWith('not saved: ') ? `A save of it was refused: ${said.slice('not saved: '.length)}` : '';
+    if (may || mayBeDeleted) after(refused);
+    else lines.push(said || 'not saved: this was still waiting to be saved.');
+  } else if (may) after('');
+  else if (!deletion) lines.push(action === 'typed' ? 'not saved: this was still being typed.' : 'not saved: this was still waiting to be saved.');
   return lines;
 }
 
@@ -51,11 +60,12 @@ export function deviceNames(rows, inProject = () => null) {
 const under = lines => lines.flatMap(each => each.split('\n')).map(each => `  ${each}`);
 
 /** The lines of the edit's values: those not saved, or where it holds none, those of its sendings without an answer. */
-function shownValues({ item, values, sent, floor }, device) {
+function shownValues({ item, values, sent, base, floor }, device) {
   const lines = values ? valueLines(item, values, values, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }) : [];
   if (!values || Object.keys(values).length === 0) {
     for (const each of sent) {
-      if (each) lines.push(['Sent without an answer:', ...under(valueLines(item, each, each, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }))].join('\n'));
+      // Half a position is completed from the item as it was.
+      if (each) lines.push(['Sent without an answer:', ...under(valueLines(item, each, { ...base, ...each }, device, { showsAll: true, noDevice: NOT_KNOWN_DEVICE }))].join('\n'));
     }
   }
   if (floor) lines.push(`First floor: ${floor.name}`);
@@ -64,9 +74,12 @@ function shownValues({ item, values, sent, floor }, device) {
 
 /** One kept edit as the panel shows it, `{ kind, name, place, reasons, typed, values }`, and as it is copied, `text`. */
 export function keptView(edit, device) {
-  const { item, kind, name, place, action, typed = [], deletionNotSaved = false } = edit;
+  const { item, kind, place, action, typed = [], deletionNotSaved = false } = edit;
+  const isDeleted = action === 'delete' && !deletionNotSaved;
+  // Marked as the list marks a deleted item.
+  const name = isDeleted ? `${edit.name} (deleted)` : edit.name;
   const reasons = keptReasons(edit);
   const values = shownValues(edit, device);
-  const text = unsavedText({ item, kind, name, place, reasons, typed, isDeleted: action === 'delete' && !deletionNotSaved, lines: values }, device);
+  const text = unsavedText({ item, kind, name, place, reasons, typed, isDeleted, lines: values }, device);
   return { kind, name, place, reasons, typed, values, text };
 }

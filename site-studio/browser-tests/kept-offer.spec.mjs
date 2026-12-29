@@ -348,7 +348,7 @@ test("An edit of each kind, a deletion, a half-typed text, a floor's new name, a
   await rows(page).nth(12).getByRole("button", { name: "Copy" }).click();
   await expect.poll(copied).toBe(["Wall: West", "Building A · Ground floor", "This may have been saved.", "The height: 7.125"].join("\n"));
   await rows(page).nth(8).getByRole("button", { name: "Copy" }).click();
-  await expect.poll(copied).toBe(["Wall: East", "Building A · Ground floor", "This may have been saved.", "deleted"].join("\n"));
+  await expect.poll(copied).toBe(["Wall: East (deleted)", "Building A · Ground floor", "This may have been saved.", "deleted"].join("\n"));
 });
 
 test("40 edits at 375 wide, a note of 5,000 characters among them: all of it is reached by scrolling, markup is text, and Escape and Close give the focus back to Show them (E03-REQ-26)", async ({ page, playwright }, testInfo) => {
@@ -416,24 +416,122 @@ test("Kept edits that are 7 days old while the page is open go when it is shown 
   expect(await storageOf(page)).toEqual([]);
 });
 
-test("Another account signed in and the page not yet told: an entry written meanwhile is not shown, and Show them shows nothing but loads the page as the other (INV-1)", async ({ page, context, playwright }, testInfo) => {
-  const { origin, projects: [project], accountId } = await memberOf(page, playwright, testInfo, "stale");
-  const other = await person(playwright, origin, { email: emailFor("staleother", testInfo, "kept"), name: "Another Other", projects: [{ projectId: project.id, role: "editor" }] });
-  await seed(page, accountId, project.id, [wallEdit("a", "North")]);
-  await open(page, origin, project);
+/** A member with the panel's project, another member of it, and one kept edit. */
+async function withAnother(page, playwright, testInfo, label) {
+  const made = await memberOf(page, playwright, testInfo, label);
+  const [project] = made.projects;
+  const other = await person(playwright, made.origin, { email: emailFor(`${label}other`, testInfo, "kept"), name: "Another Other", projects: [{ projectId: project.id, role: "editor" }] });
+  await seed(page, made.accountId, project.id, [wallEdit("a", `${WORD} North`)]);
+  await open(page, made.origin, project);
   await expect(notices(page)).toContainText("1 edit you made here");
+  return { ...made, project, other };
+}
+async function expectTheOthersPage(page, other) {
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(page.locator("main.workspace")).toBeVisible();
+  await expectNothingOfTheFirst(page, "the page as the other");
+}
+const SESSION = (url) => new URL(url).pathname === "/api/v1/session";
+
+test("Another account signed in and the page not yet told: an entry written meanwhile has the page read the session, and it goes to the other with nothing shown of either edit (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, project, other, accountId } = await withAnother(page, playwright, testInfo, "stale");
   const tab = await context.newPage();
   await tab.goto(`${origin}/projects`);
   await expect(tab.getByTestId("account-name")).toBeVisible();
   await signInThroughApi(context, origin, other);
-  const asked = page.waitForResponse((reply) => new URL(reply.url()).pathname === "/api/v1/session");
   await seed(tab, accountId, project.id, [wallEdit("b", `${WORD} late`)]);
-  await asked;
-  await expect(notices(page)).toContainText("1 edit you made here");
-  await showThem(page).click();
-  await expect(page.getByTestId("account-name")).toHaveText(other.name);
-  await expectNothingOfTheFirst(page, "the page as the other");
+  await expectTheOthersPage(page, other);
   expect(await storageOf(page)).toHaveLength(2);
+});
+
+for (const press of ["Show them", "Discard"]) {
+  test(`Another account signed in and the page not yet told: ${press} reads the session first, and the page goes to the other with everything still kept (INV-1, INV-2)`, async ({ page, context, playwright }, testInfo) => {
+    const { origin, other } = await withAnother(page, playwright, testInfo, `press${press.slice(0, 4).toLowerCase()}`);
+    if (press === "Discard") {
+      await showThem(page).click();
+      await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+    }
+    await signInThroughApi(context, origin, other);
+    await (press === "Discard" ? panel(page).getByRole("button", { name: "Discard", exact: true }) : showThem(page)).click();
+    await expectTheOthersPage(page, other);
+    expect(await storageOf(page)).toHaveLength(1);
+  });
+}
+
+test("The page is out of sight from the moment it goes for the other account, with the panel open and nothing unsaved (INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, other } = await withAnother(page, playwright, testInfo, "held");
+  await showThem(page).click();
+  await expect(rows(page)).toHaveCount(1);
+  // Chromium runs no script of the test's while a reload is under way: the page says how it was as it left.
+  await page.evaluate(() => window.addEventListener("beforeunload", () => sessionStorage.setItem("left", getComputedStyle(document.querySelector(".kept-panel")).visibility)));
+  await signInThroughApi(context, origin, other);
+  await shownAgain(page);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("left")).catch(() => null)).toBe("hidden");
+  await expectTheOthersPage(page, other);
+});
+
+test("A session reading that fails: Show them and Discard do nothing and say why; with no answer at all the edits can be shown and copied, and still not discarded (INV-1, INV-2)", async ({ page, playwright }, testInfo) => {
+  await withAnother(page, playwright, testInfo, "unread");
+  await page.route(SESSION, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+  await showThem(page).click();
+  await expect(notices(page)).toContainText("They cannot be shown now: the sign-in could not be checked. Try again.");
+  await expect(panel(page)).toHaveCount(0);
+  await page.unroute(SESSION);
+  await page.route(SESSION, (route) => route.abort("connectionreset"));
+  await showThem(page).click();
+  await expect(rows(page)).toHaveCount(1);
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(panel(page)).toContainText("Not discarded: the sign-in could not be checked. Try again.");
+  expect(await storageOf(page)).toHaveLength(1);
+  await page.unroute(SESSION);
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  expect(await storageOf(page)).toEqual([]);
+});
+
+test("An edit that comes while Discard is asked stays, and is asked about afresh (E03-REQ-27; INV-2)", async ({ page, context, playwright }, testInfo) => {
+  const { origin, project, accountId } = await withAnother(page, playwright, testInfo, "comes");
+  const tab = await context.newPage();
+  await tab.goto(`${origin}/projects`);
+  await expect(tab.getByTestId("account-name")).toBeVisible();
+  await showThem(page).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await seed(tab, accountId, project.id, [wallEdit("b", "South", { action: "delete", values: undefined })]);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).nth(1)).toContainText("South (deleted)");
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(rows(page)).toHaveText([/South \(deleted\)/]);
+  await expect(panel(page)).not.toContainText("Discard these edits?");
+  await expect(panel(page).getByRole("button", { name: "Discard", exact: true })).toBeFocused();
+});
+
+test("No clipboard: the text is shown in a field, selected, and Escape closes it first, then the question, then the panel (E03-REQ-26)", async ({ page, playwright }, testInfo) => {
+  await withAnother(page, playwright, testInfo, "noclip");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
+  await showThem(page).click();
+  await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
+  await rows(page).getByRole("button", { name: "Copy" }).click();
+  const text = panel(page).getByRole("textbox");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(new RegExp(`^Wall: ${WORD} North\n`));
+  await expectAccessible(page, ".kept-panel");
+  await expectSharedClasses(page, { within: ".kept-panel" });
+  await page.keyboard.press("Escape");
+  await expect(text).toHaveCount(0);
+  await expect(rows(page).getByRole("button", { name: "Copy" })).toBeFocused();
+  await expect(panel(page)).toContainText("Discard these edits?");
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).not.toContainText("Discard these edits?");
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("A reviewer link shows nothing of the kept edits (INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = await withAnother(page, playwright, testInfo, "review");
+  await page.goto(`${origin}/#review=${crypto.randomUUID()}.${"a".repeat(43)}`);
+  await expect(page.getByText(/review/i).first()).toBeVisible();
+  await expectNothingOfTheFirst(page, "a reviewer link");
 });
 
 test("A session that ends, with the panel open: nothing of the edits is left under the dialog, and it is back for the same account alone (INV-1)", async ({ page, context, playwright }, testInfo) => {

@@ -20,11 +20,13 @@ const TEXT = {
   discard: 'Discard',
   ask: 'Discard these edits? They cannot be brought back.',
   cancel: 'Cancel',
+  notDiscarded: 'Not discarded: the sign-in could not be checked. Try again.',
 };
 
 /**
  * `notice` as `keptNotices` answers it. `inProject(id)` answers the label of a device of the open project. `onClose()`
- * closes the panel, and `onDiscard(rows)` takes the rows out of the browser.
+ * closes the panel, and `onDiscard(rows)` takes the rows out of the browser, answering whether the sign-in could not be
+ * checked, so that nothing was done.
  */
 export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
   const id = useId();
@@ -32,6 +34,7 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
   const copying = useCopying();
   /** The rows that "Discard" was pressed for, or null: what comes meanwhile was not seen then, and stays. */
   const [asked, setAsked] = useState(null);
+  const [isUnchecked, setUnchecked] = useState(false);
   const cancel = useRef(null);
   const discard = useRef(null);
   const wasAsked = useRef(false);
@@ -52,9 +55,20 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
     }
     copying.forget();
   }
+  function ask(rows_) {
+    setUnchecked(false);
+    setAsked(rows_);
+  }
+  async function confirmDiscard() {
+    setUnchecked(false);
+    const isLeft = await onDiscard(asked);
+    if (isLeft) setUnchecked(true);
+    // What is left, of an entry that came meanwhile, is asked about afresh.
+    else setAsked(null);
+  }
   function escape() {
     if (copying.said?.status === 'refused') closeText();
-    else if (asked) setAsked(null);
+    else if (asked) ask(null);
     else onClose();
   }
 
@@ -77,8 +91,9 @@ export default function KeptPanel({ notice, inProject, onClose, onDiscard }) {
     <p className="kept-panel-line">{TEXT.unfinished}</p>
     {asked ? <div className="kept-ask" role="group" aria-labelledby={`${id}-ask`}>
       <p id={`${id}-ask`}>{TEXT.ask}</p>
-      <button type="button" className="ui-button ui-button-danger ui-button-compact kept-discard-confirm" aria-describedby={`${id}-ask`} onClick={() => onDiscard(asked)}>{TEXT.discard}</button>
-      <button ref={cancel} type="button" className="ui-button ui-button-quiet ui-button-compact kept-discard-cancel" aria-describedby={`${id}-ask`} onClick={() => setAsked(null)}>{TEXT.cancel}</button>
-    </div> : <button ref={discard} type="button" className="ui-button ui-button-danger ui-button-compact kept-discard" onClick={() => setAsked(notice.rows)}>{TEXT.discard}</button>}
+      <button type="button" className="ui-button ui-button-danger ui-button-compact kept-discard-confirm" aria-describedby={`${id}-ask`} onClick={confirmDiscard}>{TEXT.discard}</button>
+      <button ref={cancel} type="button" className="ui-button ui-button-quiet ui-button-compact kept-discard-cancel" aria-describedby={`${id}-ask`} onClick={() => ask(null)}>{TEXT.cancel}</button>
+      <p className="kept-unchecked" role="alert">{isUnchecked && TEXT.notDiscarded}</p>
+    </div> : <button ref={discard} type="button" className="ui-button ui-button-danger ui-button-compact kept-discard" onClick={() => ask(notice.rows)}>{TEXT.discard}</button>}
   </PanelDialog>;
 }

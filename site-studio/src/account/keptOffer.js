@@ -3,9 +3,9 @@
 // No React and no DOM, so that any order of events can be run against it (tests/kept-offer.test.mjs).
 //
 // What is in storage for the account, `all`, is every entry of its own key that is not 7 days old (keptEdits.js). What may
-// be shown, `shown`, is that without the entries that wait: an entry that another tab has just written says that a page of
-// this account was replaced, which is done when another account is found. It waits until a reading of the session, or a
-// sign-in that the page shows, says that the account is still this one.
+// be shown, `shown`, is of those the ones that a reading of the session has seen: one sent while the entry was there already,
+// that found the account signed in. An entry written since says that a page of this account was replaced, which is done when
+// another account is found, so it waits for the next reading, whether or not the event of its writing has been heard.
 //
 // A project's notice, by the page that asks (`where`), each only for the account that the page shows signed in:
 //
@@ -78,41 +78,55 @@ export function noticeText({ count, until, reach, name }) {
 }
 
 /**
- * The page's watch over its storage. `confirm(accountId)` answers, after a reading of the session, whether that account is
- * signed in. `version()` changes whenever `all` or `shown` may answer otherwise, and the listeners of `subscribe` are told.
+ * The page's watch over its storage. `confirm(accountId)` reads the session and answers whether that account is signed in.
+ * `version()` changes whenever `all` or `shown` may answer otherwise, and the listeners of `subscribe` are told.
  */
 export function createKeptWatch({ storage, now = Date.now, confirm }) {
   const listeners = new Set();
-  /** The keys of entries that wait for a reading of the session. */
-  const waiting = new Set();
+  /** The keys that a reading of the session has seen: theirs may be shown. */
+  const seen = new Set();
   let version = 0;
   let read = null;
+  let readShown = null;
 
   function changed() {
     version += 1;
     read = null;
+    readShown = null;
     for (const listener of [...listeners]) listener();
   }
+  const entries = accountId => readKept({ storage, accountId, now: now() });
   function all(accountId) {
-    if (read?.accountId !== accountId) read = { accountId, groups: groupKept(readKept({ storage, accountId, now: now() })) };
+    if (read?.accountId !== accountId) read = { accountId, groups: groupKept(entries(accountId)) };
     return read.groups;
   }
-  const waitingFor = accountId => [...waiting].filter(key => key.startsWith(`${KEPT_PREFIX}${accountId}:`));
-  function release(keys) {
-    if (keys.length === 0) return;
-    for (const key of keys) waiting.delete(key);
-    changed();
-  }
-  async function recheck(accountId) {
-    const keys = waitingFor(accountId);
-    if (keys.length === 0) return;
-    let isSame = false;
+  /**
+   * To be taken as a reading of the session is sent. Answers `vouch(accountId)`, for a reading that found that account: what
+   * of its entries was there as the reading was sent may be shown, and nothing written since.
+   */
+  function mark() {
+    const there = [];
     try {
-      isSame = await confirm(accountId);
+      for (let index = 0; index < (storage?.length ?? 0); index += 1) there.push(storage.key(index));
     } catch {
-      // Not known: they go on waiting.
+      // Storage that cannot be read holds nothing to show.
     }
-    if (isSame) release(keys);
+    return accountId => {
+      const own = there.filter(key => key?.startsWith(`${KEPT_PREFIX}${accountId}:`) && !seen.has(key));
+      if (own.length === 0) return;
+      for (const key of own) seen.add(key);
+      changed();
+    };
+  }
+  /** Reads the session where the account has an entry that no reading has seen. */
+  async function recheck(accountId) {
+    if (entries(accountId).every(({ key }) => seen.has(key))) return;
+    const vouch = mark();
+    try {
+      if (await confirm(accountId)) vouch(accountId);
+    } catch {
+      // Not known: it goes on waiting.
+    }
   }
 
   return {
@@ -123,22 +137,18 @@ export function createKeptWatch({ storage, now = Date.now, confirm }) {
     },
     changed,
     all,
+    mark,
+    recheck,
     shown(accountId) {
-      const keys = new Set(waitingFor(accountId));
-      if (keys.size === 0) return all(accountId);
-      return groupKept(readKept({ storage, accountId, now: now() }).filter(({ key }) => !keys.has(key)));
+      if (readShown?.accountId !== accountId) readShown = { accountId, groups: groupKept(entries(accountId).filter(({ key }) => seen.has(key))) };
+      return readShown.groups;
     },
     /** A `storage` event, `accountId` being the account that the page shows, or null. */
-    heard({ key, oldValue, newValue }, accountId) {
+    heard({ key }, accountId) {
       if (key !== null && !String(key).startsWith(KEPT_PREFIX)) return;
-      const isNew = accountId !== null && key !== null && key.startsWith(`${KEPT_PREFIX}${accountId}:`) && oldValue === null && newValue !== null;
-      if (isNew) waiting.add(key);
       changed();
-      if (isNew) recheck(accountId);
+      if (accountId !== null) recheck(accountId);
     },
-    recheck,
-    /** The page shows `accountId` signed in, as a reading or a sign-in has just said. */
-    confirmed: accountId => release(waitingFor(accountId)),
     /** Takes the rows out of the account's entries (E03-REQ-27). */
     discard(accountId, rows) {
       takeKept({ storage, accountId, refs: rows });

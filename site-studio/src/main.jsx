@@ -608,14 +608,18 @@ function Start() {
   }, [holdOffer]);
 
   // Version 6 story 2.3, story 6: what is kept in the browser, for the notices, the panel, the projects list and where the
-  // front page goes (account/keptOffer.js). A reading of the session says whether an account is still the one signed in.
+  // front page goes (account/keptOffer.js). A reading of the session says whether an account is still the one signed in,
+  // and one that finds it is not has the page do what it does for that (`accountChangedNow`).
+  const accountChangedNow = useRef(null);
   const keptWatch = useRef(null);
   if (keptWatch.current === null) {
     keptWatch.current = createKeptWatch({
       storage: pageStorage(),
       confirm: async (accountId) => {
         const next = await readSession();
-        return next.kind === "signedIn" && next.accountId === accountId;
+        if (next.kind === "signedIn" && next.accountId === accountId) return true;
+        if (next.kind === "signedIn" || next.kind === "signedOut") accountChangedNow.current?.();
+        return false;
       },
     });
   }
@@ -631,9 +635,9 @@ function Start() {
       purgePending({ storage: pageStorage(), now: () => Date.now() });
       // Version 6 story 2.3 (E03-REQ-28): and the edits kept for any account.
       purgeKept({ storage: pageStorage(), now: () => Date.now() });
-      // What is offered of them is read again: some may have gone, here or by their age.
+      // What is offered of them is read again: some may have gone, here or by their age. An entry written meanwhile waits
+      // for the session's reading that showing the page starts.
       keptWatch.current.changed();
-      keptWatch.current.recheck(shownAccountId());
       if (pendingNow.current && pendingExpired(pendingNow.current.changedAt, now)) holdPending(null);
       if (offerNow.current && pendingExpired(offerNow.current.changedAt, now)) holdOffer(null);
     }
@@ -758,17 +762,19 @@ function Start() {
   /** A reading of the session, told to `pageAccount` with when it was sent. */
   const readMarked = useCallback(async (read) => {
     const mark = pageAccount.current.mark();
+    // What of the kept edits was there as this was sent is its account's to see (version 6 story 2.3, story 6).
+    const vouch = keptWatch.current.mark();
     const next = await read();
-    if (next.kind === "signedIn") pageAccount.current.saw(next.accountId, mark);
+    if (next.kind === "signedIn") {
+      pageAccount.current.saw(next.accountId, mark);
+      vouch(next.accountId);
+    }
     return next;
   }, []);
   const applySession = useCallback((next) => {
     if (!live.current) return;
     // A covered page goes on once its own account is back.
-    if (next.kind === "signedIn") {
-      pageAccount.current.shows(next.accountId);
-      keptWatch.current.confirmed(next.accountId);
-    }
+    if (next.kind === "signedIn") pageAccount.current.shows(next.accountId);
     if (next.installationName !== undefined) installationName.current = next.installationName;
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
@@ -874,8 +880,10 @@ function Start() {
 
   /** The page reloads as `accountId`, taking that account's notice and offer with it. */
   function leaveFor(accountId, isKept) {
-    // What was kept is this account's alone, so no more of it is shown while the next page comes.
-    if (isKept) document.documentElement.style.visibility = "hidden";
+    // What was kept is this account's alone, so no more of it is shown while the next page comes: what this page has just
+    // written, and what it offers of what was kept before (version 6 story 2.3, story 6).
+    const shownId = sessionNow.current?.accountId;
+    if (isKept || (shownId && keptWatch.current.all(shownId).length > 0)) document.documentElement.style.visibility = "hidden";
     const held = signInInfo.current;
     if (held?.accountId === accountId) writeSignInHandover({ storage: tabStorage(), ...held, now: Date.now() });
     // The browser must not ask here: a person who stayed would keep one account's page under another's session.
@@ -1070,17 +1078,20 @@ function Start() {
     return () => { unwatch(); leave(); lostWait.current.drop(); };
   }, []);
 
-  // Before the offer of kept edits is opened (version 6 story 2.3, story 6; INV-1): the session is read, and where it is not
-  // this account's the page does what it does for that. One that cannot be read says nothing against it, as for the page
-  // itself, so that a person without a connection can still copy.
+  // Before the offer of kept edits is opened or discarded (version 6 story 2.3, story 6; INV-1): the session is read, and
+  // where it is not this account's the page does what it does for that. Answers what `keptContext.js` names.
   const mayShowKept = useCallback(async () => {
     const accountId = shownAccountId();
-    const next = await readSession();
-    if (next.kind === "signedIn" && next.accountId === accountId) return true;
-    if (next.kind !== "signedIn" && next.kind !== "signedOut") return true;
-    accountChanged();
-    return false;
-  }, [accountChanged]);
+    const next = await readMarked(readSession);
+    if (next.kind === "signedIn" && next.accountId === accountId && next.twoStepSetupRequired !== true) return "same";
+    if (next.kind === "signedIn" || next.kind === "signedOut") {
+      // A reading sent before this tab's own new cookie may say either: the page's reading decides.
+      const now = await accountChanged();
+      return now?.accountId === accountId && now.twoStepSetupRequired !== true ? "same" : "other";
+    }
+    return next.noAnswer === true ? "offline" : "unchecked";
+  }, [accountChanged, readMarked]);
+  accountChangedNow.current = accountChanged;
 
   // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
   // Only the three callers below send it: the page opening, a sign-in in place, and a deliberate
@@ -1751,7 +1762,7 @@ function Start() {
     if (state === "open" && !isSetupPath(location.pathname)) history.replaceState(null, "", SETUP_PATH);
     setSetup((current) => ({ state, attempt: (current?.attempt ?? 0) + 1 }));
     if (state === "closed" && !isSetupPath(location.pathname)) {
-      const next = await readSession();
+      const next = await readMarked(readSession);
       // Story 1.7 (D-5): a signed-in load of / (or /index.html) is a landing.
       applySession(withLanding(next, isLandingPath(location.pathname)));
       // Spec 7b: the load's read decides the page-open ping.

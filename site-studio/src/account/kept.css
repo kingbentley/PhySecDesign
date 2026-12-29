@@ -13,10 +13,12 @@
 .kept-panel>.copy-text{align-items:flex-start}
 .kept-list{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
 .kept-list li{display:flex;align-items:flex-start;gap:8px}
-.kept-row{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);overflow-wrap:anywhere}
-.kept-values{white-space:pre-wrap}
+.kept-row{display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);overflow-wrap:anywhere;white-space:pre-wrap}
 .kept-ask{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .kept-ask p{flex-basis:100%;font-weight:600}
+.kept-ask .kept-unchecked:empty{display:none}
+.kept-notice .kept-unchecked{flex-basis:100%;margin:0}
+.kept-notice .kept-unchecked:empty{display:none}
 .kept-discard{align-self:flex-start}
 .kept-discard,.kept-discard-confirm,.kept-discard-cancel{min-height:var(--target-desktop);padding:0 14px}
 

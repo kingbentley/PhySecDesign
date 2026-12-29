@@ -8,6 +8,7 @@ import KeptPanel from './KeptPanel.jsx';
 import './kept.css';
 
 const SHOW = 'Show them';
+const NOT_SHOWN = 'They cannot be shown now: the sign-in could not be checked. Try again.';
 const NEVER_CHANGES = () => () => {};
 const NO_VERSION = () => 0;
 
@@ -23,6 +24,8 @@ export default function KeptNotices({ where, inProject, inert }) {
   const [openOf, setOpenOf] = useState(null);
   const open = notices.find(notice => notice.projectId === openOf);
   const buttons = useRef(new Map());
+  /** The project whose "Show them" could not check the sign-in, or null. */
+  const [uncheckedOf, setUncheckedOf] = useState(null);
   /** The project whose panel has just closed, for the focus. */
   const closed = useRef(null);
   const live = useRef(true);
@@ -49,8 +52,19 @@ export default function KeptNotices({ where, inProject, inert }) {
   }, [openOf]);
 
   async function show(projectId) {
-    // Whoever signed in elsewhere meanwhile is shown nothing: the session is read first (INV-1).
-    if (await kept.mayShow() && live.current) setOpenOf(projectId);
+    // Whoever signed in elsewhere meanwhile is shown nothing: the session is read first (INV-1). Without any answer
+    // nobody can have signed in just now, and a person without a connection can still copy.
+    setUncheckedOf(null);
+    const answer = await kept.mayShow();
+    if (!live.current) return;
+    if (answer === 'same' || answer === 'offline') setOpenOf(projectId);
+    else if (answer === 'unchecked') setUncheckedOf(projectId);
+  }
+  // Nor does anyone but this account discard: that asks for an answer (INV-1, INV-2).
+  async function discard(rows) {
+    const answer = await kept.mayShow();
+    if (answer === 'same') kept.watch.discard(kept.accountId, rows);
+    return answer === 'offline' || answer === 'unchecked';
   }
   function close() {
     closed.current = openOf;
@@ -63,8 +77,9 @@ export default function KeptNotices({ where, inProject, inert }) {
       <button ref={button => { if (button) buttons.current.set(notice.projectId, button); else buttons.current.delete(notice.projectId); }}
         type="button" className="ui-button ui-button-primary ui-button-compact kept-notice-show" aria-describedby={`${id}-${place}`}
         onClick={() => show(notice.projectId)}>{SHOW}</button>
+      <p className="kept-unchecked" role="alert">{uncheckedOf === notice.projectId && NOT_SHOWN}</p>
     </section>)}
     {open && createPortal(<KeptPanel key={open.projectId} notice={open} inProject={inProject} onClose={close}
-      onDiscard={rows => kept.watch.discard(kept.accountId, rows)}/>, document.body)}
+      onDiscard={discard}/>, document.body)}
   </>;
 }

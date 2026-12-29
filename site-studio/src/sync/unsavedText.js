@@ -81,7 +81,7 @@ const WORDS = {
   },
 };
 
-const capitalized = called => called[0].toUpperCase() + called.slice(1);
+const capitalized = called => called.charAt(0).toUpperCase() + called.slice(1);
 
 /** One line; for a text of several lines, or a value of several parts, lines of their own under the name. */
 function line(called, value) {
@@ -97,18 +97,38 @@ const TYPED_UNITS = { placement: { Opacity: '%' } };
 /** A device's latitude and longitude are one value by name, "the position": both are given when either is not saved. */
 const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
 
-/** What a value that could not be written comes out as, when it is written all the same. */
-const GARBLED = /undefined|NaN|\[object |function /;
+const isNumber = value => typeof value === 'number';
+const isString = value => typeof value === 'string';
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+/** A value that is written as it is, or by a word for it. */
+const isPlain = value => value === null || ['string', 'number', 'boolean'].includes(typeof value);
+const isPosition = value => isObject(value) && isNumber(value.lat) && isNumber(value.lng);
+const isPositions = value => Array.isArray(value) && value.every(isPosition);
+const PDF_NUMBERS = ['pageNumber', 'pageCount', 'widthPoints', 'heightPoints', 'rasterWidth', 'rasterHeight'];
 
-/** The line of a value; one of a shape that cannot be written as this page writes it, as it is held. */
-function written(called, value, write) {
-  try {
-    const made = line(called, write ? write(value) : value);
-    if ((!write && typeof value === 'string') || !GARBLED.test(made)) return made;
-  } catch {
-    // Said as it is held.
-  }
-  return line(called, JSON.stringify(value));
+/**
+ * What the page can write of a value of several parts, or of one that it writes by a number, by kind and name; any other is
+ * to be plain. One of another shape, which only an edit kept in the browser can hold, is said as it is held. The shape is
+ * asked, not the text that comes of it: a person may type any word.
+ */
+const SHAPES = {
+  placement: {
+    opacity: isNumber,
+    sourcePdf: value => value === null || (isObject(value) && isString(value.filename) && PDF_NUMBERS.every(name => isNumber(value[name]))),
+  },
+  obstruction: { points: isPositions },
+  route: { via: isPositions },
+  zone: { points: isPositions },
+  note: {
+    measurements: value => Array.isArray(value) && value.every(row => isObject(row) && isString(row.label) && isPlain(row.value) && isString(row.unit)),
+    anchor: value => isObject(value) && (value.kind === 'device' ? isString(value.deviceId) : isPosition(value)),
+  },
+  analysis: { area: value => value === null || (isObject(value) && isPositions(value.points)) },
+};
+
+/** The line of a value; one that the page cannot write as it writes such a value, as it is held. */
+function written(called, value, write, fits) {
+  return line(called, fits(value) ? (write ? write(value) : value) : JSON.stringify(value));
 }
 
 /**
@@ -124,13 +144,14 @@ export function valueLines(item, values, page, device, { showsAll = false, noDev
     if (pair) {
       for (const half of pair) done.add(half);
       const both = { lat: values.lat ?? page.lat, lng: values.lng ?? page.lng };
-      return [written(called, both, position)];
+      return [written(called, both, position, isPosition)];
     }
     const write = own(WORDS[item], name);
-    return [written(called, values[name], write && (value => write(value, device, noDevice)))];
+    return [written(called, values[name], write && (value => write(value, device, noDevice)), own(SHAPES[item], name) ?? isPlain)];
   });
   if (!showsAll) return lines;
-  const unknown = Object.keys(values).filter(name => !Object.hasOwn(fields, name));
+  // A value that the kind saves and does not list, such as the building that a floor is in, is none of the person's.
+  const unknown = Object.keys(values).filter(name => !Object.hasOwn(fields, name) && !ITEM_KINDS[item].unlisted?.includes(name));
   return [...lines, ...unknown.map(name => `${name} (a value this page does not know): ${JSON.stringify(values[name])}`)];
 }
 

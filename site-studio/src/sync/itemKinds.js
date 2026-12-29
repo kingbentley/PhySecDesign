@@ -142,6 +142,8 @@ export const ITEM_KINDS = {
     isRemovable: true,
     shown: ({ id, values }) => nameOf(id, values.name.value, values.buildingId),
     values: ({ name, buildingId }) => ({ name, buildingId }),
+    // Saved, and no value that the list or a text names.
+    unlisted: ['buildingId'],
     // A floor's addition waits for its building's.
     namesKind: 'building',
     names: ({ buildingId }) => (buildingId ? [buildingId] : []),

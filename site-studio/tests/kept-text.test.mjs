@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deviceNames, keptReasons, keptView } from "../src/account/keptText.js";
-import { REASONS } from "../src/sync/unsavedReasons.js";
+import { REASONS, refusalReason } from "../src/sync/unsavedReasons.js";
 import { ITEM_KINDS } from "../src/sync/itemKinds.js";
 
 // What the offer says of one kept edit (version 6 story 2.3, story 6; E03-REQ-26; INV-5): its reasons, true where they are
@@ -45,7 +45,7 @@ test("No line of the list tells a person to do here what can only be done on the
 test("A deletion that was taken back: not saved only where no deletion of it can still arrive", () => {
   const taken = (more) => keptReasons(edit({ action: "delete", values: undefined, deletionNotSaved: true, why: "access", ...more }));
   assert.deepEqual(taken({}), ["The deletion of North was not saved.", "not saved: access changed"]);
-  assert.deepEqual(taken({ sent: [null] }), ["The deletion of North may have been saved.", "This may have been saved. Your access had changed."]);
+  assert.deepEqual(taken({ sent: [null] }), ["The deletion of North may have been saved.", "Your access had changed."]);
   assert.deepEqual(taken({ sent: [{ height: 4 }], base: { height: 3 } }), ["The deletion of North was not saved.", "An earlier change of it may have been saved. Your access had changed."]);
 });
 
@@ -100,4 +100,66 @@ test("A value that is a word of the language is that word, and never something o
   }
   const typed = keptView(edit({ item: "placement", typed: [{ field: "constructor", text: "1" }] }), none);
   assert.match(typed.text, /constructor: “1”$/i);
+});
+
+test("A kept deletion says that it is one, on the row as in the text, and as the list does (E03-REQ-26)", () => {
+  const view = keptView(edit({ action: "delete", values: undefined }), none);
+  assert.equal(view.name, "North (deleted)");
+  assert.equal(view.text, ["Wall: North (deleted)", "Building A · Ground floor", "not saved: this was still waiting to be saved.", "deleted"].join("\n"));
+  assert.equal(keptView(edit({ action: "delete", values: undefined, deletionNotSaved: true, why: "access" }), none).name, "North", "one that was taken back is not one");
+});
+
+test("What may have been saved is named: the change, the deletion or both, and never the one for the other (INV-5)", () => {
+  const of = (more) => keptReasons(edit(more)).join(" ");
+  const change = { sent: [{ height: 4 }], base: { height: 3 } };
+  assert.equal(of({ action: "delete", values: undefined, ...change }), "An earlier change of it may have been saved.", "the deletion was never sent");
+  assert.equal(of({ action: "delete", values: undefined, sent: [null] }), "This may have been saved.");
+  assert.equal(of({ values: {}, sent: [null] }), "Its deletion may have been saved.", "a deletion that was undone");
+  assert.equal(of({ sent: [null, { height: 4 }], base: { height: 3 } }), "Its deletion may have been saved. This may have been saved.");
+  assert.equal(of({ values: {}, sent: [null], why: "access" }), "Its deletion may have been saved. Your access had changed.");
+  assert.equal(of({ values: {}, sent: [null], why: "changed" }), "Its deletion may have been saved. Someone else changed it.");
+  assert.equal(of({ action: "delete", values: undefined, deletionNotSaved: true, why: "changedSince", ...change }), "The deletion of North was not saved. An earlier change of it may have been saved, and was changed since.");
+});
+
+test("No refusal of any value of any kind is taken for a line of the other page", () => {
+  for (const [item, { fields, refusals = {}, limit }] of Object.entries(ITEM_KINDS)) {
+    const outcomes = [...Object.keys(fields).map((name) => ({ code: "invalid_input", field: `changes.0.values.${name}` })), ...Object.keys(refusals).map((code) => ({ code })), ...(limit ? [{ code: "item_limit" }] : [])];
+    for (const outcome of outcomes) {
+      const line = refusalReason(outcome, { item, values: { points: [] } });
+      assert.deepEqual(keptReasons(edit({ item, why: "refused", line })), [line], `${item} ${outcome.field ?? outcome.code}`);
+    }
+  }
+});
+
+/** An object that has something under every name asked of it, so that what `values` of a kind takes is all seen. */
+const anything = (known) => new Proxy(known, { get: (object, name) => (name in object ? object[name] : typeof name === "string" ? 1 : undefined) });
+
+test("No value that the page saves of any kind is called one that the page does not know", () => {
+  const points = [{ lat: 1, lng: 2 }];
+  const pages = {
+    placement: [anything({ sourcePdf: anything({}) })], device: ["camera", "switch", "reader"].map((type) => anything({ type, capacity: {} })),
+    obstruction: [anything({ points })], route: [anything({ via: points })], zone: [anything({ points })],
+    note: [anything({ anchor: { kind: "point", lat: 1, lng: 2 }, measurements: [] })], analysis: [anything({ area: { points } })],
+    capacity: [anything({})], building: [anything({})], floor: [anything({ buildingId: "0b9c8e1e-6a1f-4c55-9a0e-9e3f0c2a1d11" })],
+  };
+  for (const [item, kind] of Object.entries(ITEM_KINDS)) {
+    for (const page of pages[item]) {
+      const view = keptView(edit({ item, action: "add", version: null, values: kind.values(page) }), none);
+      assert.doesNotMatch(view.text, /a value this page does not know|0b9c8e1e/, item);
+    }
+  }
+});
+
+test("A typed word is a value like any other: no text of a person's turns a value into the form it is held in", () => {
+  const sourcePdf = { filename: "function room undefined NaN [object x].pdf", pageNumber: 1, pageCount: 2, widthPoints: 612, heightPoints: 792, rasterWidth: 1224, rasterHeight: 1584 };
+  assert.match(keptView(edit({ item: "placement", values: { sourcePdf } }), none).values[0], /^The PDF page:\n {2}File name: function room/);
+  const measurements = [{ label: "function room width", value: 2, unit: "m" }];
+  assert.deepEqual(keptView(edit({ item: "note", values: { measurements } }), none).values, ["The measurements:\n  function room width: 2 m"]);
+});
+
+test("An empty list in the place of a value is said, half a position that was sent is filled from the item, and a field without a name stops nothing", () => {
+  assert.deepEqual(keptView(edit({ values: { height: [] } }), none).values, ["The height: []"]);
+  const sent = keptView(edit({ item: "device", values: {}, sent: [{ lat: 5 }], base: { lat: 1, lng: 2 } }), none);
+  assert.deepEqual(sent.values, ["Sent without an answer:\n  The position: 5, 2"]);
+  assert.match(keptView(edit({ typed: [{ field: "", text: "x" }] }), none).text, /: “x”$/);
 });

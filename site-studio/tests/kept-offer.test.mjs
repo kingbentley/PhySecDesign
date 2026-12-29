@@ -108,12 +108,17 @@ test("The words of a notice", () => {
 function watched(storage, clock = { now: NOW }) {
   const asked = [];
   const watch = createKeptWatch({ storage, now: () => clock.now, confirm: (accountId) => new Promise((resolve) => asked.push({ accountId, resolve })) });
+  // The page's first reading: what is there then is the account's to see.
+  reading(watch, "a");
+  reading(watch, "b");
   return { watch, asked, clock };
 }
 const added = (storage, key, entry) => {
   storage.setItem(key, keptText(entry));
   return { key, oldValue: null, newValue: keptText(entry) };
 };
+/** A reading of the session that is sent now and finds `accountId`. */
+const reading = (watch, accountId) => watch.mark()(accountId);
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test("The watch tells its listeners of a change in another tab, of one of this page's, and of nothing else", () => {
@@ -154,17 +159,31 @@ test("An entry that another tab has just written is not shown until a session re
   assert.equal(asked.length, 2, "nothing to ask about");
 });
 
-test("A sign-in that the page shows releases what waited, and another account's entry is never asked about", () => {
+test("A reading of the session releases what was there as it was sent, and no more, and another account's entry is never asked about", () => {
   const storage = stored([]);
   const { watch, asked } = watched(storage);
+  const before = watch.mark();
   watch.heard(added(storage, keyOf("a", 1), entryOf("p1", ["mine"])), "a");
-  watch.confirmed("b");
+  before("a");
+  assert.deepEqual(names(watch.shown("a")), [], "a reading sent before the entry was written says nothing of it");
+  reading(watch, "b");
   assert.deepEqual(names(watch.shown("a")), []);
-  watch.confirmed("a");
+  reading(watch, "a");
   assert.deepEqual(names(watch.shown("a")), ["mine"]);
   watch.heard(added(storage, keyOf("b", 2), entryOf("p1", ["theirs"])), "a");
   assert.equal(asked.length, 1);
   assert.deepEqual(names(watch.shown("a")), ["mine"]);
+});
+
+test("An entry that no reading has seen waits, whether or not its event has come", () => {
+  const storage = stored([[keyOf("a", 1), entryOf("p1", ["here"])]]);
+  const { watch, asked } = watched(storage);
+  storage.setItem(keyOf("a", 2), keptText(entryOf("p1", ["new"])));
+  // The page is shown again before the event of the writing is heard.
+  watch.changed();
+  assert.deepEqual(names(watch.shown("a")), ["here"]);
+  watch.heard({ key: keyOf("a", 2), oldValue: null, newValue: "x" }, "a");
+  assert.equal(asked.length, 1);
 });
 
 test("Discarded in this tab: the account's own edits that were named, and the listeners told", () => {
@@ -219,7 +238,10 @@ test("Any order of events: nothing of another account, nothing that is to go, no
           rows.forEach(({ edit: one }) => gone.add(one.id));
           watch.discard(shownAs, rows);
         }
-      } else if (what === 7 && shownAs) watch.recheck(shownAs);
+      } else if (what === 7 && shownAs) {
+        if (random(2)) watch.recheck(shownAs);
+        else reading(watch, shownAs);
+      }
 
       const where = [{ page: "list", list: listRead }, { page: "project", projectId: "p1" }, { page: "notFound", projectId: "p2" }][random(3)];
       const notices = shownAs ? keptNotices({ groups: watch.shown(shownAs), where }) : [];
