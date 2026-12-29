@@ -1012,7 +1012,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     // One that could not say is made again after a while: a person who stays on the page has no other way to the list.
     let isTold=false,isLeft=false,tries=0;
     const wait=createWait();
-    const ask=()=>{if(isTold||isLeft)return;onReadRole({anew:true}).then(outcome=>{
+    const ask=()=>{if(isTold||isLeft)return;onReadRole({anew:true,isWanted:()=>!isLeft}).then(outcome=>{
       isTold||=outcome?.kind==='signedOut';
       if(!isTold&&!isLeft)wait.after(waitAfter(tries++),ask);
     })};

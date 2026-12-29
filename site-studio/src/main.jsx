@@ -684,6 +684,8 @@ function Start() {
   // Counts the session states applied, so a read can tell whether a newer one was applied while it
   // ran (`signedInFromPage`).
   const sessionApplied = useRef(0);
+  // Counts the sign-ins in place: the same account again under the session-ended dialog.
+  const signedInPlaces = useRef(0);
   // Counts the conclusive answers (signed in or signed out) of the visibility and message reads,
   // applied or not: a newer read that found the session signed out on the sign-in page changes
   // nothing on screen, yet makes an older sign-in-page read stale (`signedInFromPage`; pull request
@@ -762,7 +764,10 @@ function Start() {
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
     sessionApplied.current += 1;
-    if (before === "ended" && next.kind === "signedIn") window.dispatchEvent(new Event(SIGNED_IN_AGAIN_EVENT));
+    if (before === "ended" && next.kind === "signedIn") {
+      signedInPlaces.current += 1;
+      window.dispatchEvent(new Event(SIGNED_IN_AGAIN_EVENT));
+    }
     // Story 1.7, spec 4 (D-4): signed in, the project data is claimed before anything reads it; the
     // claim's pending state is set with the session, in the same render. Leaving `ended` signed in
     // claims again even as the same account: while the session-ended dialog was up, another tab may
@@ -1189,6 +1194,8 @@ function Start() {
   // confirmed, the entry and this tab's value go (the field shows the saved name) before the request
   // is sent, and nothing writes them back, whatever the sign-out's answer (ruling 5).
   const signOutPending = useRef(null);
+  /** `signedInPlaces` as the latest sign-out with work on the page was confirmed. */
+  const signedInBeforeSignOut = useRef(0);
   if (signOutPending.current === null) {
     const hasName = () => {
       const accountId = shownAccountId();
@@ -1218,6 +1225,7 @@ function Start() {
       },
       // The name goes before the request (ruling 5); the workspace's edits stay until the server has confirmed it.
       remove: () => {
+        signedInBeforeSignOut.current = signedInPlaces.current;
         // Confirmed with work on the page, which the person was told it forgets: nothing of it is written after this, also when
         // the server's answer never comes. A reading sent later that finds them signed in undoes that.
         if (heldWork.holds()) {
@@ -1235,10 +1243,11 @@ function Start() {
   }
 
   // A sign-out confirmed with work on the page and not confirmed by the server: told again as it ends, as a reading
-  // answered while it was on its way found the account still signed in.
+  // answered while it was on its way found the account still signed in. Not where the account has signed in again in place
+  // since it was confirmed: that is later than the sign-out.
   useEffect(() => {
     function unconfirmed() {
-      if (!heldWork.holds()) return;
+      if (!heldWork.holds() || signedInPlaces.current !== signedInBeforeSignOut.current) return;
       pageAccount.current.signedOut();
       forgetSessionRead();
     }

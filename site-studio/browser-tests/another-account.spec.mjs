@@ -696,6 +696,66 @@ test("Covered after a two-step set-up that may have been done: the line about th
   await expectCovered(page, sent);
 });
 
+test("Asking why the session ended with a reading under way as another member signs in: covered, and no second reading is sent under that session (E03-REQ-21; INV-1)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "askwhy");
+  const { other } = people;
+  const answer = await fourUnsaved(page, people.changes);
+  await breakStorage(page, "throws");
+  // The first reading of the project is held, so that the next one asked for waits for it.
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  let reads = 0;
+  await page.route((url) => new URL(url).pathname === PROJECT_PATH, async (route) => {
+    reads += 1;
+    if (reads === 1) await held;
+    await route.continue();
+  });
+  await context.clearCookies();
+  await answer(NOT_SIGNED_IN);
+  await expect(dialogOf(page)).toBeVisible();
+  await expect.poll(() => reads).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await dialogOf(page).getByLabel("Email").fill(other.email);
+  await dialogOf(page).getByLabel("Password").fill(other.password);
+  await dialogOf(page).getByRole("button", { name: "Sign in" }).click();
+  await expect(dialogOf(page)).toContainText(NOT_KEPT);
+  // The held reading ends, with the session read that follows it, and the page has had its turn since.
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  go();
+  await (await read).finished();
+  await sessionOf(page);
+  await sessionOf(page);
+  expect(reads, "readings of the project").toBe(1);
+});
+
+test("Signed in again in place while a confirmed Sign out is under way, which then gets no answer: the sign-in is the later, and another member's page keeps the edits (E03-REQ-22; INV-2)", async ({ page, context, playwright }, testInfo) => {
+  const people = await twoPeople(page, playwright, testInfo, "againin");
+  const { origin, member, other, first, changes } = people;
+  await fourUnsaved(page, changes);
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  await page.route((url) => new URL(url).pathname === "/api/v1/session/sign-out", async (route) => {
+    await held;
+    // It never reaches the server.
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  const request = page.waitForRequest((one) => new URL(one.url()).pathname === "/api/v1/session/sign-out");
+  await page.getByRole("group", { name: "Sign out and lose what is not saved?" }).getByRole("button", { name: "Sign out", exact: true }).click();
+  await request;
+  await context.clearCookies();
+  await shownAgain(page);
+  await signInAgain(page, member);
+  const failed = page.waitForEvent("requestfailed", (one) => new URL(one.url()).pathname === "/api/v1/session/sign-out");
+  go();
+  await failed;
+  await signInThroughApi(context, origin, other);
+  await shownAgain(page);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  expect((await entriesOf(page)).map(({ key }) => key.slice(PREFIX.length).split(":")[0])).toEqual([first]);
+});
+
 /** Has the administrator require two-step verification of `member`. */
 async function requireTwoStep(playwright, origin, member) {
   const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });

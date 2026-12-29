@@ -232,6 +232,47 @@ describe("What is kept of the page's unsaved edits", () => {
     expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "changed", version: 1, sent: [] })]);
   });
 
+  it("keeps a deletion of the person's own that arrived late, under a change without an answer, once the item is found gone (INV-5)", async () => {
+    const page = north();
+    page.reading.answer = async () => page.found("viewer");
+    await page.remove(WALL);
+    page.editing.may = false;
+    await page.refuse(0, "operation_expired");
+    await page.queue.mayEditChanged();
+    page.editing.may = true;
+    page.reading.answer = async () => page.found();
+    await page.queue.resume();
+    await page.edit(WALL, { height: 6 });
+    await page.sent[1]!.answer(NO_ANSWER);
+    // The first deletion arrives.
+    page.held.delete(WALL);
+    await page.pass();
+    await page.refuse(2, "operation_expired");
+    await page.pass();
+    expect(kept(page.queue)).toEqual([expect.objectContaining({ why: "deletedSince", version: 1, sent: [{ height: 6 }, null] })]);
+  });
+
+  it("keeps no values as sent that were never sent, where a reading for another item finds an addition in the store (INV-5)", async () => {
+    const page = north();
+    page.reading.answer = async () => page.found();
+    const retention = (retentionDays: number) => page.set((now) => ({ ...now, capacity: { retentionDays } }) as never);
+    await retention(30);
+    await page.refuse(0, "operation_expired");
+    // The second addition is refused, so nothing of the settings is open.
+    await page.refuse(1, "invalid_input", { field: "changes.0.values.retentionDays" });
+    // The first addition arrives after all, and a colleague changes it.
+    page.held.set(PROJECT, { item: "capacity", id: PROJECT, version: 2, values: { retentionDays: 90 } } as never);
+    await page.edit(WALL, { height: 4 });
+    // Typed while the wall's change is on its way: it has never been sent.
+    await retention(45);
+    expect(page.sent).toHaveLength(3);
+    // The reading for the wall finds the settings.
+    await page.refuse(2, "operation_expired");
+    const edit = kept(page.queue).find(({ item }) => item === "capacity");
+    expect(edit).toMatchObject({ action: "add", why: "changedSince", values: { retentionDays: 45 } });
+    expect(edit!.sent).toEqual([{ retentionDays: 30 }]);
+  });
+
   it("keeps the item's values as the store had them at the version, where a change has no answer (INV-3)", async () => {
     const page = north();
     const before = { type: "wall", name: "North", points: POINTS, height: 3, blocksViews: true };

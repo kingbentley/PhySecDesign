@@ -112,6 +112,12 @@ export function pageWith(...items: Wall[]) {
     reasons: () => rows.map(({ id, reason, deleted }) => (deleted ? [id, reason, deleted.name] : [id, reason])),
     /** What the list of the save status shows. */
     list: () => listed(notSaved(rows), project as never) as unknown as { key: string; name: string; kind: string; place: string; reasons: string[]; row: Row }[],
+    /** An edit of something else than a wall: the project as the page then has it. */
+    async set(update: (now: Project) => Project) {
+      project = update(project);
+      void queue.take(project);
+      await settled();
+    },
     /** The walls the page was told to show again. */
     restored,
     /** Has only what was put off first come. */

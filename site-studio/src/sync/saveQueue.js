@@ -575,7 +575,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   /** Takes in what the store holds of the item whose request is open, `items` being all that a reading found there. */
   function decide(key, items) {
     const entry = entries.get(key);
-    const { change, sent, tries, unreadable, isUsed } = entry.asked;
+    const { change, sent, tries, unreadable, isUsed, isMadeUp } = entry.asked;
     const found = items.find(item => itemKey(item) === key);
     // Whatever became of the change, the label of what the store holds is final.
     if (found) number(found);
@@ -597,11 +597,14 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (isAnothers) became = entry.openAdditions.length === 0 || now.version === 1 ? 'changedFirst' : 'changedSince';
     const isUnreadable = unreadable >= UNREADABLE_MAX;
     const { wasUnreadable } = entry;
-    // A deletion not found made may still arrive only while the item is at the version it was made on.
+    // A deletion not found made may still arrive only while the item is at the version it was made on; one that arrived
+    // late shows as the item being gone under a change that was looked for.
     Object.assign(answered(entry), {
       triesBefore: 0, wasUnreadable: false, sentBefore: [], madeOn: undefined,
-      lost: [...before, ...(change.action === 'add' ? entry.openAdditions : []), change.action === 'delete' ? null : change.values],
-      isDeletionOpen: entry.isDeletionOpen && now?.version === entry.held?.version,
+      // A made-up request's values were never sent (`meet`).
+      lost: [...before, ...(change.action === 'add' ? entry.openAdditions : []), ...(isMadeUp ? [] : [change.action === 'delete' ? null : change.values])],
+      // Of an item found gone by a reading for something else, the deletion may be what arrived.
+      isDeletionOpen: entry.isDeletionOpen && (now === null ? change.action === 'change' : now.version === entry.held?.version),
     });
     if (isBefore && became !== 'made') {
       Object.assign(entry, { held: now, refused: undefined });
@@ -699,7 +702,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     for (const key of unsettled) {
       const entry = entries.get(key);
       if (entry.held !== null || entry.asked || !entry.wanted || !named.has(key)) continue;
-      entry.asked = { change: { action: 'add', values: entry.wanted }, sent: entry.wanted, tries: 0, unreadable: 0 };
+      // No request: what the page has stands for one, so that the reading is taken in by the same rules.
+      entry.asked = { change: { action: 'add', values: entry.wanted }, sent: entry.wanted, tries: 0, unreadable: 0, isMadeUp: true };
       decide(key, items);
     }
   }

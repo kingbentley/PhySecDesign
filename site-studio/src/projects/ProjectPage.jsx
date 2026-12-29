@@ -120,10 +120,12 @@ export default function ProjectPage({
 
   /**
    * The reading for the person's role that the workspace asks for (version 6 story 2.3, E03-REQ-39, 18): one at a time.
-   * With `anew`, one that began earlier is waited for and not taken for the answer.
+   * With `anew`, one that began earlier is waited for and not taken for the answer. `isWanted` is asked again after that
+   * wait: who asked may have stopped asking meanwhile, as the page was covered for another account, and then nothing is sent.
    */
-  const readRole = useCallback(async ({ anew = false } = {}) => {
+  const readRole = useCallback(async ({ anew = false, isWanted } = {}) => {
     if (anew) await roleReading.current;
+    if (isWanted && !isWanted()) return undefined;
     roleReading.current ??= read({ keepFound: true }).finally(() => { roleReading.current = null; });
     return roleReading.current;
   }, [read]);
