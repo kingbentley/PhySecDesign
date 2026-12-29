@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { forgetSessionRead, joinSessionRead, readSession } from "../src/admin/setupState.js";
 import { postJson } from "../src/admin/postJson.js";
 import { readProject, readProjectFor } from "../src/projects/projectsClient.js";
-import { createConnection, forgetAnswers, noteAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
+import { createConnection, forgetAnswers, noteAnswered, noteCheckAnswered, noteNoAnswer, onBack, watchUnanswered } from "../src/sync/connection.js";
 import { createWait, waitAfter } from "../src/sync/waits.js";
 
 /** A window with a network the test says it has, taking the events that the request layer raises. */
@@ -53,6 +53,21 @@ test("back online: gone with nothing without an answer, and there while somethin
   assert.equal(connection.isDown(), true);
   waiting = false;
   event("online");
+  assert.equal(connection.isDown(), false);
+});
+
+test("an answered check is a connection, but for while a repeated request is still without an answer", (t) => {
+  const { connection, event } = connected(t);
+  let waiting = true;
+  t.after(watchUnanswered(() => waiting));
+  noteNoAnswer();
+  noteCheckAnswered();
+  assert.equal(connection.isDown(), true);
+  waiting = false;
+  noteCheckAnswered();
+  assert.equal(connection.isDown(), false);
+  event("offline");
+  noteCheckAnswered();
   assert.equal(connection.isDown(), false);
 });
 

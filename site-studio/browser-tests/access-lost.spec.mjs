@@ -26,6 +26,7 @@ const CHANGED = "not saved: someone else changed this. Reload the page to see th
 const DIALOG_NOT_SAVED = "Your access has changed, so these edits were not saved. You can still copy them.";
 const DIALOG_MAY_BE = "Your access has changed. You can still copy these edits.";
 const PROJECT_PATH = "/api/v1/project";
+const NEWS_PATH = "/api/v1/project/news";
 const APP = { "x-site-survey-design": "1" };
 
 const withWalls = (page, playwright, testInfo, label, names, more) => withWallsFor(page, playwright, testInfo, label, names, { spec: "accesslost", ...more });
@@ -89,15 +90,20 @@ for (const [what, take] of [["made a Viewer", "viewer"], ["removed", null], ["de
       if (take === "deactivated") await deactivate(playwright, origin, member);
       else await setRole(playwright, origin, project, member, take);
       await go();
-      await expect(page.locator(".view-only-mark")).toBeVisible();
-      await expect(status(page)).toHaveText("Unsaved 5");
-      await openList(page);
-      await expect(rows(page)).toHaveCount(5);
-      await expect(rows(page).locator(".save-reason")).toHaveText(Array(5).fill(ACCESS));
-      await expect(rowNamed(page, "East"), "the deletion brought its wall back").not.toContainText("(deleted)");
-      await expect(walls(page).filter({ hasText: "East" })).toHaveCount(1);
-      await expect(saveAgain(page), "a Viewer has no Save again").toHaveCount(0);
-      await expectAccessible(page, ".project-save-state");
+      if (take === "deactivated") {
+        // A check finds the deactivation: the dialog comes by itself (version 6 story 2.4, E04-REQ-11).
+        await expect(accessList(page).locator(".save-reason")).toHaveText(Array(5).fill(ACCESS));
+      } else {
+        await expect(page.locator(".view-only-mark")).toBeVisible();
+        await expect(status(page)).toHaveText("Unsaved 5");
+        await openList(page);
+        await expect(rows(page)).toHaveCount(5);
+        await expect(rows(page).locator(".save-reason")).toHaveText(Array(5).fill(ACCESS));
+        await expect(rowNamed(page, "East"), "the deletion brought its wall back").not.toContainText("(deleted)");
+        await expect(walls(page).filter({ hasText: "East" })).toHaveCount(1);
+        await expect(saveAgain(page), "a Viewer has no Save again").toHaveCount(0);
+        await expectAccessible(page, ".project-save-state");
+      }
 
       // After 30 seconds, without the network and with it, and with the page shown again.
       await page.clock.runFor(31_000);
@@ -252,39 +258,34 @@ test("Save again with a deletion, an edit of a marked wall and a wall that someo
   expect(logged(log, before)).toEqual([["change", ids.North]]);
 });
 
-test("While edits are held, the page reads the project once each time it is shown, gets the focus or has its network back; with nothing held it reads nothing (E03-REQ-39)", async ({ page, playwright, context }, testInfo) => {
+test("While edits are held, a return to the page has a check sent at once and no reading of the project (E03-REQ-39; version 6 story 2.4, E04-REQ-02, 13)", async ({ page, playwright, context }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "reads", [{ name: "North" }]);
   const readings = readingsOf(page);
-  const answered = () => page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
-  await shownAgain(page);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await chooseWall(page, "North");
   const go = await heldBack(changes, () => setHeight(page, "4"));
-  expect(readings, "nothing held").toHaveLength(0);
   await setRole(playwright, origin, project, member, "viewer");
   await go();
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
   await expect(rows(page).locator(".save-reason")).toHaveText(ACCESS);
-  for (const [times, back] of [
-    [1, async () => { await show(page, "hidden"); await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); }); }],
-    [2, () => page.evaluate(() => window.dispatchEvent(new Event("focus")))],
-    [3, async () => { await context.setOffline(true); await context.setOffline(false); }],
+  for (const back of [
+    async () => { await show(page, "hidden"); await page.evaluate(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" }); document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); }); },
+    () => page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+    async () => { await context.setOffline(true); await context.setOffline(false); },
   ]) {
-    const reply = answered();
+    const checked = page.waitForResponse((response) => new URL(response.url()).pathname === NEWS_PATH, { timeout: 2500 });
     await back();
-    // The page takes no other way back while its reading is under way, so the next waits until this one is done with.
-    await (await reply).finished();
+    await (await checked).finished();
     await sentBy(page, changes);
-    expect(readings, `the way back number ${times}`).toHaveLength(times);
   }
+  expect(readings).toHaveLength(0);
   await expect(rows(page).locator(".save-reason")).toHaveText(ACCESS);
   await expect(page.locator(".view-only-mark")).toBeVisible();
   expect(changes.sent).toHaveLength(1);
   expect(logged(logOf(project.id), 0).filter(([action]) => action !== "add"), "nothing was changed").toEqual([]);
 });
 
-test("A removed member with an edit without an answer: each return reads the project once, and its line stays as it is (E03-REQ-39)", async ({ page, playwright }, testInfo) => {
+test("A removed member with an edit without an answer: the checks leave its line as it is and send nothing (E03-REQ-39; E04-REQ-13)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "removedreads", [{ name: "North" }, { name: "South" }]);
   await heldRepeats(page);
   await chooseWall(page, "North");
@@ -298,20 +299,13 @@ test("A removed member with an edit without an answer: each return reads the pro
   await openList(page);
   await expect(rowNamed(page, "North").locator(".save-reason")).toHaveText(NO_MEMBER);
   const readings = readingsOf(page);
-  const focused = async () => {
-    const reply = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
+  for (let n = 0; n < 3; n += 1) {
+    const checked = page.waitForResponse((response) => new URL(response.url()).pathname === NEWS_PATH);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await (await reply).finished();
-    // What the reading brought about has been done, a look for the edit included. There is nothing to wait for where
-    // there is none, so it is given a second: a slower computer can only let a second reading go unseen.
+    await (await checked).finished();
     await sentBy(page, changes);
-    await page.waitForTimeout(1000);
-  };
-  // The first says that there is no such project for the person; after it nothing on the page changes.
-  await focused();
-  const first = readings.length;
-  for (let n = 0; n < 2; n += 1) await focused();
-  expect(readings.length - first).toBe(2);
+  }
+  expect(readings).toHaveLength(0);
   await expect(rowNamed(page, "North").locator(".save-reason")).toHaveText(NO_MEMBER);
   expect(changes.sent).toHaveLength(2);
 });
@@ -776,13 +770,9 @@ test("A removed member who signs in again in the dialog is told what a look find
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
   await expect(rowNamed(page, "Basement").locator(".save-reason")).toHaveText(MAY_BE);
-  // The page's next reading gets through and finds no such project for the person; the look for the floor after it does
-  // not, and is put off again.
-  await page.unroute(projectRead);
-  let reads = 0;
-  await page.route(projectRead, (route) => ((reads += 1) === 1 ? route.continue() : route.abort("connectionreset")));
+  // A check finds no such project for the person; the look for the floor does not get through, and is put off again.
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect.poll(() => reads).toBeGreaterThan(1);
+  await expect(page.locator(".connection-banner")).toHaveText("You no longer have access to this project. What you see here is not kept up to date.");
   await sentBy(page, changes);
   await context.clearCookies();
   await shownAgain(page);

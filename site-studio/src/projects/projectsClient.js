@@ -385,7 +385,7 @@ export async function readNews(id, since, accountId, {
     const [rules, response] = await Promise.all([
       loadRules(),
       fetcher(`${NEWS_URL}?${new URLSearchParams({ id, since })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal })
-        .then((reply) => { answered = true; noteAnswered(); return reply; }),
+        .then((reply) => { answered = true; return reply; }),
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return { kind: 'unusable' };

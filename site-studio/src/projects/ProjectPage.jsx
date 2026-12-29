@@ -5,7 +5,7 @@ import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
 import { PROJECT_MESSAGES as TEXT, isAnothers, readNews, readProject, readProjectFor } from './projectsClient.js';
 import { createNewsChecks } from './newsChecks.js';
-import { noteNoAnswer, watchUnanswered } from '../sync/connection.js';
+import { noteCheckAnswered, noteNoAnswer, watchUnanswered } from '../sync/connection.js';
 import { REFUSALS } from '../../shared/refusal.ts';
 import { ITEM_SAVING } from './projectChanges.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
@@ -207,6 +207,7 @@ export default function ProjectPage({
       readSession: (outcome) => sessionLostNow.current?.(outcome.message ?? (outcome.kind === 'otherAccount' ? REFUSALS.account_changed.message : undefined)),
       onStatus: setUpkeep,
       onNoAnswer: noteNoAnswer,
+      onAnswer: noteCheckAnswered,
     });
     checks.current = made;
     silence();

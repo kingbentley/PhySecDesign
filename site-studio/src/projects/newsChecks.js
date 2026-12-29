@@ -44,9 +44,10 @@ export const UNUSABLE_MAX = 4;
  * 'notFound'; 'signedOut'; 'deactivated', with `accountId`; 'setupOwed'; 'unusable', with `isBriefly` when a reload would
  * show no more; or 'noAnswer'. One whose `accountId` is another's counts for nothing. `take(outcome)` hears of news, "not
  * found" and the own account's deactivation. `readSession(outcome)` has the page read its session. `onStatus` hears
- * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `later(run, ms)` is the clock.
+ * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `onNoAnswer` hears of a
+ * check without an answer, and `onAnswer` of each that had one. `later(run, ms)` is the clock.
  */
-export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, later = (run, ms) => setTimeout(run, ms) }) {
+export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, later = (run, ms) => setTimeout(run, ms) }) {
   let number = since;
   let [started, left, hidden, barred, isReading, isUnheard] = [false, false, false, false, false, false];
   /** The check that is out, `{ controller, isAsked }`, `isAsked` when one was asked for meanwhile; or null. */
@@ -103,6 +104,7 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     const isAnothers = outcome.accountId !== undefined ? outcome.accountId !== accountId : outcome.kind === 'news' || outcome.kind === 'deactivated';
     const kind = isAnothers ? 'otherAccount' : outcome.kind;
     isUnheard = kind === 'noAnswer';
+    if (!isUnheard) onAnswer();
     if (kind !== 'unusable') unusable = 0;
     if (kind === 'noAnswer' || kind === 'unusable') {
       if (kind === 'noAnswer') onNoAnswer();

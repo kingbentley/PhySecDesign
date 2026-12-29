@@ -85,7 +85,7 @@ test("One shared copy: an Editor and a Viewer open one new project from two brow
   }
   expect(opened.map(({ role }) => role)).toEqual(["editor", "viewer"]);
   // The same but for the role and the time of each reading.
-  expect({ ...opened[1], role: "editor", serverTime: null }).toEqual({ ...opened[0], serverTime: null });
+  expect({ ...opened[1], role: "editor", serverTime: null, accountId: null }).toEqual({ ...opened[0], serverTime: null, accountId: null });
 });
 
 test("Not a member: a standard user typing the project's address sees Project not found and nothing of the project (E01-REQ-11)", async ({ page, playwright }, testInfo) => {

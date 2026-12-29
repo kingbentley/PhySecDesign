@@ -7,6 +7,7 @@
 
 const ANSWERED = 'site-survey-design:answered';
 const NO_ANSWER = 'site-survey-design:no-answer';
+const CHECK_ANSWERED = 'site-survey-design:check-answered';
 
 const note = (name) => {
   const target = globalThis.window;
@@ -23,6 +24,12 @@ globalThis.window?.addEventListener?.('offline', forgetAnswers);
 
 /** The server answered a request, whatever it said. */
 export const noteAnswered = () => { answered = true; note(ANSWERED); };
+/**
+ * A check for others' changes was answered (version 6 story 2.4). It is a connection, but while a request that the page
+ * repeats by itself is still without an answer the page goes on saying that it has none, as when the browser says that
+ * the network is back: else the line would come and go with every check.
+ */
+export const noteCheckAnswered = () => { answered = true; note(CHECK_ANSWERED); };
 /** A request that the page repeats by itself got no answer. */
 export const noteNoAnswer = () => note(NO_ANSWER);
 
@@ -43,11 +50,13 @@ export function createConnection(page) {
     down = next;
     for (const listener of listeners) listener();
   };
+  const isStillWaiting = () => set([...unanswered].some((isUnanswered) => isUnanswered()));
   const heard = {
     [ANSWERED]: () => set(false),
+    [CHECK_ANSWERED]: isStillWaiting,
     [NO_ANSWER]: () => set(true),
     offline: () => { forgetAnswers(); set(true); },
-    online: () => set([...unanswered].some((isUnanswered) => isUnanswered())),
+    online: isStillWaiting,
   };
   return {
     isDown: () => down,
