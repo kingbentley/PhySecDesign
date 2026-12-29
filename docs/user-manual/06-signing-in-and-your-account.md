@@ -28,6 +28,7 @@ This chapter is for everybody. It works the same on a computer and on a phone.
 | "Use 12 to 128 characters." | The password is too short or too long. Choose one of 12 to 128 characters. |
 | "The two passwords do not match." | Type both again. |
 | "This password is too easy to guess. Choose another." | The password is one that attackers try first. Your link still works. Type another password in both fields and select the button again. See [Passwords that are easy to guess](#passwords-that-are-easy-to-guess). |
+| "The set-up could not be loaded. Check the connection and try again, or skip for now and turn it on later from My account." | This can appear under **Protect your account**. Check your connection and select **Try again**, or select **Skip for now**. |
 
 ## Sign in
 
@@ -161,8 +162,37 @@ If you do not recognise a device, select **Sign out everywhere else**, then chan
 
 Open the menu under your name and select **Sign out**. Always do this on a shared computer.
 
-> **Before you sign out or close the page,** check that the top of the project says **Saved**. A change that is not saved is lost with the page, and so is a floor drawing. See [What is saved](07-designing.md#what-is-saved).
+If something would be lost, the page first asks "Sign out and lose what is not saved?" It says how many edits of the project may not be saved, whether you have something unfinished, and how many edits are [kept in this browser](#edits-kept-in-this-browser). Select **Cancel** to stay signed in, and save or copy your work. Select **Sign out** to go on: all of that is removed, and the kept edits of your account are removed from this browser.
 
-You are also signed out after a time without use, normally one day, and after 30 days in any case. If this happens while you are working, you see "Your session has ended. Sign in again to carry on. What you were doing is kept on this page." Sign in on that page to go on where you were.
+You are also signed out after a time without use, normally one day, and after 30 days in any case. If this happens while you are working, you see "Your session has ended. Sign in again to carry on. What you were doing is kept on this page." Sign in on that page with the same account to go on where you were. The same happens to a page with unsaved or unfinished work when you sign out in another tab. Keep the page open: closing it loses the work.
 
 ![Your session has ended](images/session-ended.png)
+
+## If someone else signs in in the same browser
+
+A page shows and sends your unsaved edits only for your own account. If another account signs in, on the page or in another tab, your unsaved edits of the project are first kept in this browser for you. The page then loads again for the other person, without them.
+
+What you had not finished, such as a shape you were drawing, a changed note or a typed name, is not kept. A value you were still typing is kept with your edits if it is valid. Otherwise only its text is kept: you can copy it, but not put it back.
+
+Sometimes the edits cannot be kept: the browser's storage is full or blocked, or you had signed out in this browser. The page then stays covered and shows none of them. It says "This page still holds edits of the account that was signed in here before. They are not kept in this browser." Sign in there with the first account to get them back. The person at the computer can instead select **Discard them and go on**, which loses them for good.
+
+## Edits kept in this browser
+
+Sign in again with your own account, in the same browser on the same computer. The project's page and the **Projects** page say, for example, "2 edits you made here may not be saved. They are kept in this browser until …" The **Projects** page names the project, or says that it is one you cannot open. Nothing is sent by itself. Select **Show them** to see the window **Edits that may not be saved**, with each edit's values and reason.
+
+| Button | What it does |
+| --- | --- |
+| **Copy**, **Copy all** | Copies one edit, or all of them, as text. **Copy all** appears when there are two or more. |
+| **Put back** | Saves the edits, as if you had just made them. Only on the project's own page, and only if you may edit it. |
+| **Discard** | Removes them, after you confirm "Discard these edits? They cannot be brought back." |
+
+**Put back** never writes over a newer change. An edit stays in the window, to be copied, when it cannot be saved:
+
+- someone changed or deleted the item since: "not saved: this was changed since." or "not saved: this was deleted since."
+- the page already has another edit of that item, or a later kept edit of it was saved;
+- what it belongs to is no longer in the project, or the project holds no more buildings or floors;
+- it is only a typed text, or a deletion that was refused: these can only be copied.
+
+A line that begins "not put back:" gives the reason. If it says that the page is older than the edit, reload the page and try again. Where the project already has an edit as you made it, the page says "… was saved after all." and takes it off the list. If another tab has already put them back, you see "Nothing is left to put back."
+
+The edits are only in this browser, not on your installation, so another computer or browser cannot show them. They go after 7 days, when you sign out, or when the browser's stored data is cleared. Until then someone who uses this computer and knows how to look into the browser's storage could read them, so **Put back** or **Discard** them soon.

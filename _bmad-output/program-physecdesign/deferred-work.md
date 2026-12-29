@@ -2172,7 +2172,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The PDF of the user manual is due. Chapters 4 and 5 now tell of an invitation that is ready after its panel was closed, of what the page says of a waiting reset link, and of a sign-in whose second step was not completed.
   evidence: `docs/user-manual/04-people.md` and `05-projects-settings-and-activity.md` are newer than `Site-Survey-Design-User-Manual.pdf`. The round was told not to rebuild it, because story 2.3 changes chapters 6, 7 and 9 at the same time.
   owner: version 6 story 2.3, or the next edition of the manual if that comes first.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): rebuilt with story 2.3, story 7 (SCRUM-439), edition of 2026-12-29.
 - source_spec: `_bmad-output/backlog/story-epic-12-limits-6-plan.md`
   summary: Two checks of this round need a deployed installation: that HEAD on a GET route comes back through Cloudflare with the same status and headers and no body, and that the alarm records an expired second step there.
   evidence: Both are shown by server tests, and HEAD also by the self-hosted smoke test. No deployment was made in the round.
@@ -2184,7 +2184,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
   summary: The user manual does not yet say that an edit refused for access waits for "Save again", that a deactivated person copies the edits in the session-ended dialog, or that the text shown without a clipboard is a picture of the moment Copy was pressed.
   owner: version 6 story 2.3, its story 7 (E03-REQ-38).
-  Status: open, deferred (2026-12-28; Claude, on the product owner's instruction).
+  Status: done (2026-12-29): chapter 7 says it (story 2.3, story 7, SCRUM-439); PDF rebuilt.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-an-edit-that-lost-its-access-stays-and-is-never-sent-by-itse.md`
   summary: Edits and names held for lost access, one of them refused by the store for another reason on "Save again" included, are unsaved edits of the page. Keeping them for another account (E03-REQ-22) has to take the marks along or treat each as not to be sent by itself. Names of buildings and floors are items of the queue since story 8 (SCRUM-440): "Save again" sends them, and a kept name is put back like any other edit (E03-REQ-31). A kept new building holds its first floor's identifier and name too.
@@ -2216,7 +2216,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: The user manual does not yet say that a building's or a floor's form closes at Save, that a name not saved is listed with its reason and corrected from its row, that a new floor opens only once saved, or that a refused new one can be removed.
   owner: version 6 story 2.3, its story 7 (E03-REQ-38).
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): chapter 7 says it (story 2.3, story 7, SCRUM-439); PDF rebuilt.
 
 ## Deferred from: story 2.3, its fifth story (2026-12-28)
 
@@ -2240,7 +2240,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
   summary: The user manual does not yet say that another account's sign-in keeps the unsaved edits in the browser for their account for 7 days, that the page is covered when they cannot be kept, or that signing out removes them.
   owner: version 6 story 2.3, its story 7 (E03-REQ-38).
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): chapters 6 and 9 say it (story 2.3, story 7, SCRUM-439); PDF rebuilt.
 
 ## Deferred from: Epic 12 limits, round 7 (2026-12-28)
 
@@ -2248,7 +2248,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The user manual does not tell of the two-step offer's new line ("The set-up could not be loaded…") and its **Try again**. They belong in chapters 6 and 9. Its PDF, already due from round 6, also lacks what chapters 4 and 5 now say of losing the administrator role.
   evidence: `site-studio/src/account/TwoStepOffer.jsx`. The round was told to leave chapters 6, 7 and 9 and the PDF alone, because story 2.3 changes them at the same time.
   owner: version 6 story 2.3, or the next edition of the manual if that comes first.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): chapters 6 and 9 tell of it and the PDF is rebuilt (story 2.3, story 7, SCRUM-439).
 - source_spec: `_bmad-output/backlog/story-epic-12-limits-7-plan.md`
   summary: The comment above `continueFromOffer` in `site-studio/src/main.jsx` says that a failed load of the set-up's code ends the offer. It no longer does.
   evidence: `TwoStepOffer.jsx` stays on the offer since SCRUM-294. `main.jsx` belongs to story 2.3 while it is built.
@@ -2276,7 +2276,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-my-kept-edits-are-offered-to-me-again.md`
   summary: The user manual does not yet say that edits kept for an account are offered to it on the project's page and the projects list, that they can be copied or discarded there, or that they are offered for a project it can no longer open.
   owner: version 6 story 2.3, its story 7 (E03-REQ-38).
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): chapters 6 and 9 say it (story 2.3, story 7, SCRUM-439); PDF rebuilt.
 
 ## Deferred from: story 2.3, its seventh story, first step (2026-12-29)
 
@@ -2291,7 +2291,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: The user manual does not yet tell of "Put back": what it sends and on which version, which edits stay in the offer and why, "‹name› was saved after all.", and that a tab whose offer another tab took says that nothing is left.
   owner: version 6 story 2.3, its story 7, in its last step (E03-REQ-38).
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): chapter 6 tells of it (story 2.3, story 7, SCRUM-439); PDF rebuilt.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: "Put back" judges by what the page knows of the store: its opening and its own saves. Story 2.4 brings others' changes to an open page; from then on `known` of the queue has to answer what was taken in, or "Put back" will call an item changed or unchanged by an old view. The store's check of the version holds either way.
