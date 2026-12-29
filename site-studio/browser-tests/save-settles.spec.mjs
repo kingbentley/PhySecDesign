@@ -268,25 +268,21 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
   });
 }
 
-test("Another account is signed in in the browser when the project is read for an edit too old to send again: the reading settles nothing, the role stays, and nothing is sent for that account; back as the first, it is found saved (E01-REQ-53, 61)", async ({ page, playwright }, testInfo) => {
-  const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "otheraccount", [{ name: "North" }, { name: "South" }]);
+test("Another account is signed in in the browser when the project is read for an edit too old to send again: the reading settles nothing, nothing is sent for that account, and the page goes for it with the edit kept as one that may have been saved (E01-REQ-53, 61; version 6 story 2.3, E03-REQ-22, 24)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, changes } = await withWalls(page, playwright, testInfo, "otheraccount", [{ name: "North" }]);
   const repeats = await heldRepeats(page);
   await loseHeight(page, changes, "North", "4");
   const late = await heldBack(changes, () => repeats.run());
   // The administrator, who has no part in this page: its store would read as "not made" or "made" all the same.
   await signInThroughApi(page.context(), origin, SECOND);
-  const read = await readings(page);
+  await page.evaluate(() => { window.stayed = true; });
   await late(refusalFor("operation_expired"));
-  await openList(page);
-  await expectList(page, "Unsaved 1", [["North", "Unsaved", PLACE, LINE.otherAccount]]);
-  await expect(viewOnly(page)).toHaveCount(0);
-  expect([await sentBy(page, changes), read.count, await repeats.waits()]).toEqual([2, 1, []]);
-  await signInThroughApi(page.context(), origin, member);
-  await chooseWall(page, "South");
-  await setHeight(page, "5");
-  await expectList(page, "Saved", []);
-  expect([await sentBy(page, changes), read.count]).toEqual([3, 2]);
-  expect(await versions(playwright, origin, project)).toEqual({ North: 2, South: 2 });
+  await expect.poll(() => page.evaluate(() => window.stayed === true).catch(() => true)).toBe(false);
+  await expect(page.getByTestId("account-name")).toHaveText(SECOND.name);
+  expect(changes.sent).toHaveLength(2);
+  const kept = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("site-survey-design:unsaved:")).flatMap((key) => JSON.parse(localStorage.getItem(key)).edits));
+  expect(kept.map(({ name, version, values, sent }) => [name, version, values, sent])).toEqual([["North", 1, { height: 4 }, [{ height: 4 }]]]);
+  expect(await versions(playwright, origin, project)).toEqual({ North: 2 });
 });
 
 test("Too old to be sent again: a wall that was added and that someone else changed since is shown with their value, and Saved; one that was not made is sent as a new request (E01-REQ-53)", async ({ page, playwright }, testInfo) => {

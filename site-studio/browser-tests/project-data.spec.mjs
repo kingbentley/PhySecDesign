@@ -147,6 +147,9 @@ test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 si
   expect((await readProjectData(tab2)).owner).toBe(otherId);
   // Tab 1, still showing SECOND's project, edits; well past the browser copy's 350 ms autosave nothing is written.
   expect(await page.evaluate(() => window.__tabOne), "tab 1 not reloaded").toBe(true);
+  // Its save is held: answered that another account is signed in, it would have the page go by itself (version 6 story 2.3,
+  // E03-REQ-24), and it is the visibility read below that is looked at here.
+  await page.route((url) => new URL(url).pathname === "/api/v1/project/change", () => {});
   await placeNamedDevice(page, "Written back after the claim");
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
