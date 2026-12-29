@@ -2235,7 +2235,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The queue keeps what may still arrive of an item in four places: `sentBefore`, `openAdditions`, `isDeletionOpen` and `lost` (`site-studio/src/sync/saveQueue.js`). One list of unanswered sendings, each with its action, its values and the version it was made on, takes the place of the four as the first step of story 7, which puts kept edits back by exactly this (ruled 2026-12-28). One fault is left to it: the person's own change that was made is missing from `sent` when a deletion is what is looked for, and the list says that someone else changed the item (`decide`, `unansweredOf`). It must meet these cases as tests: a deletion that can no longer arrive is not kept, found so by a reading and by a refusal; every earlier addition that may have been saved is kept; an own deletion that arrived late stays kept once the item is found gone; a made-up request's values are not kept; and the fault left. Its proof: the requests, rows and entries as before on the same seeds, but for that fault.
   evidence: The separate review of story 5, findings 4 and 5, and the separate check of its fixes, L1, L4 and L5: one cause. The first four cases are in `site-studio/server-tests/project-save-kept.test.ts`.
   owner: version 6 story 2.3, its story 7, as its first step.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-29): built as story 7's first step (SCRUM-439): one list, `unanswered`, with the fault fixed and two more of its kind found by the comparison (the story's result file).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-another-account-neither-sees-nor-sends-my-unsaved-edits.md`
   summary: The user manual does not yet say that another account's sign-in keeps the unsaved edits in the browser for their account for 7 days, that the page is covered when they cannot be kept, or that signing out removes them.
@@ -2276,4 +2276,12 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-my-kept-edits-are-offered-to-me-again.md`
   summary: The user manual does not yet say that edits kept for an account are offered to it on the project's page and the projects list, that they can be copied or discarded there, or that they are offered for a project it can no longer open.
   owner: version 6 story 2.3, its story 7 (E03-REQ-38).
+  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.3, its seventh story, first step (2026-12-29)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
+  summary: The queue writes a kept edit that `parseKept` refuses, so the whole entry is not written, and a page that another account takes over stays covered with its edits not kept. It is a deletion with no version and no sending: settings that someone else added first, found by a reading while this page's own addition had not been sent, and then removed from the page (`keptOf` in `site-studio/src/sync/saveQueue.js`; `hasItsVersion` in `account/keptEdits.js`). Older than the step: the queue at `aff5d89` writes the same.
+  evidence: The step's comparison, which checks every kept edit against the form, met it in both queues, the same number of times on the same orders. Reproduced on both: a wall's change on its way, analysis settings typed, someone else's found by the reading for the wall, then the settings removed from the page.
+  owner: version 6 story 2.3, its story 7.
   Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
