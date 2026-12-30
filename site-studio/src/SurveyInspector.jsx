@@ -74,9 +74,9 @@ export function SurveyNoteView({ note, device, floorName, onClose, onLocate, sav
   </section>;
 }
 
-/** A note's values as the form holds them. */
-const draftOf = note => ({
-  ...note, measurements: note.measurements.map(row => ({ ...row, rowId: makeId('measurement'), value: String(row.value) })),
+/** A note's values as the form holds them. A measurement keeps the row of `before` in its place, and with it the focus. */
+const draftOf = (note, before) => ({
+  ...note, measurements: note.measurements.map((row, index) => ({ ...row, rowId: before?.measurements[index]?.rowId ?? makeId('measurement'), value: String(row.value) })),
   photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
 });
 
@@ -92,7 +92,7 @@ export default function SurveyInspector({ note, isNew, device, floorName, shared
   const [dirty, setDirty] = useState(isNew);
   if (shared && !dirty && from !== note) {
     setFrom(note);
-    setDraft(draftOf(note));
+    setDraft(draftOf(note, draft));
   }
   useLayoutEffect(() => {
     onEdited?.(dirty ? note.id : null);

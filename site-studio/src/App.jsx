@@ -246,8 +246,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const drawingItem={item:'placement',id:floor.id,floorId:floor.id};
   // Every label the store has named to this page, of devices it does not show too, one entry for each: no guess takes one of their numbers.
   const takenLabels=useRef(new Map());
-  // What a pointer holds on the map, and nothing on the page says so yet: a device, to move or to aim it, or a shape or a
-  // path by one of its handles; 'analysis' for the analysis area's. And the note whose form holds an edit not saved.
+  // What a pointer presses on the map, from the press to its end, as the map says: a device, to move or to aim it, or a shape
+  // or a path by one of its handles; 'analysis' for the analysis area's. And the note whose form holds an edit not saved.
   const heldOnMap=useRef(null),editedNote=useRef(null);
   // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
   const saveStateOf=item=>shared?unsavedItems.get(itemKey(item))?.state??(mayEdit?SAVED:null):null;
@@ -442,7 +442,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     roleMark:()=>working.current.roleMark?.(),
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
-    onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
+    onTakeIn:items=>{
+      takeSaved(p=>withTakenIn(p,items));
+      // A floor waiting to be opened is opened unless the floor shown was changed since Add: what others changed is taken into what was shown then.
+      for(const each of added.current)each.begun={work:{...each.begun.work,floor:withTakenIn({buildings:[],floors:[each.begun.work.floor]},items).floors[0]}};
+    },
     onNumbered:devices=>{takeLabels(takenLabels.current,devices);const taken=[...takenLabels.current.values()];takeSaved(p=>withNumbers(p,devices,taken));},
     // A building's or a floor's name is compared by its form, and held in none of these.
     isInUse:item=>!ITEM_KINDS[item.item].isName&&(typedValues.holds(item)||working.current.openIds.includes(item.id)||editedNote.current===item.id||heldOnMap.current===(item.item==='analysis'||item.item==='placement'?item.item:item.id)),
@@ -625,7 +629,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const barrier={...barrierDraft,id:barrierDraft.id||(shared?randomUuid():makeId('barrier'))};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
     try{next=normalizeBarriers(next,barrier.id)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
-    updateFloor(floor.id,f=>({...f,barriers:next}));finishBarrier(barrier);
+    // In a shared project the new one alone, on the list as it is by then: a colleague may have saved since the page was drawn.
+    updateFloor(floor.id,f=>({...f,barriers:shared?[...f.barriers,next.at(-1)]:next}));finishBarrier(barrier);
   }
   function finishBarrier(barrier){
     setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
@@ -809,7 +814,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const photoChars = project.floors.reduce((sum, item) =>
       sum + surveyPhotoSize(item.id === floor.id ? next : item.surveyNotes ?? []), 0);
     if (photoChars > SURVEY_LIMITS.totalPhotoChars) throw new Error(SURVEY_PHOTO_LIMIT_MESSAGE);
-    updateFloor(floor.id, currentFloor => ({ ...currentFloor, surveyNotes: next }));
+    // On the list as it is by then, which may hold what a colleague saved since the page was drawn.
+    updateFloor(floor.id, currentFloor => {
+      const now = currentFloor.surveyNotes ?? [];
+      return { ...currentFloor, surveyNotes: existing ? now.map(saved => saved.id === note.id ? note : saved) : [...now, note] };
+    });
     choose({ kind: 'survey', id: note.id });
     toast('Survey note ' + savedText.toLowerCase() + '.');
   }

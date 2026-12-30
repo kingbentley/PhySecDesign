@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { png } from "./drawing-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, chooseWall, heightShown, heldBack, holdTimers, open, openList, openedBy, rows, sentBy, setRole, status, store, walls,
+  answered, changesOf, chooseWall, handle, heightShown, heldBack, holdTimers, open, openList, openedBy, rows, sentBy, setRole, status, store, walls,
 } from "./wall-helpers.mjs";
-import { clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // What a colleague saves is on an open page a few seconds later, and never replaces what the person has not saved (version 6
 // story 2.4, story 2; E04-REQ-15 to 28). Against the real built Worker, the colleague's changes made through the server's
@@ -309,5 +309,261 @@ test("Offline while more than 100 operations are saved, one item many times and 
   await expect(walls(page)).toHaveText(["North 104", "South", "Last"], SOON);
   await expect(status(page)).toHaveText("Saved");
   expect(await sentBy(page, changes)).toBe(0);
+  await other.dispose();
+});
+
+// The findings of the separate review of story 2 (its page half).
+
+/** The held-still press of `at`, as a mouse does it or a finger (Chromium alone can send a finger's). */
+async function pointer(page, context, kind, at) {
+  if (kind === "mouse") {
+    await page.mouse.move(...at);
+    await page.mouse.down();
+    return async (by) => {
+      await page.mouse.move(at[0] + by, at[1] + by, { steps: 6 });
+      await page.mouse.up();
+    };
+  }
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, to) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: to ? [{ x: to[0], y: to[1] }] : [] });
+  await touch("touchStart", at);
+  return async (by) => {
+    for (let step = 1; step <= 6; step += 1) await touch("touchMove", [at[0] + (by * step) / 6, at[1] + (by * step) / 6]);
+    await touch("touchEnd");
+  };
+}
+
+for (const kind of ["mouse", "finger"]) {
+  test(`A wall's corner and a camera pressed by ${kind} and held still while a colleague moves them, then dragged: the colleague's places stay in the store, both edits are listed and nothing is sent (E04-REQ-24, 29; INV-1, INV-2)`, async ({ page, context, playwright, browserName }, testInfo) => {
+    test.skip(kind === "finger" && browserName !== "chromium", "only Chromium sends a finger's drag");
+    const { other, ids, changes } = await opened(page, playwright, testInfo, `press${kind}`);
+    await clearMap(page);
+    await mapStill(page);
+    const moved = { ...POINT(1), lng: -87.636 };
+    for (const [n, press_, change] of [
+      [1, async () => { await chooseWall(page, "North"); await mapStill(page); return centreOf(handle(page, 1)); },
+        () => other.change("obstruction", ids.north, { points: [POINT(1), moved] })],
+      [2, async () => centreOf(markers(page).first()),
+        () => other.change("device", ids.c1, { lat: POINT(3).lat + 0.0001 })],
+    ]) {
+      const release = await pointer(page, context, kind, await press_());
+      await change();
+      // The answer with it has been taken in: the list beside the map shows the next change of the same one.
+      await other.change("obstruction", ids.south, { name: `South ${n}` });
+      await expect(walls(page)).toHaveText(["North", `South ${n}`], SOON);
+      await release(40);
+      await expect(status(page)).toHaveText(`Unsaved ${n}`);
+    }
+    await openList(page);
+    await expect(rows(page).locator(".save-reason")).toHaveText([CHANGED, CHANGED]);
+    expect(await sentBy(page, changes), "nothing is sent").toBe(0);
+    const held = await other.read();
+    expect(held.items.find((item) => item.id === ids.north).values.points[1].lng).toBe(moved.lng);
+    expect(held.items.find((item) => item.id === ids.c1).values.lat).toBeCloseTo(POINT(3).lat + 0.0001, 9);
+    await other.dispose();
+  });
+}
+
+test("A press on a camera whose release the browser never tells, as its menu opens or the window loses the focus, is over: what a colleague changed is then shown (E04-REQ-25)", async ({ page, playwright }, testInfo) => {
+  const { other, ids } = await opened(page, playwright, testInfo, "letgo");
+  await clearMap(page);
+  await mapStill(page);
+  for (const [n, end] of [["contextmenu", () => window.dispatchEvent(new Event("contextmenu"))], ["blur", () => window.dispatchEvent(new Event("blur"))]]) {
+    const marker = markers(page).filter({ hasText: "C-01" });
+    const at = await marker.boundingBox();
+    await page.mouse.move(...await centreOf(marker));
+    await page.mouse.down();
+    await other.change("device", ids.c1, { lat: POINT(n === "blur" ? 5 : 4).lat });
+    await other.change("obstruction", ids.south, { name: n });
+    await expect(walls(page)).toHaveText(["North", n], SOON);
+    expect((await marker.boundingBox()).y, "kept back while pressed").toBe(at.y);
+    await page.evaluate(end);
+    await expect.poll(async () => (await marker.boundingBox()).y, SOON).not.toBe(at.y);
+    await page.mouse.up();
+  }
+  await expect(status(page)).toHaveText("Saved");
+  await other.dispose();
+});
+
+test("An analysis area being drawn on a floor that has none, as a colleague saves the first one: finished, it is listed as not saved and the colleague's stays (E04-REQ-24; INV-2)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "firstarea");
+  await clearMap(page);
+  await mapStill(page);
+  await pressTool(page, "Coverage");
+  await openProperties(page);
+  await pressIn(inspector(page), "Draw area");
+  await clickMap(page, [0.3, 0.3], [0.6, 0.35], [0.45, 0.6]);
+  const theirs = { points: [POINT(1), { ...POINT(1), lng: -87.636 }, POINT(4)] };
+  await other.send({ action: "add", item: "analysis", id: ids.floor, floorId: ids.floor, values: { area: theirs, targetHeight: 0 } });
+  await other.change("obstruction", ids.south, { name: "South wall" });
+  await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
+  await openProperties(page);
+  await pressIn(inspector(page), "Finish area");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  expect(await sentBy(page, changes), "nothing is sent").toBe(0);
+  expect((await other.read()).items.find((item) => item.item === "analysis").values.area).toEqual(theirs);
+  await other.dispose();
+});
+
+test("A drawing being aligned as a colleague moves it: applied, the alignment is listed as not saved and the colleague's place stays (E04-REQ-24, 29; INV-2)", async ({ page, playwright }, testInfo) => {
+  const { other, changes } = await opened(page, playwright, testInfo, "aligned");
+  await answered(page, () => page.locator('input[type="file"][accept*="pdf"]').setInputFiles(png("Ground.png", 300, 200)));
+  await clearMap(page);
+  await mapStill(page);
+  const sent = await sentBy(page, changes);
+  const onDrawing = (u, v) => page.evaluate(([x, y]) => {
+    const [plan, box] = [".physec-plan-image", ".leaflet-container"].map((selector) => document.querySelector(selector).getBoundingClientRect());
+    return [(plan.left + plan.width * x - box.left) / box.width, (plan.top + plan.height * y - box.top) / box.height];
+  }, [u, v]);
+  await pressIn(inspector(page), "Two-point alignment");
+  await mapStill(page);
+  await clickMap(page, await onDrawing(0.3, 0.4));
+  await mapStill(page);
+  await clickMap(page, await onDrawing(0.7, 0.6));
+  await pressIn(inspector(page), "Match building");
+  let lat;
+  await other.send((held) => {
+    const { id, version, values } = held.items.find((item) => item.item === "placement");
+    lat = values.lat + 0.0002;
+    return { action: "change", item: "placement", id, version, values: { lat } };
+  });
+  await other.change("obstruction", (await other.read()).items.find((item) => item.values.name?.value === "South").id, { name: "South wall" });
+  await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
+  await clickMap(page, [0.4, 0.4], [0.62, 0.5]);
+  await pressIn(inspector(page), "Apply alignment");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  expect(await sentBy(page, changes), "nothing is sent").toBe(sent);
+  expect((await other.read()).items.find((item) => item.item === "placement").values.lat).toBe(lat);
+  await other.dispose();
+});
+
+test("A save without an answer is decided from the next check: made, it is Saved; not made and changed by a colleague, it is listed (E04-REQ-20; INV-2)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "noanswer");
+  // The page's own repeats are held off: a check alone says what became of the save.
+  await holdTimers(page, 2000, 5000);
+  await chooseWall(page, "North");
+  await openProperties(page);
+  const made = await heldBack(changes, async () => { await heightShown(page).fill("4"); await heightShown(page).press("Enter"); });
+  await made(async (route) => { await route.fetch(); await route.abort("connectionreset"); });
+  await expect(status(page)).toHaveText("Saved", SOON);
+  expect((await other.read()).items.find((item) => item.id === ids.north).values.height).toBe(4);
+  await chooseWall(page, "South");
+  await openProperties(page);
+  const lost = await heldBack(changes, async () => { await heightShown(page).fill("2"); await heightShown(page).press("Enter"); });
+  await other.change("obstruction", ids.south, { height: 7 });
+  await lost((route) => route.abort("connectionreset"));
+  await expect(status(page)).toHaveText("Unsaved 1", SOON);
+  await openList(page);
+  await expect(rows(page).locator(".save-reason")).toHaveText([CHANGED], SOON);
+  expect(changes.sent.length, "neither is sent again").toBe(2);
+  expect((await other.read()).items.find((item) => item.id === ids.south).values.height).toBe(7);
+  await other.dispose();
+});
+
+test("An edit that waits, which a colleague's save makes just the same, is taken as saved and not sent: a height, and a removed wall (E04-REQ-22)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "same");
+  await chooseWall(page, "North");
+  await openProperties(page);
+  // North's is on its way all the while, so that what follows waits behind it.
+  const first = await heldBack(changes, async () => { await heightShown(page).fill("4"); await heightShown(page).press("Enter"); });
+  await chooseWall(page, "South");
+  await openProperties(page);
+  await heightShown(page).fill("5");
+  await heightShown(page).press("Enter");
+  await expect(status(page)).toContainText("Saving");
+  await other.change("obstruction", ids.south, { height: 5 });
+  // The answer with it has been taken in: South's edit is saved by it, and North's alone is on its way.
+  await other.change("device", ids.c2, { name: "Side door" });
+  await expect(markers(page).filter({ hasText: "C-02" })).toHaveAttribute("title", /Side door/, SOON);
+  await expect(status(page)).toHaveText("Saving 1");
+  await pressIn(inspector(page), "Remove wall");
+  await other.remove("obstruction", ids.south);
+  await other.change("device", ids.c2, { name: "Back door" });
+  await expect(markers(page).filter({ hasText: "C-02" })).toHaveAttribute("title", /Back door/, SOON);
+  await first();
+  await expect(status(page)).toHaveText("Saved");
+  expect(changes.sent.length, "North's alone").toBe(1);
+  await other.dispose();
+});
+
+test("A key typed in a note's measurement, as a colleague changes the note's title, is in that measurement (E04-REQ-28)", async ({ page, playwright }, testInfo) => {
+  const { other, ids } = await opened(page, playwright, testInfo, "measure");
+  const note = crypto.randomUUID();
+  await other.send({ action: "add", item: "note", id: note, floorId: ids.floor, values: { title: "Ladder", notes: "", measurements: [{ label: "Height", value: 3, unit: "m" }], anchor: { kind: "device", deviceId: ids.c1 } } });
+  await press(sidebar(page).locator(".survey-note-list button", { hasText: "Ladder" }));
+  await openProperties(page);
+  const label = field(inspector(page), "Measurement 1");
+  await label.focus();
+  await label.press("End");
+  await other.change("note", note, { title: "Steps" });
+  await expect(sidebar(page).locator(".survey-note-list button")).toContainText(["Steps"], SOON);
+  await page.keyboard.type(" above");
+  await expect(label).toHaveValue("Height above");
+  await other.dispose();
+});
+
+test("A camera's marker with the keyboard's focus keeps it as a colleague's changes draw the map anew, twice (E04-REQ-28)", async ({ page, playwright }, testInfo) => {
+  const { other, ids } = await opened(page, playwright, testInfo, "focus");
+  await clearMap(page);
+  await mapStill(page);
+  const marker = markers(page).filter({ hasText: "C-01" });
+  await page.keyboard.press("Tab");
+  await marker.focus();
+  for (const name of ["First", "Second"]) {
+    await other.change("device", ids.c2, { name });
+    await expect(markers(page).filter({ hasText: "C-02" })).toHaveAttribute("title", new RegExp(name), SOON);
+    await expect(marker).toBeFocused();
+  }
+  await other.dispose();
+});
+
+test("A new floor is opened once saved though a colleague changed the floor shown while it was on its way (E03-REQ-50)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "newfloor");
+  await showBuildings(page);
+  await pressIn(buildings(page), "Manage");
+  await buildings(page).getByRole("button", { name: "Add floor" }).first().click();
+  await buildings(page).getByRole("textbox").fill("Roof");
+  const go = await heldBack(changes, () => buildings(page).getByRole("textbox").press("Enter"));
+  await other.change("obstruction", ids.north, { name: "North wall" });
+  await expect(walls(page)).toHaveText(["North wall", "South"], SOON);
+  await go();
+  await expect(page.locator(".toast")).toHaveText("Roof added. Import its drawing to begin.");
+  await other.dispose();
+});
+
+test("A wall and a note saved in the moment before the page has drawn a colleague's change leave that change on the page (E04-REQ-28; INV-3)", async ({ page, playwright }, testInfo) => {
+  // Holds React's next drawing back while the test says so: it asks for it by a message of this kind.
+  await page.addInitScript(() => {
+    const Real = window.MessageChannel;
+    const waiting = [];
+    let isHeld = false;
+    window.MessageChannel = class {
+      constructor() {
+        const channel = new Real();
+        const send = channel.port2.postMessage.bind(channel.port2);
+        channel.port2.postMessage = (message) => (isHeld ? waiting.push(() => send(message)) : send(message));
+        return channel;
+      }
+    };
+    window.holdDrawing = (held) => {
+      isHeld = held;
+      if (!held) for (const go of waiting.splice(0)) go();
+    };
+  });
+  const { other, ids } = await opened(page, playwright, testInfo, "moment");
+  await clearMap(page);
+  await mapStill(page);
+  await pressTool(page, "Wall");
+  await clickMap(page, [0.3, 0.3], [0.6, 0.35]);
+  await openProperties(page);
+  await page.evaluate(() => window.holdDrawing(true));
+  const answer = page.waitForResponse(async (response) => new URL(response.url()).pathname === "/api/v1/project/news" && (await response.text()).includes("South wall"));
+  await other.change("obstruction", ids.south, { name: "South wall" });
+  await (await answer).finished();
+  await page.waitForTimeout(500);
+  await pressIn(inspector(page), "Save wall");
+  await page.evaluate(() => window.holdDrawing(false));
+  await expect(walls(page)).toHaveText(["North", "South wall", /.+/], SOON);
+  await expect(status(page)).toHaveText("Saved");
   await other.dispose();
 });
