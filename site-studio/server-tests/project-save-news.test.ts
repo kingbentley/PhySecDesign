@@ -516,3 +516,68 @@ describe("what the queue answers others of an item with an edit kept from it", (
     expect(mayHold(page, WALL)).toContain(7);
   });
 });
+
+describe("a deletion that was taken back, its line gone, and a sending of it still listed", () => {
+  it("a colleague's change is shown", async () => {
+    const page = two();
+    await page.remove(WALL);
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.editing.may = false;
+    page.reading.answer = async () => page.found("viewer");
+    void page.queue.mayEditChanged();
+    await settled();
+    page.editing.may = true;
+    void (page.queue as unknown as { sendAgain(): unknown }).sendAgain();
+    await settled();
+    expect([page.states(), page.barrier(WALL)?.height]).toEqual([[], 3]);
+    await news(page, operation([wall(WALL, 2, { height: 7 })]));
+    expect([page.barrier(WALL)?.height, page.states()]).toEqual([7, []]);
+  });
+});
+
+describe("an addition without an answer, set since to what a colleague made of it (E04-REQ-22)", () => {
+  it("saved: nothing is listed", async () => {
+    const page = two();
+    const id = uuid();
+    await page.draw(id);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(id, { height: 8 });
+    await news(page, operation([wall(id, 2, { height: 8, name: nameOf("Wall 9") })]));
+    expect([page.states(), page.barrier(id)?.height]).toEqual([[], 8]);
+  });
+});
+
+describe("two answers before one drawing, the first drawn alone", () => {
+  const two_ = async (second = operation([wall(WALL, 3, { height: 8 })])) => {
+    const page = two();
+    page.reading.isShownLater = true;
+    await news(page, operation([wall(WALL, 2, { height: 7 })]));
+    await news(page, second);
+    await page.drawTold(1);
+    return page;
+  };
+
+  it("is no edit: nothing is listed, and a later edit goes on the version shown", async () => {
+    const page = await two_();
+    expect([page.barrier(WALL)?.height, page.states(), page.sent.length]).toEqual([7, [], 0]);
+    await page.drawTold();
+    expect([page.barrier(WALL)?.height, page.states()]).toEqual([8, []]);
+    page.reading.isShownLater = false;
+    await page.edit(WALL, { height: 4 });
+    expect(page.change(0)).toMatchObject({ version: 3 });
+  });
+
+  it("then a deletion: taken away, and no deletion is sent", async () => {
+    const page = await two_(operation([], [gone(WALL, 2)]));
+    expect([page.states(), page.sent.length]).toEqual([[], 0]);
+    await page.drawTold();
+    expect([page.barrier(WALL), page.states(), page.sent.length]).toEqual([undefined, [], 0]);
+  });
+
+  it("an edit after the first alone keeps the version that was drawn", async () => {
+    const page = await two_();
+    await page.edit(WALL, { height: 4 });
+    expect([page.reasons(), page.sent.length]).toEqual([[[WALL, REASONS.changed]], 0]);
+    expect(page.queue.kept()).toEqual([expect.objectContaining({ id: WALL, version: 2 })]);
+  });
+});

@@ -20,9 +20,9 @@
 // | own addition, its deletion waiting behind it         | judged as a reading does: the        | nothing more of it               | "Saving"; the deletion's answer |
 // |                                                      | deletion is sent                     |                                  |                                 |
 // | own addition, not known to be in the store:          |                                      |                                  |                                 |
+// |   - as the news has it, a sending unanswered or not  | saved                                | was saved, and deleted since     |                                 |
 // |   - one of its sendings had no answer                | judged as a reading does (arrived.js)| was saved, and deleted since     | the reading's line              |
 // |   - the same, in use and not edited since it was sent| kept until the use ends              | was saved, and deleted since     |                                 |
-// |   - none open, as the news has it                    | saved                                | was saved, and deleted since     |                                 |
 // |   - none open, otherwise                             | "someone else changed this"          | was saved, and deleted since     | own value, to copy; a reload    |
 // | a sending without an answer, the news as the page    | saved                                | a deletion: saved                |                                 |
 // |   has the item                                       |                                      |                                  |                                 |
@@ -83,7 +83,7 @@ export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedH
   if (isAddition) {
     if (isDeletion) return isDeletedHere ? 'forget' : 'used';
     if (isDeletedHere && !isDeletionWaiting) return 'restore';
-    if (isOpen) return isInUse && isAsSent && !isSame ? 'wait' : 'read';
+    if (isOpen) return isSame ? 'saved' : isInUse && isAsSent ? 'wait' : 'read';
     return isSame ? 'saved' : 'conflict';
   }
   // Also one without an answer: the store has it as the person wants it, whoever saved it.

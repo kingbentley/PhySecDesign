@@ -17,10 +17,15 @@ import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
 // arrive and arrive later; checks are lost, late, cut into parts, taken twice; a page is hidden for a while; a role is
 // taken and given; the page draws what it is told at once or a step later. The same seed makes the same run.
 //
+// A person also begins settings that are not there yet, and the agent acts more often on what a person is at: an item not
+// saved, and the floor added last, on which it draws too.
+//
 // What is checked: no version is written over that the person's page did not show; nothing is sent of an item the person
-// did not edit; no edit is gone: its value reached the store, or is on the page, or its deletion is listed; and at the end,
-// with everything answered and nothing begun, each page shows each item as the store holds it or lists it, and none is
-// being saved for ever.
+// did not edit, and no deletion of one that they did not delete; no edit is gone: its value reached the store, or is on the
+// page, or its deletion is listed; what the queue answers of the store (`known`, `theirs`) was so at some version; and at
+// the end, with everything answered and nothing begun, each page shows each item as the store holds it or lists it, what it
+// lists was edited there and keeps something of the person's that the store does not have, `known` answers the store's
+// present, and none is being saved for ever.
 
 const tally: Record<string, number> = {};
 const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
@@ -32,14 +37,14 @@ vi.mock("../src/sync/intake.js", async (original) => {
     ...intake,
     judge(state: Record<string, boolean>) {
       const what = intake.judge(state);
-      const row = !state.isKnown ? "not known" : state.isGone ? "gone" : !state.isNewer ? "not newer" : state.isBusy ? "busy" : state.isAddition ? "own addition" : state.isOpen ? "no answer" : state.isEdited ? "edited" : state.isInUse ? "in use" : "clean";
+      const row = !state.isKnown ? (state.isInUse ? "not known, in use" : "not known") : state.isGone ? "gone" : !state.isNewer ? "not newer" : state.isBusy ? "busy" : state.isAddition ? "own addition" : state.isOpen ? "no answer" : state.isEdited ? "edited" : state.isInUse ? "in use" : "clean";
       count(`cell ${row}: ${state.isDeletion ? "deleted" : "changed"} -> ${what}`);
       return what;
     },
   };
 });
 
-const RUNS = 1200;
+const RUNS = 2000;
 const STEPS = 130;
 
 const randomFrom = (seed: number) => () => {
@@ -144,7 +149,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     expect(reply.status, said(`set-up ${item} ${JSON.stringify(reply.body)}`)).toBe(200);
   }
   record({ buildings: first.buildings, floors: first.floors, items: [], deleted: [] }, "init");
-  expect(contents().items.length, said("the store holds what the set-up adds")).toBe(7);
+  expect((contents().items as Obj[]).map((one) => one.id).sort(), said("the store holds what the set-up adds")).toEqual([cameraA, cameraB, wallA, wallB, route, zone, note].sort());
 
   function page(who: string) {
     const opened = contents();
@@ -160,11 +165,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     let putOff: (() => void)[] = [];
     let rows: Obj[] = [];
     /** What has been begun, each with the values that the page showed then. */
-    const inUse = new Map<string, string>();
+    const inUse = new Map<string, string | null>();
     const taken = new Map();
     /** Every state of an item that the page has drawn; the items the person edited; and the edits not yet in the store. */
     const shown = new Set<string>();
     const touched = new Set<string>();
+    const removed = new Set<string>();
     const unanswered = new Set<string>();
     const added = new Set<string>();
     const edits = new Map<string, { fields: Obj | null; from: number }>();
@@ -189,6 +195,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         const [change] = body.changes;
         const key = itemKey(change);
         if (!touched.has(key)) wrong.push(`${key} was sent and nobody edited it here`);
+        if (change.action === "delete" && !removed.has(key)) wrong.push(`${key} is deleted, which nobody did here`);
         if (change.action !== "add") {
           const at = history.get(key)?.find((one) => one.version === change.version);
           const values = at?.values ?? null;
@@ -214,7 +221,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       // What sets the value that the page shows already is no edit.
       const current = find(key);
       if (current && fields !== null && !added.has(key) && has(valuesOf(current.item, current.object), fields)) return;
+      // What the page has yet to draw takes the item away: the edit finds nothing to set.
+      if (fields !== null && !added.has(key) && !find(key, renders.reduce((now, drawn) => drawn(now), project))) { count("edit of what was taken away"); render(); return; }
       touched.add(key);
+      if (fields === null) removed.add(key);
       const before = edits.get(key);
       const from = before?.from ?? Math.max(0, (history.get(key)?.length ?? 0) - 1);
       // The person's own edit of an item in use is no change under their hands.
@@ -226,6 +236,18 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     const isListed = (key: string) => rows.some((row) => itemKey(row as never) === key);
     const items = () => everyItemIn(project as never) as unknown as (Ref & { object: Obj })[];
 
+    /** What the queue answers that the store holds, or held: it was so at the version said. */
+    const wasSo = () => {
+      for (const key of history.keys()) {
+        const [item, id] = key.split(" ") as [string, string];
+        for (const [called, answer] of [["known", queue.known({ item, id })], ["theirs", queue.theirs({ item, id })]] as const) {
+          if (!answer) continue;
+          count(`${called} asked`);
+          const at = history.get(key)!.filter((one) => one.version === answer.version);
+          if (!at.some((one) => text(one.values) === text(answer.values))) wrong.push(`${called} of ${key} says ${text(answer)}, and the store had ${text(at)}`);
+        }
+      }
+    };
     const self = {
       who,
       render,
@@ -287,17 +309,23 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
           if (!queue.isUnsent({ item, id })) return;
           const floors = (project.floors as Obj[]).filter((floor) => floor.id === id || floor.buildingId === id);
           // What is on a removed floor goes with it, as the person chose.
-          for (const floor of floors) edits.delete(`floor ${floor.id}`);
-          for (const each of items()) if (floors.some((floor) => floor.id === each.floorId)) { edits.delete(itemKey(each)); inUse.delete(itemKey(each)); }
+          for (const floor of floors) { edits.delete(`floor ${floor.id}`); removed.add(`floor ${floor.id}`); }
+          for (const each of items()) if (floors.some((floor) => floor.id === each.floorId)) { edits.delete(itemKey(each)); inUse.delete(itemKey(each)); removed.add(itemKey(each)); }
           log.push(`${who} removes ${item} ${id.slice(0, 4)}`);
           count(`remove unsent ${item}`);
           edits.delete(`${item} ${id}`);
+          removed.add(`${item} ${id}`);
           nameRemoved(queue, (update: (now: Obj) => Obj) => { renders.push(update); }, item, id);
           render();
           return;
         }
         if (!offered.length) return;
-        const one = pick(offered);
+        // More often one that is not saved.
+        const unsaved = offered.filter((each) => isListed(itemKey(each)));
+        // Most often one that the store refused for how many there are: an earlier sending of it may still arrive.
+        const full = unsaved.filter((each) => rows.some((row) => itemKey(row as never) === itemKey(each) && String(row.reason).includes("at most")));
+        const unheard = offered.filter((each) => self.unheard().includes(itemKey(each)));
+        const one = unheard.length && chance(0.5) ? pick(unheard) : full.length && chance(0.8) ? pick(full) : unsaved.length && chance(0.5) ? pick(unsaved) : pick(offered);
         const key = itemKey(one);
         // What names a removed device goes with it on the page (App.jsx); not modelled, so such a device stays.
         if (one.item === "device" && items().some((other) => (other.item === "route" || other.item === "note") && text(other.object).includes(one.id))) return;
@@ -317,8 +345,20 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       begin() {
         if (!mayEdit) return;
         if (renders.length) render();
-        const one = pick(items().filter(({ item }) => SAVED.includes(item)));
-        if (one) { inUse.set(itemKey(one), text(valuesOf(one.item, one.object))); log.push(`${who} begins with ${one.item} ${one.id.slice(0, 4)}`); }
+        const floor = pick(project.floors as Obj[]);
+        const settings: Ref[] = [{ item: "analysis", id: floor.id, floorId: floor.id }, { item: "capacity", id: projectId, floorId: null }];
+        const missing = settings.filter((ref) => !find(itemKey(ref as never)) && !edits.has(itemKey(ref as never)));
+        // A deletion that was taken back, begun with again, more often than any other.
+        const back = items().filter((each) => removed.has(itemKey(each)) && isListed(itemKey(each)));
+        const unsaved = items().filter((each) => SAVED.includes(each.item) && isListed(itemKey(each)));
+        // And an addition that has had no answer.
+        const fresh = items().filter((each) => SAVED.includes(each.item) && self.unheard().includes(itemKey(each)));
+        const one = fresh.length && chance(0.6) ? pick(fresh) : missing.length && chance(0.35) ? pick(missing) : back.length && chance(0.6) ? pick(back) : unsaved.length && chance(0.4) ? pick(unsaved) : pick(items().filter(({ item }) => SAVED.includes(item)));
+        if (!one) return;
+        const key = itemKey(one as never), now = find(key);
+        inUse.set(key, now ? text(valuesOf(now.item, now.object)) : null);
+        if (!now) count("begun before it is there");
+        log.push(`${who} begins with ${one.item} ${one.id.slice(0, 4)}`);
       },
       /** What was begun is dropped, or becomes an edit. */
       end() {
@@ -326,6 +366,16 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         const key = pick([...inUse.keys()]);
         const one = find(key);
         inUse.delete(key);
+        const [item, id] = key.split(" ") as [string, string];
+        if (!one && !edits.has(key) && mayEdit && chance(0.7) && (item === "capacity" || (item === "analysis" && (project.floors as Obj[]).some((floor) => floor.id === id)))) {
+          const ref = { item, id, floorId: item === "capacity" ? null : id };
+          const object = objectOf(item as never, id, (make(pick, []) as Record<string, () => Obj>)[item]!() as never, undefined as never) as Obj;
+          log.push(`${who} finishes the first ${item} ${id.slice(0, 4)}`);
+          count("finished");
+          added.add(key);
+          edit(key, valuesOf(item, object), (now) => withItem(now as never, ref as never, object as never) as never);
+          return;
+        }
         if (one && mayEdit && chance(0.5)) {
           const partial = pick(CHANGES[one.item]!)(pick);
           log.push(`${who} finishes with ${one.item} ${one.id.slice(0, 4)} ${text(partial)}`);
@@ -341,12 +391,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         if (!request) return;
         const how = random();
         // An addition sent again, the first sending still on its way, is refused as the floor being full.
-        if (!calm && request.body.changes[0].action === "add" && late.some((one) => one.body.operationId === request.body.operationId) && how < 0.6) {
+        if (!calm && request.body.changes[0].action === "add" && late.some((one) => one.body.operationId === request.body.operationId) && how < 0.9) {
           request.reply = refused("item_limit");
           count("refused as full");
           return;
         }
-        if (!calm && how < 0.1) { request.reply = NO_ANSWER; late.push({ body: request.body }); count("request late"); return; }
+        if (!calm && how < (request.body.changes[0].action === "add" ? 0.45 : 0.1)) { request.reply = NO_ANSWER; late.push({ body: request.body }); count("request late"); return; }
         const reply = await serve(who, request.body, role);
         if (!calm && how < 0.3) { request.reply = NO_ANSWER; count("reply lost"); }
         else request.reply = reply;
@@ -422,7 +472,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       },
       resume() { queue.resume(); queue.lookAgain(); },
       dropUses() { inUse.clear(); queue.judgeNews(); },
+      /** The keys of the items that are not saved, for the agent to act on. */
+      listed: () => rows.map((row) => itemKey(row as never)),
+      /** Additions that had no answer and that the page has not heard of since. */
+      unheard: () => [...added].filter((key) => unanswered.has(key) && !queue.isHeld({ item: key.split(" ")[0], id: key.split(" ")[1] })),
       check() {
+        wasSo();
         expect(wrong, said("sent")).toEqual([]);
         const onPage = items();
         const keys = onPage.map(itemKey);
@@ -456,8 +511,26 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         }
         const onPage = new Map(items().map((one) => [itemKey(one), one]));
         for (const key of new Set([...held.keys(), ...onPage.keys()])) {
-          if (isListed(key)) { count("listed at the end"); continue; }
+          const [item, id] = key.split(" ") as [string, string];
+          // All news is taken in: what the queue answers of the store is so now.
+          const known = queue.known({ item, id });
+          const version = history.get(key)?.at(-1);
+          if (history.has(key)) expect(known ? text(known.values) : null, said(`${who}: known of ${key}`)).toBe(text(version!.values) === "null" ? null : text(version!.values));
+          if (isListed(key)) {
+            count("listed at the end");
+            const theirs = queue.theirs({ item, id });
+            if (theirs) expect(theirs.version, said(`${who}: theirs of ${key} is not the last`)).toBe(version!.version);
+            expect(touched.has(key), said(`${who}: ${key} is listed and was not edited here`)).toBe(true);
+            const own = (queue.kept() as Obj[]).find((one) => itemKey(one as never) === key);
+            // Listed only while the page is not as the store is, but where something may still have been saved or a
+            // deletion was taken back (E04-REQ-22). An edit set back to what it was made from is so, and `kept` has no value.
+            const listedAs = onPage.get(key);
+            if (!own?.sent.length && !own?.deletionNotSaved) expect(text(listedAs ? valuesOf(listedAs.item, listedAs.object) : null), said(`${who}: ${key} is listed and is as the store has it`)).not.toBe(text(held.get(key) ?? null));
+            continue;
+          }
           const now = onPage.get(key);
+          // A new building's floor has no line of its own: its building's says it.
+          if (item === "floor" && now && !held.has(key) && isListed(`building ${now.object.buildingId}`)) continue;
           expect(text(now ? valuesOf(now.item, now.object) : null), said(`${who}: ${key} is not as the store has it and is not listed`)).toBe(text(held.get(key) ?? null));
           if (labels.has(key)) expect([now!.object.label, now!.object.provisional], said(`${who}: ${key} label`)).toEqual([labels.get(key), undefined]);
           count("equal at the end");
@@ -478,22 +551,48 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
   const step = async () => {
     await settled();
     for (const one of pages) {
-      // At once, mostly: now and then the page is told and draws later.
-      if (chance(0.9)) one.take();
+      // At once, often: else the page is told and draws later.
+      if (chance(0.65)) one.take();
       one.check();
     }
   };
   for (let turn = 0; turn < STEPS; turn += 1) {
-    if (chance(0.07)) {
-      const items = contents().items as Obj[];
-      const one = pick(items);
-      const floorNow = contents().floors;
-      if (chance(0.2)) {
-        const floor = pick(floorNow as Obj[]);
-        await agent([{ action: "rename", item: "floor", id: floor.id, version: floor.version, name: `${pick(["N", "M", "P"])}${turn}` }]);
-      } else if (chance(0.25) && DELETABLE.includes(one.item)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
+    // Now and then the agent changes or deletes what a page added and has not heard of.
+    const unheard = new Set(pages.flatMap((page) => page.unheard()));
+    const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
+    if (fresh.length) {
+      const one = pick(fresh);
+      if (DELETABLE.includes(one.item) && chance(0.6)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
       else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
-      log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}`);
+      log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, which a page has not heard of`);
+    } else if (chance(0.09)) {
+      const store = contents();
+      const items = store.items as Obj[];
+      // More often one that a person is at.
+      const listed = new Set(pages.flatMap((page) => page.listed()));
+      const atWork = items.filter((each) => listed.has(itemKey(each as never)));
+      const one = atWork.length && chance(0.5) ? pick(atWork) : pick(items);
+      const last = (store.floors as Obj[]).at(-1)!;
+      const what = random();
+      if (what < 0.2) {
+        const floor = chance(0.6) ? last : pick(store.floors as Obj[]);
+        await agent([{ action: "rename", item: "floor", id: floor.id, version: floor.version, name: `${pick(["N", "M", "P"])}${turn}` }]);
+        log.push(`agent renames floor ${floor.id.slice(0, 4)}`);
+      } else if (what < 0.28) {
+        const building = chance(0.6) ? (store.buildings as Obj[]).at(-1)! : pick(store.buildings as Obj[]);
+        await agent([{ action: "rename", item: "building", id: building.id, version: building.version, name: `B${turn}` }]);
+        log.push(`agent renames building ${building.id.slice(0, 4)}`);
+      } else if (what < 0.42) {
+        // On the floor added last, which a page may not be told is saved.
+        const id = uuid();
+        const values = valuesOf("obstruction", objectOf("obstruction", id, newOf.obstruction!() as never, undefined as never) as Obj);
+        await agent([{ action: "add", item: "obstruction", id, floorId: last.id, values }]);
+        log.push(`agent draws ${id.slice(0, 4)} on ${last.id.slice(0, 4)}`);
+      } else {
+        if (what < (listed.has(itemKey(one as never)) ? 0.8 : 0.62) && DELETABLE.includes(one.item)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
+        else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
+        log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}`);
+      }
     } else {
       let at = random() * total;
       const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
@@ -547,11 +646,12 @@ describe("others' changes at random, two people and an agent on the project's ro
     at(100, "saved building", "saved floor", "rename building", "rename floor");
     at(200, "delete obstruction", "delete route", "delete zone");
     at(30, "delete device", "delete note", "remove unsent building", "remove unsent floor", "deletion taken back", "deleted addition back");
-    at(100, "answer in parts", "check lost", "taken twice", "reply lost", "request late", "hidden", "role viewer", "look", "finished", "dropped", "equal at the end", "listed at the end");
+    at(100, "begun before it is there", "answer in parts", "check lost", "taken twice", "reply lost", "request late", "hidden", "role viewer", "look", "finished", "dropped", "equal at the end", "listed at the end");
     const cells = (least: number, ...what: string[]) => at(least, ...what.map((one) => `cell ${one}`));
     cells(1000, "clean: changed -> show", "not known: changed -> add", "not newer: changed -> ignore", "edited: changed -> conflict", "busy: changed -> wait");
     cells(100, "clean: deleted -> show", "gone: deleted -> ignore", "busy: deleted -> wait", "edited: changed -> saved", "edited: deleted -> conflict", "edited: deleted -> saved",
-      "in use: changed -> wait", "in use: deleted -> wait", "no answer: changed -> read", "no answer: deleted -> read", "own addition: changed -> read", "own addition: changed -> saved", "own addition: changed -> conflict");
-    cells(1, "own addition: changed -> restore", "own addition: changed -> wait", "own addition: deleted -> used", "own addition: deleted -> forget", "gone: changed -> ignore", "not known: deleted -> ignore", "edited: deleted -> wait");
+      "in use: changed -> wait", "in use: deleted -> wait", "no answer: changed -> read", "no answer: changed -> saved", "own addition: changed -> read", "own addition: changed -> saved", "own addition: changed -> conflict");
+    cells(20, "not known, in use: changed -> wait", "no answer: deleted -> read", "no answer: deleted -> saved", "own addition: changed -> restore", "own addition: changed -> wait",
+      "own addition: deleted -> used", "own addition: deleted -> forget", "gone: changed -> ignore", "not known: deleted -> ignore", "edited: deleted -> wait");
   }, 900_000);
 });

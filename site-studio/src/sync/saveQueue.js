@@ -86,8 +86,9 @@
 //   it has is that one. An edit of the item seen before that was made without sight of it, and is not sent.
 // - `before`, told with it, is what it takes the place of. The page's item of that identifier is replaced only while its
 //   values are those of `before` (`withTakenIn`), so that an edit stays. A label given meanwhile is no value.
-// - `over`, for news from a check, `{ held, theirs }`: what the store held as the page last drew the item, which such an
-//   edit goes back to, and the news. Later news before the drawing replaces the news alone.
+// - `over`, for news from a check, `{ held, theirs, passed }`: what the store held as the page last drew the item, which
+//   such an edit goes back to, and the news. Later news before the drawing replaces the news alone, and `passed` keeps each
+//   object told before it with what was held then: the page may draw that one first, which is no edit.
 // - `theirs` is the news kept beside an edit that is not sent.
 //
 // A deletion is sent only for what the person deleted. What a reading, a reply or news took off the page is not: an item
@@ -674,11 +675,13 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
 
   /**
    * The sending of the item that may still arrive, or may have, as the one that a reading is made for (`asked`), or null:
-   * that without an answer, else the last that is listed, of an item not stopped.
+   * that without an answer, else the last that is listed, of an item not stopped. An item that the store holds and that is
+   * not in the list of unsaved items has none to ask of: a deletion that was taken back, and whose line has gone since.
    */
   function openOf(entry) {
     if (entry.asked) return entry.asked;
-    const one = entry.stuck ? undefined : entry.unanswered.findLast(sending => canStillArrive(entry, sending));
+    const isDone = entry.stuck || (entry.held !== null && !unsettled.has(itemKey(entry)));
+    const one = isDone ? undefined : entry.unanswered.findLast(sending => canStillArrive(entry, sending));
     if (!one) return null;
     const { item, id } = entry;
     const sent = one.values && { ...entry.held?.values, ...one.values };
@@ -725,7 +728,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       Object.assign(entry, { wanted: held.values, over: { held: null, theirs } });
       show(entry, object);
     } else if (what === 'show') {
-      const over = { held: entry.over ? entry.over.held : entry.held, theirs };
+      const passed = entry.coming && entry.coming !== LEAVING ? [...(entry.over?.passed ?? []), { object: entry.coming, held: entry.held }] : entry.over?.passed;
+      const over = { held: entry.over ? entry.over.held : entry.held, theirs, passed };
       Object.assign(entry, { over, held: held ?? null, isGone: isDeletion, wanted: held?.values ?? null, theirs: undefined, madeOn: undefined });
       show(entry, object);
     } else if (what === 'read') {
@@ -1020,6 +1024,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         entry.comingBack = false;
         if (entry.coming && entry.coming === object) Object.assign(entry, { object, last: object, coming: null, over: undefined, madeOn: undefined });
         if (entry.object === object) continue;
+        const passed = entry.over?.passed?.find(one => one.object === object);
+        if (passed) {
+          Object.assign(entry, { object, last: object });
+          entry.over.held = passed.held;
+          continue;
+        }
         const values = ITEM_KINDS[item].values(object);
         // Its label given, or a guess that gave way to one: no edit of the person's. Compared with the object it had: what
         // is wanted of it may be what a check brought and the page has yet to draw.
@@ -1127,7 +1137,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     known(item) {
       const key = itemKey(item);
       const entry = entries.get(key);
-      if (entry?.isGone) return null;
+      if (entry?.isGone || GONE.includes(entry?.stuck)) return null;
       const later = newsKept.has(key) ? newsKept.get(key).held : entry?.theirs?.values ? entry.theirs : entry?.held;
       return later ? { version: later.version, values: later.values } : null;
     },

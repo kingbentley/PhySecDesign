@@ -19,6 +19,7 @@ const ROWS = [
   ['own addition, a sending without an answer', { ...addition, isOpen: true }, 'read', 'used'],
   ['the same, in use and not edited since it was sent', { ...addition, isOpen: true, isAsSent: true, isInUse: true }, 'wait', 'used'],
   ['own addition, none open, as the news has it', { ...addition, isSame: true }, 'saved', 'used'],
+  ['own addition, a sending without an answer, as the news has it', { ...addition, isOpen: true, isSame: true }, 'saved', 'used'],
   ['own addition, none open, otherwise', addition, 'conflict', 'used'],
   ['a sending without an answer', { ...clean, isOpen: true, isEdited: true }, 'read', 'read'],
   ['a sending without an answer, the news as the page has it', { ...clean, isOpen: true, isEdited: true, isSame: true }, 'saved', 'saved'],
