@@ -23,6 +23,7 @@
 // | a sending without an answer                          | judged as a reading does             | judged as a reading does         | the reading's line              |
 // | an unsaved edit (waits, refused, held for the role,  | as the edit has it: saved. Else own  | a deletion: saved. Else own value| "not saved", to copy; a reload, |
 // | a deletion, or stopped before)                       | value stays, "changed", never sent   | stays, "deleted", never sent     | or news equal to the edit       |
+// | the same, a deletion taken back, the item in use     | as above                             | kept until the use ends          | own input; ending the use       |
 // | in use, nothing edited                               | kept until the use ends              | kept until the use ends          | own input; ending the use       |
 // | any other                                            | shown                                | taken away                       | the colleague's change          |
 //
@@ -75,6 +76,7 @@ export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedH
     return isSame ? 'saved' : 'conflict';
   }
   if (isOpen) return 'read';
-  if (isEdited) return isSame ? 'saved' : 'conflict';
+  // A deletion that was taken back, and is now made by another, takes the item from the page: not while it is in use.
+  if (isEdited) return !isSame ? 'conflict' : isDeletion && isInUse ? 'wait' : 'saved';
   return isInUse ? 'wait' : 'show';
 }

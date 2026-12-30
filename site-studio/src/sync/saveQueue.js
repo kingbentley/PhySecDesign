@@ -679,8 +679,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const open = entry ? openOf(entry) : null;
     const isDeletion = saved === null;
     const isAddition = entry?.held === null;
-    // A deletion that was taken back is still the person's edit, though the page shows the item.
-    const isKeptDeletion = Boolean(entry?.kept && entry.object && !changeOf(entry));
+    // A deletion that was taken back is still the person's edit, though the page shows the item: values alone do not make
+    // it as they wanted it.
+    const isKeptDeletion = Boolean(entry?.kept && entry.object);
     const base = Math.max(entry?.theirs?.version ?? 0, entry?.held?.version ?? 0);
     const what = judge({
       isKnown: Boolean(entry),

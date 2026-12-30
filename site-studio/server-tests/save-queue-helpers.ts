@@ -2,7 +2,7 @@ import { REFUSALS, refusalBody, type RefusalCode } from "../shared/refusal";
 import type { SavedItem } from "../shared/savedItems";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
-import { withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { takeLabels, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { notSaved, projectState } from "../src/sync/saveState.js";
 import { listed } from "../src/sync/unsavedList.js";
 
@@ -41,6 +41,8 @@ export function pageWith(...items: Wall[]) {
   const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isShownLater: false };
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
+  /** Every label the store has named to the page. */
+  const labels = new Map();
   let rows: Row[] = [];
   /** What the queue has put off, until the test lets that time pass. */
   let putOff: { run: () => void; ms: number }[] = [];
@@ -66,6 +68,12 @@ export function pageWith(...items: Wall[]) {
       takenIn.push(...items.map(({ id }) => id));
       if (reading.isShownLater) return;
       project = withTakenIn(project as never, items as never) as unknown as Project;
+      void queue.take(project);
+    },
+    // As the page does: it shows them in place of its guesses.
+    onNumbered: (devices: never) => {
+      takeLabels(labels, devices);
+      project = withNumbers(project as never, devices, [...labels.values()] as never) as unknown as Project;
       void queue.take(project);
     },
     isInUse: ({ id }: { id: string }) => id === reading.inUse,

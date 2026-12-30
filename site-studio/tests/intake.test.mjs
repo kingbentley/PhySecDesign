@@ -22,6 +22,7 @@ const ROWS = [
   ['an unsaved edit, as the news has it', { ...clean, isEdited: true, isSame: true }, 'saved', 'saved'],
   ['an unsaved edit, otherwise', { ...clean, isEdited: true }, 'conflict', 'conflict'],
   ['an unsaved edit of an item in use', { ...clean, isEdited: true, isInUse: true }, 'conflict', 'conflict'],
+  ['a deletion taken back, the item in use', { ...clean, isEdited: true, isInUse: true, isSame: true }, 'saved', 'wait'],
   ['in use, nothing edited', { ...clean, isInUse: true }, 'wait', 'wait'],
   ['any other', clean, 'show', 'show'],
 ];
