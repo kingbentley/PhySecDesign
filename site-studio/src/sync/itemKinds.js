@@ -469,7 +469,8 @@ export function withTakenIn(project, items) {
     const taken = owner => {
       const list = listOf(owner, item);
       if (!before) return !object || list.some(now => now.id === id) ? owner : withList(owner, item, [...list, object]);
-      const own = list.find(now => now.id === id && isAsBefore(item, now, before));
+      // By the identifier of the object it takes the place of, which each kind's has, one of a floor or of the project too.
+      const own = list.find(now => now.id === before.id && isAsBefore(item, now, before));
       return own ? withList(owner, item, list.flatMap(now => (now !== own ? [now] : object ? [object] : []))) : owner;
     };
     if (ITEM_KINDS[item].namedByProject) return taken(all);
