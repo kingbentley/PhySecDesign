@@ -1062,7 +1062,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const news = latestOf(operations);
       const items = news.flatMap(({ saved }) => saved ?? []);
       const ready = news.map(one => ({ ...one, items, held: one.saved && heldOf(one.saved), object: one.saved && ITEM_KINDS[one.item].shown(one.saved) }));
-      for (const one of ready) newsKept.set(itemKey(one), one);
+      for (const one of ready) {
+        // News that still waits is not replaced by older (E04-REQ-18).
+        const kept = newsKept.get(itemKey(one));
+        if (!kept || one.version > kept.version || (one.version === kept.version && kept.saved !== null)) newsKept.set(itemKey(one), one);
+      }
       takeKept();
       void start();
       return true;

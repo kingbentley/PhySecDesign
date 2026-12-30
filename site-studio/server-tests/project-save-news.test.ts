@@ -581,3 +581,15 @@ describe("two answers before one drawing, the first drawn alone", () => {
     expect(page.queue.kept()).toEqual([expect.objectContaining({ id: WALL, version: 2 })]);
   });
 });
+
+describe("older news while newer waits (E04-REQ-18)", () => {
+  it("does not take its place", async () => {
+    const page = two();
+    page.reading.inUse = WALL;
+    await news(page, operation([wall(WALL, 3, { height: 8 })]));
+    await news(page, operation([wall(WALL, 2, { height: 7 })]));
+    page.reading.inUse = null;
+    await judge(page);
+    expect(page.barrier(WALL)?.height).toBe(8);
+  });
+});

@@ -44,7 +44,7 @@ vi.mock("../src/sync/intake.js", async (original) => {
   };
 });
 
-const RUNS = 2000;
+const RUNS = 3000;
 const STEPS = 130;
 
 const randomFrom = (seed: number) => () => {
@@ -166,6 +166,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     let rows: Obj[] = [];
     /** What has been begun, each with the values that the page showed then. */
     const inUse = new Map<string, string | null>();
+    /** The readings of the server's time that a request waits for, and the answers taken in before. */
+    let clocks: ((value: unknown) => void)[] = [];
+    const past: Obj[][] = [];
+    let checks = 0;
     const taken = new Map();
     /** Every state of an item that the page has drawn; the items the person edited; and the edits not yet in the store. */
     const shown = new Set<string>();
@@ -190,6 +194,9 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       isInUse: (ref: Ref) => ref.item !== "building" && ref.item !== "floor" && inUse.has(itemKey(ref as never)),
       later: (waited: () => void) => void putOff.push(waited),
       look: () => new Promise((resolve) => void readings.push(resolve)),
+      // Now and then the page has lost the server's time, and reads it before it makes a request.
+      clock: { now: () => (chance(0.08) ? null : Date.parse(SERVER_TIME)), guess: () => Date.parse(SERVER_TIME), set: () => {} },
+      lookAtClock: () => new Promise((resolve) => void clocks.push(resolve)),
       // Kept as it is sent: what is wrong with it is noted, as a throw here would be taken for a lost reply.
       ask: (body: Obj) => new Promise((resolve) => {
         const [change] = body.changes;
@@ -252,7 +259,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       who,
       render,
       take: () => { if (renders.length) render(); },
-      isQuiet: () => !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !putOff.length && !check,
+      isQuiet: () => !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !clocks.length && !putOff.length && !check,
       /** A value of an item is changed, as a field or a handle does it: over what the page has as it draws it. */
       change() {
         if (!mayEdit) return;
@@ -325,7 +332,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         // Most often one that the store refused for how many there are: an earlier sending of it may still arrive.
         const full = unsaved.filter((each) => rows.some((row) => itemKey(row as never) === itemKey(each) && String(row.reason).includes("at most")));
         const unheard = offered.filter((each) => self.unheard().includes(itemKey(each)));
-        const one = unheard.length && chance(0.5) ? pick(unheard) : full.length && chance(0.8) ? pick(full) : unsaved.length && chance(0.5) ? pick(unsaved) : pick(offered);
+        const one = unheard.length && chance(0.5) ? pick(unheard) : full.length && chance(0.95) ? pick(full) : unsaved.length && chance(0.5) ? pick(unsaved) : pick(offered);
         const key = itemKey(one);
         // What names a removed device goes with it on the page (App.jsx); not modelled, so such a device stays.
         if (one.item === "device" && items().some((other) => (other.item === "route" || other.item === "note") && text(other.object).includes(one.id))) return;
@@ -412,7 +419,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         log.push(`${who} reply ${key.slice(0, key.indexOf(" ") + 5)} ${reply === (NO_ANSWER as unknown) ? "none" : reply.body.error?.code ?? "saved"}`);
         await request.answer(reply);
       },
-      async arrive() {
+      async arrive(calm = false) {
+        // An addition that the person still has on the page comes later, more often than not: they may remove it first.
+        const first = late[0]?.body.changes[0];
+        if (!calm && first?.action === "add" && find(itemKey(first)) && chance(0.4)) return;
         const one = late.shift();
         if (!one) return;
         log.push(`${who} late request arrives`);
@@ -424,6 +434,13 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         if (!calm && chance(0.2)) reading({ kind: "failed", noAnswer: true });
         else reading({ kind: "found", project: { ...contents(), id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who, role } });
         count("look");
+        await settled();
+      },
+      async tell() {
+        const waited = clocks.shift();
+        if (!waited) return;
+        waited({ kind: "found", project: { serverTime: SERVER_TIME } });
+        count("time read");
         await settled();
       },
       /** A check is sent: the answer is what the room has now, the whole or a first part of it. */
@@ -452,6 +469,9 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         log.push(`${who} takes ${mine.operations.flatMap(({ changed: made, deleted }) => [...made.items.map((one: Obj) => `${one.id.slice(0, 4)}@${one.version}`), ...deleted.map((one: Obj) => `${one.id.slice(0, 4)}@${one.version}x`)]).join(" ")}`);
         for (const { changed: made } of mine.operations) { count("news of building", made.buildings.length); count("news of floor", made.floors.length); }
         if (!calm && chance(0.1)) { count("taken twice"); queue.takeNews(mine.operations); }
+        // One from before, which says nothing new (E04-REQ-18).
+        if (past.length && chance(0.15)) { count("taken again late"); queue.takeNews(pick(past)); }
+        past.push(mine.operations);
         if (changed) { log.push(`${who} may ${may}`); if (may) queue.resume(); else { inUse.clear(); queue.mayEditChanged(); } }
         await settled();
       },
@@ -462,6 +482,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       giveRole() { role = "editor"; },
       sendAgain() {
         if (!mayEdit) return;
+        if (renders.length) render();
         // A deletion that was refused for access has brought its item back: its line goes, and nothing is sent for it.
         for (const row of rows) {
           const key = itemKey(row as never);
@@ -477,7 +498,22 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       /** Additions that had no answer and that the page has not heard of since. */
       unheard: () => [...added].filter((key) => unanswered.has(key) && !queue.isHeld({ item: key.split(" ")[0], id: key.split(" ")[1] })),
       check() {
-        wasSo();
+        // Over every item the queue has, so not at every step: it is most of what a run costs.
+        if ((checks += 1) % 6 === 0) {
+          wasSo();
+          // An edit that is kept was made on a version that the page showed, or that was this person's own.
+          for (const one of queue.kept() as Obj[]) {
+            if (one.action !== "change" || one.version === null) continue;
+            const key = itemKey(one as never);
+            // Of a kind with one item only, another's that is changed to the values of this page's addition reads as made by
+            // that addition: the store says nothing that tells them apart.
+            if (added.has(key) && ["placement", "analysis", "capacity"].includes(one.item)) continue;
+            const made = history.get(key)?.find((each) => each.version === one.version);
+            if (made && made.by !== who && !shown.has(`${key} ${text(made.values)}`)) wrong.push(`${key} is kept over version ${one.version} of ${made.by}, unseen: ${text(made.values)}`);
+          }
+        }
+        // Nothing here keeps a request from being made: a queue that stopped for that failed inside.
+        if (queue.isStopped("notSent")) wrong.push("the queue failed");
         expect(wrong, said("sent")).toEqual([]);
         const onPage = items();
         const keys = onPage.map(itemKey);
@@ -544,8 +580,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
 
   const pages = [page("account-a"), page("account-b")];
   const acts = [
-    ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 5], ["end", 6], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 5],
-    ["send", 12], ["answer", 11], ["hide", 1], ["pass", 4], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
+    ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 7], ["end", 5], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 5],
+    ["send", 12], ["answer", 11], ["tell", 5], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   const step = async () => {
@@ -615,8 +651,9 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         await one.process(true);
         await one.deliver();
         await one.read(true);
+        await one.tell();
         one.pass();
-        await one.arrive();
+        await one.arrive(true);
         await settled();
         one.take();
         one.check();
@@ -646,7 +683,7 @@ describe("others' changes at random, two people and an agent on the project's ro
     at(100, "saved building", "saved floor", "rename building", "rename floor");
     at(200, "delete obstruction", "delete route", "delete zone");
     at(30, "delete device", "delete note", "remove unsent building", "remove unsent floor", "deletion taken back", "deleted addition back");
-    at(100, "begun before it is there", "answer in parts", "check lost", "taken twice", "reply lost", "request late", "hidden", "role viewer", "look", "finished", "dropped", "equal at the end", "listed at the end");
+    at(100, "begun before it is there", "answer in parts", "check lost", "taken twice", "taken again late", "time read", "reply lost", "request late", "hidden", "role viewer", "look", "finished", "dropped", "equal at the end", "listed at the end");
     const cells = (least: number, ...what: string[]) => at(least, ...what.map((one) => `cell ${one}`));
     cells(1000, "clean: changed -> show", "not known: changed -> add", "not newer: changed -> ignore", "edited: changed -> conflict", "busy: changed -> wait");
     cells(100, "clean: deleted -> show", "gone: deleted -> ignore", "busy: deleted -> wait", "edited: changed -> saved", "edited: deleted -> conflict", "edited: deleted -> saved",
