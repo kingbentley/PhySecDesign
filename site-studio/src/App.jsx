@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useId, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useId, useReducer, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
@@ -12,6 +12,7 @@ import { createBlankPlan, hasPlacement, withoutMissingDrawings, makeId, normaliz
 import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
+import { WHY, whyStep } from './projects/whyEnded.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
 import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded, keptUpToDateLine } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
@@ -188,7 +189,7 @@ function SharedWorkspace({ shared, role, ...props }){
   const history = useProjectHistory(() => sharedProjectModel(shared), { mayEdit });
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, backTimes = 0, upkeep = null, onChecked, onSigning, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, backTimes = 0, upkeep = null, onChecked, onSigning, ended = false, confined = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -1024,21 +1025,25 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // dialog offers them (E03-REQ-18). One that could not say is made again when the page is back.
   // Not while the list is barred: the session may then be another account's, and the answer would be taken for this one's.
   const {host:accessListHost,isBarred,sayDeactivated}=useContext(AccessListHost);
+  // Why it ended is the dialog's own (projects/whyEnded.js).
+  const [why,tellWhy]=useReducer(whyStep,WHY.UNKNOWN);
+  useEffect(()=>{if(!ended)tellWhy({type:'closed'})},[ended]);
+  const deactivated=ended&&why===WHY.DEACTIVATED;
   // The session-ended dialog asks a deactivated person for no sign-in; not while the session may be another's (INV-1).
-  const isSaidDeactivated=Boolean(shared&&ended&&deactivated&&!isBarred);
+  const isSaidDeactivated=Boolean(shared&&deactivated&&!isBarred);
   useEffect(()=>{
     if(!isSaidDeactivated)return undefined;
     sayDeactivated?.(true);
     return ()=>sayDeactivated?.(false);
   },[isSaidDeactivated]);
-  // Asked also where a check said deactivated: that may have been some time before the dialog, and no longer be so.
-  const isAskingWhy=ended&&!isBarred&&(deactivated||unsavedItems.size>0);
+  const isAskingWhy=ended&&!isBarred&&!deactivated&&unsavedItems.size>0;
   useEffect(()=>{
     if(!isAskingWhy||!onReadRole)return undefined;
     // One that could not say is made again after a while: a person who stays on the page has no other way to the list.
     let isTold=false,isLeft=false,tries=0;
     const wait=createWait();
-    const ask=()=>{if(isTold||isLeft)return;onReadRole({anew:true,isWanted:()=>!isLeft}).then(outcome=>{
+    const ask=()=>{if(isTold||isLeft)return;tellWhy({type:'asked'});onReadRole({anew:true,isWanted:()=>!isLeft}).then(outcome=>{
+      if(!isLeft)tellWhy({type:'answered',outcome});
       isTold||=outcome?.kind==='signedOut';
       if(!isTold&&!isLeft)wait.after(waitAfter(tries++),ask);
     })};
@@ -1244,7 +1249,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       <span className="stage-badge">Concept design</span>
       {!mayEdit&&<span ref={viewOnlyMark} tabIndex={-1} className="ui-chip ui-focus-target view-only-mark">{SHARED_PROJECT_MESSAGES.viewOnly}</span>}
       {shared&&<SaveStatus shown={saveStatusShown} status={projectState(unsavedItems)} list={()=>listed(unsavedItems,project)} textOf={textOfUnsaved} onGo={goToUnsaved} onGone={()=>viewOnlyMark.current?.focus()} onSaveAgain={mayEdit?saveAgain:null}/>}
-      {shared&&ended&&deactivated&&accessListHost&&unsavedItems.size>0&&createPortal(<AccessList rows={listed(unsavedItems,project)} textOf={textOfUnsaved}/>,accessListHost)}
+      {shared&&deactivated&&accessListHost&&unsavedItems.size>0&&createPortal(<AccessList rows={listed(unsavedItems,project)} textOf={textOfUnsaved}/>,accessListHost)}
       {!shared&&<span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>}
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>

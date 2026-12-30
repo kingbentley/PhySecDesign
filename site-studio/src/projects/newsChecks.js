@@ -18,6 +18,10 @@
 //
 // "In time": the reply begins within 10 seconds, and its whole body is there within 60 seconds of that.
 //
+// "Back" by the network being there again also drops a check whose reply has begun, and asks anew: its connection may have
+// died under the body, and the body's 60 seconds would be waited out. A focus or a showing leaves it, as a slow link would
+// start over at each.
+//
 // "Silent" ending, by the page being shown or a dialog or a sign-out being over, asks at once. An abandoned request's
 // answer is nothing, whenever it comes: it may be of before a sign-in.
 //
@@ -156,10 +160,11 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
       started = true;
       rest(CHECK_EVERY_MS);
     },
-    /** The page was shown or focused again, or has its network back: one at once. */
-    back() {
+    /** The page was shown or focused again, or has its network back (`isOnline`): one at once. */
+    back({ isOnline = false } = {}) {
       if (left || isSilent()) return;
       tries = 0;
+      if (isOnline && out?.isReplied) abandon();
       if (out) out.isAsked = true;
       else if (isReading) readAgain = true;
       else check();

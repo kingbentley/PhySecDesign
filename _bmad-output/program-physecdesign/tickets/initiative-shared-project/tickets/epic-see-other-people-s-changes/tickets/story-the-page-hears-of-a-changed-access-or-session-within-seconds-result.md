@@ -123,3 +123,20 @@ The two browser tests listed as failing before this story:
 - WebKit; the whole browser suite; `style-capture` and the administration files, which open no project's workspace.
 - Self-hosted and Cloudflare runs; rows and cost of a check (story 4).
 - A walk through the app by hand; a screen reader.
+
+## Second review (of the fixes, ba3a1d3)
+
+Made by `bmad-code-review` at low depth (2091660..ba3a1d3): 0 decision, 2 patches, 4 rejected. **Its method was incomplete:** one agent did both passes, with no separate reviewer, and ran no browser test. Both findings are fixed.
+
+| Finding | What became of it | Test that fails without it |
+| --- | --- | --- |
+| G1 (medium), opened by F1's fix: a deactivated person's list of unsaved edits went for good after a sign-out in another tab | Not patched: the mechanism is made smaller. "Deactivated" belongs to the session-ended dialog alone (`src/projects/whyEnded.js`, with the table of its states). It is unknown as the dialog opens, set by a reading under it that names this account, kept until the dialog closes, and gone with it. A check's answer no longer feeds it; the second counter and the clearing in `ProjectPage.jsx` are gone. | `access-lost.spec.mjs`, "then another tab signs out" (a real sign-out request, the list shown first); `tests/why-ended.test.mjs` |
+| G2 (low): the network back waited up to 60 seconds for a body that had stalled | Fixed: on "online" alone, a check whose reply has begun is dropped and asked anew. Added to the head of `newsChecks.js`. | `news-checks.test.mjs`, "the network back drops a check" |
+
+Rulings (Claude, accepted on the product owner's instruction, 2026-12-30):
+
+14. "Deactivated" belongs to the session-ended dialog, as in the table of `whyEnded.js`. This takes the place of ruling 10. With no unsaved edit the page does not ask, so the dialog does not say "deactivated", as before story 1. A check that says deactivated still takes the role: the page is view only under the dialog.
+
+Tests run for these fixes (Chromium; type check clean): `npm test`, 2,182 passed; browser `access-lost` with `project-news` (55 passed). F1's tests (`project-news.spec.mjs`, "A check said deactivated and the person is not", both) pass. Each fix was taken out and its test seen to fail.
+
+These fixes change how the page keeps state, so they are to be reviewed again (`AGENTS.md`).

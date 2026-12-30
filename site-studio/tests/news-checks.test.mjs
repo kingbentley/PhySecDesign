@@ -63,7 +63,7 @@ function page({ since = 0 } = {}) {
     answers: () => answers,
     status: () => statuses.at(-1) ?? { isGone: false, cannotLoad: null },
     silence: async (next) => { checks.silence({ hidden: false, barred: false, ...next }); await flush(); },
-    back: async () => { checks.back(); await flush(); },
+    back: async (how) => { checks.back(how); await flush(); },
     now: () => now,
   };
 }
@@ -273,6 +273,18 @@ describe("what an answer counts for", () => {
     assert.equal(p.checks.isUnanswered(), true);
     await p.advance(2000);
     assert.equal(p.asked.length, 2);
+  });
+
+  test("the network back drops a check whose reply has begun and asks anew; a focus, and the network back before the reply, leave it", async () => {
+    const p = await asking();
+    await p.back({ isOnline: true });
+    assert.equal(p.asked.length, 1, "nothing has begun");
+    p.asked[0].onReply();
+    await p.back();
+    assert.equal(p.asked.length, 1, "a slow body is not started over at a focus");
+    await p.back({ isOnline: true });
+    assert.equal(p.asked.length, 2);
+    assert.equal(p.asked[0].signal.aborted, true);
   });
 
   test("a reply that begins for an abandoned check is nothing", async () => {

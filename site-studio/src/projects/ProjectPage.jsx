@@ -30,10 +30,8 @@ import './project-page.css';
 
 /** What a later reading's outcome says of the person, as `heard` takes it, or null where it says nothing. */
 function saidByReading(outcome) {
-  if (outcome.kind === 'found') return { role: outcome.project.role, deactivated: false };
-  if (outcome.kind === 'notFound') return { role: null, deactivated: false };
-  if (outcome.deactivated) return { role: null, deactivated: true };
-  return outcome.kind === 'signedOut' ? { deactivated: false } : null;
+  if (outcome.kind === 'found') return { role: outcome.project.role };
+  return outcome.kind === 'notFound' || outcome.deactivated ? { role: null } : null;
 }
 
 /**
@@ -55,7 +53,7 @@ export default function ProjectPage({
   // Replaced by the canonical address: `Signed` then shows the page again for it (keyed by the
   // address), which reads the record; this one reads nothing.
   const replacing = canonical !== null && canonical !== path;
-  // { state: 'loading' } | { state: 'found', project, role, deactivated? } | { state: 'notFound', message } | { state: 'failed', message }
+  // { state: 'loading' } | { state: 'found', project, role } | { state: 'notFound', message } | { state: 'failed', message }
   // `project` is the reading that opened it and is never replaced: a later reading and each check say the role alone.
   const [record, setRecord] = useState(() => (id === null ? { state: 'notFound', message: TEXT.notFound } : { state: 'loading' }));
   const recordNow = useRef(record);
@@ -92,27 +90,17 @@ export default function ProjectPage({
   /** The reading of the project that is under way, or null: a later one waits for it or joins it. */
   const reading = useRef(null);
 
-  // How often the server has said the person's role, and how often whether the session was ended by a deactivation. Of
-  // each, a reading sent before the latest says nothing. Counted apart: a refused save says the role alone.
-  const said = useRef({ role: 0, deactivated: 0 });
-  /**
-   * Takes what the server said last: the `role`, and `deactivated`, whether this page's session was ended by a
-   * deactivation; `undefined` for what it did not say. The one place where either changes on an open project: a
-   * deactivation holds from the answer that says so until any answer says otherwise (E03-REQ-18).
-   */
-  const heard = useCallback(({ role, deactivated }) => {
-    if (role !== undefined) said.current.role += 1;
-    if (deactivated !== undefined) said.current.deactivated += 1;
-    setRecord((kept) => {
-      if (kept.state !== 'found') return kept;
-      const next = { role: role === undefined ? kept.role : role, deactivated: deactivated ?? kept.deactivated };
-      return next.role === kept.role && next.deactivated === kept.deactivated ? kept : { ...kept, ...next };
-    });
+  // How often the server has said the person's role: a reading sent before the latest says nothing of it.
+  const said = useRef(0);
+  /** Takes the `role` as the server said it last: the one place where it changes on an open project. */
+  const heard = useCallback((role) => {
+    said.current += 1;
+    setRecord((kept) => (kept.state !== 'found' || kept.role === role ? kept : { ...kept, role }));
   }, []);
-  const roleMark = useCallback(() => said.current.role, []);
+  const roleMark = useCallback(() => said.current, []);
   // A save refused for access, or a role that the queue found: a check on its way may have been answered before that.
   const roleRefused = useCallback((role) => {
-    heard({ role });
+    heard(role);
     checks.current?.again();
   }, [heard]);
 
@@ -131,25 +119,20 @@ export default function ProjectPage({
    * it any more, so the open project can then only be viewed (story 2.1, story 4). A reading counts only when it names this
    * account (story 2.2, E01-REQ-61; 2.4, E04-REQ-08); another's has the session read (E03-REQ-24). One answered
    * `access_changed` for this account says that it was deactivated: the project can then only be viewed, and the
-   * session-ended dialog offers the unsaved edits (version 6 story 2.3). One answered that nobody is signed in has the
+   * session-ended dialog, which asks by this reading, offers the unsaved edits (version 6 story 2.3; whyEnded.js). One answered that nobody is signed in has the
    * session read (E03-REQ-10). Answers the outcome. Called through `readShared` alone, so that one is out at a time.
    */
   const read = useCallback(async ({ keepFound = false } = {}) => {
     // Taken before the reading is sent: what is kept from here on may be of what the answer does not hold.
     const readAt = Date.now();
-    const before = { ...said.current };
+    const before = said.current;
     let outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
     if (!keepFound && isAnothers(outcome, account.accountId)) outcome = { kind: 'failed', otherAccount: true };
     if (!live.current) return undefined;
     if (keepFound && recordNow.current.state === 'found') {
       // What was said again while it was out, it no longer says.
       const says = saidByReading(outcome);
-      if (says) {
-        heard({
-          role: before.role === said.current.role ? says.role : undefined,
-          deactivated: before.deactivated === said.current.deactivated ? says.deactivated : undefined,
-        });
-      }
+      if (says && before === said.current) heard(says.role);
       // Another account's reading has the session read too (version 6 story 2.3, E03-REQ-24).
       if ((outcome.kind === 'signedOut' || outcome.otherAccount) && !endedNow.current) sessionLostNow.current?.(outcome.message);
       return outcome;
@@ -205,13 +188,6 @@ export default function ProjectPage({
     }
     wasHeld.current = held;
   }, [held, id, replacing, readShared]);
-  // The dialog closes only once this account has signed in again, so it is not deactivated.
-  const wasEnded = useRef(ended);
-  useEffect(() => {
-    if (wasEnded.current && !ended) heard({ deactivated: false });
-    wasEnded.current = ended;
-  }, [ended, heard]);
-
   const open = record.state === 'found' && (claim === 'done' || wasOpen.current);
   // Recorded once the render is committed, so a render React discards never counts as mounted.
   useLayoutEffect(() => { wasOpen.current = open; }, [open]);
@@ -229,12 +205,10 @@ export default function ProjectPage({
       since: recordNow.current.project.sequence,
       ask: (since, signal, onReply) => readNews(id, since, account.accountId, { signal, onReply }),
       take(outcome) {
-        if (outcome.kind === 'deactivated') heard({ role: null, deactivated: true });
-        else if (outcome.kind === 'signedOut') heard({ deactivated: false });
-        else {
-          heard({ role: outcome.kind === 'news' ? outcome.role : null, deactivated: false });
-          checked();
-        }
+        // An ended session says nothing of the role. A deactivation takes it; why the session ended is the dialog's to ask.
+        if (outcome.kind === 'signedOut') return;
+        heard(outcome.kind === 'news' ? outcome.role : null);
+        if (outcome.kind !== 'deactivated') checked();
       },
       readSession: (outcome) => sessionLostNow.current?.(outcome.message ?? (outcome.kind === 'otherAccount' ? REFUSALS.account_changed.message : undefined)),
       onStatus: setUpkeep,
@@ -251,13 +225,14 @@ export default function ProjectPage({
     const back = () => made.back();
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', back);
-    window.addEventListener('online', back);
+    const online = () => made.back({ isOnline: true });
+    window.addEventListener('online', online);
     const unwatch = watchUnanswered(made.isUnanswered);
     return () => {
       unwatch();
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('focus', back);
-      window.removeEventListener('online', back);
+      window.removeEventListener('online', online);
       made.stop();
       checks.current = null;
     };
@@ -290,7 +265,7 @@ export default function ProjectPage({
     return (
       <App
         shared={record.project} role={record.role} onRole={roleRefused} roleMark={roleMark} saving={ITEM_SAVING} account={account}
-        ended={ended} confined={confined} deactivated={record.deactivated === true} onReadRole={readRole}
+        ended={ended} confined={confined} onReadRole={readRole}
         backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onSigning={signing}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork} onKeeper={onKeeper}
