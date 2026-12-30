@@ -10,6 +10,7 @@
 //
 // | The item on the page                                 | Changed                              | Deleted                          | The person sees; left by        |
 // | ---------------------------------------------------- | ------------------------------------ | -------------------------------- | ------------------------------- |
+// | not known, in use (settings being set first)         | kept until the use ends              | nothing                          | own input; ending the use       |
 // | not known                                            | added at the end of its list         | nothing                          | the item                        |
 // | known to be deleted from the store                   | nothing                              | nothing                          |                                 |
 // | the news is not newer                                | nothing                              | nothing                          |                                 |
@@ -23,12 +24,17 @@
 // |   - the same, in use and not edited since it was sent| kept until the use ends              | was saved, and deleted since     |                                 |
 // |   - none open, as the news has it                    | saved                                | was saved, and deleted since     |                                 |
 // |   - none open, otherwise                             | "someone else changed this"          | was saved, and deleted since     | own value, to copy; a reload    |
-// | a sending without an answer                          | judged as a reading does             | judged as a reading does         | the reading's line              |
+// | a sending without an answer, the news as the page    | saved                                | a deletion: saved                |                                 |
+// |   has the item                                       |                                      |                                  |                                 |
+// | a sending without an answer, otherwise               | judged as a reading does             | judged as a reading does         | the reading's line              |
 // | an unsaved edit (waits, refused, held for the role,  | as the edit has it: saved. Else own  | a deletion: saved. Else own value| "not saved", to copy; a reload, |
 // | a deletion, or stopped before)                       | value stays, "changed", never sent   | stays, "deleted", never sent     | or news equal to the edit       |
 // | the same, a deletion taken back, the item in use     | as above                             | kept until the use ends          | own input; ending the use       |
 // | in use, nothing edited                               | kept until the use ends              | kept until the use ends          | own input; ending the use       |
 // | any other                                            | shown                                | taken away                       | the colleague's change          |
+//
+// What another's addition makes (a new building's first floor) is no own addition and not edited while the store is not
+// known to hold it: its news is shown. An edit that is set to what a check said of the item is saved (saveQueue.js).
 //
 // The rows are in the order of the questions below: the first that fits is taken. Whose work: what the page shows as "not
 // saved" is the person's and is neither replaced nor sent; what the store holds is the colleague's, and no version is
@@ -71,7 +77,7 @@ export function latestOf(operations) {
  * edit is begun that the page does not show yet. `isDeletion`: the news is a deletion.
  */
 export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedHere, isDeletionWaiting, isOpen, isAsSent, isEdited, isSame, isInUse, isDeletion }) {
-  if (!isKnown) return isDeletion ? 'ignore' : 'add';
+  if (!isKnown) return isDeletion ? 'ignore' : isInUse ? 'wait' : 'add';
   if (isGone || !isNewer) return 'ignore';
   if (isBusy) return 'wait';
   if (isAddition) {
@@ -80,7 +86,8 @@ export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedH
     if (isOpen) return isInUse && isAsSent && !isSame ? 'wait' : 'read';
     return isSame ? 'saved' : 'conflict';
   }
-  if (isOpen) return 'read';
+  // Also one without an answer: the store has it as the person wants it, whoever saved it.
+  if (isOpen) return isSame ? 'saved' : 'read';
   // A deletion that was taken back, and is now made by another, takes the item from the page: not while it is in use.
   if (isEdited) return !isSame ? 'conflict' : isDeletion && isInUse ? 'wait' : 'saved';
   return isInUse ? 'wait' : 'show';

@@ -39,6 +39,8 @@ export function pageWith(...items: Wall[]) {
   const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME), sets: [] as string[] };
   /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for, and `isShownLater` has `takenIn` told and nothing shown. */
   const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isShownLater: false };
+  /** What the page has been told to draw and has not, while `isShownLater`: in order, as React has it. */
+  const undrawn: ((now: Project) => Project)[] = [];
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
   /** Every label the store has named to the page. */
@@ -66,14 +68,16 @@ export function pageWith(...items: Wall[]) {
     },
     onTakeIn: (items: { id: string }[]) => {
       takenIn.push(...items.map(({ id }) => id));
-      if (reading.isShownLater) return;
+      if (reading.isShownLater) return void undrawn.push((now) => withTakenIn(now as never, items as never) as unknown as Project);
       project = withTakenIn(project as never, items as never) as unknown as Project;
       void queue.take(project);
     },
     // As the page does: it shows them in place of its guesses.
     onNumbered: (devices: never) => {
       takeLabels(labels, devices);
-      project = withNumbers(project as never, devices, [...labels.values()] as never) as unknown as Project;
+      const all = [...labels.values()];
+      if (reading.isShownLater) return void undrawn.push((now) => withNumbers(now as never, devices, all as never) as unknown as Project);
+      project = withNumbers(project as never, devices, all as never) as unknown as Project;
       void queue.take(project);
     },
     isInUse: ({ id }: { id: string }) => id === reading.inUse,
@@ -126,6 +130,12 @@ export function pageWith(...items: Wall[]) {
     /** An edit of something else than a wall: the project as the page then has it. */
     async set(update: (now: Project) => Project) {
       project = update(project);
+      void queue.take(project);
+      await settled();
+    },
+    /** Draws the first `count` of what the page was told and has not drawn, and gives the queue the project then. */
+    async drawTold(count = undrawn.length) {
+      for (const update of undrawn.splice(0, count)) project = update(project);
       void queue.take(project);
       await settled();
     },

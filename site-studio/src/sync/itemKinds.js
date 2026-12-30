@@ -28,6 +28,7 @@ import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { isSameFile } from '../drawing.js';
+import { sameValue } from './sameValue.js';
 import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
 import { createBlankPlan } from '../projectModel.js';
@@ -454,9 +455,12 @@ export function withPutBack(project, items) {
   }), project);
 }
 
+/** Whether `now` has the values of `before`, both of the kind `item`: a device's label is none. */
+const isAsBefore = (item, now, before) => now === before || sameValue(ITEM_KINDS[item].values(now), ITEM_KINDS[item].values(before));
+
 /**
  * `project` with `items`, `{ item, id, floorId, object, before }`, each as the store holds it, `object`, in place of the
- * page's own, `before`. One that the page has changed or removed since stays as it is. With no `before` it is added at the
+ * page's own, which had the values of `before`. One that the page has changed or removed since stays as it is. With no `before` it is added at the
  * end, unless the page has one under its identifier; with no `object` it is taken away (E04-REQ-16).
  */
 export function withTakenIn(project, items) {
@@ -465,7 +469,8 @@ export function withTakenIn(project, items) {
     const taken = owner => {
       const list = listOf(owner, item);
       if (!before) return !object || list.some(now => now.id === id) ? owner : withList(owner, item, [...list, object]);
-      return list.includes(before) ? withList(owner, item, list.flatMap(now => (now !== before ? [now] : object ? [object] : []))) : owner;
+      const own = list.find(now => now.id === id && isAsBefore(item, now, before));
+      return own ? withList(owner, item, list.flatMap(now => (now !== own ? [now] : object ? [object] : []))) : owner;
     };
     if (ITEM_KINDS[item].namedByProject) return taken(all);
     return { ...all, floors: all.floors.map(floor => (floor.id === floorId ? taken(floor) : floor)) };

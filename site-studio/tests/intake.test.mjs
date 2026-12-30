@@ -10,6 +10,7 @@ const addition = { ...clean, isAddition: true, isEdited: true };
 /** Each row of the table: what is so, and what becomes of a change and of a deletion. */
 const ROWS = [
   ['not known', { ...clean, isKnown: false }, 'add', 'ignore'],
+  ['not known, in use', { ...clean, isKnown: false, isInUse: true }, 'wait', 'ignore'],
   ['known to be deleted from the store', { ...clean, isGone: true }, 'ignore', 'ignore'],
   ['the news is not newer', { ...clean, isNewer: false }, 'ignore', 'ignore'],
   ['a request or a look for it is out', { ...clean, isBusy: true, isEdited: true, isOpen: true }, 'wait', 'wait'],
@@ -20,6 +21,7 @@ const ROWS = [
   ['own addition, none open, as the news has it', { ...addition, isSame: true }, 'saved', 'used'],
   ['own addition, none open, otherwise', addition, 'conflict', 'used'],
   ['a sending without an answer', { ...clean, isOpen: true, isEdited: true }, 'read', 'read'],
+  ['a sending without an answer, the news as the page has it', { ...clean, isOpen: true, isEdited: true, isSame: true }, 'saved', 'saved'],
   ['an unsaved edit, as the news has it', { ...clean, isEdited: true, isSame: true }, 'saved', 'saved'],
   ['an unsaved edit, otherwise', { ...clean, isEdited: true }, 'conflict', 'conflict'],
   ['an unsaved edit of an item in use', { ...clean, isEdited: true, isInUse: true }, 'conflict', 'conflict'],
