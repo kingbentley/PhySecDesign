@@ -329,6 +329,8 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
 
   return {
     ...queue,
+    /** Takes in a check's operations, as `projectNewsReply` has them (`takeNews` of saveQueue.js). */
+    takeNews: operations => queue.takeNews(operations.map(({ at, by, changed, deleted }) => ({ at, by, items: asItems(changed), deleted }))),
     tryNow() {
       [wentOn, waited] = [0, 0];
       sessionWait.now();
