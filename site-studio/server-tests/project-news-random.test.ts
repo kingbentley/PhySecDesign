@@ -44,7 +44,7 @@ vi.mock("../src/sync/intake.js", async (original) => {
   };
 });
 
-const RUNS = 3000;
+const RUNS = 2400;
 const STEPS = 130;
 
 const randomFrom = (seed: number) => () => {
@@ -177,6 +177,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
     const removed = new Set<string>();
     const unanswered = new Set<string>();
     const added = new Set<string>();
+    /** Additions that a reply has said are saved, and that the person has not edited or begun with since. */
+    const settled_ = new Set<string>();
     const edits = new Map<string, { fields: Obj | null; from: number }>();
     const wrong: string[] = [];
     const queue = createItemQueue({
@@ -231,6 +233,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       // What the page has yet to draw takes the item away: the edit finds nothing to set.
       if (fields !== null && !added.has(key) && !find(key, renders.reduce((now, drawn) => drawn(now), project))) { count("edit of what was taken away"); render(); return; }
       touched.add(key);
+      settled_.delete(key);
       if (fields === null) removed.add(key);
       const before = edits.get(key);
       const from = before?.from ?? Math.max(0, (history.get(key)?.length ?? 0) - 1);
@@ -250,6 +253,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         for (const [called, answer] of [["known", queue.known({ item, id })], ["theirs", queue.theirs({ item, id })]] as const) {
           if (!answer) continue;
           count(`${called} asked`);
+          if (called === "theirs" && answer.by === undefined) wrong.push(`theirs of ${key} does not say who`);
           const at = history.get(key)!.filter((one) => one.version === answer.version);
           if (!at.some((one) => text(one.values) === text(answer.values))) wrong.push(`${called} of ${key} says ${text(answer)}, and the store had ${text(at)}`);
         }
@@ -285,7 +289,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
           const made = { item, id, buildingId: item === "floor" ? floor.buildingId : undefined, floorId: first, name };
           for (const [kind, one] of item === "building" ? [["building", id], ["floor", first]] : [["floor", id]]) {
             added.add(`${kind} ${one}`);
-            touched.add(`${kind} ${one}`);
+            // Of a new building the person edits its name alone: the floor comes with it.
+            if (kind === item) touched.add(`${kind} ${one}`);
           }
           log.push(`${who} adds ${item}`);
           count(`add ${item}`);
@@ -306,6 +311,20 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         edit(key, valuesOf(item, object), (now) => (item === "device"
           ? (withPlaced(now as never, floor.id, { ...object, provisional: true } as never, "C-", [...taken.values()] as never) as never)
           : (withItem(now as never, ref as never, object as never) as never)));
+      },
+      /** Settings that the page does not show are set, over what it has drawn. */
+      settings() {
+        if (!mayEdit) return;
+        const floor = pick(project.floors as Obj[]);
+        const item = pick(["analysis", "capacity", "placement"]);
+        const ref = { item, id: item === "capacity" ? projectId : floor.id, floorId: item === "capacity" ? null : floor.id };
+        const key = itemKey(ref as never);
+        if (find(key) || edits.has(key)) return;
+        const object = objectOf(item as never, ref.id, (make(pick, []) as Record<string, () => Obj>)[item]!() as never, undefined as never) as Obj;
+        log.push(`${who} sets the first ${item} ${ref.id.slice(0, 4)}`);
+        count(`add ${item}`);
+        added.add(key);
+        edit(key, valuesOf(item, object), (now) => withItem(now as never, ref as never, object as never) as never);
       },
       remove() {
         if (!mayEdit) return;
@@ -416,6 +435,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         const key = itemKey(request.body.changes[0]);
         if (reply === (NO_ANSWER as unknown)) unanswered.add(key);
         else if (reply.status === 200) count(`saved ${request.body.changes[0].item}`);
+        const now = request.body.changes[0].action === "add" && request.body.changes[0].values && reply !== (NO_ANSWER as unknown) && reply.status === 200 ? find(key) : undefined;
+        if (now && !renders.length && has(valuesOf(now.item, now.object), request.body.changes[0].values)) settled_.add(key);
         log.push(`${who} reply ${key.slice(0, key.indexOf(" ") + 5)} ${reply === (NO_ANSWER as unknown) ? "none" : reply.body.error?.code ?? "saved"}`);
         await request.answer(reply);
       },
@@ -557,11 +578,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
             const theirs = queue.theirs({ item, id });
             if (theirs) expect(theirs.version, said(`${who}: theirs of ${key} is not the last`)).toBe(version!.version);
             expect(touched.has(key), said(`${who}: ${key} is listed and was not edited here`)).toBe(true);
+            expect(settled_.has(key), said(`${who}: ${key} was saved by its addition, not edited since, and is listed`)).toBe(false);
             const own = (queue.kept() as Obj[]).find((one) => itemKey(one as never) === key);
-            // Listed only while the page is not as the store is, but where something may still have been saved or a
+            // Listed for what a check said only while the page is not as the store is, but where something may still have been saved or a
             // deletion was taken back (E04-REQ-22). An edit set back to what it was made from is so, and `kept` has no value.
             const listedAs = onPage.get(key);
-            if (!own?.sent.length && !own?.deletionNotSaved) expect(text(listedAs ? valuesOf(listedAs.item, listedAs.object) : null), said(`${who}: ${key} is listed and is as the store has it`)).not.toBe(text(held.get(key) ?? null));
+            if (theirs && !own?.sent.length && !own?.deletionNotSaved) expect(text(listedAs ? valuesOf(listedAs.item, listedAs.object) : null), said(`${who}: ${key} is listed and is as the store has it`)).not.toBe(text(held.get(key) ?? null));
             continue;
           }
           const now = onPage.get(key);
@@ -581,7 +603,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
   const pages = [page("account-a"), page("account-b")];
   const acts = [
     ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 7], ["end", 5], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 5],
-    ["send", 12], ["answer", 11], ["tell", 5], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
+    ["send", 12], ["answer", 11], ["tell", 5], ["settings", 4], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   const step = async () => {

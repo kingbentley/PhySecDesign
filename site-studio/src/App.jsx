@@ -1003,6 +1003,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       setTimeout(()=>queue.tryNow());
     })];
     // Back on the page: what could not be looked for in the project is, with the next check that is answered.
+    // By an answered check alone, on purpose: a return sends one at once, and where none is answered the page says so.
     const returned=()=>queue.lookAtOnce();
     window.addEventListener('focus',returned);
     return()=>{window.removeEventListener('focus',returned);for(const end of ends)end();connection.close()};

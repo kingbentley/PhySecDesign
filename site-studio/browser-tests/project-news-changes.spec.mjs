@@ -120,8 +120,9 @@ for (const [width, role] of [[1280, "editor"], [375, "viewer"]]) {
     await expect(markers(page)).toHaveCount(3);
     await expect(sidebar(page).locator(".route-sidebar-list button")).toContainText(["Gate to door"]);
     await expect(sidebar(page).locator(".zone-sidebar-list button")).toContainText(["Lobby zone"]);
-    await expect(sidebar(page).getByText("Entrance level").first()).toBeAttached();
-    await expect(sidebar(page).getByText("Shed", { exact: true }).first()).toBeAttached();
+    await showBuildings(page);
+    await expect(buildings(page).getByText("Entrance level").first()).toBeVisible();
+    await expect(buildings(page).getByText("Shed", { exact: true }).first()).toBeVisible();
     await chooseWall(page, "North wall");
     await expect(heightShown(page).or(inspector(page).getByText("2.5 m")).first()).toBeAttached();
     // Changed again, and the others deleted.
@@ -159,7 +160,7 @@ test("Two browsers: a camera added, a wall changed and a floor renamed in one ar
   await expect(markers(there)).toHaveCount(3, SOON);
   await chooseWall(there, "North");
   await expect(heightShown(there)).toHaveValue("4", SOON);
-  await expect(sidebar(there).getByText("Yard level").first()).toBeAttached(SOON);
+  await expect(buildings(there).getByText("Yard level").first()).toBeVisible(SOON);
 
   await context.setOffline(true);
   await answered(page, async () => { await heightShown(page).fill("6"); await heightShown(page).press("Enter"); });
@@ -253,9 +254,8 @@ for (const width of [1280, 375]) {
     // A floor that has none yet, looked at as the colleague places its first.
     const level = crypto.randomUUID();
     await other.send({ action: "add", item: "floor", id: level, buildingId: ids.building, name: "Level 2" });
-    const panel = page.getByRole("button", { name: "Project & layers", exact: true });
-    if ((await panel.isVisible()) && (await panel.getAttribute("aria-pressed")) !== "true") await panel.click();
-    await sidebar(page).getByRole("button", { name: /Level 2/ }).first().click({ timeout: 20_000 });
+    await showBuildings(page);
+    await buildings(page).getByRole("button", { name: /Level 2/ }).first().click({ timeout: 20_000 });
     await other.send({ action: "add", item: "placement", id: level, floorId: level, values: placement() });
     await expect(sidebar(page).locator(".plan-row .drawing-line")).toHaveText(missing("theirs.png"), SOON);
     await other.dispose();
