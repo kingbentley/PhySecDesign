@@ -63,6 +63,12 @@ export default function ProjectPage({
   // What the checks say of being kept up to date (newsChecks.js).
   const [upkeep, setUpkeep] = useState(null);
   const checks = useRef(null);
+  /** What takes a check's operations into the workspace, or null while it is not there (saveQueue.js, `takeNews`). */
+  const newsTaker = useRef(null);
+  const onNews = useCallback((take) => {
+    newsTaker.current = take;
+    return () => { newsTaker.current = null; };
+  }, []);
   /** Those who are to hear that a check was answered. */
   const checkedListeners = useRef(new Set());
   const onChecked = useCallback((listener) => {
@@ -209,6 +215,8 @@ export default function ProjectPage({
         if (outcome.kind === 'signedOut') return;
         heard(outcome.kind === 'news' ? outcome.role : null);
         if (outcome.kind !== 'deactivated') checked();
+        // The checks move their number only for what was taken in.
+        if (outcome.kind === 'news') return newsTaker.current?.(outcome.operations) ?? false;
       },
       readSession: (outcome) => sessionLostNow.current?.(outcome.message ?? (outcome.kind === 'otherAccount' ? REFUSALS.account_changed.message : undefined)),
       onStatus: setUpkeep,
@@ -266,7 +274,7 @@ export default function ProjectPage({
       <App
         shared={record.project} role={record.role} onRole={roleRefused} roleMark={roleMark} saving={ITEM_SAVING} account={account}
         ended={ended} confined={confined} onReadRole={readRole}
-        backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onSigning={signing}
+        backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onNews={onNews} onSigning={signing}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
         onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} onWork={onWork} onKeeper={onKeeper}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}

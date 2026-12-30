@@ -189,7 +189,7 @@ function SharedWorkspace({ shared, role, ...props }){
   const history = useProjectHistory(() => sharedProjectModel(shared), { mayEdit });
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, backTimes = 0, upkeep = null, onChecked, onSigning, ended = false, confined = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, backTimes = 0, upkeep = null, onChecked, onNews, onSigning, ended = false, confined = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -966,6 +966,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
+  // What a check says others have changed goes into the queue, a whole answer in one step (version 6 story 2.4, story 2).
+  useEffect(()=>queue?onNews?.(operations=>queue.takeNews(operations)):undefined,[queue,onNews]);
   // How the page's unsaved edits are had as it goes for another account (version 6 story 2.3, E03-REQ-22): the queue stops
   // first, so that nothing more is sent, then each typed value is taken as if its field were left, and the queue and the
   // typed values say what they hold. `release` has the page go on, the account being back.
@@ -1057,6 +1059,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useEffect(()=>{setUnsavedNews(null)},[isBarred]);
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
+  // Something begun may have ended with no edit: what a colleague changed meanwhile is then shown (E04-REQ-25). After
+  // the queue has been given the project, so that an edit it did end with is there first.
+  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment]);
   // The person is back: a dialog over the page has closed, and the project was read again or could not be. The same person
   // is signed in again, or has set up two-step verification. Nothing else has the queue go on for a reading or a check.
   useEffect(()=>{queue?.resume()},[queue,backTimes]);

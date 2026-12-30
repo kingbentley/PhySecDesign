@@ -34,6 +34,10 @@
 // same waits; after four in a row a line, until one succeeds. Ended or deactivated: the session-ended dialog, or the sign-in
 // page where nothing was done. Another account: nothing from the answer; the page goes for that account or is covered.
 //
+// The number moves only once `take` has taken an answer in, so that nothing is lost: the next check asks from the same
+// number again where `take` answers false, as where nothing is there yet to take it, and where it throws, which counts as
+// an answer that the page cannot use. The next part of a long answer is asked for after the one before was taken.
+//
 // A check reads. It sends nothing of the person's (E04-REQ-13): the queue is told only that the page looked.
 import { createWait, waitAfter } from '../sync/waits.js';
 
@@ -51,7 +55,7 @@ export const UNUSABLE_MAX = 4;
  * `ask(since, signal, onReply)` sends one, calls `onReply` as the reply begins, and resolves to `{ kind }`: 'news', with `accountId`, `role`, `sequence` and `isMore`;
  * 'notFound'; 'signedOut'; 'deactivated', with `accountId`; 'setupOwed'; 'unusable', with `isBriefly` when a reload would
  * show no more; or 'noAnswer'. One whose `accountId` is another's counts for nothing. `take(outcome)` hears of news, "not
- * found", an ended session and the own account's deactivation. `readSession(outcome)` has the page read its session. `onStatus` hears
+ * found", an ended session and the own account's deactivation, and answers false for news that it did not take. `readSession(outcome)` has the page read its session. `onStatus` hears
  * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `onNoAnswer` hears of a
  * check without an answer, and `onAnswer` of each that had one, as its reply begins. `later(run, ms)` is the clock.
  */
@@ -122,9 +126,13 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     // running without a time limit.
     mine.controller.abort();
     const isAnothers = outcome.accountId !== undefined ? outcome.accountId !== accountId : outcome.kind === 'news' || outcome.kind === 'deactivated';
-    const kind = isAnothers ? 'otherAccount' : outcome.kind;
+    let kind = isAnothers ? 'otherAccount' : outcome.kind;
     isUnheard = kind === 'noAnswer';
     if (!isUnheard && !mine.isReplied) onAnswer();
+    let isTaken = true;
+    if (kind === 'news') {
+      try { isTaken = take(outcome) !== false; } catch { kind = 'unusable'; }
+    }
     if (kind !== 'unusable') unusable = 0;
     if (kind === 'noAnswer' || kind === 'unusable') {
       if (kind === 'noAnswer') onNoAnswer();
@@ -135,12 +143,11 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     }
     tries = 0;
     if (kind === 'news') {
-      const isMore = outcome.isMore && outcome.sequence > number;
-      number = outcome.sequence;
+      const isMore = isTaken && outcome.isMore && outcome.sequence > number;
+      if (isTaken) number = outcome.sequence;
       say({ isGone: false, cannotLoad: null });
       if (isMore) check();
       else rest(CHECK_EVERY_MS);
-      take(outcome);
     } else if (kind === 'notFound') {
       say({ isGone: true, cannotLoad: null });
       rest(GONE_EVERY_MS);

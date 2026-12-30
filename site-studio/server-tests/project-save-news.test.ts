@@ -199,7 +199,7 @@ describe("an edit that is not saved (E04-REQ-21, 22; INV-1, INV-2)", () => {
     expect(theirs(page, WALL)).toMatchObject({ version: 3, values: { height: 9 } });
     await news(page, operation([], [gone(WALL, 3)]));
     expect([page.barrier(WALL)?.name, page.reasons()[1], theirs(page, WALL)?.values]).toEqual(["Mine", [WALL, REASONS.deleted], null]);
-    expect(page.queue.kept().find((edit: { id: string }) => edit.id === WALL)).toMatchObject({ action: "change", version: 1, why: "deleted", values: { name: "Mine" } });
+    expect((page.queue.kept() as { id: string }[]).find((edit) => edit.id === WALL)).toMatchObject({ action: "change", version: 1, why: "deleted", values: { name: "Mine" } });
   });
 
   it("a deletion that waits, the item changed: it is back on the page and listed, and the colleague's value is left", async () => {

@@ -20,6 +20,7 @@ function page({ since = 0 } = {}) {
   let noAnswers = 0;
   let answers = 0;
   let onAsk = () => {};
+  let onTake = () => true;
   const checks = createNewsChecks({
     accountId: OWN,
     since,
@@ -30,7 +31,7 @@ function page({ since = 0 } = {}) {
       onAsk(one);
       return one.reply;
     },
-    take: (outcome) => taken.push(outcome),
+    take: (outcome) => { taken.push(outcome); return onTake(outcome); },
     readSession(outcome) {
       let done;
       const read = new Promise((resolve) => { done = resolve; });
@@ -59,6 +60,7 @@ function page({ since = 0 } = {}) {
   return {
     checks, asked, taken, sessions, statuses, advance, answer,
     watch: (run) => { onAsk = run; },
+    takes: (run) => { onTake = run; },
     noAnswers: () => noAnswers,
     answers: () => answers,
     status: () => statuses.at(-1) ?? { isGone: false, cannotLoad: null },
@@ -240,6 +242,33 @@ describe("what an answer counts for", () => {
     assert.equal(p.asked[1].since, 2);
     await p.answer(news({ sequence: 3 }));
     assert.equal(p.taken.length, 1);
+  });
+
+  test("the number moves only once the answer is taken in: not taken, or a throw, has the same number asked from again, and the next part is asked for after the part before", async () => {
+    const p = await asking({ since: 2 });
+    p.takes(() => false);
+    await p.answer(news({ sequence: 9, isMore: true }));
+    assert.equal(p.asked.length, 1, "not at once");
+    await p.advance(3000);
+    assert.equal(p.asked[1].since, 2);
+    p.takes(() => { throw new Error("cannot be taken"); });
+    await p.answer(news({ sequence: 9 }));
+    await p.advance(2000);
+    assert.equal(p.asked[2].since, 2);
+    p.takes(() => assert.equal(p.asked.length, 3, "the next part is not out yet"));
+    await p.answer(news({ sequence: 9, isMore: true }));
+    assert.equal(p.asked[3].since, 9);
+  });
+
+  test("four answers that cannot be taken in are four that the page cannot use", async () => {
+    const p = await asking();
+    p.takes(() => { throw new Error("cannot be taken"); });
+    for (const wait of [2000, 5000, 15000, 30000]) {
+      await p.answer(news({ sequence: 9 }));
+      await p.advance(wait);
+    }
+    assert.equal(p.status().cannotLoad, "reload");
+    assert.equal(p.asked.at(-1).since, 0);
   });
 
   test("a reply that has begun is a connection, and its body has 60 seconds; a part that takes longer than 10 to arrive is taken, not asked for again", async () => {

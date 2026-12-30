@@ -27,10 +27,10 @@ const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by;
 
 // Each cell of the table that the queue asks of (sync/intake.js) is counted as it is met.
 vi.mock("../src/sync/intake.js", async (original) => {
-  const intake = await original<typeof import("../src/sync/intake.js")>();
+  const intake = await original<{ judge: (state: Record<string, boolean>) => string }>();
   return {
     ...intake,
-    judge(state: Parameters<typeof intake.judge>[0]) {
+    judge(state: Record<string, boolean>) {
       const what = intake.judge(state);
       const row = !state.isKnown ? "not known" : state.isGone ? "gone" : !state.isNewer ? "not newer" : state.isBusy ? "busy" : state.isAddition ? "own addition" : state.isOpen ? "no answer" : state.isEdited ? "edited" : state.isInUse ? "in use" : "clean";
       count(`cell ${row}: ${state.isDeletion ? "deleted" : "changed"} -> ${what}`);
