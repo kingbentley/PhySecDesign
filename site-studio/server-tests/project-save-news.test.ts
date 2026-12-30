@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { SavedItem } from "../shared/savedItems";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createBlankPlan } from "../src/projectModel.js";
 import { withAdded } from "../src/projects/sharedProject.js";
 import { withPlaced } from "../src/sync/itemKinds.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
-import { BUILDING, FLOOR, OTHER, POINTS, WALL, nameOf, pageWith, settled, uuid, wallOf, type Project } from "./save-queue-helpers";
+import { BUILDING, FLOOR, OTHER, POINTS, WALL, brokenRule, nameOf, pageWith, settled, uuid, wallOf, type Project } from "./save-queue-helpers";
 
 // Another's changes in the save queue (version 6 story 2.4, story 2; E04-REQ-15 to 28), each case by itself; the random
 // runs are in project-news-random.test.ts and the table alone in tests/intake.test.mjs.
@@ -29,6 +29,8 @@ const theirs = (page: Page, id: string, item = "obstruction") => (page.queue as 
 const judge = async (page: Page) => { (page.queue as unknown as { judgeNews(): void }).judgeNews(); await settled(); };
 const two = () => pageWith(wallOf(WALL, 1), wallOf(OTHER, 1));
 const heights = (page: Page) => [page.barrier(WALL)?.height, page.barrier(OTHER)?.height];
+// Whatever came in: the page was never asked to draw while it was inside a call of its own.
+afterEach(() => expect(brokenRule.splice(0)).toEqual([]));
 
 describe("what is not edited is shown (E04-REQ-15, 16, 18)", () => {
   it("a change, a new one and a deletion are shown with nothing sent and nothing listed; taken twice or older, they change nothing", async () => {
@@ -333,15 +335,23 @@ describe("in use (E04-REQ-24, 25; INV-1)", () => {
   });
 });
 
-describe("an edit made before the news was drawn (INV-2)", () => {
-  it("is not sent, and keeps the version that it was made on", async () => {
+describe("an edit that the page has set and not drawn as news comes (INV-2)", () => {
+  it("is drawn first: listed as changed, kept on the page, not sent, and on the version that it was made on", async () => {
     const page = two();
-    page.reading.isShownLater = true;
-    await news(page, operation([wall(WALL, 2, { height: 7 })]));
-    await page.edit(WALL, { height: 4 });
-    expect([page.sent.length, page.reasons()]).toEqual([0, [[WALL, REASONS.changed]]]);
+    page.type(WALL, { height: 4 });
+    await news(page, operation([wall(WALL, 2, { height: 7, name: nameOf("Theirs") })]));
+    expect([heights(page), page.sent.length, page.reasons()]).toEqual([[4, 3], 0, [[WALL, REASONS.changed]]]);
     expect(page.queue.kept()).toEqual([expect.objectContaining({ id: WALL, version: 1, values: { height: 4 } })]);
-    expect(theirs(page, WALL)).toMatchObject({ version: 2, values: { height: 7 } });
+    expect(theirs(page, WALL)).toMatchObject({ version: 2, values: { height: 7 }, by, at });
+  });
+
+  it("set in the moment before a reply is taken in: it is the queue's before anything is shown in its place", async () => {
+    const page = two();
+    await page.edit(OTHER, { height: 8 });
+    await news(page, operation([wall(OTHER, 3, { height: 9 })]));
+    page.type(OTHER, { height: 6 });
+    await page.save(0);
+    expect([heights(page)[1], page.reasons(), page.sent.length]).toEqual([6, [[OTHER, REASONS.changed]], 1]);
   });
 });
 
@@ -383,24 +393,11 @@ describe("first settings, begun before a colleague's came (E04-REQ-24, INV-2)", 
 
   it("set in the moment between the news and its drawing: listed as not saved, with theirs beside it", async () => {
     const page = pageWith();
-    page.reading.isShownLater = true;
+    page.typeWith((now) => ({ ...now, floors: now.floors.map((floor) => ({ ...floor, coverageArea: null, coverageTargetHeight: 1 })) }));
     await news(page, operation([settingsAt(1, 2)]));
-    await setHeight(page, 1);
     expect([page.reasons(), page.header(), page.sent.length]).toEqual([[[FLOOR, REASONS.changed]], ["unsaved", 1], 0]);
     expect(page.queue.kept()).toEqual([expect.objectContaining({ id: FLOOR, action: "add", version: null, why: "changed" })]);
     expect(theirs(page, FLOOR, "analysis")).toMatchObject({ version: 1, by, values: { targetHeight: 2 } });
-  });
-
-  it("a later reading of the project takes the place of what the check said (known)", async () => {
-    const page = pageWith(wallOf(WALL, 1));
-    page.reading.isShownLater = true;
-    await news(page, operation([settingsAt(1, 2)]));
-    await setHeight(page, 1);
-    const found = page.found();
-    page.reading.answer = async () => ({ ...found, project: { ...found.project, items: [...found.project.items, settingsAt(2, 3)] } });
-    await page.edit(WALL, { height: 4 });
-    await page.refuse(0, "operation_expired");
-    expect(known(page, FLOOR, "analysis")).toMatchObject({ version: 2, values: { targetHeight: 3 } });
   });
 });
 
@@ -438,31 +435,16 @@ describe("what goes from the page without the person (INV-2)", () => {
   });
 });
 
-describe("between the news and its drawing (E04-REQ-19, INV-3)", () => {
+describe("the person's own new item, changed by a colleague (E04-REQ-19, INV-3)", () => {
   const cameraValues = (label: string, name: string) => ({ type: "camera", label, name: nameOf(name), lat: 1, lng: 1, bearing: 0, height: 3, fov: 72, range: 28, lens: 4, catalogId: "", model: nameOf("Generic"), mounting: nameOf(""), requirement: nameOf(""), notes: nameOf(""), status: "proposed" });
-  for (const first of [undefined, 1]) {
-    it(`a colleague's change of the person's own new camera is shown after the reply${first ? ", also with its number drawn first" : ""}`, async () => {
-      const page = pageWith();
-      const id = uuid();
-      const camera = { id, provisional: true, type: "camera", name: "Camera", lat: 1, lng: 1, bearing: 0, height: 3, fov: 72, range: 28, lens: 4, catalogId: "", model: "Generic", mounting: "", requirement: "", notes: "", status: "proposed" };
-      await page.set((now) => withPlaced(now as never, FLOOR, camera as never, "C", []) as unknown as Project);
-      await news(page, operation([{ item: "device", id, version: 2, floorId: FLOOR, values: cameraValues("C-01", "Theirs") }]));
-      page.reading.isShownLater = true;
-      await page.sent[0]!.answer({ status: 200, body: { buildings: [], floors: [], deleted: [], items: [{ item: "device", id, version: 1, floorId: FLOOR, values: cameraValues("C-01", "Camera") }] } });
-      if (first) await page.drawTold(first);
-      await page.drawTold();
-      expect([floorsOf(page)[0]!.devices.map((device) => [device.name, device.label]), page.states()]).toEqual([[["Theirs", "C-01"]], []]);
-    });
-  }
-
-  it("two answers before one drawing: the edit keeps the version it was made on, and theirs is the last, with who and when", async () => {
-    const page = two();
-    page.reading.isShownLater = true;
-    await news(page, operation([wall(WALL, 2, { height: 7 })]));
-    await news(page, operation([wall(WALL, 3, { height: 8 })]));
-    await page.edit(WALL, { height: 4 });
-    expect(page.queue.kept()).toEqual([expect.objectContaining({ id: WALL, version: 1 })]);
-    expect(theirs(page, WALL)).toMatchObject({ version: 3, values: { height: 8 }, by, at });
+  it("a colleague's change of the person's own new camera is shown after the reply", async () => {
+    const page = pageWith();
+    const id = uuid();
+    const camera = { id, provisional: true, type: "camera", name: "Camera", lat: 1, lng: 1, bearing: 0, height: 3, fov: 72, range: 28, lens: 4, catalogId: "", model: "Generic", mounting: "", requirement: "", notes: "", status: "proposed" };
+    await page.set((now) => withPlaced(now as never, FLOOR, camera as never, "C", []) as unknown as Project);
+    await news(page, operation([{ item: "device", id, version: 2, floorId: FLOOR, values: cameraValues("C-01", "Theirs") }]));
+    await page.sent[0]!.answer({ status: 200, body: { buildings: [], floors: [], deleted: [], items: [{ item: "device", id, version: 1, floorId: FLOOR, values: cameraValues("C-01", "Camera") }] } });
+    expect([floorsOf(page)[0]!.devices.map((device) => [device.name, device.label]), page.states()]).toEqual([[["Theirs", "C-01"]], []]);
   });
 });
 
@@ -547,41 +529,6 @@ describe("an addition without an answer, set since to what a colleague made of i
   });
 });
 
-describe("two answers before one drawing, the first drawn alone", () => {
-  const two_ = async (second = operation([wall(WALL, 3, { height: 8 })])) => {
-    const page = two();
-    page.reading.isShownLater = true;
-    await news(page, operation([wall(WALL, 2, { height: 7 })]));
-    await news(page, second);
-    await page.drawTold(1);
-    return page;
-  };
-
-  it("is no edit: nothing is listed, and a later edit goes on the version shown", async () => {
-    const page = await two_();
-    expect([page.barrier(WALL)?.height, page.states(), page.sent.length]).toEqual([7, [], 0]);
-    await page.drawTold();
-    expect([page.barrier(WALL)?.height, page.states()]).toEqual([8, []]);
-    page.reading.isShownLater = false;
-    await page.edit(WALL, { height: 4 });
-    expect(page.change(0)).toMatchObject({ version: 3 });
-  });
-
-  it("then a deletion: taken away, and no deletion is sent", async () => {
-    const page = await two_(operation([], [gone(WALL, 2)]));
-    expect([page.states(), page.sent.length]).toEqual([[], 0]);
-    await page.drawTold();
-    expect([page.barrier(WALL), page.states(), page.sent.length]).toEqual([undefined, [], 0]);
-  });
-
-  it("an edit after the first alone keeps the version that was drawn", async () => {
-    const page = await two_();
-    await page.edit(WALL, { height: 4 });
-    expect([page.reasons(), page.sent.length]).toEqual([[[WALL, REASONS.changed]], 0]);
-    expect(page.queue.kept()).toEqual([expect.objectContaining({ id: WALL, version: 2 })]);
-  });
-});
-
 describe("older news while newer waits (E04-REQ-18)", () => {
   it("does not take its place", async () => {
     const page = two();
@@ -591,5 +538,97 @@ describe("older news while newer waits (E04-REQ-18)", () => {
     page.reading.inUse = null;
     await judge(page);
     expect(page.barrier(WALL)?.height).toBe(8);
+  });
+});
+
+// The cases of the second review of story 2's queue, each a moment between taking in and drawing that there is no longer.
+describe("what is taken in is on the page at once (INV-2, INV-3)", () => {
+  it("a new wall without an answer, found changed by the news: shown, and the next edit is made on it", async () => {
+    const page = two();
+    const id = uuid();
+    await page.draw(id);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await news(page, operation([wall(id, 2, { height: 7, name: nameOf("Wall 9") })]));
+    expect(page.barrier(id)?.height).toBe(7);
+    await page.edit(id, { height: 4 });
+    expect([page.states(), page.change(1)]).toEqual([[[id, "saving"]], expect.objectContaining({ action: "change", version: 2, values: { height: 4 } })]);
+  });
+
+  it("a new floor is renamed once a check has shown it: the reply to its building does not put the older name back", async () => {
+    const page = two();
+    const [building, floorId] = [uuid(), uuid()];
+    const named = (one: string, version: number, name: string, buildingId?: string) => ({ id: one, version, name: nameOf(name), ...(buildingId ? { buildingId } : {}) });
+    await page.set((now) => withAdded(now as never, { item: "building", id: building, buildingId: undefined, floorId, name: "Shed" } as never, createBlankPlan() as never) as unknown as Project);
+    await news(page, operation([], [], { buildings: [named(building, 1, "Shed")], floors: [named(floorId, 2, "Lobby", building)] }));
+    await page.set((now) => ({ ...now, floors: now.floors.map((floor) => (floor.id === floorId ? { ...floor, name: "Mine" } : floor)) }));
+    await page.sent[0]!.answer({ status: 200, body: { deleted: [], items: [], buildings: [named(building, 1, "Shed")], floors: [named(floorId, 1, "Ground floor", building)] } });
+    expect([floorsOf(page)[1]!.name, page.sent[1]?.body.changes[0]]).toEqual(["Mine", expect.objectContaining({ id: floorId, version: 2 })]);
+  });
+
+  it("news of a new building that waits, replaced by news that says nothing of its floor: the floor is not taken off the page", async () => {
+    const page = two();
+    const [building, floorId] = [uuid(), uuid()];
+    const named = (one: string, version: number, name: string, buildingId?: string) => ({ id: one, version, name: nameOf(name), ...(buildingId ? { buildingId } : {}) });
+    await page.set((now) => withAdded(now as never, { item: "building", id: building, buildingId: undefined, floorId, name: "Shed" } as never, createBlankPlan() as never) as unknown as Project);
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.reading.isAllHeld = true;
+    await news(page, operation([], [], { buildings: [named(building, 1, "Shed")], floors: [named(floorId, 1, "Ground floor", building)] }));
+    await news(page, operation([], [], { buildings: [named(building, 2, "Barn")] }));
+    page.reading.isAllHeld = false;
+    await judge(page);
+    expect([floorsOf(page)[1]?.id, floorsOf(page)[1]?.name]).toEqual([floorId, "Ground floor"]);
+  });
+
+  it("two answers, then the value of the first set: an edit of its own, sent on the second", async () => {
+    const page = pageWith();
+    for (const n of [1, 2, 3]) await news(page, operation([settingsAt(n, n)]));
+    await setHeight(page, 2);
+    expect([page.states(), page.change(0)]).toEqual([[[FLOOR, "saving"]], expect.objectContaining({ version: 3, values: { targetHeight: 2 } })]);
+  });
+
+  /** A floor's first settings by two people, with the project being read for another item since before the check came. */
+  const readingOut = async (read: ReturnType<typeof settingsAt>, told: ReturnType<typeof settingsAt>) => {
+    const page = two();
+    let give!: () => void;
+    const found = page.found();
+    page.reading.answer = () => new Promise((resolve) => { give = () => resolve({ ...found, project: { ...found.project, items: [...found.project.items, read] } }); });
+    await page.edit(WALL, { height: 4 });
+    await setHeight(page, 2);
+    await page.refuse(0, "operation_expired");
+    await news(page, operation([told]));
+    give();
+    await settled();
+    return page;
+  };
+
+  it("a reading older than what a check said of a listed item leaves it listed, with what the check said", async () => {
+    const page = await readingOut(settingsAt(1, 2), settingsAt(2, 3));
+    expect([floorsOf(page)[0]!.coverageTargetHeight, page.reasons().filter(([id]) => id === FLOOR)]).toEqual([2, [[FLOOR, REASONS.changed]]]);
+    expect([theirs(page, FLOOR, "analysis"), known(page, FLOOR, "analysis")]).toEqual([expect.objectContaining({ version: 2, by }), expect.objectContaining({ version: 2 })]);
+  });
+
+  it("a reading newer than what a check said: the check that follows settles it, and nothing is left beside an item that is not listed", async () => {
+    const page = await readingOut(settingsAt(2, 2), settingsAt(1, 3));
+    await news(page, operation([settingsAt(2, 2)]));
+    expect([page.reasons().filter(([id]) => id === FLOOR), theirs(page, FLOOR, "analysis"), known(page, FLOOR, "analysis")?.version]).toEqual([[], null, 2]);
+  });
+
+  it("a deletion taken back, its line gone, the wall edited, and then the old deletion arrives: listed as deleted, and no addition of it is sent", async () => {
+    const page = two();
+    await page.remove(WALL);
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.editing.may = false;
+    page.reading.answer = async () => page.found("viewer");
+    void page.queue.mayEditChanged();
+    await settled();
+    page.editing.may = true;
+    void (page.queue as unknown as { sendAgain(): unknown }).sendAgain();
+    await settled();
+    await page.edit(OTHER, { height: 5 });
+    await page.edit(WALL, { height: 4 });
+    await news(page, operation([], [gone(WALL, 1)]));
+    expect([page.barrier(WALL)?.height, page.reasons().filter(([id]) => id === WALL)]).toEqual([4, [[WALL, REASONS.deletedSince]]]);
+    await page.save(page.sent.length - 1);
+    expect(page.sent.map(({ body }) => body.changes[0].action)).not.toContain("add");
   });
 });

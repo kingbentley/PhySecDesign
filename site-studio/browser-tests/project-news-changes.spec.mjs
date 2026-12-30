@@ -531,25 +531,30 @@ test("A new floor is opened once saved though a colleague changed the floor show
   await other.dispose();
 });
 
+/**
+ * Lets the test hold React's scheduled drawing back (`window.holdDrawing`): what the page does at once, in the step that
+ * takes it in, is not held, and what it leaves to a later drawing is.
+ */
+const canHoldDrawing = (page) => page.addInitScript(() => {
+  const Real = window.MessageChannel;
+  const waiting = [];
+  let isHeld = false;
+  window.MessageChannel = class {
+    constructor() {
+      const channel = new Real();
+      const send = channel.port2.postMessage.bind(channel.port2);
+      channel.port2.postMessage = (message) => (isHeld ? waiting.push(() => send(message)) : send(message));
+      return channel;
+    }
+  };
+  window.holdDrawing = (held) => {
+    isHeld = held;
+    if (!held) for (const go of waiting.splice(0)) go();
+  };
+});
+
 test("A wall and a note saved in the moment before the page has drawn a colleague's change leave that change on the page (E04-REQ-28; INV-3)", async ({ page, playwright }, testInfo) => {
-  // Holds React's next drawing back while the test says so: it asks for it by a message of this kind.
-  await page.addInitScript(() => {
-    const Real = window.MessageChannel;
-    const waiting = [];
-    let isHeld = false;
-    window.MessageChannel = class {
-      constructor() {
-        const channel = new Real();
-        const send = channel.port2.postMessage.bind(channel.port2);
-        channel.port2.postMessage = (message) => (isHeld ? waiting.push(() => send(message)) : send(message));
-        return channel;
-      }
-    };
-    window.holdDrawing = (held) => {
-      isHeld = held;
-      if (!held) for (const go of waiting.splice(0)) go();
-    };
-  });
+  await canHoldDrawing(page);
   const { other, ids } = await opened(page, playwright, testInfo, "moment");
   await clearMap(page);
   await mapStill(page);
@@ -565,5 +570,32 @@ test("A wall and a note saved in the moment before the page has drawn a colleagu
   await page.evaluate(() => window.holdDrawing(false));
   await expect(walls(page)).toHaveText(["North", "South wall", /.+/], SOON);
   await expect(status(page)).toHaveText("Saved");
+  await other.dispose();
+});
+
+test("A wall's corner dragged at once after a colleague's change of the same wall came, before React has drawn anything more: the change is on the map already, and the colleague's corner stays in the store (E04-REQ-24, INV-2)", async ({ page, playwright }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await canHoldDrawing(page);
+  const { other, ids } = await opened(page, playwright, testInfo, "atonce");
+  await clearMap(page);
+  await mapStill(page);
+  await chooseWall(page, "North");
+  await mapStill(page);
+  const from = await centreOf(handle(page, 1));
+  const moved = { ...POINT(1), lng: -87.636 };
+  await page.evaluate(() => window.holdDrawing(true));
+  const answer = page.waitForResponse(async (response) => new URL(response.url()).pathname === "/api/v1/project/news" && (await response.text()).includes("points"));
+  await other.change("obstruction", ids.north, { points: [POINT(1), moved] });
+  await (await answer).finished();
+  await page.waitForTimeout(500);
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.evaluate(() => window.holdDrawing(false));
+  await page.mouse.move(from[0] + 20, from[1] + 30, { steps: 6 });
+  await page.mouse.up();
+  await expect(status(page)).toHaveText("Saved");
+  const held = (await other.read()).items.find((item) => item.id === ids.north);
+  expect(held.values.points[1].lng, "the colleague's corner").toBe(moved.lng);
+  expect(held.values.points[0].lat, "the person's own drag is saved on it").not.toBe(POINT(1).lat);
   await other.dispose();
 });

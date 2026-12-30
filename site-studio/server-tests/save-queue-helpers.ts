@@ -25,6 +25,12 @@ export type Project = { buildings: { id: string; name: string }[]; floors: { id:
 
 export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[code].status, body: refusalBody(code, more) });
 
+/**
+ * Each time the queue asked the page to draw while it was inside a call of the page's own, as inside React's work, where
+ * it cannot draw at once (saveQueue.js). A test file that gives the queue news asserts that this stays empty.
+ */
+export const brokenRule: string[] = [];
+
 /** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
 export function pageWith(...items: Wall[]) {
   const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items };
@@ -37,10 +43,13 @@ export function pageWith(...items: Wall[]) {
   /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
   const session: { line: string | null; read: () => Promise<unknown> } = { line: null, read: async () => ({ kind: "unknown" }) };
   const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME), sets: [] as string[] };
-  /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for, and `isShownLater` has `takenIn` told and nothing shown. */
-  const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isShownLater: false };
-  /** What the page has been told to draw and has not, while `isShownLater`: in order, as React has it. */
-  const undrawn: ((now: Project) => Project)[] = [];
+  /** How often the page read the project for an edit without an answer, and what it then learns; `inUse` is a wall that a field is typed for. */
+  const reading = { count: 0, answer: async (): Promise<unknown> => ({ kind: "failed" }), inUse: null as string | null, isAllHeld: false };
+  /** What the person has set and the page has not drawn yet: the queue has not heard of it. */
+  let typed: ((now: Project) => Project)[] = [];
+  /** How many of the page's own calls of the queue are under way. */
+  let inPage = 0;
+  const checkRule = (what: string) => { if (inPage > 0) brokenRule.push(what); };
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
   /** Every label the store has named to the page. */
@@ -68,7 +77,7 @@ export function pageWith(...items: Wall[]) {
     },
     onTakeIn: (items: { id: string }[]) => {
       takenIn.push(...items.map(({ id }) => id));
-      if (reading.isShownLater) return void undrawn.push((now) => withTakenIn(now as never, items as never) as unknown as Project);
+      checkRule("onTakeIn");
       project = withTakenIn(project as never, items as never) as unknown as Project;
       void queue.take(project);
     },
@@ -76,11 +85,14 @@ export function pageWith(...items: Wall[]) {
     onNumbered: (devices: never) => {
       takeLabels(labels, devices);
       const all = [...labels.values()];
-      if (reading.isShownLater) return void undrawn.push((now) => withNumbers(now as never, devices, all as never) as unknown as Project);
       project = withNumbers(project as never, devices, all as never) as unknown as Project;
       void queue.take(project);
     },
-    isInUse: ({ id }: { id: string }) => id === reading.inUse,
+    isInUse: ({ id }: { id: string }) => reading.isAllHeld || id === reading.inUse,
+    drawNow: () => {
+      checkRule("drawNow");
+      drawTyped();
+    },
     later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
     look: () => {
       reading.count += 1;
@@ -92,6 +104,16 @@ export function pageWith(...items: Wall[]) {
     ask: (body: Body) => new Promise((resolve) => void sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } })),
   } as never);
   let project = sharedProjectModel(contents) as unknown as Project;
+  for (const name of ["take", "judgeNews", "mayEditChanged", "resume", "open"] as const) {
+    const real = queue[name].bind(queue) as (...args: unknown[]) => unknown;
+    Object.assign(queue, { [name]: (...args: unknown[]) => { inPage += 1; try { return real(...args); } finally { inPage -= 1; } } });
+  }
+  /** The page draws what was typed, and gives the queue the project then. */
+  function drawTyped() {
+    if (typed.length === 0) return;
+    for (const update of typed.splice(0)) project = update(project);
+    void queue.take(project);
+  }
   const show = async (update: (barriers: Barrier[]) => Barrier[]) => {
     project = { ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) };
     void queue.take(project);
@@ -129,16 +151,15 @@ export function pageWith(...items: Wall[]) {
     list: () => listed(notSaved(rows), project as never) as unknown as { key: string; name: string; kind: string; place: string; reasons: string[]; row: Row }[],
     /** An edit of something else than a wall: the project as the page then has it. */
     async set(update: (now: Project) => Project) {
+      drawTyped();
       project = update(project);
       void queue.take(project);
       await settled();
     },
-    /** Draws the first `count` of what the page was told and has not drawn, and gives the queue the project then. */
-    async drawTold(count = undrawn.length) {
-      for (const update of undrawn.splice(0, count)) project = update(project);
-      void queue.take(project);
-      await settled();
-    },
+    /** Sets a wall's values without the page drawing them: the queue hears of it when it next has the page draw. */
+    type: (id: string, part: Partial<Barrier>) => void typed.push((now) => ({ ...now, floors: now.floors.map((floor) => ({ ...floor, barriers: floor.barriers.map((barrier) => (barrier.id === id ? { ...barrier, ...part } : barrier)) })) })),
+    /** The same of any edit. */
+    typeWith: (update: (now: Project) => Project) => void typed.push(update),
     /** The walls the page was told to show again. */
     restored,
     /** Has only what was put off first come. */

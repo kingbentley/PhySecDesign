@@ -42,7 +42,7 @@ const VALUES = {
 const idOf = kind => (ITEM_KINDS[kind].namedByFloor ? FLOOR : ITEM_KINDS[kind].namedByProject ? PROJECT : ITEM_KINDS[kind].isName ? { building: BUILDING, floor: FLOOR }[kind] : uuid());
 
 for (const kind of Object.keys(ITEM_KINDS)) {
-  test(`a changed and a deleted item of the kind ${kind} is taken in`, () => {
+  test(`a changed and a deleted item of the kind ${kind} is taken in`, async () => {
     const id = idOf(kind);
     const isName = ITEM_KINDS[kind].isName;
     const device = (one, name) => ({ item: 'device', id: one, version: 1, floorId: FLOOR, values: camera(name) });
@@ -63,15 +63,30 @@ for (const kind of Object.keys(ITEM_KINDS)) {
     queue.open();
     const listed = () => everyItemIn(project).find(one => one.item === kind && one.id === id)?.object;
     assert.equal(listed()?.id, id, 'the object that the page lists is named as the queue names it');
-    const news = (more, deleted = []) => queue.takeNews([{ at: 't', by: {}, deleted, changed: { buildings: [], floors: [], items: [], ...more } }]);
+    const news = async (more, deleted = []) => {
+      queue.takeNews([{ at: 't', by: {}, deleted, changed: { buildings: [], floors: [], items: [], ...more } }]);
+      // Judged in a microtask.
+      await new Promise(setImmediate);
+    };
 
-    news(isName ? { [`${kind}s`]: [named(2)] } : { items: [item(2)] });
+    await news(isName ? { [`${kind}s`]: [named(2)] } : { items: [item(2)] });
     const shown = isName ? { name: 'Name 2' } : ITEM_KINDS[kind].shown(item(2));
     assert.deepEqual(ITEM_KINDS[kind].values(listed()), ITEM_KINDS[kind].values(isName ? { ...listed(), ...shown } : shown), 'changed');
 
-    news({}, [{ item: kind, id, version: 2 }]);
+    await news({}, [{ item: kind, id, version: 2 }]);
     // A drawing's placement is never deleted: the floor keeps it.
     assert.equal(Boolean(listed()), kind === 'placement', 'deleted');
     queue.close();
   });
 }
+
+// The queue has the page draw what it has set before it decides, so this is the second guard (saveQueue.js): what the
+// page takes in replaces only an object with the values it was decided on, whatever its identifier.
+test('what the page has changed or removed since it was decided on is not replaced, taken away or brought back', () => {
+  const wall = height => ({ id: DOOR, name: 'Wall 1', kind: 'wall', points: points(1), height, enabled: true });
+  const project = { floors: [{ id: FLOOR, barriers: [wall(4)] }] };
+  const taken = object => withTakenIn(project, [{ item: 'obstruction', id: DOOR, floorId: FLOOR, object, before: wall(3) }]).floors[0].barriers;
+  assert.deepEqual([taken(wall(7)), taken(null)], [[wall(4)], [wall(4)]]);
+  const gone = { floors: [{ id: FLOOR, barriers: [] }] };
+  assert.deepEqual(withTakenIn(gone, [{ item: 'obstruction', id: DOOR, floorId: FLOOR, object: wall(7), before: wall(3) }]).floors[0].barriers, []);
+});

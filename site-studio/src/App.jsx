@@ -442,8 +442,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     roleMark:()=>working.current.roleMark?.(),
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
+    // What a colleague saved is on the page and on the map in the step that takes it in, before any press or key can
+    // come (version 6 story 2.4). `drawNow` first, so that what is set and not yet drawn is an edit by then.
+    drawNow:()=>flushSync(()=>takeSaved(p=>p)),
     onTakeIn:items=>{
-      takeSaved(p=>withTakenIn(p,items));
+      flushSync(()=>takeSaved(p=>withTakenIn(p,items)));
       // A floor waiting to be opened is opened unless the floor shown was changed since Add: what others changed is taken into what was shown then.
       for(const each of added.current)each.begun={work:{...each.begun.work,floor:withTakenIn({buildings:[],floors:[each.begun.work.floor]},items).floors[0]}};
     },
@@ -629,8 +632,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const barrier={...barrierDraft,id:barrierDraft.id||(shared?randomUuid():makeId('barrier'))};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
     try{next=normalizeBarriers(next,barrier.id)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
-    // In a shared project the new one alone, on the list as it is by then: a colleague may have saved since the page was drawn.
-    updateFloor(floor.id,f=>({...f,barriers:shared?[...f.barriers,next.at(-1)]:next}));finishBarrier(barrier);
+    updateFloor(floor.id,f=>({...f,barriers:next}));finishBarrier(barrier);
   }
   function finishBarrier(barrier){
     setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
@@ -814,11 +816,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const photoChars = project.floors.reduce((sum, item) =>
       sum + surveyPhotoSize(item.id === floor.id ? next : item.surveyNotes ?? []), 0);
     if (photoChars > SURVEY_LIMITS.totalPhotoChars) throw new Error(SURVEY_PHOTO_LIMIT_MESSAGE);
-    // On the list as it is by then, which may hold what a colleague saved since the page was drawn.
-    updateFloor(floor.id, currentFloor => {
-      const now = currentFloor.surveyNotes ?? [];
-      return { ...currentFloor, surveyNotes: existing ? now.map(saved => saved.id === note.id ? note : saved) : [...now, note] };
-    });
+    updateFloor(floor.id, currentFloor => ({ ...currentFloor, surveyNotes: next }));
     choose({ kind: 'survey', id: note.id });
     toast('Survey note ' + savedText.toLowerCase() + '.');
   }

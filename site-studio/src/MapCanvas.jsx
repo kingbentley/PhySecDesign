@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { deviceLabel } from './deviceLabel.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VideoCamera, CreditCard, Lightbulb, ArrowsOutCardinal, ArrowsOutSimple, Crosshair, Door, Broadcast, PhoneCall, Network, HardDrives, NotePencil } from '@phosphor-icons/react';
@@ -1193,7 +1193,8 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     };
   }, [props.provider, props.googleKey]);
 
-  useEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
+  // Before anything can be pressed on what was drawn before: a colleague's change comes this way (version 6 story 2.4).
+  useLayoutEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
 
   return <div ref={host} className="physec-map-canvas" role="region" aria-label="Interactive security site map" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#e9ede5' }} />;
 }

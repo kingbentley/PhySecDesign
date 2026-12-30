@@ -331,17 +331,18 @@ describe("too old to be sent again: the project decides (E01-REQ-53)", () => {
     expect([page.sent.length, heightIn(page)]).toEqual([1, 9]);
   });
 
-  it("an addition found changed, and the wall edited in the moment before the page shows it: that edit was made before the reading, so it is not sent on the version that was read", async () => {
+  it("an addition found changed, and the wall edited as the reading comes, before the page has drawn that: it was made before the reading, so it is not sent on the version that was read", async () => {
     for (const then of ["edit", "remove"]) {
       const page = pageWith();
-      page.reading.answer = async () => page.found();
-      page.reading.isShownLater = true;
+      page.reading.answer = async () => {
+        if (then === "edit") page.type(WALL, { height: 5 });
+        else page.typeWith((now) => ({ ...now, floors: now.floors.map((floor) => ({ ...floor, barriers: [] })) }));
+        return page.found();
+      };
       await page.draw(WALL);
       page.make(0);
       page.theirs(WALL, { height: 9 });
       await page.refuse(0, "operation_expired");
-      expect(page.takenIn).toEqual([WALL]);
-      await (then === "edit" ? page.edit(WALL, { height: 5 }) : page.remove(WALL));
       expect([page.sent.length, page.reasons(), heightIn(page), page.barrier(WALL)?.height], then).toEqual([1, [[WALL, REASONS.changed]], 9, then === "edit" ? 5 : 3]);
     }
   });

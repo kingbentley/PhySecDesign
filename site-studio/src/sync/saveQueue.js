@@ -81,18 +81,15 @@
 // edit begun, is kept (`newsKept`) and judged again: at each turn of `run`, at each edit, and at `judgeNews`.
 // What the page is to show of it goes by `onTakeIn`, as what a reading finds does.
 //
-// The page draws what it is told later than it is told, and the person may act in between. For that time:
-// - `coming` is what the page has yet to draw of an item, `LEAVING` when it is to take it away. It draws it when the object
-//   it has is that one. An edit of the item seen before that was made without sight of it, and is not sent.
-// - `before`, told with it, is what it takes the place of. The page's item of that identifier is replaced only while its
-//   values are those of `before` (`withTakenIn`), so that an edit stays. A label given meanwhile is no value.
-// - `over`, for news from a check, `{ held, theirs, passed }`: what the store held as the page last drew the item, which
-//   such an edit goes back to, and the news. Later news before the drawing replaces the news alone, and `passed` keeps each
-//   object told before it with what was held then: the page may draw that one first, which is no edit.
-// - `theirs` is the news kept beside an edit that is not sent.
+// What it takes in is on the page in the same step, before any press or key can come, so that the queue never holds
+// something that the page has yet to show (version 6 story 2.4). Each such step is: `drawNow`, which has the page draw
+// what it has set and not yet drawn and give it to `take`, so that an edit made just now is one the queue knows of; then
+// what is taken in, decided on that; then `tell`, whose `onTakeIn` the page draws at once. No step may be inside work of
+// the page's own that calls here (a React render or effect), where it cannot draw: news is judged in a microtask.
+// `theirs` is the news kept beside an edit that is not sent.
 //
-// A deletion is sent only for what the person deleted. What a reading, a reply or news took off the page is not: an item
-// that is to be taken away (`LEAVING`), and one that may be in the store and went from the page with its floor.
+// A deletion is sent only for what the person deleted. What a reading, a reply or news took off the page is not, nor is
+// one that may be in the store and went from the page with its floor.
 //
 // It tells the page which items are not saved, how each stands and why (`onStates`). It keeps nothing in the browser and
 // shows nothing.
@@ -140,13 +137,11 @@ function changeOf({ item, id, floorId, wanted, held, unanswered }) {
 const GONE = ['deleted', 'deletedSince', 'used'];
 /** And of one whose values the page knows are not the store's any more. */
 const OUTDATED = [...GONE, 'changed', 'changedSince'];
-/** What is `coming` for an item that the page is to take away. */
-const LEAVING = Object.freeze({});
 /** And of those where a sending may have been saved though the item was changed or deleted since. */
 const SINCE = ['changedSince', 'deletedSince', 'used', 'deleted'];
 
 /** What the queue knows of an item before the page has shown it, `held` being what the store holds of it. */
-const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, unanswered: [], kept: null, comingBack: false, coming: null, sending: null, wait: null, isRestarted: false, tried: new Set(), isMarked: false, madeOn: undefined, isGone: false, theirs: undefined, over: undefined });
+const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: undefined, last: undefined, wanted: null, held, refused: undefined, stuck: null, asked: null, triesBefore: 0, wasUnreadable: false, unanswered: [], kept: null, comingBack: false, sending: null, wait: null, isRestarted: false, tried: new Set(), isMarked: false, madeOn: undefined, isGone: false, theirs: undefined });
 
 /**
  * The queue for a project opened with `items`. `requestFor(change)` resolves to the request that makes a change, and
@@ -165,7 +160,8 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * more, to `{ refusal }`, an outcome as `send` has it, when the session is not theirs, and to `{}` when it could not be read.
  * `isTooOld(request)` is whether the server would refuse a request for its age. `isInUse(item)` is whether the person has
  * begun an edit of the item that the page does not show yet. `onTakeIn(items)` hears of items that the page is to show as
- * the store holds them, `{ item, id, floorId, object, before }`, in place of the object `before`.
+ * the store holds them, `{ item, id, floorId, object, before }`, in place of the object `before`, and draws them before
+ * it returns; `drawNow()` has it draw what else it has set, and give that to `take` (the head of this file).
  *
  * `stored(item)` answers the values that the store holds of an item, or may come to hold by what is on its way or without
  * an answer, and null for one that it has nothing of. A route's and a note's devices go back to those when a device they
@@ -192,7 +188,7 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  *
  * `later(run, ms)` is the clock.
  */
-export function createSaveQueue({ items, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onStates, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms), onNumbered, itemsOf = itemsIn }) {
+export function createSaveQueue({ items, requestFor, send, look = async () => ({}), isTooOld = () => false, isInUse = () => false, mayEdit = () => true, onStopped, onStates, onPutBack, onTakeIn, later = (run, ms) => setTimeout(run, ms), onNumbered, itemsOf = itemsIn, drawNow = () => {} }) {
   /**
    * Each item by its key:
    * - `object` as the page last had it (null once it is gone, undefined before it was seen), and `last`, the one before it
@@ -213,7 +209,6 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    *   `wasUnreadable`, whether that was for want of an answer the page can read;
    * - `unanswered`, its sendings without an answer (the head of this file);
    * - `kept`, the reason why its deletion was taken back, and `comingBack` until the page shows it again;
-   * - `coming`, the store's own that the page has yet to show in place of `object`;
    * - `tried`, the names of the values of each change sent since the store last saved the item: the page may have put
    *   one back, and the store is not known to have it so;
    * - `isMarked`, it was not saved when the person lost the right to edit;
@@ -221,7 +216,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    *   `held` has a later one that is not this page's;
    * - `isGone`, the store has deleted it: an identifier is never used again;
    * - `theirs`, `{ version, values, by, at }` what a check said of an item whose edit is kept from it (E04-REQ-21),
-   *   `values` null for a deletion, and `over`, `{ held, theirs }` for what is `coming` from a check (the head of this file).
+   *   `values` null for a deletion.
    *
    * They stay in the order of their floors' lists, to which the page adds at the end.
    */
@@ -646,31 +641,29 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
 
   /**
    * The addition of `entry` is made, and `items`, the store's own, hold what it made besides it, if that is still there:
-   * it is held from now on, and the page is to show it as the store has it.
+   * it is held from now on, and the page is to show it as the store has it. With `isWhole` false, `items` are those a
+   * check told of, and one that is not among them is not gone.
    */
   function bring(entry, items, isWhole = true) {
     const key = broughtBy(entry);
     const second = key && entries.get(key);
     if (!second || second.held !== null) return;
     const found = items.find(item => itemKey(item) === key);
-    // A check's items are those that changed: one that is not among them is not gone.
     if (!found && !isWhole) return;
-    if (found) second.held = heldOf(found);
-    // Made at its first version by the addition: what the page had of it was made on that one.
-    // It can be renamed only once it is saved, so what the page has of it is what the addition made it with.
-    if (found && !sameValue(second.wanted, second.held.values)) second.madeOn = { version: 1, values: second.wanted };
-    if (found && sameValue(second.wanted, second.held.values)) return;
-    const object = found ? ITEM_KINDS[second.item].shown(found) : null;
-    takenIn.push({ item: second.item, id: second.id, floorId: second.floorId, object, before: second.coming ?? second.object });
-    Object.assign(second, { coming: object, wanted: found ? second.held.values : second.wanted });
+    if (found) {
+      second.held = heldOf(found);
+      // It cannot be renamed before this step, so what the page has of it is what the addition made it with.
+      if (sameValue(second.wanted, second.held.values)) return;
+    }
+    show(second, found ? ITEM_KINDS[second.item].shown(found) : null);
   }
 
-  /** Has the page show `object` in place of what it has of the item, or take that away. */
+  /** Has the page show `object` in place of what it has of the item, or take that away: the next `tell` says so. */
   function show(entry, object) {
-    const before = entry.coming === LEAVING ? undefined : entry.coming ?? entry.object;
-    if (object === null && !before) { if (entry.coming !== LEAVING) entry.coming = null; return; }
+    const before = entry.object;
+    if (!object && !before) return;
     takenIn.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object, before });
-    entry.coming = object ?? LEAVING;
+    Object.assign(entry, { object, last: object ?? before, wanted: object && ITEM_KINDS[entry.item].values(object), madeOn: undefined });
   }
 
   /**
@@ -725,20 +718,24 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (what === 'add') {
       entry = newEntry({ item, id, floorId }, held);
       entries.set(key, entry);
-      Object.assign(entry, { wanted: held.values, over: { held: null, theirs } });
       show(entry, object);
     } else if (what === 'show') {
-      const passed = entry.coming && entry.coming !== LEAVING ? [...(entry.over?.passed ?? []), { object: entry.coming, held: entry.held }] : entry.over?.passed;
-      const over = { held: entry.over ? entry.over.held : entry.held, theirs, passed };
-      Object.assign(entry, { over, held: held ?? null, isGone: isDeletion, wanted: held?.values ?? null, theirs: undefined, madeOn: undefined });
+      Object.assign(entry, { held: held ?? null, isGone: isDeletion, theirs: undefined });
       show(entry, object);
     } else if (what === 'read') {
       entry.asked = open;
       lookFor.delete(key);
       due.delete(key);
       decide(key, items, false);
+      if (isDeletion) {
+        entry.isGone = true;
+        // Deleted, and still on the page: nothing more of it is sent, no addition of the identifier either.
+        if (entry.object) {
+          entry.stuck ??= 'deletedSince';
+          unsettled.add(key);
+        }
+      }
       if (entry.stuck) entry.theirs = theirs;
-      if (isDeletion) entry.isGone = true;
     } else if (what === 'forget') {
       answered(entry);
       Object.assign(entry, { isGone: true, kept: null });
@@ -751,12 +748,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     } else {
       // 'saved' and 'restore': the store has it as the person wants it, or the person's deletion of an addition is undone.
       settleAs(entry, held ?? null);
-      if (what === 'restore') {
-        entry.wanted = held.values;
-        show(entry, object);
-      }
+      if (what === 'restore') show(entry, object);
       if (isDeletion) {
-        if (entry.object) { entry.wanted = null; show(entry, null); }
+        if (entry.object) show(entry, null);
         roomMade(entry);
       } else if (isAddition) bring(entry, items, false);
     }
@@ -772,10 +766,17 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     Object.assign(entry, { held, isGone: held === null, refused: undefined, kept: null, isMarked: false, comingBack: false, theirs: undefined, madeOn: undefined, triesBefore: 0, wasUnreadable: false });
   }
 
-  /** Judges the news that waits, and drops what is done with. */
-  function takeKept() {
+  /**
+   * Judges the news that waits, and drops what is done with: in a microtask, as what calls here may be React's work, where
+   * the page cannot draw at once.
+   */
+  const judgeKept = () => Promise.resolve().then(() => {
+    if (!isOpen || newsKept.size === 0) return;
+    drawNow();
     for (const [key, news] of newsKept) if (takeOne(key, news) !== 'wait') newsKept.delete(key);
-  }
+    tell();
+  });
+  const judgeSoon = () => { if (newsKept.size > 0) void judgeKept().then(run); };
 
   /**
    * Takes in what the store holds of the item whose request is open, `items` being all that a reading found there, or with
@@ -808,8 +809,6 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const { wasUnreadable } = entry;
     takeReading(entry, now?.version ?? null, { request, isOfAddition: change.action === 'add' });
     Object.assign(answered(entry), { triesBefore: 0, wasUnreadable: false, madeOn: undefined });
-    // What a check said of it is older than what was read. Who made it, a reading does not say.
-    if (entry.theirs && now && now.version > entry.theirs.version) entry.theirs = { ...now, by: null, at: null };
     if (isBefore && became !== 'made') {
       Object.assign(entry, { held: now, refused: undefined });
       entry.tried.clear();
@@ -847,9 +846,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       entry.stuck = 'changedSince';
     } else if (became === 'madeThenChanged') {
       entry.tried.clear();
-      const object = ITEM_KINDS[entry.item].shown(found);
-      show(entry, object);
-      entry.wanted = now.values;
+      show(entry, ITEM_KINDS[entry.item].shown(found));
     } else {
       entry.tried.clear();
       // Saved, whatever became of it since with the same values: a later edit is made on the store's present version.
@@ -880,6 +877,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       read = {};
     }
     looking = new Set();
+    drawNow();
     const barred = isBarred() || read.isBarred || read.isGone;
     // Others' labels too: a guess on the page gives way to them.
     read.items?.forEach(number);
@@ -901,19 +899,21 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (read.isBack) stopped = stopped === 'access' ? null : stopped;
     else if (barred) stopped = 'access';
     else if (read.refusal) stopped = stopReason(read.refusal);
+    tell();
     return read.refusal ?? null;
   }
 
   /**
    * Takes in the items of `items`, all that a reading found, that the page took the store to have nothing of: one of their
    * additions has arrived since, after the store had refused a later one say. So none is offered for removal, or said to
-   * be refused as an addition, and what someone else did with it since is kept.
+   * be refused as an addition, and what someone else did with it since is kept. One that a check has spoken of (`theirs`)
+   * is passed over: the reading may be older than that, and the checks say what becomes of it.
    */
   function meet(items) {
     const named = new Set(items.map(itemKey));
     for (const key of unsettled) {
       const entry = entries.get(key);
-      if (entry.held !== null || entry.isGone || entry.asked || !entry.wanted || !named.has(key)) continue;
+      if (entry.held !== null || entry.isGone || entry.asked || entry.theirs || !entry.wanted || !named.has(key)) continue;
       // No request: what the page has stands for one, so that the reading is taken in by the same rules.
       entry.asked = { change: { action: 'add', values: entry.wanted }, sent: entry.wanted, tries: 0, unreadable: 0 };
       decide(key, items);
@@ -944,16 +944,19 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     entry.sending = sending;
     // A device on its way may no longer be removed.
     tell();
+    let stops = null;
     try {
       const outcome = await send(sending.request, change);
-      return settle(entry, sending, outcome) ? outcome : null;
+      drawNow();
+      stops = settle(entry, sending, outcome) ? outcome : null;
     } catch {
       leftOpen(entry, sending, { isUnreadable: true });
-      return null;
     } finally {
       onItsWay = null;
       entry.sending = null;
     }
+    tell();
+    return stops;
   }
 
   async function run() {
@@ -961,8 +964,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     running = true;
     try {
       while (isOpen) {
-        // What waited for the answer that has come is judged before anything more goes.
-        takeKept();
+        // What waited for the answer that has come is judged before anything more goes, out of the caller's stack.
+        if (newsKept.size > 0) await judgeKept();
         const keys = toLookFor();
         const found = keys.length === 0 && maySend() ? next() : null;
         // `next` may have found one too old to be sent.
@@ -994,14 +997,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const here = new Set();
       const want = (entry, object, values) => {
         // As it was opened: nothing was edited. Nor is one that another's addition makes, while that is not saved.
-        const opened = entry.object === undefined && !entry.coming && (entry.held !== null || isBrought(itemKey(entry)));
-        // Edited as the store's own was to be shown in its place: made before the reading, so not to be sent on what it found.
-        if (entry.coming) {
-          const stuck = entry.coming === LEAVING ? 'deleted' : 'changed';
-          // What a check brought was not seen: the edit keeps the version it was made on, and theirs stands beside it.
-          if (entry.over) Object.assign(entry, { theirs: entry.over.theirs, held: entry.over.held, over: undefined });
-          Object.assign(entry, { coming: null, stuck });
-        }
+        const opened = entry.object === undefined && (entry.held !== null || isBrought(itemKey(entry)));
         // The person's new edit of a marked item sends it, as any edit does.
         if (entry.isMarked && mayEdit() && !sameValue(values, entry.wanted)) entry.isMarked = false;
         Object.assign(entry, { last: object ?? entry.object, object, wanted: values, kept: null });
@@ -1022,17 +1018,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         if (!entries.has(key)) entries.set(key, newEntry({ item, id, floorId }, null));
         const entry = entries.get(key);
         entry.comingBack = false;
-        if (entry.coming && entry.coming === object) Object.assign(entry, { object, last: object, coming: null, over: undefined, madeOn: undefined });
+        // What it took in itself is here already.
         if (entry.object === object) continue;
-        const passed = entry.over?.passed?.find(one => one.object === object);
-        if (passed) {
-          Object.assign(entry, { object, last: object });
-          entry.over.held = passed.held;
-          continue;
-        }
         const values = ITEM_KINDS[item].values(object);
-        // Its label given, or a guess that gave way to one: no edit of the person's. Compared with the object it had: what
-        // is wanted of it may be what a check brought and the page has yet to draw.
+        // Its label given, or a guess that gave way to one: no edit of the person's.
         const isNumbering = Boolean(entry.object) && (entry.object.label !== object.label || entry.object.provisional !== object.provisional) && sameValue(values, ITEM_KINDS[item].values(entry.object));
         if (isNumbering) Object.assign(entry, { object, last: object });
         else want(entry, object, values);
@@ -1041,7 +1030,6 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const floors = new Set(project.floors.map(({ id }) => id));
       for (const [key, entry] of entries) {
         if (here.has(key) || entry.comingBack) continue;
-        if (entry.coming === LEAVING) { Object.assign(entry, { object: null, coming: null, over: undefined }); continue; }
         // Gone with its floor, which no person takes off the page while the store may hold what is on it: not deleted here.
         if (!ITEM_KINDS[entry.item].isName && entry.floorId && !floors.has(entry.floorId) && !isUnsent(entry)) { entry.object = undefined; continue; }
         if (!ITEM_KINDS[entry.item].isKept) { if (entry.object) want(entry, null, null); continue; }
@@ -1050,7 +1038,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         entry.wanted = null;
         for (const set of [entries, unsettled, waiting]) set.delete(key);
       }
-      takeKept();
+      judgeSoon();
       return start();
     },
     /**
@@ -1067,15 +1055,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         const kept = newsKept.get(itemKey(one));
         if (!kept || one.version > kept.version || (one.version === kept.version && kept.saved !== null)) newsKept.set(itemKey(one), one);
       }
-      takeKept();
-      void start();
+      judgeSoon();
       return true;
     },
     /** An edit that was begun may have ended: what waited for it is judged (E04-REQ-25). */
     judgeNews() {
-      if (!isOpen || newsKept.size === 0) return;
-      takeKept();
-      void start();
+      if (isOpen) judgeSoon();
     },
     /** What a check said of an item whose edit is kept from it, `{ version, values, by, at }`, or null. */
     theirs: item => entries.get(itemKey(item))?.theirs ?? null,
