@@ -188,6 +188,8 @@ An operation carries a client-chosen identifier, the session, and changes that e
 
 Every 3 seconds while the page is visible, and on regaining focus. Incoming changes never overwrite a field being edited. A live push channel can be added later.
 
+2026-12-30: the check asks by the number of the last change-log entry that the page has, and is answered the operations after it.
+
 ### AD-7 — The change log is history, feed and basis for undo (confirmed)
 
 Undo is a new operation restoring the before-values of one of the same user's own operations in the same session, accepted only if nothing affected has changed since.
