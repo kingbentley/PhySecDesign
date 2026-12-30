@@ -6,7 +6,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor, withoutNews,
+  chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor, withoutNews, withoutChecks,
 } from "./wall-helpers.mjs";
 import { field, inspector, pressIn } from "./workspace-helpers.mjs";
 
@@ -168,10 +168,13 @@ test("The role given back: Save again appears when the page is shown again, noth
   await setRole(playwright, origin, project, member, "viewer");
   await go();
   await expect(page.locator(".view-only-mark")).toBeVisible();
+  // A check would tell the page its role by itself, at any moment (version 6 story 2.4).
+  const checksThrough = await withoutChecks(page);
   await setRole(playwright, origin, project, member, "editor");
   await openList(page);
   await expect(saveAgain(page), "the page has not heard of it").toHaveCount(0);
 
+  await checksThrough();
   await shownAgain(page);
   await expect(page.locator(".view-only-mark")).toHaveCount(0);
   await expect(saveAgain(page)).toBeVisible();

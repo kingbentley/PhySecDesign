@@ -6,7 +6,7 @@ import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } f
 import { logOf } from "./change-log.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { refusalFor } from "./answer-in-turn.mjs";
-import { changesOf, drawWall, heldRepeats, list, openList, rows, sentBy, setRole, status, store, told } from "./wall-helpers.mjs";
+import { changesOf, drawWall, heldRepeats, list, openList, rows, sentBy, setRole, status, store, told, withoutNews } from "./wall-helpers.mjs";
 import { centreOf, drag, field as labelled, fillHidden, inspector, readAgain } from "./workspace-helpers.mjs";
 
 // Buildings and floors saved for everyone (Story 2.1, story 3; E01-REQ-13, 14, 23, 29 to 31, 35), their names saved like
@@ -313,6 +313,8 @@ for (const viewport of WIDTHS) {
   test(`At ${viewport.width} wide, a name that a colleague's floor has taken: it stays marked and listed, its row opens its form, and another name or the same one saves it (E03-REQ-44 to 46; axe)`, async ({ page, playwright }, testInfo) => {
     await page.setViewportSize(viewport);
     const { origin, project, changes } = await freshProject(page, playwright, testInfo, `Taken ${viewport.width}`);
+    // The names here are ones that the page has not heard of: a check would show it the colleague's floors.
+    await withoutNews(page);
     await colleagueAdds(playwright, origin, project, "Level 3");
     changes.hold = true;
     await submit(page, "Add floor", "Level 3");
