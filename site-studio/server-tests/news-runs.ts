@@ -1,0 +1,789 @@
+import { env } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
+import { itemChanges } from "../shared/projectItems";
+import { OperationRefusal } from "../server/objects/ObjectBase";
+import type { ProjectRoom } from "../server/project-room/ProjectRoom";
+import { NO_ANSWER } from "../src/admin/postJson.js";
+import { createItemQueue } from "../src/projects/projectChanges.js";
+import { nameRemoved, sharedProjectModel, withAdded, withName } from "../src/projects/sharedProject.js";
+import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { itemKey, SAVING } from "../src/sync/saveState.js";
+import { refused, settled, SERVER_TIME, uuid } from "./save-queue-helpers";
+
+// Others' changes at random (version 6 story 2.4, story 2; INV-1 to INV-3; E04-REQ-15 to 28), run by the two files
+// project-news-random*.test.ts, each with half of the seeds so that they can run beside each other: two people with the queue
+// as the page has it, and an agent, on the project's room itself (`readProject`, `readNews`, `changeItems`), for every
+// kind of item. They add, change, delete and rename; begin an edit and drop or finish it; replies are lost, late or never
+// arrive and arrive later; checks are lost, late, cut into parts, taken twice; a page is hidden for a while; a role is
+// taken and given. The page takes in what a colleague saved at once, as App.jsx does; an edit, a device's number and a
+// deletion put back may wait for its next drawing. Readings may be older than the checks, and requests refused for their
+// age. The same seed makes the same run: identifiers come from it too.
+//
+// A person also begins settings that are not there yet, and the agent acts more often on what a person is at: an item not
+// saved, and the floor added last, on which it draws too.
+//
+// What is checked: an item neither listed nor at work is as the page was last told of it; what the queue answers of the
+// store is never older than that, and what a check said stands beside a listed item alone; no identifier known to be
+// deleted is added again; the page is never asked to draw inside a call of its own; no version is written over that the
+// person's page did not show; nothing is sent of an item the person
+// did not edit, and no deletion of one that they did not delete; no edit is gone: its value reached the store, or is on the
+// page, or its deletion is listed; what the queue answers of the store (`known`, `theirs`) was so at some version; and at
+// the end, with everything answered and nothing begun, each page shows each item as the store holds it or lists it, what it
+// lists was edited there and keeps something of the person's that the store does not have, `known` answers the store's
+// present, and none is being saved for ever.
+
+const tally: Record<string, number> = {};
+const count = (what: string, by = 1) => { tally[what] = (tally[what] ?? 0) + by; };
+
+// Each cell of the table that the queue asks of (sync/intake.js) is counted as it is met.
+vi.mock("../src/sync/intake.js", async (original) => {
+  const intake = await original<{ judge: (state: Record<string, boolean>) => string }>();
+  return {
+    ...intake,
+    judge(state: Record<string, boolean>) {
+      const what = intake.judge(state);
+      const row = !state.isKnown ? (state.isInUse ? "not known, in use" : "not known") : state.isGone ? "gone" : !state.isNewer ? "not newer" : state.isBusy ? "busy" : state.isAddition ? "own addition" : state.isOpen ? "no answer" : state.isEdited ? "edited" : state.isInUse ? "in use" : "clean";
+      count(`cell ${row}: ${state.isDeletion ? "deleted" : "changed"} -> ${what}`);
+      return what;
+    },
+  };
+});
+
+const STEPS = 130;
+
+const randomFrom = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+type Obj = Record<string, any>;
+type Ref = { item: string; id: string; floorId: string | null };
+const kindOf = (item: string) => (ITEM_KINDS as any)[item];
+const valuesOf = (item: string, object: Obj): Obj => JSON.parse(JSON.stringify(kindOf(item).values(object)));
+const text = (value: unknown) => JSON.stringify(value, (_, inner) => (inner && typeof inner === "object" && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort()) : inner));
+const has = (values: Obj | null, fields: Obj) => values !== null && Object.entries(fields).every(([name, value]) => text(values[name]) === text(value));
+const POINT = (n: number) => ({ lat: 41.88 + n / 10000, lng: -87.63 });
+const LINE = (n: number) => [POINT(n), POINT(n + 1)];
+const RING = (n: number) => [POINT(n), { lat: 41.88 + n / 10000, lng: -87.64 }, { lat: 41.89, lng: -87.64 }];
+
+/** The values of a new item of each kind, and a change of one, over few values, so that two often set the same. */
+const make = (pick: <T>(of: T[]) => T, devices: string[]) => ({
+  obstruction: () => ({ type: "wall", name: pick(["A", "B"]), points: LINE(pick([1, 2])), height: pick([2, 3, 4]), blocksViews: true }),
+  device: () => ({ type: "camera", name: pick(["A", "B"]), ...POINT(pick([1, 2, 3])), bearing: 180, height: 3, fov: 72, range: 28, lens: 4, catalogId: "", model: "Generic", mounting: "", requirement: "", notes: "", status: "proposed", sensorWidth: 8 * Math.tan(Math.PI / 5), aspectRatio: 16 / 9, tilt: 0, targetHeight: 0, imageWidth: 1920 }),
+  route: () => (devices.length < 2 ? null : { name: pick(["A", "B"]), fromDeviceId: devices[0], toDeviceId: devices[1], via: [], cableType: "cat6", slackPercent: pick([10, 20]) }),
+  zone: () => ({ name: pick(["A", "B"]), type: "other", targetLevel: null, targetPercent: pick([80, 90]), points: RING(pick([1, 2])) }),
+  note: () => ({ title: pick(["A", "B"]), notes: "", measurements: [], anchor: { kind: "point", ...POINT(1) } }),
+  analysis: () => ({ area: null, targetHeight: pick([0, 1]) }),
+  placement: () => ({ ...POINT(1), width: 140, height: 105, rotation: pick([0, 10]), opacity: 0.6, visible: true, locked: false, name: "Plan", filename: "plan.png", sourcePdf: null }),
+  capacity: () => ({ retentionDays: pick([20, 30]) }),
+});
+// Mostly a value that nothing else has, so that an edit that is gone is seen; else one of few, so that two set the same.
+let serial = 0;
+const unique = () => (serial += 1);
+const CHANGES: Record<string, ((pick: <T>(of: T[]) => T) => Obj)[]> = {
+  obstruction: [(pick) => ({ height: pick([2, 3, 4, 2 + (unique() % 997) / 1000]) }), (pick) => ({ name: pick(["A", "B", `w${unique()}`]) })],
+  device: [(pick) => ({ height: pick([2, 3, 4, 2 + (unique() % 997) / 1000]) }), (pick) => ({ name: pick(["A", "B", `d${unique()}`]) })],
+  route: [(pick) => ({ slackPercent: pick([10, 20, (unique() % 997) / 100]) }), (pick) => ({ name: pick(["A", "B", `r${unique()}`]) })],
+  zone: [(pick) => ({ targetPercent: pick([70, 80, 40 + (unique() % 997) / 100]) }), (pick) => ({ name: pick(["A", "B", `z${unique()}`]) })],
+  note: [(pick) => ({ title: pick(["A", "B", `n${unique()}`]) }), (pick) => ({ notes: pick(["", "x", `y${unique()}`]) })],
+  analysis: [(pick) => ({ targetHeight: pick([0, 1, (unique() % 997) / 1000]) })],
+  placement: [(pick) => ({ rotation: pick([0, 10, (unique() % 997) / 10]) }), (pick) => ({ opacity: pick([0.4, 0.6, (unique() % 997) / 1000]) })],
+  capacity: [(pick) => ({ retentionDays: pick([20, 30, 1 + (unique() % 360)]) })],
+};
+const DELETABLE = ["obstruction", "route", "zone"];
+const SAVED = ["obstruction", "device", "route", "zone", "note", "analysis", "placement", "capacity"];
+
+/** Identifiers from the seed, of the form the server takes, apart from the run's own draws. */
+function seedIdentifiers(seed: number) {
+  const next = randomFrom(seed ^ 0x5eed5eed);
+  const hex = (of: number) => Array.from({ length: of }, () => Math.floor(next() * 16).toString(16)).join("");
+  vi.spyOn(crypto, "randomUUID").mockImplementation(() => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`);
+}
+
+async function run(seed: number, room: ProjectRoom, projectId: string) {
+  serial = 0;
+  const random = randomFrom(seed);
+  const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
+  const chance = (of: number) => random() < of;
+  const log: string[] = [];
+  const said = (what: string) => `seed ${seed}: ${what}\n${log.slice(-60).join("\n")}`;
+  room.clock = { now: () => Date.parse(SERVER_TIME) };
+  const scope = { id: uuid(), name: "Initial design", state: "in_progress" as const, startedBy: "account-a", startedByName: "Ann", startedAt: 1_700_000_000_000 };
+  const admission = (who: string, membership = "editor") => ({
+    project: { id: projectId, name: "Made up" }, membership, lastActivityAt: 1_700_000_000_000, scope,
+    actor: who === "agent" ? { accountId: "account-a", name: "Ann", via: { tokenId: "token-1", tokenName: "Bot" } } : { accountId: who, name: who, via: null },
+    sessionRef: who === "agent" ? null : "0123456789abcdef0123456789abcdef",
+  });
+  const op = (name: string, input: unknown) => room.ops.get(name)!.run(input) as any;
+  const contents = () => op("readProject", { admission: admission("account-a") });
+
+  /** Every version each item has had in the store, `values` null for its deletion, and who made it. */
+  const history = new Map<string, { version: number; values: Obj | null; by: string }[]>();
+  const nameValues = (item: string, one: Obj) => (item === "building" ? { name: one.name.value } : { name: one.name.value, buildingId: one.buildingId });
+  const record = (made: { buildings: Obj[]; floors: Obj[]; items: Obj[]; deleted: Obj[] }, by: string) => {
+    const add = (key: string, entry: { version: number; values: Obj | null; by: string }) => history.set(key, [...(history.get(key) ?? []), entry]);
+    for (const item of ["building", "floor"]) for (const one of made[`${item}s` as "floors"]) add(`${item} ${one.id}`, { version: one.version!, values: nameValues(item, one), by });
+    for (const one of made.items) add(itemKey(one as never), { version: one.version, values: valuesOf(one.item, kindOf(one.item).shown(one)), by });
+    for (const one of made.deleted) add(itemKey(one as never), { version: history.get(itemKey(one as never))!.at(-1)!.version, values: null, by });
+  };
+  const operations = new Map<string, string>();
+  /** What the room answers a request of `who`'s, as the route has it. */
+  async function serve(who: string, body: Obj, membership: string) {
+    if (membership !== "editor") return refused("access_changed");
+    const changes = itemChanges.safeParse(body.changes);
+    if (!changes.success) return refused("invalid_input", { field: changes.error.issues[0]!.path.join(".") });
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
+    const requestHash = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    try {
+      const { at: _, ...made } = op("changeItems", { admission: admission(who), operationId: body.operationId, requestHash, changes: changes.data });
+      if (!operations.has(body.operationId)) {
+        operations.set(body.operationId, who);
+        record(made, who);
+      }
+      return { status: 200, body: made };
+    } catch (error) {
+      if (error instanceof OperationRefusal) return refused(error.code as never, error.field ? { field: error.field } : {});
+      throw error;
+    }
+  }
+  const agent = async (changes: unknown[]) => serve("agent", { operationId: `${SERVER_TIME.slice(0, 19)}Z.${uuid()}`, changes }, "editor");
+
+  // The set-up: items of most kinds, so that others of the only-one kinds are left to add.
+  const first = contents();
+  const floorId = first.floors[0].id as string;
+  const [cameraA, cameraB, wallA, wallB, route, zone, note] = [uuid(), uuid(), uuid(), uuid(), uuid(), uuid(), uuid()];
+  const newOf = make(pick, [cameraA, cameraB]) as Record<string, () => Obj>;
+  for (const [item, id] of [["device", cameraA], ["device", cameraB], ["obstruction", wallA], ["obstruction", wallB], ["route", route], ["zone", zone], ["note", note]] as const) {
+    const reply = await agent([{ action: "add", item, id, floorId, values: valuesOf(item, objectOf(item, id, newOf[item]!() as never, undefined as never) as Obj) }]);
+    expect(reply.status, said(`set-up ${item} ${JSON.stringify(reply.body)}`)).toBe(200);
+  }
+  record({ buildings: first.buildings, floors: first.floors, items: [], deleted: [] }, "init");
+  expect((contents().items as Obj[]).map((one) => one.id).sort(), said("the store holds what the set-up adds")).toEqual([cameraA, cameraB, wallA, wallB, route, zone, note].sort());
+
+  function page(who: string) {
+    const opened = contents();
+    const shared = { ...opened, id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who };
+    let project = sharedProjectModel(shared) as unknown as Obj;
+    let role = "editor", mayEdit = true, since = opened.sequence as number, isHidden = false;
+    /** What the page has set and not drawn yet, in order; its requests, readings, check, and waits. */
+    let renders: ((now: Obj) => Obj)[] = [];
+    const sent: { body: Obj; reply?: unknown; answer: (reply: unknown) => Promise<void> }[] = [];
+    const late: { body: Obj }[] = [];
+    let readings: ((value: unknown) => void)[] = [];
+    let check: { operations: Obj[]; sequence: number; role: string } | null = null;
+    let putOff: (() => void)[] = [];
+    let rows: Obj[] = [];
+    /** What has been begun, each with the values that the page showed then. */
+    const inUse = new Map<string, string | null>();
+    /** The readings of the server's time that a request waits for, and the answers taken in before. */
+    let clocks: ((value: unknown) => void)[] = [];
+    const past: Obj[][] = [];
+    let checks = 0;
+    const taken = new Map();
+    /** Every state of an item that the page has drawn; the items the person edited; and the edits not yet in the store. */
+    const shown = new Set<string>();
+    const touched = new Set<string>();
+    const removed = new Set<string>();
+    const unanswered = new Set<string>();
+    const added = new Set<string>();
+    /** Additions that a reply has said are saved, and that the person has not edited or begun with since. */
+    const settled_ = new Set<string>();
+    const edits = new Map<string, { fields: Obj | null; from: number }>();
+    const wrong: string[] = [];
+    /** The latest version of each item that the queue was told of by a reply or a check, with its values. A reading is taken
+     * for the items it was made for alone, so it counts for nothing here. */
+    const told = new Map<string, { version: number; values: Obj | null }>();
+    const hear = (key: string, version: number, values: Obj | null) => { const was = told.get(key); if (!was || version > was.version || (version === was.version && values === null)) told.set(key, { version, values }); };
+    const hearAll = (from: Obj) => {
+      for (const kind of ["building", "floor"]) for (const one of from[`${kind}s`] ?? []) hear(`${kind} ${one.id}`, one.version, nameValues(kind, one));
+      for (const one of from.items ?? []) hear(itemKey(one), one.version, valuesOf(one.item, kindOf(one.item).shown(one)));
+      for (const one of from.deleted ?? []) hear(itemKey(one), history.get(itemKey(one))!.at(-1)!.version, null);
+    };
+    hearAll(opened);
+    /** How many of the page's own calls of the queue are under way: it cannot draw at once inside one. */
+    let inPage = 0;
+    const checkRule = () => { if (inPage > 0) wrong.push("asked to draw inside a call of the page's own"); };
+    /** The readings that hold what the store had when they were asked for, so that news may be later than they are. */
+    const asked = new Map<unknown, Obj>();
+    const queue = createItemQueue({
+      contents: shared,
+      accountId: who,
+      mayEdit: () => mayEdit,
+      onStates: (states: Obj[]) => void (rows = states),
+      drawNow: () => { checkRule(); if (renders.length) render(); },
+      // As the page does (flushSync): with what was set before it, in order.
+      onTakeIn: (items: unknown) => { checkRule(); renders.push((now) => withTakenIn(now as never, items as never) as never); render(); },
+      onPutBack: (items: unknown) => void renders.push((now) => withPutBack(now as never, items as never) as never),
+      onNumbered: (devices: any) => {
+        takeLabels(taken, devices);
+        const all = [...taken.values()];
+        renders.push((now) => withNumbers(now as never, devices, all as never) as never);
+      },
+      isInUse: (ref: Ref) => ref.item !== "building" && ref.item !== "floor" && inUse.has(itemKey(ref as never)),
+      later: (waited: () => void) => void putOff.push(waited),
+      look: () => new Promise((resolve) => {
+        readings.push(resolve);
+        if (chance(0.5)) asked.set(resolve, structuredClone(contents()));
+      }),
+      // Now and then the page has lost the server's time, and reads it before it makes a request.
+      clock: { now: () => (chance(0.08) ? null : Date.parse(SERVER_TIME)), guess: () => Date.parse(SERVER_TIME), set: () => {} },
+      lookAtClock: () => new Promise((resolve) => void clocks.push(resolve)),
+      // Kept as it is sent: what is wrong with it is noted, as a throw here would be taken for a lost reply.
+      ask: (body: Obj) => new Promise((resolve) => {
+        const [change] = body.changes;
+        const key = itemKey(change);
+        if (!touched.has(key)) wrong.push(`${key} was sent and nobody edited it here`);
+        if (change.action === "add" && told.get(key)?.values === null) wrong.push(`${key} is added again, though known to be deleted`);
+        if (change.action === "delete" && !removed.has(key)) wrong.push(`${key} is deleted, which nobody did here`);
+        if (change.action !== "add") {
+          const at = history.get(key)?.find((one) => one.version === change.version);
+          const values = at?.values ?? null;
+          if (at && at.by !== who && !shown.has(`${key} ${text(values)}`)) wrong.push(`${key} is sent over version ${change.version} of ${at.by}, unseen: ${text(values)}`);
+        }
+        sent.push({ body, answer: async (reply) => { resolve(reply); await settled(); } });
+      }),
+    } as never) as any;
+    for (const name of ["take", "judgeNews", "mayEditChanged", "resume", "open"]) {
+      const real = queue[name].bind(queue);
+      queue[name] = (...args: unknown[]) => { inPage += 1; try { return real(...args); } finally { inPage -= 1; } };
+    }
+    queue.open();
+
+    const find = (key: string, now = project) => (everyItemIn(now as never) as unknown as (Ref & { object: Obj })[]).find((one) => itemKey(one) === key);
+    const see = () => {
+      for (const one of everyItemIn(project as never) as unknown as (Ref & { object: Obj })[]) shown.add(`${itemKey(one)} ${text(valuesOf(one.item, one.object))}`);
+    };
+    const render = () => {
+      const now = renders;
+      renders = [];
+      for (const update of now) project = update(project);
+      queue.take(project);
+      see();
+    };
+    const edit = (key: string, fields: Obj | null, update: (now: Obj) => Obj) => {
+      // What sets the value that the page shows already is no edit.
+      const current = find(key);
+      if (current && fields !== null && !added.has(key) && has(valuesOf(current.item, current.object), fields)) return;
+      touched.add(key);
+      settled_.delete(key);
+      if (fields === null) removed.add(key);
+      const before = edits.get(key);
+      const from = before?.from ?? Math.max(0, (history.get(key)?.length ?? 0) - 1);
+      // The person's own edit of an item in use is no change under their hands.
+      inUse.delete(key);
+      edits.set(key, { fields: fields === null ? null : { ...before?.fields, ...fields }, from });
+      renders.push(update);
+      // Now and then news comes before it is drawn.
+      if (chance(0.7)) render();
+      else count("edit not drawn at once");
+    };
+    const isListed = (key: string) => rows.some((row) => itemKey(row as never) === key);
+    const items = () => everyItemIn(project as never) as unknown as (Ref & { object: Obj })[];
+
+    /** What the queue answers that the store holds, or held: it was so at the version said. */
+    const wasSo = () => {
+      for (const key of history.keys()) {
+        const [item, id] = key.split(" ") as [string, string];
+        for (const [called, answer] of [["known", queue.known({ item, id })], ["theirs", queue.theirs({ item, id })]] as const) {
+          if (!answer) continue;
+          count(`${called} asked`);
+          if (called === "theirs" && answer.by === undefined) wrong.push(`theirs of ${key} does not say who`);
+          const at = history.get(key)!.filter((one) => one.version === answer.version);
+          if (!at.some((one) => text(one.values) === text(answer.values))) wrong.push(`${called} of ${key} says ${text(answer)}, and the store had ${text(at)}`);
+        }
+      }
+    };
+    const self = {
+      who,
+      render,
+      /** Draws what waits, and answers whether anything did. */
+      take: () => { if (!renders.length) return false; render(); return true; },
+      isQuiet: () => !renders.length && !sent.some((one) => one.reply !== "gone") && !late.length && !readings.length && !clocks.length && !putOff.length && !check,
+      /** A value of an item is changed, as a field or a handle does it: over what the page has as it draws it. */
+      change() {
+        if (!mayEdit) return;
+        const one = pick(items().filter(({ item }) => SAVED.includes(item)));
+        if (!one) return;
+        const partial = pick(CHANGES[one.item]!)(pick);
+        const key = itemKey(one);
+        log.push(`${who} changes ${one.item} ${one.id.slice(0, 4)} ${text(partial)}`);
+        count(`edit ${one.item}`);
+        edit(key, partial, (now) => {
+          const current = find(key, now)?.object;
+          return current ? (withItem(now as never, one as never, objectOf(one.item as never, one.id, { ...valuesOf(one.item, current), ...partial } as never, current as never) as never) as never) : now;
+        });
+      },
+      add() {
+        if (!mayEdit) return;
+        const item = pick(["obstruction", "device", "route", "zone", "note", "analysis", "placement", "capacity", "floor", "building"]);
+        const floors = project.floors as Obj[];
+        const floor = pick(floors);
+        if (item === "floor" || item === "building") {
+          if (floors.length > 4) return;
+          const id = uuid(), first = item === "building" ? uuid() : id, name = `${item} ${seed} ${log.length} ${who}`;
+          const made = { item, id, buildingId: item === "floor" ? floor.buildingId : undefined, floorId: first, name };
+          for (const [kind, one] of item === "building" ? [["building", id], ["floor", first]] : [["floor", id]]) {
+            added.add(`${kind} ${one}`);
+            // Of a new building the person edits its name alone: the floor comes with it.
+            if (kind === item) touched.add(`${kind} ${one}`);
+          }
+          log.push(`${who} adds ${item}`);
+          count(`add ${item}`);
+          edit(`${item} ${id}`, { name }, (now) => withAdded(now as never, made as never, { url: "", name: "No plan imported", filename: "", ...POINT(0), width: 140, height: 105, rotation: 0, opacity: 0.65, visible: false, locked: false } as never) as never);
+          return;
+        }
+        const onFloor = floor.devices.map((device: Obj) => device.id);
+        const values = (make(pick, onFloor) as Record<string, () => Obj | null>)[item]!();
+        if (!values) return;
+        const id = item === "analysis" || item === "placement" ? floor.id : item === "capacity" ? projectId : uuid();
+        const ref = { item, id, floorId: item === "capacity" ? null : floor.id };
+        const key = itemKey(ref as never);
+        if (find(key) || edits.has(key)) return;
+        log.push(`${who} adds ${item} ${id.slice(0, 4)}`);
+        count(`add ${item}`);
+        added.add(key);
+        const object = objectOf(item as never, id, values as never, undefined as never) as Obj;
+        edit(key, valuesOf(item, object), (now) => (item === "device"
+          ? (withPlaced(now as never, floor.id, { ...object, provisional: true } as never, "C-", [...taken.values()] as never) as never)
+          : (withItem(now as never, ref as never, object as never) as never)));
+      },
+      /** Settings that the page does not show are set, over what it has drawn. */
+      settings() {
+        if (!mayEdit) return;
+        const floor = pick(project.floors as Obj[]);
+        const item = pick(["analysis", "capacity", "placement"]);
+        const ref = { item, id: item === "capacity" ? projectId : floor.id, floorId: item === "capacity" ? null : floor.id };
+        const key = itemKey(ref as never);
+        if (find(key) || edits.has(key)) return;
+        const object = objectOf(item as never, ref.id, (make(pick, []) as Record<string, () => Obj>)[item]!() as never, undefined as never) as Obj;
+        log.push(`${who} sets the first ${item} ${ref.id.slice(0, 4)}`);
+        count(`add ${item}`);
+        added.add(key);
+        edit(key, valuesOf(item, object), (now) => withItem(now as never, ref as never, object as never) as never);
+      },
+      remove() {
+        if (!mayEdit) return;
+        const offered = items().filter((one) => DELETABLE.includes(one.item) || ((one.item === "device" || one.item === "note") && queue.isUnsent(one)));
+        const names = rows.filter((row) => (row.item === "building" || row.item === "floor") && row.unsent);
+        if (names.length && chance(0.3)) {
+          const { item, id } = pick(names) as unknown as Ref;
+          if (!queue.isUnsent({ item, id })) return;
+          const floors = (project.floors as Obj[]).filter((floor) => floor.id === id || floor.buildingId === id);
+          // What is on a removed floor goes with it, as the person chose.
+          for (const floor of floors) { edits.delete(`floor ${floor.id}`); removed.add(`floor ${floor.id}`); }
+          for (const each of items()) if (floors.some((floor) => floor.id === each.floorId)) { edits.delete(itemKey(each)); inUse.delete(itemKey(each)); removed.add(itemKey(each)); }
+          log.push(`${who} removes ${item} ${id.slice(0, 4)}`);
+          count(`remove unsent ${item}`);
+          edits.delete(`${item} ${id}`);
+          removed.add(`${item} ${id}`);
+          nameRemoved(queue, (update: (now: Obj) => Obj) => { renders.push(update); }, item, id);
+          render();
+          return;
+        }
+        if (!offered.length) return;
+        // More often one that is not saved.
+        const unsaved = offered.filter((each) => isListed(itemKey(each)));
+        // Most often one that the store refused for how many there are: an earlier sending of it may still arrive.
+        const full = unsaved.filter((each) => rows.some((row) => itemKey(row as never) === itemKey(each) && String(row.reason).includes("at most")));
+        const unheard = offered.filter((each) => self.unheard().includes(itemKey(each)));
+        const one = unheard.length && chance(0.5) ? pick(unheard) : full.length && chance(0.95) ? pick(full) : unsaved.length && chance(0.5) ? pick(unsaved) : pick(offered);
+        const key = itemKey(one);
+        // What names a removed device goes with it on the page (App.jsx); not modelled, so such a device stays.
+        if (one.item === "device" && items().some((other) => (other.item === "route" || other.item === "note") && text(other.object).includes(one.id))) return;
+        log.push(`${who} deletes ${one.item} ${one.id.slice(0, 4)}`);
+        count(`delete ${one.item}`);
+        edit(key, null, (now) => (withItem(now as never, one as never, null) as never));
+      },
+      rename() {
+        if (!mayEdit) return;
+        const one = pick(items().filter((each) => each.item === "floor" || each.item === "building"));
+        if (!queue.isHeld({ item: "floor", id: one.floorId })) return;
+        const name = `${pick(["N", "M", "P"])}${Math.floor(random() * 4)}`;
+        log.push(`${who} renames ${one.item} ${name}`);
+        count(`rename ${one.item}`);
+        edit(itemKey(one), { name }, (now) => withName(now as never, one.item as never, one.id as never, name as never) as never);
+      },
+      begin() {
+        if (!mayEdit) return;
+        if (renders.length) render();
+        const floor = pick(project.floors as Obj[]);
+        const settings: Ref[] = [{ item: "analysis", id: floor.id, floorId: floor.id }, { item: "capacity", id: projectId, floorId: null }];
+        const missing = settings.filter((ref) => !find(itemKey(ref as never)) && !edits.has(itemKey(ref as never)));
+        // A deletion that was taken back, begun with again, more often than any other.
+        const back = items().filter((each) => removed.has(itemKey(each)) && isListed(itemKey(each)));
+        const unsaved = items().filter((each) => SAVED.includes(each.item) && isListed(itemKey(each)));
+        // And an addition that has had no answer.
+        const fresh = items().filter((each) => SAVED.includes(each.item) && self.unheard().includes(itemKey(each)));
+        const one = fresh.length && chance(0.6) ? pick(fresh) : missing.length && chance(0.35) ? pick(missing) : back.length && chance(0.6) ? pick(back) : unsaved.length && chance(0.4) ? pick(unsaved) : pick(items().filter(({ item }) => SAVED.includes(item)));
+        if (!one) return;
+        const key = itemKey(one as never), now = find(key);
+        inUse.set(key, now ? text(valuesOf(now.item, now.object)) : null);
+        if (!now) count("begun before it is there");
+        log.push(`${who} begins with ${one.item} ${one.id.slice(0, 4)}`);
+      },
+      /** What was begun is dropped, or becomes an edit. */
+      end() {
+        if (!inUse.size) return;
+        const key = pick([...inUse.keys()]);
+        const one = find(key);
+        inUse.delete(key);
+        const [item, id] = key.split(" ") as [string, string];
+        if (!one && !edits.has(key) && mayEdit && chance(0.7) && (item === "capacity" || (item === "analysis" && (project.floors as Obj[]).some((floor) => floor.id === id)))) {
+          const ref = { item, id, floorId: item === "capacity" ? null : id };
+          const object = objectOf(item as never, id, (make(pick, []) as Record<string, () => Obj>)[item]!() as never, undefined as never) as Obj;
+          log.push(`${who} finishes the first ${item} ${id.slice(0, 4)}`);
+          count("finished");
+          added.add(key);
+          edit(key, valuesOf(item, object), (now) => withItem(now as never, ref as never, object as never) as never);
+          queue.judgeNews();
+          return;
+        }
+        if (one && mayEdit && chance(0.5)) {
+          const partial = pick(CHANGES[one.item]!)(pick);
+          log.push(`${who} finishes with ${one.item} ${one.id.slice(0, 4)} ${text(partial)}`);
+          count("finished");
+          edit(key, partial, (now) => {
+            const current = find(key, now)?.object;
+            return current ? (withItem(now as never, one as never, objectOf(one.item as never, one.id, { ...valuesOf(one.item, current), ...partial } as never, current as never) as never) as never) : now;
+          });
+        } else count("dropped");
+        // As the page says when something begun may have ended, with an edit or without (App.jsx).
+        queue.judgeNews();
+      },
+      async process(calm = false) {
+        const request = sent.find((one) => one.reply === undefined);
+        if (!request) return;
+        const how = random();
+        // An addition sent again, the first sending still on its way, is refused as the floor being full.
+        if (!calm && request.body.changes[0].action === "add" && late.some((one) => one.body.operationId === request.body.operationId) && how < 0.9) {
+          request.reply = refused("item_limit");
+          count("refused as full");
+          return;
+        }
+        if (!calm && how < (request.body.changes[0].action === "add" ? 0.45 : 0.1)) { request.reply = NO_ANSWER; late.push({ body: request.body }); count("request late"); return; }
+        if (!calm && how > 0.93) { request.reply = refused("operation_expired"); count("expired"); return; }
+        const reply = await serve(who, request.body, role);
+        if (!calm && how < 0.3) { request.reply = NO_ANSWER; count("reply lost"); }
+        else request.reply = reply;
+      },
+      async deliver() {
+        const request = sent.find((one) => one.reply !== undefined && one.reply !== "gone");
+        if (!request) return;
+        const reply = request.reply as Obj;
+        request.reply = "gone";
+        const key = itemKey(request.body.changes[0]);
+        if (reply === (NO_ANSWER as unknown)) unanswered.add(key);
+        else if (reply.status === 200) { count(`saved ${request.body.changes[0].item}`); hearAll(reply.body); }
+        const now = request.body.changes[0].action === "add" && request.body.changes[0].values && reply !== (NO_ANSWER as unknown) && reply.status === 200 ? find(key) : undefined;
+        if (now && !renders.length && has(valuesOf(now.item, now.object), request.body.changes[0].values)) settled_.add(key);
+        log.push(`${who} reply ${key.slice(0, key.indexOf(" ") + 5)} ${reply === (NO_ANSWER as unknown) ? "none" : reply.body.error?.code ?? "saved"}`);
+        await request.answer(reply);
+      },
+      async arrive(calm = false) {
+        // An addition that the person still has on the page comes later, more often than not: they may remove it first.
+        const first = late[0]?.body.changes[0];
+        if (!calm && first?.action === "add" && find(itemKey(first)) && chance(0.4)) return;
+        const one = late.shift();
+        if (!one) return;
+        log.push(`${who} late request arrives`);
+        await serve(who, one.body, role);
+      },
+      async read(calm = false) {
+        const reading = readings.shift();
+        if (!reading) return;
+        if (!calm && chance(0.2)) reading({ kind: "failed", noAnswer: true });
+        else {
+          const found = (!calm && asked.get(reading)) || contents();
+          reading({ kind: "found", project: { ...found, id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who, role } });
+        }
+        count("look");
+        await settled();
+      },
+      async tell() {
+        const waited = clocks.shift();
+        if (!waited) return;
+        waited({ kind: "found", project: { serverTime: SERVER_TIME } });
+        count("time read");
+        await settled();
+      },
+      /** A check is sent: the answer is what the room has now, the whole or a first part of it. */
+      send(calm = false) {
+        if (check || isHidden) return;
+        const answer = op("readNews", { admission: admission(who, role), since });
+        let { operations: all, sequence } = answer;
+        if (!calm && all.length > 1 && chance(0.3)) {
+          all = all.slice(0, 1 + Math.floor(random() * (all.length - 1)));
+          sequence = all.at(-1).sequence;
+          count("answer in parts");
+        }
+        check = { operations: all, sequence, role };
+      },
+      async answer(calm = false) {
+        if (!check) return;
+        const mine = check;
+        check = null;
+        if (!calm && chance(0.12)) { count("check lost"); return; }
+        const may = mine.role === "editor";
+        const changed = may !== mayEdit;
+        mayEdit = may;
+        expect(queue.takeNews(mine.operations), said("not taken")).toBe(true);
+        for (const { changed: made, deleted } of mine.operations) hearAll({ ...made, deleted });
+        since = mine.sequence;
+        for (const { changed: made, deleted } of mine.operations) for (const one of [...made.items, ...deleted]) count(`news of ${one.item}`);
+        log.push(`${who} takes ${mine.operations.flatMap(({ changed: made, deleted }) => [...made.items.map((one: Obj) => `${one.id.slice(0, 4)}@${one.version}`), ...deleted.map((one: Obj) => `${one.id.slice(0, 4)}@${one.version}x`)]).join(" ")}`);
+        for (const { changed: made } of mine.operations) { count("news of building", made.buildings.length); count("news of floor", made.floors.length); }
+        if (!calm && chance(0.1)) { count("taken twice"); queue.takeNews(mine.operations); }
+        // One from before, which says nothing new (E04-REQ-18).
+        if (past.length && chance(0.15)) { count("taken again late"); queue.takeNews(pick(past)); }
+        past.push(mine.operations);
+        if (changed) { log.push(`${who} may ${may}`); if (may) queue.resume(); else { inUse.clear(); queue.mayEditChanged(); } }
+        await settled();
+      },
+      hide() { isHidden = !isHidden; if (isHidden) count("hidden"); },
+      show() { isHidden = false; },
+      pass() { const now = putOff; putOff = []; for (const waited of now) waited(); },
+      takeRole() { role = role === "editor" ? "viewer" : "editor"; count(`role ${role}`); },
+      giveRole() { role = "editor"; },
+      sendAgain() {
+        if (!mayEdit) return;
+        if (renders.length) render();
+        // A deletion that was refused for access has brought its item back: its line goes, and nothing is sent for it.
+        for (const row of rows) {
+          const key = itemKey(row as never);
+          if (row.again && edits.get(key)?.fields === null && find(key)) { edits.delete(key); count("deletion taken back"); }
+        }
+        queue.sendAgain();
+        log.push(`${who} Save again`);
+      },
+      resume() { queue.resume(); queue.lookAgain(); },
+      dropUses() { inUse.clear(); queue.judgeNews(); },
+      /** The keys of the items that are not saved, for the agent to act on. */
+      listed: () => rows.map((row) => itemKey(row as never)),
+      /** Additions that had no answer and that the page has not heard of since. */
+      unheard: () => [...added].filter((key) => unanswered.has(key) && !queue.isHeld({ item: key.split(" ")[0], id: key.split(" ")[1] })),
+      check() {
+        // Over every item the queue has, so not at every step: it is most of what a run costs.
+        if ((checks += 1) % 6 === 0) {
+          wasSo();
+          // An edit that is kept was made on a version that the page showed, or that was this person's own.
+          for (const one of queue.kept() as Obj[]) {
+            if (one.action !== "change" || one.version === null) continue;
+            const key = itemKey(one as never);
+            // Of a kind with one item only, another's that is changed to the values of this page's addition reads as made by
+            // that addition: the store says nothing that tells them apart.
+            if (added.has(key) && ["placement", "analysis", "capacity"].includes(one.item)) continue;
+            const made = history.get(key)?.find((each) => each.version === one.version);
+            if (made && made.by !== who && !shown.has(`${key} ${text(made.values)}`)) wrong.push(`${key} is kept over version ${one.version} of ${made.by}, unseen: ${text(made.values)}`);
+          }
+        }
+        // Nothing here keeps a request from being made: a queue that stopped for that failed inside.
+        if (queue.isStopped("notSent")) wrong.push("the queue failed");
+        expect(wrong, said("sent")).toEqual([]);
+        const onPage = items();
+        const keys = onPage.map(itemKey);
+        expect(new Set(keys).size, said(`${who} has an item twice`)).toBe(keys.length);
+        if (renders.length) return;
+        const out = new Set([...sent.filter((one) => one.reply !== "gone"), ...late].map((one) => itemKey(one.body.changes[0])));
+        for (const [key, { version, values }] of told) {
+          const [item, id] = key.split(" ") as [string, string];
+          const listed_ = isListed(key);
+          const known = queue.known({ item, id });
+          if (queue.theirs({ item, id }) && !listed_ && known) expect.fail(said(`${who}: theirs stands beside ${key}, which is not listed`));
+          if (listed_ || inUse.has(key) || out.has(key) || clocks.length || removed.has(key)) continue;
+          if (known) expect(known.version, said(`${who}: known of ${key} is older than was told`)).toBeGreaterThanOrEqual(version);
+          const now = onPage.find((one) => itemKey(one) === key);
+          const page_ = now ? text(valuesOf(now.item, now.object)) : null;
+          if (page_ === (values === null ? null : text(values))) { count("as told"); continue; }
+          // A reading or a reply may say more than was last told: what the store had since.
+          const since_ = (history.get(key) ?? []).filter((one) => one.version > version).some((one) => (one.values === null ? null : text(one.values)) === page_);
+          expect(since_ || (history.get(key)?.at(-1)?.values === null && page_ === null), said(`${who}: ${key} is not listed, and is ${page_} where v${version} was told: ${text(values)}`)).toBe(true);
+        }
+        for (const [key, values] of inUse) {
+          const now = onPage.find((one) => itemKey(one) === key);
+          expect(now ? text(valuesOf(now.item, now.object)) : null, said(`${who}: ${key} changed while in use`)).toBe(values);
+        }
+        for (const [key, { fields, from }] of edits) {
+          // Also a value that the person put back to one that the page showed the store to hold: no edit of the store's.
+          const stored = (history.get(key) ?? []).filter((one, at) => at >= from || (one.values !== null && shown.has(`${key} ${text(one.values)}`)));
+          const now = onPage.find((one) => itemKey(one) === key);
+          if (fields === null) {
+            const restored = now && added.has(key) && !stored.some((one) => one.values === null);
+            if (restored) count("deleted addition back");
+            if (stored.some((one) => one.values === null) || (!history.has(key) && !now) || (restored && !isListed(key))) edits.delete(key);
+            else expect(!now || isListed(key), said(`${who} deleted ${key}, which is back and not listed`)).toBe(true);
+          } else if (stored.some((one) => has(one.values, fields))) edits.delete(key);
+          else expect(has(now ? valuesOf(now.item, now.object) : null, fields), said(`${who}: the edit ${text(fields)} of ${key} is gone; page ${now ? text(valuesOf(now.item, now.object)) : "nothing"}`)).toBe(true);
+        }
+      },
+      end_() {
+        const store = contents();
+        const held = new Map<string, Obj>();
+        for (const item of ["building", "floor"]) for (const one of store[`${item}s`]) held.set(`${item} ${one.id}`, nameValues(item, one));
+        const labels = new Map<string, string>();
+        for (const one of store.items) {
+          held.set(itemKey(one), valuesOf(one.item, kindOf(one.item).shown(one)));
+          if (one.item === "device") labels.set(itemKey(one), one.values.label);
+        }
+        const onPage = new Map(items().map((one) => [itemKey(one), one]));
+        for (const key of new Set([...held.keys(), ...onPage.keys()])) {
+          const [item, id] = key.split(" ") as [string, string];
+          // All news is taken in: what the queue answers of the store is so now.
+          const known = queue.known({ item, id });
+          const version = history.get(key)?.at(-1);
+          if (history.has(key)) expect(known ? text(known.values) : null, said(`${who}: known of ${key}`)).toBe(text(version!.values) === "null" ? null : text(version!.values));
+          if (isListed(key)) {
+            count("listed at the end");
+            const theirs = queue.theirs({ item, id });
+            if (theirs) expect(theirs.version, said(`${who}: theirs of ${key} is not the last`)).toBe(version!.version);
+            expect(touched.has(key), said(`${who}: ${key} is listed and was not edited here`)).toBe(true);
+            expect(settled_.has(key), said(`${who}: ${key} was saved by its addition, not edited since, and is listed`)).toBe(false);
+            const own = (queue.kept() as Obj[]).find((one) => itemKey(one as never) === key);
+            // Listed for what a check said only while the page is not as the store is, but where something may still have been saved or a
+            // deletion was taken back (E04-REQ-22). An edit set back to what it was made from is so, and `kept` has no value.
+            const listedAs = onPage.get(key);
+            if (theirs && !own?.sent.length && !own?.deletionNotSaved) expect(text(listedAs ? valuesOf(listedAs.item, listedAs.object) : null), said(`${who}: ${key} is listed and is as the store has it`)).not.toBe(text(held.get(key) ?? null));
+            continue;
+          }
+          const now = onPage.get(key);
+          // A new building's floor has no line of its own: its building's says it.
+          if (item === "floor" && now && !held.has(key) && isListed(`building ${now.object.buildingId}`)) continue;
+          expect(text(now ? valuesOf(now.item, now.object) : null), said(`${who}: ${key} is not as the store has it and is not listed`)).toBe(text(held.get(key) ?? null));
+          if (labels.has(key)) expect([now!.object.label, now!.object.provisional], said(`${who}: ${key} label`)).toEqual([labels.get(key), undefined]);
+          count("equal at the end");
+        }
+        expect(rows.filter((row) => row.state === SAVING), said(`${who} is saving for ever`)).toEqual([]);
+      },
+    };
+    render();
+    return self;
+  }
+
+  const pages = [page("account-a"), page("account-b")];
+  const acts = [
+    ["change", 16], ["add", 8], ["remove", 5], ["rename", 3], ["begin", 7], ["end", 5], ["process", 14], ["deliver", 13], ["arrive", 3], ["read", 4],
+    ["send", 12], ["answer", 11], ["tell", 5], ["settings", 12], ["hide", 1], ["pass", 6], ["takeRole", 1], ["giveRole", 1], ["sendAgain", 1], ["resume", 2], ["take", 6],
+  ] as const;
+  const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
+  // Only a page that something happened to is looked at: a check is most of what a run costs.
+  const step = async (acted?: (typeof pages)[number]) => {
+    await settled();
+    for (const one of pages) if ((chance(0.65) && one.take()) || one === acted) one.check();
+  };
+  for (let turn = 0; turn < STEPS; turn += 1) {
+    let acted: (typeof pages)[number] | undefined;
+    // Now and then the agent changes or deletes what a page added and has not heard of.
+    const unheard = new Set(pages.flatMap((page) => page.unheard()));
+    const fresh = unheard.size && chance(0.2) ? (contents().items as Obj[]).filter((each) => unheard.has(itemKey(each as never))) : [];
+    if (fresh.length) {
+      const one = pick(fresh);
+      if (DELETABLE.includes(one.item) && chance(0.6)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
+      else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
+      log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}, which a page has not heard of`);
+    } else if (chance(0.09)) {
+      const store = contents();
+      const items = store.items as Obj[];
+      // More often one that a person is at.
+      const listed = new Set(pages.flatMap((page) => page.listed()));
+      const atWork = items.filter((each) => listed.has(itemKey(each as never)));
+      const one = atWork.length && chance(0.5) ? pick(atWork) : pick(items);
+      const last = (store.floors as Obj[]).at(-1)!;
+      const what = random();
+      if (what < 0.2) {
+        const floor = chance(0.6) ? last : pick(store.floors as Obj[]);
+        await agent([{ action: "rename", item: "floor", id: floor.id, version: floor.version, name: `${pick(["N", "M", "P"])}${turn}` }]);
+        log.push(`agent renames floor ${floor.id.slice(0, 4)}`);
+      } else if (what < 0.28) {
+        const building = chance(0.6) ? (store.buildings as Obj[]).at(-1)! : pick(store.buildings as Obj[]);
+        await agent([{ action: "rename", item: "building", id: building.id, version: building.version, name: `B${turn}` }]);
+        log.push(`agent renames building ${building.id.slice(0, 4)}`);
+      } else if (what < 0.42) {
+        // On the floor added last, which a page may not be told is saved.
+        const id = uuid();
+        const values = valuesOf("obstruction", objectOf("obstruction", id, newOf.obstruction!() as never, undefined as never) as Obj);
+        await agent([{ action: "add", item: "obstruction", id, floorId: last.id, values }]);
+        log.push(`agent draws ${id.slice(0, 4)} on ${last.id.slice(0, 4)}`);
+      } else {
+        if (what < (listed.has(itemKey(one as never)) ? 0.8 : 0.62) && DELETABLE.includes(one.item)) await agent([{ action: "delete", item: one.item, id: one.id, version: one.version }]);
+        else await agent([{ action: "change", item: one.item, id: one.id, version: one.version, values: pick(CHANGES[one.item]!)(pick) }]);
+        log.push(`agent acts on ${one.item} ${one.id.slice(0, 4)}`);
+      }
+    } else {
+      let at = random() * total;
+      const [act] = acts.find(([, weight]) => (at -= weight) < 0)!;
+      acted = pick(pages);
+      // What the person set before is drawn by the time they do the next thing.
+      if (["change", "add", "remove", "rename", "begin", "end", "settings", "sendAgain"].includes(act)) acted.take();
+      await acted[act]();
+    }
+    await step(acted);
+  }
+  // Everything is answered from here on, and nothing is begun. Once both are quiet, "Save again" is pressed.
+  const answerAll = async () => {
+    for (let turn = 0; turn < 150 && (turn < 3 || pages.some((one) => !one.isQuiet())); turn += 1) {
+      for (const one of pages) {
+        one.giveRole();
+        one.show();
+        one.dropUses();
+        one.send(true);
+        await one.answer(true);
+        one.take();
+        one.resume();
+        await settled();
+        await one.process(true);
+        await one.deliver();
+        await one.read(true);
+        await one.tell();
+        one.pass();
+        await one.arrive(true);
+        await settled();
+        one.take();
+        one.check();
+      }
+    }
+    expect(pages.map((one) => one.isQuiet()), said("not quiet")).toEqual([true, true]);
+  };
+  await answerAll();
+  for (const one of pages) one.sendAgain();
+  await step();
+  await answerAll();
+  // An answer that was captured before, then one of everything since.
+  for (const one of pages) { await one.answer(true); one.send(true); await one.answer(true); one.take(); one.check(); one.end_(); }
+}
+
+// Each outcome that the runs are for, each cell of the table and each kind of item was met. The counts are those of one
+// half; the rarer cells have a low minimum, and each a fixed test (project-save-news.test.ts, tests/intake.test.mjs).
+function expectCounts() {
+  const at = (least: number, ...what: string[]) => { for (const one of what) expect(tally[one] ?? 0, one).toBeGreaterThanOrEqual(least); };
+  for (const kind of ["building", "floor", ...SAVED]) at(100, `news of ${kind}`);
+  for (const kind of SAVED) at(50, `saved ${kind}`, `edit ${kind}`);
+  at(50, "saved building", "saved floor", "rename building", "rename floor");
+  at(100, "delete obstruction", "delete route", "delete zone");
+  at(15, "delete device", "delete note", "remove unsent building", "remove unsent floor", "deletion taken back", "expired");
+  at(1, "deleted addition back");
+  at(50, "begun before it is there", "answer in parts", "check lost", "taken twice", "taken again late", "time read", "reply lost", "request late", "hidden", "role viewer", "look", "finished", "dropped", "equal at the end", "listed at the end", "edit not drawn at once", "as told");
+  const cells = (least: number, ...what: string[]) => at(least, ...what.map((one) => `cell ${one}`));
+  cells(1000, "clean: changed -> show", "not known: changed -> add", "not newer: changed -> ignore", "edited: changed -> conflict", "busy: changed -> wait");
+  cells(100, "clean: deleted -> show", "gone: deleted -> ignore", "busy: deleted -> wait", "edited: deleted -> conflict", "edited: deleted -> saved", "own addition: changed -> saved", "own addition: changed -> conflict");
+  cells(20, "edited: changed -> saved", "in use: changed -> wait", "in use: deleted -> wait", "no answer: changed -> read", "no answer: changed -> saved", "own addition: changed -> read",
+    "not known, in use: changed -> wait", "gone: changed -> ignore", "not known: deleted -> ignore");
+  cells(5, "no answer: deleted -> read", "no answer: deleted -> saved", "own addition: changed -> wait");
+  cells(1, "own addition: changed -> restore", "own addition: deleted -> used", "own addition: deleted -> forget", "edited: deleted -> wait");
+}
+
+/** The runs of the seeds `from` to `to`, as one test. */
+export function newsRuns(from: number, to: number) {
+  describe("others' changes at random, two people and an agent on the project's room (INV-1 to INV-3, E04-REQ-15 to 28)", () => {
+    it(`runs ${from} to ${to}, of ${STEPS} steps`, async () => {
+      for (let seed = from; seed <= to; seed += 1) {
+        seedIdentifiers(seed);
+        const id = uuid();
+        await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id));
+      }
+      console.log(JSON.stringify(Object.fromEntries(Object.entries(tally).sort())));
+      expectCounts();
+    }, 900_000);
+  });
+}

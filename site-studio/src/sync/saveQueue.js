@@ -82,10 +82,11 @@
 // What the page is to show of it goes by `onTakeIn`, as what a reading finds does.
 //
 // What it takes in is on the page in the same step, before any press or key can come, so that the queue never holds
-// something that the page has yet to show (version 6 story 2.4). Each such step is: `drawNow`, which has the page draw
-// what it has set and not yet drawn and give it to `take`, so that an edit made just now is one the queue knows of; then
-// what is taken in, decided on that; then `tell`, whose `onTakeIn` the page draws at once. No step may be inside work of
-// the page's own that calls here (a React render or effect), where it cannot draw: news is judged in a microtask.
+// something that the page has yet to show (version 6 story 2.4). Such a step is: what is decided, then `tell`, whose
+// `onTakeIn` the page draws at once. Before it decides on news or a reading it calls `drawNow`, which has the page draw
+// what it has set and not yet drawn and give it to `take`, so that an edit made just now is one the queue knows of. No
+// step may be inside work of the page's own that calls here (a React render or effect), where it cannot draw: news is
+// judged in a microtask.
 // `theirs` is the news kept beside an edit that is not sent.
 //
 // A deletion is sent only for what the person deleted. What a reading, a reply or news took off the page is not, nor is
@@ -944,19 +945,18 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     entry.sending = sending;
     // A device on its way may no longer be removed.
     tell();
-    let stops = null;
     try {
       const outcome = await send(sending.request, change);
-      drawNow();
-      stops = settle(entry, sending, outcome) ? outcome : null;
+      return settle(entry, sending, outcome) ? outcome : null;
     } catch {
       leftOpen(entry, sending, { isUnreadable: true });
+      return null;
     } finally {
       onItsWay = null;
       entry.sending = null;
+      // At once, for what the reply had taken in: a brought floor, which the page cannot have renamed before this.
+      tell();
     }
-    tell();
-    return stops;
   }
 
   async function run() {

@@ -345,7 +345,7 @@ describe("an edit that the page has set and not drawn as news comes (INV-2)", ()
     expect(theirs(page, WALL)).toMatchObject({ version: 2, values: { height: 7 }, by, at });
   });
 
-  it("set in the moment before a reply is taken in: it is the queue's before anything is shown in its place", async () => {
+  it("made while a save of the item is out, and not drawn when the reply and the waiting news come: the same", async () => {
     const page = two();
     await page.edit(OTHER, { height: 8 });
     await news(page, operation([wall(OTHER, 3, { height: 9 })]));
@@ -571,12 +571,15 @@ describe("what is taken in is on the page at once (INV-2, INV-3)", () => {
     const named = (one: string, version: number, name: string, buildingId?: string) => ({ id: one, version, name: nameOf(name), ...(buildingId ? { buildingId } : {}) });
     await page.set((now) => withAdded(now as never, { item: "building", id: building, buildingId: undefined, floorId, name: "Shed" } as never, createBlankPlan() as never) as unknown as Project);
     await page.sent[0]!.answer(NO_ANSWER);
+    // The person's own wall on it, which waits for the floor: it would go from the page with the floor.
+    const drawn = uuid();
+    await page.draw(drawn, { floorId });
     page.reading.isAllHeld = true;
-    await news(page, operation([], [], { buildings: [named(building, 1, "Shed")], floors: [named(floorId, 1, "Ground floor", building)] }));
-    await news(page, operation([], [], { buildings: [named(building, 2, "Barn")] }));
+    await news(page, operation([], [], { buildings: [named(building, 2, "Barn")], floors: [named(floorId, 1, "Ground floor", building)] }));
+    await news(page, operation([], [], { buildings: [named(building, 3, "Shack")] }));
     page.reading.isAllHeld = false;
     await judge(page);
-    expect([floorsOf(page)[1]?.id, floorsOf(page)[1]?.name]).toEqual([floorId, "Ground floor"]);
+    expect([floorsOf(page)[1]?.id, floorsOf(page)[1]?.name, floorsOf(page)[1]?.barriers.map((one) => one.id)]).toEqual([floorId, "Ground floor", [drawn]]);
   });
 
   it("two answers, then the value of the first set: an edit of its own, sent on the second", async () => {
