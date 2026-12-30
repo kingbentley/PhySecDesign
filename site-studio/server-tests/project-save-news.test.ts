@@ -292,6 +292,8 @@ describe("an own addition that arrives late (E04-REQ-23, INV-5)", () => {
     await news(page, operation([made]));
     await page.pass();
     expect([page.barrier(id)?.name, page.states(), page.sent.filter(({ body }) => body.changes[0].action === "delete").length]).toEqual(["Wall 9", [], 0]);
+    // The page says so (E04-REQ-23).
+    expect(page.shownAgain).toEqual([id]);
   });
 
   it("deleted while the addition is without an answer: the deletion waits, and goes on the version the news shows (E01-REQ-65)", async () => {
@@ -675,5 +677,85 @@ describe("a colleague's deletion makes room for what was refused as full (E01-RE
       await taken(page);
       expect([additions(), page.states().filter(([one]) => one === id)], name).toEqual([2, []]);
     }
+  });
+});
+
+describe("who is named (E04-REQ-30 to 34)", () => {
+  it("news of an item in use is said to wait, with who and when and whether it deletes; said once per change, and no more when the use ends", async () => {
+    const page = two();
+    page.reading.inUse = WALL;
+    await news(page, operation([wall(WALL, 2, { height: 5 })]));
+    await judge(page);
+    const waits = { item: "obstruction", id: WALL, by, at };
+    expect(page.waiting).toEqual([[{ ...waits, isDeletion: false }]]);
+    await news(page, operation([], [gone(WALL, 2)]));
+    expect(page.waiting.slice(1)).toEqual([[{ ...waits, isDeletion: true }]]);
+    page.reading.inUse = null;
+    await judge(page);
+    expect([page.waiting.slice(2), page.takenIn, page.barrier(WALL)]).toEqual([[[]], [WALL], undefined]);
+  });
+
+  it("news that waits only for a request of the page's own is not said: it may be that save, heard of before its answer", async () => {
+    const page = two();
+    page.reading.isAllHeld = true;
+    await page.edit(WALL, { height: 4 });
+    await news(page, operation([wall(WALL, 2, { height: 4 })]));
+    await page.save(0);
+    expect([page.waiting, page.states()]).toEqual([[], []]);
+  });
+
+  it("an edit not sent is named after the one whose news made it so", async () => {
+    const page = two();
+    page.reading.inUse = WALL;
+    await news(page, operation([wall(WALL, 2, { height: 7 })]));
+    page.reading.inUse = null;
+    await page.edit(WALL, { height: 4 });
+    expect([page.named(), page.waiting.at(-1), page.sent.length]).toEqual([[[WALL, by]], [], 0]);
+  });
+
+  it("refused as changed before any check: nobody is named, and the news of just that version names them", async () => {
+    const page = two();
+    await page.edit(WALL, { height: 4 });
+    page.theirs(WALL, { height: 7 });
+    await page.refuse(0, "item_changed");
+    expect(page.named()).toEqual([[WALL, undefined]]);
+    await news(page, operation([wall(WALL, 2, { height: 7 })]));
+    expect([page.named(), heights(page)]).toEqual([[[WALL, by]], [4, 3]]);
+  });
+
+  it("found deleted by the refusal of a change: the news of that deletion names who", async () => {
+    const page = two();
+    await page.edit(WALL, { height: 4 });
+    page.held.delete(WALL);
+    await page.refuse(0, "item_not_found");
+    expect(page.named()).toEqual([[WALL, undefined]]);
+    await news(page, operation([], [gone(WALL, 1)]));
+    expect(page.named()).toEqual([[WALL, by]]);
+  });
+
+  it("found changed by a reading: the check of the version that was read names who (part 2's third review, L2)", async () => {
+    const page = two();
+    const id = uuid();
+    await page.draw(id);
+    page.make(0);
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.theirs(id, { height: 7 });
+    await page.edit(id, { height: 6 });
+    page.clock.now += 40 * 24 * 60 * 60 * 1000;
+    page.reading.answer = async () => page.found();
+    for (let n = 0; n < 3 && page.reading.count === 0; n += 1) await page.pass();
+    expect([page.reasons(), page.named()]).toEqual([[[id, REASONS.changed]], [[id, undefined]]]);
+    await news(page, operation([wall(id, 2, { height: 7 })]));
+    expect(page.named()).toEqual([[id, by]]);
+  });
+
+  it("refused as changed, and only then the news of the version the edit was made on: nobody is named by it", async () => {
+    const page = two();
+    await page.edit(WALL, { height: 4 });
+    await page.save(0);
+    await page.edit(WALL, { height: 5 });
+    await page.refuse(1, "item_changed");
+    await news(page, operation([wall(WALL, 2, { height: 4 })]));
+    expect(page.named()).toEqual([[WALL, undefined]]);
   });
 });

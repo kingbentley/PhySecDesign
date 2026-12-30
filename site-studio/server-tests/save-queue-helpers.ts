@@ -52,12 +52,16 @@ export function pageWith(...items: Wall[]) {
   const checkRule = (what: string) => { if (inPage > 0) brokenRule.push(what); };
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
+  /** Of those, the person's own additions that are shown again (E04-REQ-23). */
+  const shownAgain: string[] = [];
   /** Every label the store has named to the page. */
   const labels = new Map();
   let rows: Row[] = [];
   /** What the queue has put off, until the test lets that time pass. */
   let putOff: { run: () => void; ms: number }[] = [];
   const restored: string[] = [];
+  /** Each list of the news that waits for an edit begun, as the page was told of them. */
+  const waiting: unknown[][] = [];
   const queue = createItemQueue({
     contents,
     accountId: "account-1",
@@ -69,6 +73,7 @@ export function pageWith(...items: Wall[]) {
     },
     onRole: (role: unknown) => void told.push(role),
     onStates: (states: Row[]) => void (rows = states),
+    onWaiting: (news: unknown[]) => void waiting.push(news),
     // As the page does: it shows them again, and gives the queue the project it has then.
     onPutBack: (back: { id: string }[]) => {
       restored.push(...back.map(({ id }) => id));
@@ -77,6 +82,7 @@ export function pageWith(...items: Wall[]) {
     },
     onTakeIn: (items: { id: string }[]) => {
       takenIn.push(...items.map(({ id }) => id));
+      shownAgain.push(...(items as { id: string; isBack?: boolean }[]).filter(({ isBack }) => isBack).map(({ id }) => id));
       checkRule("onTakeIn");
       project = withTakenIn(project as never, items as never) as unknown as Project;
       void queue.take(project);
@@ -162,6 +168,9 @@ export function pageWith(...items: Wall[]) {
     typeWith: (update: (now: Project) => Project) => void typed.push(update),
     /** The walls the page was told to show again. */
     restored,
+    waiting,
+    /** Who the list of unsaved items would name for each wall (saveQueue.js, `by`). */
+    named: () => rows.map((row) => [row.id, (row as { by?: unknown }).by]),
     /** Has only what was put off first come. */
     async passFirst() {
       putOff.shift()!.run();
@@ -182,6 +191,7 @@ export function pageWith(...items: Wall[]) {
     clock,
     reading,
     takenIn,
+    shownAgain,
     /** The project as the store holds it now, read as someone with `role` in it. */
     found: (role = "editor") => ({ kind: "found", project: { ...contents, role, items: structuredClone([...held.values()]) } }),
     /** Someone else changes a wall in the store. */

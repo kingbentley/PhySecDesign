@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pdf, png } from "./drawing-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { POINT, SOON, camera, colleague, openProperties, opened, placement, wall } from "./news-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
   answered, changesOf, chooseWall, handle, heightShown, heldBack, holdTimers, open, openList, openedBy, rows, sentBy, setRole, status, store, walls,
@@ -15,78 +16,18 @@ import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, pr
 test.describe.configure({ timeout: 180_000 });
 test.use({ actionTimeout: 20_000 });
 
-const SPEC = "newschanges";
 const APP = { "x-site-survey-design": "1" };
-const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
-/** A check is 3 seconds after the last; the measuring of the 5 seconds is story 4's. */
-const SOON = { timeout: 20_000 };
+// The colleague is named, as a check has said who it was (E04-REQ-34).
+const CHANGED = `not saved: ${SECOND.name} changed this. Reload the page to see the latest. Reloading loses your edit.`;
 const missing = (name) => `${name} is placed on this floor, but the drawing is not saved yet. Import it again to see it.`;
 const planImage = (page) => page.locator(".physec-plan-image img");
 const markers = (page) => page.locator(".physec-device-marker");
-const POINT = (n) => ({ lat: 41.8898 + 0.0001 * n, lng: -87.6369 });
-const camera = (name, n) => ({
-  type: "camera", name, ...POINT(n), bearing: 180, height: 3, fov: 72, range: 28, lens: 4, catalogId: "", model: "Generic", mounting: "", requirement: "", notes: "", status: "proposed",
-  sensorWidth: 8 * Math.tan(Math.PI / 5), aspectRatio: 16 / 9, tilt: 0, targetHeight: 0, imageWidth: 1920, poeWatts: 6, bitrateMbps: 4, recordingPercent: 100,
-});
-const wall = (name, n, height = 3) => ({ type: "wall", name, points: [POINT(n), { ...POINT(n), lng: -87.6364 }], height, blocksViews: true });
-const placement = (more = {}) => ({ ...POINT(0), width: 70, height: 50, rotation: 0, opacity: 0.6, visible: true, locked: false, name: "Theirs", filename: "theirs.png", sourcePdf: null, ...more });
-
 test.beforeEach(async ({ request, context }, testInfo) => {
   await stayLocal(context);
   const [first, second] = signInServers(testInfo.project.name);
   await completeSetupThroughApi(request, first);
   await setUpSecondServer(request, second);
 });
-
-/** On a phone the properties lie behind a button. */
-async function openProperties(page) {
-  const panel = page.getByRole("button", { name: "Properties", exact: true });
-  if ((await panel.isVisible()) && (await panel.getAttribute("aria-pressed")) !== "true") await panel.click();
-}
-
-/**
- * Someone else at the project, through the server's route: `send` makes one operation of its changes, each a function of
- * what the store holds then, and `read` answers that.
- */
-async function colleague(playwright, origin, project) {
-  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  await signInThroughApi({ request: api }, origin, SECOND);
-  const { accountId } = await (await api.get(`${origin}/api/v1/session`, { headers: APP })).json();
-  const read = async () => (await (await api.get(`${origin}/api/v1/project?id=${project.id}`, { headers: APP })).json());
-  async function send(...changes) {
-    const held = await read();
-    const reply = await api.post(`${origin}/api/v1/project/change`, {
-      headers: { origin, ...APP },
-      data: { projectId: project.id, accountId, operationId: `${new Date().toISOString().slice(0, 19)}Z.${crypto.randomUUID()}`, changes: changes.map((change) => (typeof change === "function" ? change(held) : change)) },
-    });
-    expect(reply.status(), `the colleague's change is saved: ${await reply.text()}`).toBe(200);
-  }
-  const itemOf = (held, id) => held.items.find((item) => item.id === id);
-  return {
-    read, send, dispose: () => api.dispose(),
-    change: (item, id, values) => send((held) => ({ action: "change", item, id, version: itemOf(held, id).version, values })),
-    remove: (item, id) => send((held) => ({ action: "delete", item, id, version: itemOf(held, id).version })),
-  };
-}
-
-/** An Editor's project with walls North and South and two cameras, open, and someone else at it. */
-async function opened(page, playwright, testInfo, label) {
-  const made = await openedBy(page, playwright, testInfo, label, SPEC);
-  const { origin, project } = made;
-  const other = await colleague(playwright, origin, project);
-  const { floors: [floor], buildings: [building] } = await other.read();
-  const ids = { floor: floor.id, building: building.id, north: crypto.randomUUID(), south: crypto.randomUUID(), c1: crypto.randomUUID(), c2: crypto.randomUUID() };
-  await other.send(
-    { action: "add", item: "obstruction", id: ids.north, floorId: floor.id, values: wall("North", 1) },
-    { action: "add", item: "obstruction", id: ids.south, floorId: floor.id, values: wall("South", 2) },
-    { action: "add", item: "device", id: ids.c1, floorId: floor.id, values: camera("Gate", 3) },
-    { action: "add", item: "device", id: ids.c2, floorId: floor.id, values: camera("Door", 4) },
-  );
-  await open(page, origin, project);
-  await expect(walls(page)).toHaveText(["North", "South"]);
-  const changes = await changesOf(page);
-  return { ...made, other, ids, changes };
-}
 
 /** What the lists beside the map say, to compare with what a new opening shows. */
 const listed = (page) => sidebar(page).evaluate((element) => [...element.querySelectorAll(".barrier-sidebar-list, .route-sidebar-list, .zone-sidebar-list, .survey-note-list")]
@@ -144,7 +85,7 @@ for (const [width, role] of [[1280, "editor"], [375, "viewer"]]) {
 
 test("Two browsers: a camera added, a wall changed and a floor renamed in one are in the other; offline, both edit the wall, and the first's is in the store, the second's listed as not saved (story 2's Verify; E04-REQ-15, 17, 21; INV-1, INV-2)", async ({ page, browser, playwright }, testInfo) => {
   const { origin, project, other, ids } = await opened(page, playwright, testInfo, "two");
-  const second = await person(playwright, origin, { email: emailFor("twosecond", testInfo, SPEC), name: "Second designer", projects: [{ projectId: project.id, role: "editor" }] });
+  const second = await person(playwright, origin, { email: emailFor("twosecond", testInfo, "newschanges"), name: "Second designer", projects: [{ projectId: project.id, role: "editor" }] });
   // Both wide, also in a project of a phone's size: the other tests take the phone's width.
   await page.setViewportSize({ width: 1280, height: 800 });
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 } });
@@ -169,7 +110,7 @@ test("Two browsers: a camera added, a wall changed and a floor renamed in one ar
   await context.setOffline(false);
   await expect(status(there)).toHaveText("Unsaved 1", SOON);
   await openList(there);
-  await expect(rows(there).locator(".save-reason")).toHaveText([CHANGED]);
+  await expect(rows(there).locator(".save-reason")).toHaveText([CHANGED.replace(SECOND.name, "Walls two")]);
   await expect(heightShown(there)).toHaveValue("2");
   const held = await other.read();
   expect(held.items.find((item) => item.id === ids.north).values.height).toBe(6);

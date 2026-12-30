@@ -1991,8 +1991,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-nothing-is-left-in-the-browser-alone-result.md` (the second review)
   summary: A field that still holds a number it sent keeps that number to compare with. When someone else's change is smaller than what the field shows (45.72 sent, theirs 45.721, shown 45.7 or 45.72), the field does not drop it, so typing 45.72 again sends nothing while the server holds the other person's value (`sent` in `site-studio/src/sync/typedValues.js`).
   owner: version 6 story 2.4.
-  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-30; Claude, accepted on the product owner's instruction).
   update (2026-12-29, story 2.4 refined): taken by story 2.4, story 3 (E04-REQ-36). Still so for the drawing's number fields: they give the field a rounded value (`SavedNumberField` in `App.jsx`), so a smaller change is none to it.
+  update (2026-12-30, story 2.4, story 3, built): done (SCRUM-443, E04-REQ-36). The drawing's number fields and its opacity give the field the unrounded value too.
 
 ## Deferred from: SCRUM-301, a limit on creating projects (2026-12-25)
 
@@ -2022,10 +2023,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-routes-zones-notes-and-analysis-settings-are-saved-result.md`
   summary: Others' changes, left from story 2.2 (also from the results of tickets 4 and 8). The session is read after the project, so a reading counts though it was another account's if that one signs in and the first is back between the two; the project's reply could name its account. A route or a note that someone else changed or deleted is not looked at until the page sends an edit of it. An item that only the store has is not shown. No placement of another member is ever taken in, so the held report of the map, the open ids and the undo of an alignment have no test for a placement.
   owner: version 6 story 2.4.
-  Status: open, deferred (2026-12-26; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-30; Claude, accepted on the product owner's instruction).
   update (2026-12-29, story 2.4 refined): taken: the account in the reply by story 2.4, story 1 (E04-REQ-08); routes and notes that nobody looked at, items only the store has, and placements by its story 2 (E04-REQ-15, 16, 24, 27); the undo of an alignment by its story 3 (E04-REQ-37).
   update (2026-12-30, story 2.4, story 1, built): the account is done (SCRUM-441). The rest stays with stories 2 and 3.
   update (2026-12-30, story 2.4, story 2, built): routes and notes that nobody looked at, items only the store has, and placements are done (SCRUM-442). The undo of an alignment stays with story 3.
+  update (2026-12-30, story 2.4, story 3, built): the undo of an alignment is done (SCRUM-443, E04-REQ-37), with a browser test of a colleague's placement. All of the entry is settled.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-save-edits-to-the-shared-project/tickets/story-devices-are-saved-and-the-server-numbers-them-result.md`
   summary: A project with very many devices reads every label to number a new one; not measured.
@@ -2437,7 +2439,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
   summary: News of an item in use is kept, and nothing on the page says so yet; a selected item that a colleague deletes goes, and its properties close without a word (E04-REQ-30 to 32). The queue has who and when beside what it keeps (`theirs`), and the person's name of a kept item is not yet asked for.
   owner: version 6 story 2.4, its story 3.
-  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-30; Claude, accepted on the product owner's instruction).
+  update (2026-12-30, story 2.4, story 3, built): done (SCRUM-443, E04-REQ-30 to 34).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
   summary: What the save queue knows of the store's side of an item is in four places (`held`, `theirs`, `madeOn` and the news that waits), written by three ways in (a reply, a reading, a check), and faults have come from one being left behind (F5, M1). One record for each item, the newest known of the store, written by one function that ignores what is not newer, with the version the page's value was made on beside it, would take their place (`saveQueue.js`). The two that covered the time before drawing are gone, so this is less pressing than the review of 2026-12-30 found it; story 2.5 builds on `theirs` and its refinement should weigh it first. It needs its own part and review.

@@ -6,6 +6,7 @@ import ItemValues from './ItemValues.jsx';
 import SaveMark from './sync/SaveMark.jsx';
 import { TypedValues, useTypedValue } from './sync/typedValues.js';
 import './zones.css';
+import TheirLine from './sync/TheirLine.jsx';
 
 export function ZoneResult({ zone, result, compact = false, mayEdit = true }) {
   if (!zone.targetLevel) return <p className="zone-result-note">{mayEdit ? 'Choose a DORI target to highlight gaps.' : 'This zone has no DORI target.'}</p>;
@@ -97,6 +98,7 @@ export default function ZoneInspector({
       {saveState && <SaveMark state={saveState}/>}
       <p>{drawing ? 'Click the map to place each corner.' : ZONE_TYPES[zone.type]}</p>
       {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
+      <TheirLine/>
     </div>
 
     {!drawing && <>

@@ -7,6 +7,7 @@ import ItemValues from './ItemValues.jsx';
 import SaveMark from './sync/SaveMark.jsx';
 import { noteDiffers } from './sync/unsavedWork.js';
 import './survey.css';
+import TheirLine from './sync/TheirLine.jsx';
 
 /** `markOf(note)` is the mark of how it stands in the project's store, where there is one. */
 export function SurveyNoteList({ notes, selectedId, onOpen, showAnchor = false, devices = [], markOf }) {
@@ -31,6 +32,7 @@ function SurveyHeading({ title, device, floorName, onClose, saveState, reasons =
     </div>
     <p>{floorName} · {device ? deviceLabel(device) + ' · ' + device.name : 'Map pin'}</p>
     {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
+    <TheirLine/>
   </div>;
 }
 

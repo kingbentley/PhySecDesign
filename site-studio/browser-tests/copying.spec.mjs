@@ -9,6 +9,7 @@ import {
   CHANGE_PATH, chooseWall, close, expectAccessible, heading, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, status, statusButton, store, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
 import { field, inspector, press, pressIn, sidebar } from "./workspace-helpers.mjs";
+import { SECOND } from "./project-test-helpers.mjs";
 
 // Every unsaved edit can be copied (version 6 story 2.3, story 3; E03-REQ-14 to 17 and 19): the Copy at each Unsaved item of
 // the list, "Copy all", the text they put on the clipboard, and the field with it where the browser does not let the page
@@ -21,6 +22,8 @@ test.use({ actionTimeout: 20_000 });
 const GROUND = "Building A · Ground floor";
 const REFUSED = "not saved: the server did not accept the height.";
 const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
+// The colleague is named once a check has said who it was (version 6 story 2.4, E04-REQ-34).
+const CHANGED_BY_SECOND = `not saved: ${SECOND.name} changed this. Reload the page to see the latest. Reloading loses your edit.`;
 const UNANSWERED = "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.";
 const ACCESS = "not saved: access changed";
 const NOT_ALLOWED = "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it.";
@@ -155,9 +158,9 @@ test("One edit refused for its value, one as someone else changed the wall, then
   await go();
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
-  await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED, CHANGED, ACCESS]);
+  await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED, CHANGED_BY_SECOND, ACCESS]);
   const sent = changes.sent.length;
-  const all = [wallText("North", REFUSED, 4), wallText("South", CHANGED, 5), wallText("East", ACCESS, 6)];
+  const all = [wallText("North", REFUSED, 4), wallText("South", CHANGED_BY_SECOND, 5), wallText("East", ACCESS, 6)];
   for (const [n, name] of ["North", "South", "East"].entries()) {
     await copy(page, name).click();
     await expect.poll(clip).toBe(all[n]);
