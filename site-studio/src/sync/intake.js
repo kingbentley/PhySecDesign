@@ -1,0 +1,80 @@
+// What becomes of another's change to an item of an open shared project (version 6 story 2.4, story 2; E04-REQ-15 to 28;
+// INV-1 to INV-3): the one place that decides it. No React and no queue, so that each cell can be tested alone
+// (tests/intake.test.mjs). The save queue (saveQueue.js) asks for each item of a check's answer and does what is said.
+//
+// "News" is what an answer says of one item: its values and version after its last change there, or that the version it
+// names was deleted. News is "newer" when its version is above the one that the page has for the item (held, or kept beside
+// an edit); a deletion also at that version. News that comes late, twice, or tells the page its own save again is not newer.
+// News that never comes: the checks move their number only when an answer was taken in (newsChecks.js), so it is asked
+// for again.
+//
+// | The item on the page                                 | Changed                              | Deleted                          | The person sees; left by        |
+// | ---------------------------------------------------- | ------------------------------------ | -------------------------------- | ------------------------------- |
+// | not known                                            | added at the end of its list         | nothing                          | the item                        |
+// | known to be deleted from the store                   | nothing                              | nothing                          |                                 |
+// | the news is not newer                                | nothing                              | nothing                          |                                 |
+// | a request or a look for it is out                    | kept, judged after its answer        | kept                             | "Saving"; the answer or its end |
+// | own addition, deleted on the page since              | counted as saved and shown again     | nothing more of it               | the item again, or nothing      |
+// | own addition, not known to be in the store:          |                                      |                                  |                                 |
+// |   - one of its sendings had no answer                | judged as a reading does (arrived.js)| was saved, and deleted since     | the reading's line              |
+// |   - the same, in use and not edited since it was sent| kept until the use ends              | was saved, and deleted since     |                                 |
+// |   - none open, as the news has it                    | saved                                | was saved, and deleted since     |                                 |
+// |   - none open, otherwise                             | "someone else changed this"          | was saved, and deleted since     | own value, to copy; a reload    |
+// | a sending without an answer                          | judged as a reading does             | judged as a reading does         | the reading's line              |
+// | an unsaved edit (waits, refused, held for the role,  | as the edit has it: saved. Else own  | a deletion: saved. Else own value| "not saved", to copy; a reload, |
+// | a deletion, or stopped before)                       | value stays, "changed", never sent   | stays, "deleted", never sent     | or news equal to the edit       |
+// | in use, nothing edited                               | kept until the use ends              | kept until the use ends          | own input; ending the use       |
+// | any other                                            | shown                                | taken away                       | the colleague's change          |
+//
+// The rows are in the order of the questions below: the first that fits is taken. Whose work: what the page shows as "not
+// saved" is the person's and is neither replaced nor sent; what the store holds is the colleague's, and no version is
+// written over that the page did not show (INV-2). A deletion of the person's that waits behind an addition without an
+// answer is dropped when a check shows the addition (E04-REQ-23); where a reading of the queue's own finds it first, the
+// deletion is sent, as before.
+
+/**
+ * The news of each item in `operations`, `{ at, by, items, deleted }` in order, `items` as the queue has them
+ * (projectChanges.js): the last that is said of each, `{ item, id, floorId, version, saved, by, at }`, `saved` null for a
+ * deletion. Buildings come first and floors next, so that what is on them finds them; otherwise the first told first.
+ */
+export function latestOf(operations) {
+  const all = new Map();
+  for (const { at, by, items, deleted } of operations) {
+    for (const saved of items) {
+      const { item, id, floorId, version } = saved;
+      const key = `${item} ${id}`;
+      all.set(key, { item, id, floorId: floorId ?? all.get(key)?.floorId, version, saved, by, at });
+    }
+    for (const { item, id, version } of deleted) {
+      const key = `${item} ${id}`;
+      all.set(key, { item, id, floorId: all.get(key)?.floorId, version, saved: null, by, at });
+    }
+  }
+  const rank = ({ item }) => (item === 'building' ? 0 : item === 'floor' ? 1 : 2);
+  return [...all.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * What becomes of news of one item, by the table: 'add', 'ignore', 'wait', 'restore' (shown again, saved), 'forget',
+ * 'used' (the own addition was saved and deleted), 'read' (judged as a reading does), 'saved', 'conflict' or 'show'.
+ *
+ * `isKnown`: the queue has the item. `isGone`: it knows that the store deleted it. `isNewer` as above. `isBusy`: a request
+ * or a look for it is out. `isAddition`: the store is not known to hold it. `isDeletedHere`: the page has deleted it.
+ * `isOpen`: a sending of it had no answer and may arrive or have arrived. `isAsSent`: the page has it as that sent it.
+ * `isEdited`: it has an edit that is not saved. `isSame`: the news makes it just as the page's edit has it. `isInUse`: an
+ * edit is begun that the page does not show yet. `isDeletion`: the news is a deletion.
+ */
+export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedHere, isOpen, isAsSent, isEdited, isSame, isInUse, isDeletion }) {
+  if (!isKnown) return isDeletion ? 'ignore' : 'add';
+  if (isGone || !isNewer) return 'ignore';
+  if (isBusy) return 'wait';
+  if (isAddition) {
+    if (isDeletion) return isDeletedHere ? 'forget' : 'used';
+    if (isDeletedHere) return 'restore';
+    if (isOpen) return isInUse && isAsSent && !isSame ? 'wait' : 'read';
+    return isSame ? 'saved' : 'conflict';
+  }
+  if (isOpen) return 'read';
+  if (isEdited) return isSame ? 'saved' : 'conflict';
+  return isInUse ? 'wait' : 'show';
+}
