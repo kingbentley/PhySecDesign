@@ -573,7 +573,7 @@ function makeLeaflet(host, current, viewport) {
     const node = marker.getElement();
     if (!node) return;
     node.dataset.mapItem = key;
-    if (id) node.addEventListener('pointerdown', (event) => { if (event.button === 0) current.current.onDeviceHeld?.(id); });
+    if (id) node.addEventListener('pointerdown', (event) => { if (event.button < 2) current.current.onDeviceHeld?.(id); });
   }
 
   /** The map is drawn anew, and the focus stays on the marker that had it (E04-REQ-28), with the map's place. */
@@ -1115,12 +1115,12 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   const watchPresses = (area, view, name, signal) => {
     const on = (target, event, handler) => target.addEventListener(event, handler, { capture: true, signal });
     const keyOf = (event) => name + ' ' + (event.pointerId ?? 'mouse');
-    // A mouse's other buttons drag and choose nothing here. A mouse says each press twice, as a pointer and as a mouse;
-    // a finger's press as a mouse comes after it is lifted, with the click.
-    on(area, 'pointerdown', (event) => { if (event.button === 0) hold(keyOf(event), event.pointerType); });
-    on(area, 'mousedown', (event) => { if (event.button === 0) hold(name + ' mouse', 'mouse'); });
+    // The main button and the middle one drag here (Leaflet drags with both); the right one opens a menu. A mouse says each
+    // press twice, as a pointer and as a mouse; a finger's press as a mouse comes after it is lifted, with the click.
+    on(area, 'pointerdown', (event) => { if (event.button < 2) hold(keyOf(event), event.pointerType); });
+    on(area, 'mousedown', (event) => { if (event.button < 2) hold(name + ' mouse', 'mouse'); });
     for (const event of ['pointerup', 'pointercancel']) on(view, event, (ended) => letGo((key) => key === keyOf(ended)));
-    on(view, 'mouseup', (event) => { if (event.button === 0) letGo((key) => key === name + ' mouse'); });
+    on(view, 'mouseup', (event) => { if (event.button < 2) letGo((key) => key === name + ' mouse'); });
     const letGoOfMouse = () => letGo((key, kind) => key.startsWith(name + ' ') && kind === 'mouse');
     // The browser's menu can take the release of a mouse. A long press opens it too, but its finger is still reported.
     on(view, 'contextmenu', letGoOfMouse);

@@ -74,11 +74,22 @@ export function SurveyNoteView({ note, device, floorName, onClose, onLocate, sav
   </section>;
 }
 
-/** A note's values as the form holds them. A measurement keeps the row of `before` in its place, and with it the focus. */
-const draftOf = (note, before) => ({
-  ...note, measurements: note.measurements.map((row, index) => ({ ...row, rowId: before?.measurements[index]?.rowId ?? makeId('measurement'), value: String(row.value) })),
-  photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
-});
+/**
+ * A note's values as the form holds them. A measurement keeps the row, and with it the focus, of the one of `before` with
+ * its label, value and unit, and failing that of the one in its place.
+ */
+const draftOf = (note, before) => {
+  const left = [...before?.measurements ?? []];
+  const same = note.measurements.map(row => {
+    const at = left.findIndex(old => old.label === row.label && old.value === String(row.value) && old.unit === row.unit);
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  });
+  const byPlace = index => (left.includes(before?.measurements[index]) ? before.measurements[index] : undefined);
+  return {
+    ...note, measurements: note.measurements.map((row, index) => ({ ...row, rowId: (same[index] ?? byPlace(index))?.rowId ?? makeId('measurement'), value: String(row.value) })),
+    photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
+  };
+};
 
 /**
  * The form of a survey note. `shared` is a note of a shared project, which takes no photos (E01-REQ-45), and whose
