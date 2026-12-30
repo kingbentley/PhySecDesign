@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useId, useReducer, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useCallback, useId, useReducer, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
@@ -306,7 +306,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const [mapError,setMapError]=useState('');
   const [measurement,setMeasurement]=useState(null);
   const [changed,setChanged]=useState(false);
-  const [importBusy,setImportBusy]=useState(false);
+  const [importBusy,setImportBusy]=useState(false),[choosingFile,setChoosingFile]=useState(false);
   const [pdfFile,setPdfFile]=useState(null);
   const [pdfImportToken,setPdfImportToken]=useState(null);
   // All import paths share ownership so a late read cannot replace a newer floor or file.
@@ -632,7 +632,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const barrier={...barrierDraft,id:barrierDraft.id||(shared?randomUuid():makeId('barrier'))};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
     try{next=normalizeBarriers(next,barrier.id)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
-    updateFloor(floor.id,f=>({...f,barriers:next}));finishBarrier(barrier);
+    // In a shared project the new one alone, on the list as it is by then: a wall put back may not be drawn yet.
+    updateFloor(floor.id,f=>({...f,barriers:shared?[...f.barriers,next.at(-1)]:next}));finishBarrier(barrier);
   }
   function finishBarrier(barrier){
     setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
@@ -889,7 +890,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     request.token+=1;
     request.controller?.abort();request.controller=null;
     request.reader?.abort();request.reader=null;
-    setImportBusy(false);setPdfFile(null);setPdfImportToken(null);
+    setImportBusy(false);setChoosingFile(false);setPdfFile(null);setPdfImportToken(null);
     return request.token;
   }
   async function openSamplePdf(){
@@ -964,7 +965,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, project, noteChanged,
     // What a drawing or a form on the page has begun to change.
     // An area or an alignment on the floor; and a window that a drawing is being chosen in, which will replace its placement.
-    openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment || modal === 'import' || modal === 'pdf' || importBusy) && floor.id],
+    openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment || modal === 'import' || modal === 'pdf' || importBusy || choosingFile) && floor.id],
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
   // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
   // with it, so that no page reads "Saved" beside an edit that is not.
@@ -1068,9 +1069,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useEffect(()=>{setUnsavedNews(null)},[isBarred]);
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
+  // The computer's file window may be open from the input's `click` until a file comes or the window is dismissed. React
+  // hears `cancel` of a dialog alone, so the input is listened to itself.
+  const chooserRef=useCallback(input=>{
+    const end=()=>setChoosingFile(false);
+    fileInput.current=input;input.addEventListener('cancel',end);
+    return()=>{input.removeEventListener('cancel',end);fileInput.current=null;end()};
+  },[]);
   // Something begun may have ended with no edit: what a colleague changed meanwhile is then shown (E04-REQ-25). After
   // the queue has been given the project, so that an edit it did end with is there first.
-  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy]);
+  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy,choosingFile]);
   // The person is back: a dialog over the page has closed, and the project was read again or could not be. The same person
   // is signed in again, or has set up two-step verification. Nothing else has the queue go on for a reading or a check.
   useEffect(()=>{queue?.resume()},[queue,backTimes]);
@@ -1459,7 +1467,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
     {shared&&<div role="status" className="sr-only">{unsavedNews?.host===null&&unsavedLine}</div>}
     {!isBarred&&unsavedNews?.host?.isConnected&&createPortal(<span className="sr-only">{unsavedLine}</span>,unsavedNews.host)}
-    {mayEdit&&<input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>}
+    {mayEdit&&<input ref={chooserRef} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onClick={()=>setChoosingFile(true)} onChange={e=>{setChoosingFile(false);importImage(e.target.files[0])}}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
     {mayEdit&&modal==='pdf'&&pdfFile&&<Modal wide className="pdf-modal" title="Choose a PDF page" description={pdfFile.name} onClose={closeModal}><PdfPickerBoundary key={pdfImportToken}>{Picker=><Suspense fallback={<div className="pdf-opening" role="status">Opening PDF importer…</div>}><Picker key={pdfImportToken} file={pdfFile} onImport={image=>importPdfPage(image,pdfImportToken)} onChooseAnother={()=>{cancelImport();setModal('import')}} onCancel={closeModal}/></Suspense>}</PdfPickerBoundary></Modal>}

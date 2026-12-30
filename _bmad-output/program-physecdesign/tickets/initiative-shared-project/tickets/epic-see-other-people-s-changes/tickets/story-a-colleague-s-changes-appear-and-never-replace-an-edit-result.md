@@ -174,7 +174,7 @@ Two reports on head `c18b037`: the queue (M1, M2, L1 to L5) and the page (C1 to 
 
 **Taken out:** `coming`, `over`, `passed`, `LEAVING`, `takeKept`, the line that rewrote `theirs` after a reading, and the two functional forms of saving a wall and a note (B6). `before` is now only the object that `withTakenIn` replaces, not state of the queue.
 
-**Kept:** `isWhole` of `bring` and `decide`. The review found no test that noticed it gone. One does now: news of a new building that waits and is replaced by news naming the building alone would take its floor, and the person's wall on it, off the page. `withTakenIn`'s comparison of values is kept as a second guard behind `drawNow`.
+**Kept:** `isWhole` of `bring` and `decide`. The review found no test that noticed it gone. One does now: news of a new building that waits and is replaced by news naming the building alone would take its floor, and the person's wall on it, off the page. `withTakenIn`'s comparison of values is kept, but it is no second guard for INV-2: it keeps the person's value on the page while the queue has moved to the store's version, so that value would be sent over it. `drawNow` is the only guard.
 
 **Size of `saveQueue.js`:** 1,240 lines before, 1,225 after (without comments and empty lines 767 and 753; 77,334 and 75,376 bytes).
 
@@ -202,7 +202,7 @@ The tests of C3 to C6 were run with the old behaviour put back and failed.
 14. News is judged in a microtask, never in the caller's stack. Cost if wrong: a colleague's change is a microtask later.
 15. `drawNow` is not called before a reply: a reply takes in only a new building's floor, which the page cannot have renamed before that step. No test could be made to fail for it.
 16. C4 by a set of what is pressed, not an item for each pointer: smaller, and the same for the person. Leaflet starts no drag while another is held, so a marker that is not pressed, drawn late because of a press, cannot be dragged meanwhile. Google's map was not tried.
-17. C3 covers the page's own Import window too. The computer's file window opened by "Replace drawing" or "Import drawing" is not known to the page: accepted limits, row 8, for the product owner to choose.
+17. C3 covers the page's own Import window too. The computer's file window opened by "Replace drawing" or "Import drawing" is not known to the page: accepted limits, row 8, for the product owner to choose. (Not accepted, and closed in the fourth round.)
 18. News of a deletion that is judged as a reading does, of an item that the page still shows, lists it as "saved, and deleted since" and nothing more of it is sent, no addition of its identifier either.
 
 One record for each item in place of `held`, `theirs`, `madeOn` and the waiting news is in `deferred-work.md` (story 2.5).
@@ -214,13 +214,13 @@ One record for each item in place of `held`, `theirs`, `madeOn` and the waiting 
 | Fault put in | Random runs | Fixed tests |
 | --- | --- | --- |
 | no `drawNow` before news | caught | caught |
-| no `drawNow` before a reading | **not caught** | caught |
+| no `drawNow` before a reading | **not caught** | `project-save-settles`, "an addition found changed, and the wall edited as the reading comes" |
 | news judged in the caller's stack | caught | caught |
 | M1 | caught | caught |
-| L2 | **not caught** | caught |
-| `isWhole` gone | **not caught** | caught |
-| `withTakenIn` by identifier alone | **not caught** (`drawNow` comes first) | caught (`take-in`) |
-| `stuck` not asked before sending | **not caught** | caught |
+| L2 | **not caught** | `project-save-news`, "a deletion taken back, its line gone" |
+| `isWhole` gone | **not caught** | `project-save-news`, "news of a new building that waits" |
+| `withTakenIn` by identifier alone | **not caught** (`drawNow` comes first) | `take-in`, "what the page has changed or removed since" |
+| `stuck` not asked before sending | **not caught** | `project-save-news`, "news while the request is still being made" |
 | `theirs` not kept at a conflict | caught | caught |
 | a request out not waited for | caught | caught |
 
@@ -241,3 +241,22 @@ Two older tests failed, each because a check can tell the page first what the te
 - The separate review of this round.
 - The 5 seconds and the cost of a check (story 4). A check's answer with news now draws twice at most in one task; the time of that was not measured.
 - WebKit (the finger's tests are Chromium's alone); the whole browser suite; Google's map, its drawing in the layout effect and its presses included; a real phone; a screen reader; a walk by hand.
+
+## Fourth round: the third review's findings and CodeRabbit's on `e5e1f02` (2026-12-30)
+
+The third review found no high, two medium and two low faults. L2 (the person's name after a reading) and the report's three items for part 3 stay with SCRUM-443.
+
+| Finding | What became of it | A test that fails without it |
+| --- | --- | --- |
+| M1: no test noticed the page's own `drawNow` gone | Test added; the two sentences that called `withTakenIn`'s comparison a second guard corrected | browser, "A typed height committed by its timer" (with `drawNow` emptied in `App.jsx`: "Saved") |
+| M2: a colleague's placement replaced from the computer's file window (accepted limit 8, not accepted) | The floor is in use from the file input's `click` until the import is done or `cancel` comes; a native `cancel` listener, as React calls `onCancel` on no input. Nothing the person sees changes. Row 8 now holds what remains: a browser without `cancel` | browser, "file window is open", chosen and dismissed (without the listener the second fails; without the `click` both) |
+| L1: a wall put back was dropped by saving a new one at once | In a shared project the new wall alone is added to the list as it is by then | browser, "A wall put back by a refused removal" |
+| A new building's floor not brought by a check was caught by the random runs alone | Fixed test | `project-save-news`, "a new building's floor renamed since" |
+| CodeRabbit: an addition refused as full was not sent again when a colleague's deletion made room | A deletion that a check tells of, or that a refused change finds (`item_not_found`), makes room as the page's own does. The store counts as the page takes it to: by kind and floor, at an addition. Buildings and floors are deleted by no request, so a full project gets no room this way. Three rare cases are in `deferred-work.md` | `project-save-news`, "shown, or of an item with an edit" (the refused change's part fails alone too) |
+| CodeRabbit: the random runs did not check both pages' noted failures at every step | `news-runs.ts` does | none; the check is cheap and only says which step |
+| CodeRabbit: the fault table named no fixed test for the misses | Named, each seen to fail with its fault in | |
+| CodeRabbit: accepted limits, story 2.4 | Rows 4 to 8 give the full path; rows 5 and 7 have entries in `deferred-work.md`, row 4 points at the one that exists; the legend's path of DW corrected | |
+
+Tests (Chromium; type check clean): `npm test`, 2,216 passed; server `project-save-*`, `project-kept-random`, `put-back*`, `project-news*`, 362 passed in 17 files (no route and nothing in `shared/` changed); browser, on the built Worker of these fixes, `project-news-changes` (32; 4 new), `project-walls` and `project-drawn` (15) in one run, which a time limit of this session's then stopped, and `view-only`, `project-drawing`, `save-state`, `unsaved-list`, `project-capacity`, `put-back` and `every-control`, 82 passed, in another.
+
+Not verified: a real file window (the tests fire `cancel` themselves; the review saw Chromium's own reach the listener), WebKit, a phone's size for the four new browser tests (they set 1280 wide), the whole browser suite, a separate review of this round.

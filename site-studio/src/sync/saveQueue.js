@@ -21,7 +21,7 @@
 //   its additions arrived late. What the store holds is then that item's, by the same rules as a reading made for it.
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
 //   longer the refused ones, also when they were changed before the refusal came. One refused because a floor or the
-//   project is full goes again as it is once a deletion of this page has made room there.
+//   project is full goes again as it is once a deletion has made room there, this page's own or one that it hears of.
 // - An edit that names an item whose addition is not saved (`names` of itemKinds.js), a route's ends, a note's device or a
 //   floor's building, waits for it, and holds back no other item (E01-REQ-28). It is sent once the store holds that one.
 // - An addition may make a second item (`brings`), which has none of its own: it is not listed, and is held from when the
@@ -542,14 +542,17 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   }
 
   /**
-   * A deletion of `gone` was made: what the store refused because there were too many is sent again, the first edited first.
+   * A deletion of `gone` was made, the person's or another's: what the store refused because there were too many is
+   * sent again, the first edited first.
    * It counts by kind, on each floor or in the project (`limit` of itemKinds.js).
    */
   function roomMade(gone) {
-    const { per } = ITEM_KINDS[gone.item].limit;
+    const { limit } = ITEM_KINDS[gone.item];
+    // Buildings and floors are never deleted by a request, so nothing makes room for one.
+    if (!limit) return;
     const freed = [...unsettled].filter(key => {
       const { item, floorId, refused } = entries.get(key);
-      return refused?.isFull && item === gone.item && (per === 'project' || floorId === gone.floorId);
+      return refused?.isFull && item === gone.item && (limit.per === 'project' || floorId === gone.floorId);
     });
     for (const key of freed) entries.get(key).refused = undefined;
     waiting = new Set([...freed, ...waiting]);
@@ -612,7 +615,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       waiting = new Set([itemKey(entry), ...waiting]);
       return true;
     }
-    if (change.action === 'delete' && entry.held === null) roomMade(entry);
+    // A change that found its item gone tells of another's deletion, which a check then says nothing new of.
+    if ((change.action === 'delete' && entry.held === null) || (change.action === 'change' && entry.stuck === 'deleted')) roomMade(entry);
     return false;
   }
 
@@ -752,9 +756,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (what === 'restore') show(entry, object);
       if (isDeletion) {
         if (entry.object) show(entry, null);
-        roomMade(entry);
       } else if (isAddition) bring(entry, items, false);
     }
+    // News of a deletion, whatever became of it here: the store held the item, so it has room for one more.
+    if (isDeletion) roomMade(entry);
     return what;
   }
 

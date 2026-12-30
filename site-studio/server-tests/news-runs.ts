@@ -297,6 +297,7 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
       }
     };
     const self = {
+      wrong,
       who,
       render,
       /** Draws what waits, and answers whether anything did. */
@@ -671,6 +672,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
   const step = async (acted?: (typeof pages)[number]) => {
     await settled();
     for (const one of pages) if ((chance(0.65) && one.take()) || one === acted) one.check();
+    // What a callback of either queue noted, at every step: it is cheap, and says which step did it (TESTING.md).
+    for (const one of pages) expect(one.wrong, said("noted")).toEqual([]);
   };
   for (let turn = 0; turn < STEPS; turn += 1) {
     let acted: (typeof pages)[number] | undefined;

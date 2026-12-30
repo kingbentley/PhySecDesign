@@ -2443,3 +2443,18 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: What the save queue knows of the store's side of an item is in four places (`held`, `theirs`, `madeOn` and the news that waits), written by three ways in (a reply, a reading, a check), and faults have come from one being left behind (F5, M1). One record for each item, the newest known of the store, written by one function that ignores what is not newer, with the version the page's value was made on beside it, would take their place (`saveQueue.js`). The two that covered the time before drawing are gone, so this is less pressing than the review of 2026-12-30 found it; story 2.5 builds on `theirs` and its refinement should weigh it first. It needs its own part and review.
   owner: version 6 story 2.5 (its refinement).
   Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
+  summary: A kind with one item on a floor or in the project, added by two people: another's that is later changed to the values of the person's own addition reads as that addition, as the store says nothing that tells them apart but the version, which a reading of an addition without an answer does not weigh. A later edit can then be kept over a version the person did not see (accepted limits, story 2.4, row 5).
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
+  summary: A reading of the project can list an edit as changed though the store has just what the page has: an addition without an answer, edited since, that the reading finds changed to the values of the later edit (accepted limits, story 2.4, row 7; E04-REQ-22).
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
+  summary: An addition refused because its floor is full is sent again when a check, or a refused change of the page's own, tells of a deletion, but not in three rare cases, each of which leaves it listed with that reason until the person changes it or reloads: the check tells of the deletion before the refusal has come; a reading of the project alone finds it; or the item was added and deleted again before the page heard of it. News of a deletion that waits for an item in use makes room on the page only when it is taken in.
+  owner: version 6 story 2.5 (its refinement).
+  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).

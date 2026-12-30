@@ -565,6 +565,18 @@ describe("what is taken in is on the page at once (INV-2, INV-3)", () => {
     expect([floorsOf(page)[1]!.name, page.sent[1]?.body.changes[0]]).toEqual(["Mine", expect.objectContaining({ id: floorId, version: 2 })]);
   });
 
+  it("a new building's floor renamed since, both in one check's answer to an addition without a reply: brought with its building, it is shown and nothing is listed", async () => {
+    const page = two();
+    const [building, floorId] = [uuid(), uuid()];
+    const named = (one: string, version: number, name: string, buildingId?: string) => ({ id: one, version, name: nameOf(name), ...(buildingId ? { buildingId } : {}) });
+    await page.set((now) => withAdded(now as never, { item: "building", id: building, buildingId: undefined, floorId, name: "Shed" } as never, createBlankPlan() as never) as unknown as Project);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await news(page,
+      operation([], [], { buildings: [named(building, 1, "Shed")], floors: [named(floorId, 1, "Ground floor", building)] }),
+      operation([], [], { floors: [named(floorId, 2, "Lobby", building)] }));
+    expect([floorsOf(page)[1]!.name, page.states()]).toEqual(["Lobby", []]);
+  });
+
   it("news of a new building that waits, replaced by news that says nothing of its floor: the floor is not taken off the page", async () => {
     const page = two();
     const [building, floorId] = [uuid(), uuid()];
@@ -633,5 +645,35 @@ describe("what is taken in is on the page at once (INV-2, INV-3)", () => {
     expect([page.barrier(WALL)?.height, page.reasons().filter(([id]) => id === WALL)]).toEqual([4, [[WALL, REASONS.deletedSince]]]);
     await page.save(page.sent.length - 1);
     expect(page.sent.map(({ body }) => body.changes[0].action)).not.toContain("add");
+  });
+});
+
+describe("a colleague's deletion makes room for what was refused as full (E01-REQ-22)", () => {
+  it("shown, or of an item with an edit of the person's, or found by a refused change: the refused wall goes again, once", async () => {
+    const taken = async (page: Page) => { await news(page, operation([], [gone(WALL, 1)])); };
+    const edited = async (page: Page) => {
+      await page.edit(WALL, { height: 60 });
+      await page.refuse(1, "invalid_input");
+      await taken(page);
+    };
+    const refusedChange = async (page: Page) => {
+      await page.edit(WALL, { height: 4 });
+      await page.refuse(1, "item_not_found", { field: "changes.0.id" });
+      await taken(page);
+    };
+    for (const [name, act] of [["shown", taken], ["edited", edited], ["a refused change", refusedChange]] as const) {
+      const page = two();
+      const id = uuid();
+      await page.draw(id);
+      await page.refuse(0, "item_limit");
+      await act(page);
+      const additions = () => page.sent.filter(({ body }) => body.changes[0].action === "add" && body.changes[0].id === id).length;
+      expect(additions(), name).toBe(2);
+      // The same news again, with the addition on its way and after it: it is not sent a third time.
+      await taken(page);
+      await page.save(page.sent.length - 1);
+      await taken(page);
+      expect([additions(), page.states().filter(([one]) => one === id)], name).toEqual([2, []]);
+    }
   });
 });

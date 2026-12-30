@@ -80,8 +80,10 @@ for (const kind of Object.keys(ITEM_KINDS)) {
   });
 }
 
-// The queue has the page draw what it has set before it decides, so this is the second guard (saveQueue.js): what the
-// page takes in replaces only an object with the values it was decided on, whatever its identifier.
+// What the page takes in replaces only an object with the values it was decided on, whatever its identifier. This is no
+// guard of INV-2: the queue has by then moved to the store's version, so a value kept here would be sent over it. That the
+// page draws what it has set before the queue decides (`drawNow`, saveQueue.js) is the guard, in
+// browser-tests/project-news-changes.spec.mjs.
 test('what the page has changed or removed since it was decided on is not replaced, taken away or brought back', () => {
   const wall = height => ({ id: DOOR, name: 'Wall 1', kind: 'wall', points: points(1), height, enabled: true });
   const project = { floors: [{ id: FLOOR, barriers: [wall(4)] }] };

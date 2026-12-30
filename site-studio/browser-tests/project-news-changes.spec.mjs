@@ -702,3 +702,88 @@ test("A wall's corner dragged at once after a colleague's change of the same wal
   expect(held.values.points[0].lat, "the person's own drag is saved on it").not.toBe(POINT(1).lat);
   await other.dispose();
 });
+
+test("A typed height committed by its timer and not yet drawn, as a colleague's height for the same wall comes: it is listed as not saved and the colleague's stays (E04-REQ-24; INV-2)", async ({ page, playwright }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await canHoldDrawing(page);
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "timer");
+  await chooseWall(page, "North");
+  await heightShown(page).fill("5");
+  await page.evaluate(() => window.holdDrawing(true));
+  // The page commits a typed value 2 seconds after the last key; React is held back from drawing that.
+  await page.waitForTimeout(2300);
+  // Not `sentBy`, which waits on the channel that is held.
+  expect(changes.sent.length, "the edit is not drawn, so the queue has not sent it").toBe(0);
+  await other.change("obstruction", ids.north, { height: 7 });
+  await other.change("obstruction", ids.south, { name: "South wall" });
+  await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
+  await page.evaluate(() => window.holdDrawing(false));
+  await expect(status(page)).toHaveText("Unsaved 1", SOON);
+  expect(await sentBy(page, changes), "nothing is sent").toBe(0);
+  expect((await other.read()).items.find((item) => item.id === ids.north).values.height).toBe(7);
+  await other.dispose();
+});
+
+test("A wall put back by a refused removal and not yet drawn, as a new wall is saved, stays on the page (INV-3)", async ({ page, playwright }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await canHoldDrawing(page);
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "putback");
+  await clearMap(page);
+  await mapStill(page);
+  await chooseWall(page, "South");
+  const go = await heldBack(changes, () => pressIn(inspector(page), "Remove wall"));
+  await expect(walls(page)).toHaveText(["North"]);
+  await pressTool(page, "Wall");
+  await clickMap(page, [0.3, 0.3], [0.6, 0.35]);
+  await other.change("obstruction", ids.south, { height: 7 });
+  await page.evaluate(() => window.holdDrawing(true));
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/change");
+  await go();
+  await reply;
+  await page.waitForTimeout(300);
+  await expect(walls(page), "not yet drawn").toHaveText(["North"]);
+  await pressIn(inspector(page), "Save wall");
+  await page.evaluate(() => window.holdDrawing(false));
+  await expect(walls(page)).toHaveText(["North", "South", /.+/], SOON);
+  await other.dispose();
+});
+
+for (const does of ["chooses a file", "dismisses it"]) {
+  test(`A colleague's move of a drawing while the computer's file window is open for "Replace drawing": the person ${does} (E04-REQ-24, 25; INV-2)`, async ({ page, playwright }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const { other, ids, changes } = await opened(page, playwright, testInfo, `window${does.length}`);
+    const input = page.locator('input[type="file"][accept*="pdf"]');
+    await answered(page, () => input.setInputFiles(png("Ground.png", 300, 200)));
+    await expect(status(page)).toHaveText("Saved");
+    const sent = await sentBy(page, changes);
+    const top = async () => Math.round((await page.locator(".physec-plan-image").boundingBox()).y);
+    const at = await top();
+    const opens = page.waitForEvent("filechooser");
+    await press(inspector(page).getByRole("tab", { name: "Details" }));
+    await pressIn(inspector(page), "Replace drawing");
+    const chooser = await opens;
+    let lat;
+    await other.send((held) => {
+      const { id, version, values } = held.items.find((item) => item.item === "placement");
+      lat = values.lat + 0.0002;
+      return { action: "change", item: "placement", id, version, values: { lat } };
+    });
+    // Another change, to see that the answer with the first has been taken in.
+    await other.change("obstruction", ids.south, { name: "South wall" });
+    await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
+    expect(await top(), "the drawing waits while the window is open").toBe(at);
+    if (does === "chooses a file") {
+      await chooser.setFiles(png("Mine.png", 200, 200));
+      await expect(status(page)).toHaveText("Unsaved 1", SOON);
+    } else {
+      // Playwright cannot close its stand-in for the window: the event that the browser then fires.
+      await input.dispatchEvent("cancel");
+      await expect.poll(top, SOON).not.toBe(at);
+      await expect(status(page)).toHaveText("Saved");
+    }
+    expect(await sentBy(page, changes), "nothing is sent").toBe(sent);
+    const stored = (await other.read()).items.find((item) => item.item === "placement").values;
+    expect([stored.lat, stored.filename.value]).toEqual([lat, "Ground.png"]);
+    await other.dispose();
+  });
+}
