@@ -3,8 +3,9 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  chooseWall, heightShown, heldBack, holdTimers, list, openList, rows, sentBy, setHeight, setRole, signInAgain, status, stopClock, withWalls as withWallsFor,
+  chooseWall, heightShown, heldBack, holdTimers, list, nextCheck, openList, rows, sentBy, setHeight, setRole, signInAgain, status, stopClock, withWalls as withWallsFor,
 } from "./wall-helpers.mjs";
+import { clickMap, inspector, pressTool } from "./workspace-helpers.mjs";
 
 // An open project hears of a changed access or session within seconds (version 6 story 2.4, story 1; E04-REQ-01 to 14):
 // it asks by itself, for its own account, and a check sends nothing. Against the real built Worker, with real changes of the
@@ -20,9 +21,6 @@ const SESSION_PATH = "/api/v1/session";
 const ACCESS = "not saved: access changed";
 const NO_ACCESS = "You no longer have access to this project. What you see here is not kept up to date.";
 const CANNOT_LOAD = "Other people\u2019s changes cannot be loaded at the moment. Reload the page to see the latest.";
-/** Within this a change of access shows. */
-const WITHIN = { timeout: 5000 };
-
 const withWalls = (page, playwright, testInfo, label, names = [{ name: "North" }], more = {}) => withWallsFor(page, playwright, testInfo, label, names, { spec: "news", ...more });
 const viewOnly = (page) => page.locator(".view-only-mark");
 const line = (page) => page.locator(".connection-banner");
@@ -35,26 +33,13 @@ function sentFrom(page) {
   return paths;
 }
 const checksIn = (paths) => paths.filter((path) => path === NEWS_PATH).length;
-const answeredCheck = (page, more) => page.waitForResponse((response) => new URL(response.url()).pathname === NEWS_PATH, more);
+const answeredCheck = (page) => page.waitForResponse((response) => new URL(response.url()).pathname === NEWS_PATH);
 /**
- * Moves the page's stopped clock in small steps until it sends its next check, and waits for that one's end: a longer step
- * would run out the check's own 10 seconds before the server answered. Answers how far the clock was moved.
+ * Waits, with no time of its own, for a check that is answered with `role`, or with "not found" for null: what the page
+ * then does is only drawing. To be called before what changes the role. How soon it shows is measured by story 4.
  */
-async function nextCheck(page) {
-  let request = null;
-  const sent = page.waitForRequest((one) => new URL(one.url()).pathname === NEWS_PATH).then((one) => { request = one; });
-  let moved = 0;
-  while (!request) {
-    expect(moved, "a check within 30 seconds").toBeLessThan(32_000);
-    await page.clock.runFor(500);
-    moved += 500;
-    await sentBy(page, { sent: [] });
-  }
-  await sent;
-  await (await request.response())?.finished();
-  await sentBy(page, { sent: [] });
-  return moved;
-}
+const checkSaying = (page, role) => page.waitForResponse(async (response) => new URL(response.url()).pathname === NEWS_PATH
+  && (role === null ? response.status() === 404 : response.ok() && (await response.json()).role === role), { timeout: 0 });
 const show = (page, state) => page.evaluate((next) => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => next });
   document.dispatchEvent(new Event("visibilitychange"));
@@ -83,7 +68,7 @@ test.beforeEach(async ({ request, context }, testInfo) => {
 });
 
 for (const width of [1280, 375]) {
-  test(`A person made a Viewer is view only within 5 seconds without a press, ${width} wide, and Editor again is offered Save again, nothing being sent before it (E04-REQ-01, 09, 13)`, async ({ page, playwright }, testInfo) => {
+  test(`A person made a Viewer is view only without a press, ${width} wide, and Editor again is offered Save again, nothing being sent before it (E04-REQ-01, 09, 13)`, async ({ page, playwright }, testInfo) => {
     const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `role${width}`, [{ name: "North" }, { name: "South" }]);
     // What is typed or waits stays so: two seconds without typing never run out.
     await holdTimers(page, 2000);
@@ -92,16 +77,20 @@ for (const width of [1280, 375]) {
     await chooseWall(page, "South");
     await heightShown(page).fill("5");
     await page.setViewportSize({ width, height: width === 375 ? 812 : 800 });
+    const asViewer = checkSaying(page, "viewer");
     await setRole(playwright, origin, project, member, "viewer");
-    await expect(viewOnly(page)).toBeVisible(WITHIN);
+    await asViewer;
+    await expect(viewOnly(page)).toBeVisible();
     await go((route) => route.abort("connectionreset"));
     await expect(status(page)).toHaveText("Unsaved 2");
     await openList(page);
     await expect(rows(page).locator(".save-reason").last()).toHaveText(ACCESS);
+    const asEditor = checkSaying(page, "editor");
     await setRole(playwright, origin, project, member, "editor");
-    await expect(viewOnly(page)).toHaveCount(0, WITHIN);
+    await asEditor;
+    await expect(viewOnly(page)).toHaveCount(0);
     const again = list(page).getByRole("button", { name: "Save again", exact: true });
-    await expect(again).toBeVisible(WITHIN);
+    await expect(again).toBeVisible();
     await answeredCheck(page);
     expect(await sentBy(page, changes), "nothing sent before Save again").toBe(1);
   });
@@ -123,13 +112,13 @@ test("A hidden page sends no check for as long as it is hidden, and one at once 
   expect(checksIn(paths)).toBe(1);
 });
 
-test("Signed out by an administrator: the dialog within 5 seconds, no check under it, and one at once when the person is back, which reads the project once and the session not after it (E04-REQ-05, 08, 11)", async ({ page, playwright }, testInfo) => {
+test("Signed out by an administrator: the dialog by itself, no check under it, and one at once when the person is back, which reads the project once and the session not after it (E04-REQ-05, 08, 11)", async ({ page, playwright }, testInfo) => {
   const { origin, member } = await withWalls(page, playwright, testInfo, "signedout", undefined, { clock: true });
   // Something was done on the page, so that there is something to keep.
   await chooseWall(page, "North");
   await signOutElsewhere(playwright, origin, member);
   await page.clock.runFor(3000);
-  await expect(dialogOf(page)).toBeVisible(WITHIN);
+  await expect(dialogOf(page)).toBeVisible();
   const paths = sentFrom(page);
   await page.clock.runFor(60_000);
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -198,15 +187,17 @@ test("An edit that the store refused is not sent again for any number of checks,
   await expect(status(page)).toHaveText("Unsaved 1");
 });
 
-test("Deactivated after many checks with an edit unsaved: the dialog by itself within 5 seconds, with the edit to copy (E04-REQ-11)", async ({ page, playwright }, testInfo) => {
+test("Deactivated after many checks with an edit unsaved: the dialog by itself, with the edit to copy (E04-REQ-11)", async ({ page, playwright }, testInfo) => {
   const { origin, member, changes } = await withWalls(page, playwright, testInfo, "gone");
   await holdTimers(page, 2000);
   await chooseWall(page, "North");
   await heldBack(changes, () => setHeight(page, "4"));
   await answeredCheck(page);
   await answeredCheck(page);
+  const told = page.waitForResponse((response) => new URL(response.url()).pathname === NEWS_PATH && response.status() === 403, { timeout: 0 });
   await administrator(playwright, origin, member, (post, { id, version }) => post("/api/v1/accounts/deactivate", { userId: id, version }));
-  await expect(dialogOf(page).locator(".access-list strong")).toHaveText(["North"], WITHIN);
+  await told;
+  await expect(dialogOf(page).locator(".access-list strong")).toHaveText(["North"]);
   await expect(dialogOf(page).getByRole("button", { name: "Copy", exact: true })).toBeVisible();
 });
 
@@ -250,4 +241,189 @@ test("A sign-out on its way: no check until it is over (E04-REQ-05)", async ({ p
   expect(checksIn(paths)).toBe(0);
   release();
   await expect.poll(() => checksIn(paths)).toBeGreaterThan(0);
+});
+
+/** A check answered that the page's own account was deactivated, though its session lives: once. */
+async function oneDeactivatedAnswer(page, accountId) {
+  let given = false;
+  await page.route(at(NEWS_PATH), (route) => {
+    if (given) return route.fallback();
+    given = true;
+    return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: "access_changed", message: "Your access has changed.", accountId } }) });
+  });
+}
+const accountOf = async (page, origin) => (await (await page.request.get(`${origin}${SESSION_PATH}`, { headers: APP })).json()).accountId;
+
+for (const reachable of [true, false]) {
+  test(`A check said deactivated and the person is not: at a later, ordinary end of the session nothing says so and no list is shown${reachable ? "" : ", also when no check and no session reading came in between"} (version 6 story 2.3, INV-1; E04-REQ-08)`, async ({ page, playwright }, testInfo) => {
+    const { origin, member, changes } = await withWalls(page, playwright, testInfo, `stale${reachable}`);
+    await holdTimers(page, 2000);
+    await chooseWall(page, "North");
+    const accountId = await accountOf(page, origin);
+    if (reachable) {
+      await oneDeactivatedAnswer(page, accountId);
+      await answeredCheck(page);
+      // The next answers as ever, and gives the role back.
+      await answeredCheck(page);
+      await expect(viewOnly(page)).toHaveCount(0);
+    }
+    const go = await heldBack(changes, () => setHeight(page, "4"));
+    if (!reachable) {
+      // No later check is answered, and the session cannot be read after the answer: the page keeps what it heard.
+      await page.route(at(NEWS_PATH), (route) => route.abort("connectionreset"));
+      await oneDeactivatedAnswer(page, accountId);
+      let failed = 0;
+      await page.route(at(SESSION_PATH), (route) => (failed++ ? route.fallback() : route.abort("connectionreset")));
+      await expect.poll(() => failed).toBe(1);
+      await expect(viewOnly(page)).toBeVisible();
+    }
+    await signOutElsewhere(playwright, origin, member);
+    await go();
+    await expect(dialogOf(page)).toBeVisible();
+    await expect(dialogOf(page)).not.toContainText("deactivated");
+    await expect(dialogOf(page).locator(".access-list")).toHaveCount(0);
+  });
+}
+
+test("The reading after a dialog is overtaken by a check that says Viewer: its old Editor does not give the role back (E04-REQ-09)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, "overtaken", undefined, { clock: true });
+  await chooseWall(page, "North");
+  await signOutElsewhere(playwright, origin, member);
+  await page.clock.runFor(3000);
+  await expect(dialogOf(page)).toBeVisible();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let answered = null;
+  await page.route(at(PROJECT_PATH), async (route) => {
+    if (answered) return route.fallback();
+    answered = await route.fetch();
+    await held;
+    return route.fulfill({ response: answered });
+  });
+  await signInAgain(page, member);
+  await expect.poll(async () => (answered ? (await answered.json()).role : null)).toBe("editor");
+  await setRole(playwright, origin, project, member, "viewer");
+  await stopClock(page);
+  await nextCheck(page);
+  await expect(viewOnly(page)).toBeVisible();
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
+  release();
+  await (await read).finished();
+  await sentBy(page, { sent: [] });
+  await expect(viewOnly(page)).toBeVisible();
+});
+
+test("A stale reading that says Viewer, taken after a check that said Editor: the page stays an Editor's and a drawing begun is still there (E04-REQ-09; INV-1)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, "staleviewer", undefined, { clock: true });
+  await chooseWall(page, "North");
+  await signOutElsewhere(playwright, origin, member);
+  await page.clock.runFor(3000);
+  await expect(dialogOf(page)).toBeVisible();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let answered = null;
+  await page.route(at(PROJECT_PATH), async (route) => {
+    if (answered) return route.fallback();
+    answered = await route.fetch();
+    await held;
+    return route.fulfill({ response: answered });
+  });
+  // No check is answered until the person is an Editor again.
+  const noChecks = (route) => route.abort("connectionreset");
+  const newsUrl = at(NEWS_PATH);
+  await page.route(newsUrl, noChecks);
+  await setRole(playwright, origin, project, member, "viewer");
+  await signInAgain(page, member);
+  await expect.poll(async () => (answered ? (await answered.json()).role : null)).toBe("viewer");
+  // The reading's own time limit does not run out while it is held.
+  await stopClock(page);
+  await setRole(playwright, origin, project, member, "editor");
+  await page.unroute(newsUrl, noChecks);
+  // At once, as the checks that got no answer wait longer and longer.
+  const checked = answeredCheck(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await checked;
+  // The map is drawn by the clock, and what is left of the reading's limit is enough for a drawing.
+  await page.clock.resume();
+  await pressTool(page, "Wall");
+  await clickMap(page, [0.35, 0.5], [0.55, 0.6]);
+  const drawing = inspector(page).getByRole("button", { name: "Save wall" });
+  await expect(drawing).toBeVisible();
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
+  release();
+  await (await read).finished();
+  await sentBy(page, { sent: [] });
+  await expect(viewOnly(page)).toHaveCount(0);
+  await expect(drawing).toBeVisible();
+});
+
+test("A check that is out as a save is refused for access is asked anew: what it was answered before is not taken (E04-REQ-09)", async ({ page, playwright }, testInfo) => {
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, "outcheck", undefined, { clock: true });
+  await chooseWall(page, "North");
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let old = null;
+  await page.route(at(NEWS_PATH), async (route) => {
+    if (old) return route.fallback();
+    old = await route.fetch();
+    await held;
+    // Abandoned by the page by now, or not.
+    return route.fulfill({ response: old }).catch(() => {});
+  });
+  await page.clock.runFor(3000);
+  await expect.poll(() => old !== null).toBe(true);
+  await stopClock(page);
+  await setRole(playwright, origin, project, member, "viewer");
+  await setHeight(page, "4");
+  await expect(viewOnly(page)).toBeVisible();
+  release();
+  await sentBy(page, { sent: [] });
+  await sentBy(page, { sent: [] });
+  await expect(viewOnly(page)).toBeVisible();
+});
+
+test("Under the set-up dialog no check is sent, and one is at once when it has closed (E04-REQ-02, 05)", async ({ page, playwright }, testInfo) => {
+  const { origin, member } = await withWalls(page, playwright, testInfo, "setupowed", undefined, { clock: true });
+  const requireIt = (required) => administrator(playwright, origin, member, (post, { id, version }) => post("/api/v1/accounts/two-step/require", { userId: id, version, required }));
+  await requireIt(true);
+  const dialog = page.getByRole("dialog", { name: "Set up two-step verification" });
+  await page.clock.runFor(3000);
+  await expect(dialog).toBeVisible();
+  await stopClock(page);
+  const paths = sentFrom(page);
+  await page.clock.runFor(60_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await sentBy(page, { sent: [] });
+  expect(checksIn(paths)).toBe(0);
+  await show(page, "hidden");
+  await requireIt(false);
+  await show(page, "visible");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => checksIn(paths)).toBe(1);
+});
+
+test("A part of the news that takes longer than 10 seconds to arrive is taken: the page stays connected and asks once (E04-REQ-06, 12)", async ({ page, playwright }, testInfo) => {
+  await page.addInitScript(() => {
+    const ask = window.fetch;
+    window.fetch = async (url, init) => {
+      const reply = await ask(url, init);
+      if (!window.slowNews || !String(url).includes("/api/v1/project/news")) return reply;
+      window.slowNews = false;
+      const body = await reply.text();
+      return { status: reply.status, text: () => new Promise((resolve) => setTimeout(() => resolve(body), 12_000)) };
+    };
+  });
+  const { origin, project, member } = await withWalls(page, playwright, testInfo, "slowbody", undefined, { clock: true });
+  await setRole(playwright, origin, project, member, "viewer");
+  await stopClock(page);
+  const paths = sentFrom(page);
+  await page.evaluate(() => { window.slowNews = true; });
+  await nextCheck(page);
+  for (let second = 0; second < 13; second += 1) {
+    await page.clock.runFor(1000);
+    await sentBy(page, { sent: [] });
+    await expect(line(page)).toHaveCount(0);
+  }
+  await expect(viewOnly(page)).toBeVisible();
+  expect(checksIn(paths)).toBeLessThanOrEqual(2);
 });

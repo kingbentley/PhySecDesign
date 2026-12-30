@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
-import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor, withoutChecks } from "./wall-helpers.mjs";
+import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, nextCheck, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
@@ -240,15 +240,17 @@ test("The session ends as a save without an answer is sent again: it is said to 
 
 for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the project", null]]) for (const isRead of [true, false]) {
   test(`The person is ${who} while an edit and a deletion that were made have no answer, and the project can${isRead ? "" : "not"} be read: read once, ${isRead && role ? "both are found saved" : "both are said to be possibly saved, never as not saved"}, and the deleted wall does not come back (E01-REQ-52, INV-2)`, async ({ page, playwright }, testInfo) => {
-    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `role${role ?? "none"}${isRead}`, [{ name: "North" }, { name: "South" }]);
+    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `role${role ?? "none"}${isRead}`, [{ name: "North" }, { name: "South" }], { clock: true });
     const repeats = await heldRepeats(page);
     await loseHeight(page, changes, "North", "4");
     await chooseWall(page, "South");
     const lose = await heldBack(changes, () => pressIn(inspector(page), "Remove wall"));
     await lose(MADE);
     await expect(status(page)).toHaveText("Unsaved 2");
-    // The refusal of the request sent again is what tells the page here; a check would tell it first.
-    await withoutChecks(page);
+    // No check is sent but when the test moves the clock: the refusal of the request sent again is what tells the page.
+    await stopClock(page);
+    // The message of the removal would else stay over the header for as long as the clock stands.
+    await page.clock.runFor(4600);
     await setRole(playwright, origin, project, member, role);
     const read = await readings(page, { fail: !isRead });
     await openList(page);
@@ -262,11 +264,19 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
       await expectList(page, "Unsaved 2", [["North", "Unsaved", PLACE, line], ["South (deleted)", "Unsaved", PLACE, line]]);
       expect(await list(page).textContent()).not.toMatch(/not saved:|Reload/);
       await expect(told(page)).toHaveText(`Unsaved 2. ${line}`);
-      await expectAccessible(page, ".project-save-state");
     }
     await expect(walls(page)).toHaveText(["North"]);
     expect([await sentBy(page, changes), read.count, await repeats.waits()]).toEqual([3, 1, []]);
     expect(await versions(playwright, origin, project)).toEqual({ North: 2 });
+    // The checks of a Viewer have the project read again, after longer and longer waits and not at each of them.
+    if (role && !isRead) {
+      for (let check = 0; check < 10; check += 1) await nextCheck(page);
+      expect(read.count, "readings over 10 checks").toBeGreaterThan(2);
+      expect(read.count, "readings over 10 checks").toBeLessThanOrEqual(4);
+    }
+    // Last, as it needs the clock to run.
+    await page.clock.resume();
+    if (!(isRead && role)) await expectAccessible(page, ".project-save-state");
   });
 }
 

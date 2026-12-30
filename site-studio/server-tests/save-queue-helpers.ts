@@ -32,6 +32,8 @@ export function pageWith(...items: Wall[]) {
   const told: unknown[] = [];
   const held = new Map(items.map((item) => [item.id, structuredClone(item)]));
   const editing = { may: true };
+  /** How often the page has heard the person's role from the server: a reading sent before the latest says nothing of it. */
+  const said = { times: 0 };
   /** What the page learns of the session after a refusal, and a clock and a reading of the project a test may hold back. */
   const session: { line: string | null; read: () => Promise<unknown> } = { line: null, read: async () => ({ kind: "unknown" }) };
   const clock = { lost: false, read: async (): Promise<unknown> => ({ kind: "failed" }), now: Date.parse(SERVER_TIME), sets: [] as string[] };
@@ -47,6 +49,7 @@ export function pageWith(...items: Wall[]) {
     contents,
     accountId: "account-1",
     mayEdit: () => editing.may,
+    roleMark: () => said.times,
     onSignedOut: async (reason: string) => {
       told.push(reason);
       return session.line;
@@ -134,6 +137,7 @@ export function pageWith(...items: Wall[]) {
       return now.map(({ ms }) => ms);
     },
     told,
+    said,
     editing,
     session,
     clock,

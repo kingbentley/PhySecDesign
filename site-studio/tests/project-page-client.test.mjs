@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { PROJECT_MESSAGES, newsOutcome, readNews, readProject, recordOutcome } from "../src/projects/projectsClient.js";
+import { PROJECT_MESSAGES, isAnothers, newsOutcome, readNews, readProject, readProjectFor, recordOutcome } from "../src/projects/projectsClient.js";
 import { canonicalProjectPath } from "../src/projects/projectAddress.js";
 
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -95,7 +95,26 @@ describe("a check's answer (version 6 story 2.4)", () => {
     assert.deepEqual(await ask(async () => ({ status: 200, text: async () => { throw new Error("cut"); } })), { kind: "unusable" });
   });
 
-  test("\"not found\" has the session read, and answers for the account that it finds", async () => {
+  test("a \"not found\" that names an account is that account's: no session is read", async () => {
+    let reads = 0;
+    const counted = async () => { reads += 1; return { kind: "signedIn", accountId: "a" }; };
+    for (const accountId of ["a", "b"]) {
+      assert.deepEqual(await ask(async () => reply(404, refusal("project_not_found", { accountId })), { session: counted }), { kind: "notFound", accountId });
+      assert.equal(isAnothers(recordOutcome(404, refusal("project_not_found", { accountId }), RECORD, ID), "a"), accountId === "b");
+      const read = async () => recordOutcome(404, refusal("project_not_found", { accountId }), RECORD, ID);
+      const outcome = await readProjectFor(ID, "a", { read, session: counted });
+      assert.deepEqual([outcome.kind, outcome.otherAccount ?? false], accountId === "a" ? ["notFound", false] : ["failed", true]);
+    }
+    assert.equal(reads, 0);
+  });
+
+  test("the reply is told of as it begins, before its body", async () => {
+    const heard = [];
+    await ask(async () => ({ status: 200, text: async () => { heard.push("body"); return JSON.stringify({ accountId: "a" }); } }), { onReply: () => heard.push("reply") });
+    assert.deepEqual(heard, ["reply", "body"]);
+  });
+
+  test("\"not found\" that names nobody has the session read, and answers for the account that it finds", async () => {
     const gone = async () => reply(404, refusal("project_not_found"));
     assert.deepEqual(await ask(gone), { kind: "notFound" });
     assert.deepEqual(await ask(gone, { session: session({ kind: "signedIn", accountId: "b" }) }), { kind: "notFound", accountId: null });

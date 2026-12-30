@@ -26,7 +26,7 @@ export interface ObjectMeta {
 
 /** A refusal raised inside an operation; the base turns it into a refusal reply. */
 export class OperationRefusal extends Error {
-  /** The deactivated account that an `access_changed` is about (`refusalBody`'s `accountId`). */
+  /** The account that the refusal is for, where it names one (`refusalBody`'s `accountId`; gate.ts, `namedRefusal`). */
   accountId?: string;
 
   constructor(

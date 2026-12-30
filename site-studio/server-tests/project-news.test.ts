@@ -104,12 +104,22 @@ describe("what a check answers (E04-REQ-04)", { timeout: 120_000 }, () => {
     const p = await opened(world, "Refused");
     const before = await store(p.id);
     const unread = await projectCreatedBy(admin, "Never opened");
+    // The refusal of a session on the reading and the check names its account, so the page knows whose answer it is.
     for (const id of [p.id, unread, uuid()]) {
-      expect((await refusal(ask(outsider, id, 0))).code).toBe("project_not_found");
+      for (const reply of [ask(outsider, id, 0), get(installed.env, `${ROUTES.project.path}?id=${id}`, { cookies: outsider.cookies })]) {
+        expect(await refusal(reply)).toMatchObject({ code: "project_not_found", accountId: outsider.accountId });
+      }
     }
+    // No other route's refusal names it.
+    const changing = await refusal(change(outsider, uuid(), [addBuilding("Nowhere")]));
+    expect([changing.code, Object.hasOwn(changing, "accountId")]).toEqual(["project_not_found", false]);
     const elsewhere = await tokenOf(editor, { projects: [p.id] });
     const other = await send(installed, newsPath(unread, 0), { method: "GET", authorization: bearer(elsewhere) });
-    expect((await refusal(other)).code).toBe("project_not_found");
+    // A token's refusal names nobody.
+    for (const path of [newsPath(unread, 0), `${ROUTES.project.path}?id=${unread}`]) {
+      const refused = await refusal(path === newsPath(unread, 0) ? other : send(installed, path, { method: "GET", authorization: bearer(elsewhere) }));
+      expect([refused.code, Object.hasOwn(refused, "accountId")]).toEqual(["project_not_found", false]);
+    }
     expect((await refusal(get(installed.env, newsPath(p.id, 0)))).code).toBe("not_signed_in");
     for (const query of ["", "&since=-1", "&since=1.5", "&since=two", "&since=", "&since=007", "&since=1e3"]) {
       const reply = await get(installed.env, `${ROUTES.projectNews.path}?id=${p.id}${query}`, { cookies: editor.cookies });
@@ -121,8 +131,8 @@ describe("what a check answers (E04-REQ-04)", { timeout: 120_000 }, () => {
 });
 
 describe("much to tell (E04-REQ-06)", { timeout: 120_000 }, () => {
-  /** Adds `count` entries straight into the log, each of one building with a name of `length` characters. */
-  const entries = (projectId: string, count: number, buildings = 1) =>
+  /** Adds `count` entries straight into the log, each of `buildings` buildings with a name of 400 characters, of one or more bytes each. */
+  const entries = (projectId: string, count: number, buildings = 1, letter = "x") =>
     runInDurableObject(roomOf(projectId), (_room, state) => {
       const made: number[] = [];
       for (let n = 0; n < count; n += 1) {
@@ -130,7 +140,7 @@ describe("much to tell (E04-REQ-06)", { timeout: 120_000 }, () => {
         const changes = Array.from({ length: buildings }, () => ({
           item: "building",
           before: null,
-          after: { id: uuid(), version: 1, name: { value: "x".repeat(400), source: "member", ref: "r" } },
+          after: { id: uuid(), version: 1, name: { value: letter.repeat(400), source: "member", ref: "r" } },
         }));
         const [row] = state.storage.sql
           .exec<{ id: number }>(
@@ -160,6 +170,16 @@ describe("much to tell (E04-REQ-06)", { timeout: 120_000 }, () => {
     expect([numbers(fourth), fourth.sequence, fourth.isMore]).toEqual([range(301, 310), 310, false]);
     // Exactly as many as a part holds: no more to come.
     expect((await news(editor, p.id, 210)).isMore).toBe(false);
+  });
+
+  it("the size of a part is counted in bytes, not characters", async () => {
+    const { editor } = world;
+    const p = await opened(world, "Wide");
+    // Each about 270,000 characters and 750,000 bytes: two are over 1 MB, though under it in characters.
+    await entries(p.id, 2, 500, "\u9632");
+    const first = await news(editor, p.id, 0);
+    expect([numbers(first), first.isMore]).toEqual([[1], true]);
+    expect(numbers(await news(editor, p.id, 1))).toEqual([2]);
   });
 
   it("about 1 MB of them end a part, and an operation larger than that comes alone", async () => {

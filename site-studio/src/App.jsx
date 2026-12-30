@@ -188,7 +188,7 @@ function SharedWorkspace({ shared, role, ...props }){
   const history = useProjectHistory(() => sharedProjectModel(shared), { mayEdit });
   return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, backTimes = 0, upkeep = null, onChecked, onSigning, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, backTimes = 0, upkeep = null, onChecked, onSigning, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -438,6 +438,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, backTimes = 0
     contents:shared,accountId:account?.accountId,
     onSignedOut:reason=>working.current.onSessionLost?.(reason),
     onRole:role=>working.current.onRole?.(role),
+    roleMark:()=>working.current.roleMark?.(),
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
     onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
@@ -952,7 +953,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, backTimes = 0
   // A shape, a path or an area being drawn, or an alignment being made.
   const drawing = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft);
   const historyLocked = drawing || Boolean(newSurvey || importBusy);
-  useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, project, noteChanged,
+  useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, project, noteChanged,
     // What a drawing or a form on the page has begun to change.
     openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment) && floor.id],
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
@@ -989,7 +990,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, backTimes = 0
       // the queue to join (E03-REQ-09).
       setTimeout(()=>queue.tryNow());
     })];
-    return()=>{for(const end of ends)end();connection.close()};
+    // Back on the page: what could not be looked for in the project is, with the next check that is answered.
+    const returned=()=>queue.lookAtOnce();
+    window.addEventListener('focus',returned);
+    return()=>{window.removeEventListener('focus',returned);for(const end of ends)end();connection.close()};
   },[queue,connection]);
   // What was not saved when the role went stays as it is when the role is back: it waits for "Save again" (version 6 story
   // 2.3, E03-REQ-12, 13).
@@ -1027,7 +1031,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, backTimes = 0
     sayDeactivated?.(true);
     return ()=>sayDeactivated?.(false);
   },[isSaidDeactivated]);
-  const isAskingWhy=ended&&!deactivated&&!isBarred&&unsavedItems.size>0;
+  // Asked also where a check said deactivated: that may have been some time before the dialog, and no longer be so.
+  const isAskingWhy=ended&&!isBarred&&(deactivated||unsavedItems.size>0);
   useEffect(()=>{
     if(!isAskingWhy||!onReadRole)return undefined;
     // One that could not say is made again after a while: a person who stays on the page has no other way to the list.

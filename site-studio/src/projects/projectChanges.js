@@ -189,7 +189,7 @@ function asRouteChange(change) {
  * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -217,11 +217,15 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
 
   /** Reads the project for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
   async function lookFor() {
+    const sentAt = roleMark();
     const read = await look();
+    // The page has heard the role since this was sent: what the reading says of it is not taken.
+    const isOvertaken = roleMark() !== sentAt;
     if (read.kind === 'found') {
       const { role, serverTime: time } = read.project;
       const items = asItems(read.project);
       clock.set(time);
+      if (isOvertaken) return mayEdit?.() !== false ? { items } : { items, isBarred: true };
       if (role !== 'editor') { onRole?.(role); return { items, isBarred: true }; }
       if (!roleLost && mayEdit?.() !== false) return { items };
       // Refused, and yet an Editor: given back meanwhile. Believed once, or the two could go on for ever.
@@ -230,7 +234,11 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
       onRole?.(role);
       return { items, isBack: true };
     }
-    if (read.kind === 'notFound') { onRole?.(null); return { isGone: true }; }
+    if (read.kind === 'notFound') {
+      if (isOvertaken) return {};
+      onRole?.(null);
+      return { isGone: true };
+    }
     if (read.kind === 'signedOut') return { refusal: { kind: 'refused', code: 'not_signed_in', signedOut: true, reason: read.message } };
     if (read.setupRequired) return { refusal: { kind: 'refused', code: 'two_step_setup_required', reason: REFUSALS.two_step_setup_required.message } };
     if (read.otherAccount) return { refusal: { kind: 'refused', code: 'account_changed', reason: REFUSALS.account_changed.message } };

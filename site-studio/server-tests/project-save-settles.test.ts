@@ -521,7 +521,7 @@ describe("refused before the store looked, after a lost reply (E01-REQ-30, 52)",
       await settled();
       expect(line).not.toContain("not saved:");
       expect(line).not.toContain("Reload");
-      expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null || role === REFUSALS.account_changed.message), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, [], 2]);
+      expect([page.reasons()[0]![1], page.restored, page.reading.count, page.told.every((role) => role === null || role === REFUSALS.account_changed.message), await page.pass(), page.sent.length], `${kind}, ${line}`).toEqual([line, [], 1, true, answer.kind === "notFound" ? [] : [2000], 2]);
       page.editing.may = true;
       page.reading.answer = async () => page.found();
       void page.queue.resume();

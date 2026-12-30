@@ -6,7 +6,7 @@ The commands are in `README.md`, under "Commands". This file says how to use the
 
 - **Run only the tests that the change could break** (the product owner, 2026-12-29). Before a run, name each test file and what in the change could break it; leave the rest out. After a fix, run the tests of that fix, not the whole list again.
 - Before each commit: type check, unit tests, and the server and browser test files that the change affects, the browser files in Chromium alone.
-- After a change to `shared/` or to what a route takes or answers, also run the server tests that look at every route (about a minute): `npm run test:server -- route-classes gate-routes gate-input-and-via token-routes signin-declarations`. They fail for a field's name alone, in files that do not carry the name of what you changed.
+- After a change to `shared/` or to what a route takes or answers, also run the server tests that look at every route (a few minutes; `two-step-everyone` is the longest): `npm run test:server -- route-classes gate-routes gate-input-and-via token-routes signin-declarations two-step-everyone`. They fail for a field's name alone, in files that do not carry the name of what you changed.
 - The whole server suite runs in CI on each push to a pull request. The whole browser suite, in Chromium and WebKit, runs there once the pull request is marked ready, and is not run locally: keep a pull request a draft until its last fixes are in.
 - Do not repeat a run on code that has not changed since it passed.
 

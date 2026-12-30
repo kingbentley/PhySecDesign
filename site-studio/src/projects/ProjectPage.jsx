@@ -28,6 +28,14 @@ import './project-page.css';
 // never the project data an earlier build kept in this browser. The claim still runs first, so another
 // account's stored data is cleared before a project opens.
 
+/** What a later reading's outcome says of the person, as `heard` takes it, or null where it says nothing. */
+function saidByReading(outcome) {
+  if (outcome.kind === 'found') return { role: outcome.project.role, deactivated: false };
+  if (outcome.kind === 'notFound') return { role: null, deactivated: false };
+  if (outcome.deactivated) return { role: null, deactivated: true };
+  return outcome.kind === 'signedOut' ? { deactivated: false } : null;
+}
+
 /**
  * The page. `path` is the address it was opened at; `account` is `{ name, role, accountId }`; `claim`
  * is the claim's status for this account: 'pending', 'done', 'blocked' or 'failed', and
@@ -84,14 +92,29 @@ export default function ProjectPage({
   /** The reading of the project that is under way, or null: a later one waits for it or joins it. */
   const reading = useRef(null);
 
-  const setRole = useCallback((role) => {
-    setRecord((kept) => (kept.state === 'found' && kept.role !== role ? { ...kept, role } : kept));
+  // How often the server has said the person's role, and how often whether the session was ended by a deactivation. Of
+  // each, a reading sent before the latest says nothing. Counted apart: a refused save says the role alone.
+  const said = useRef({ role: 0, deactivated: 0 });
+  /**
+   * Takes what the server said last: the `role`, and `deactivated`, whether this page's session was ended by a
+   * deactivation; `undefined` for what it did not say. The one place where either changes on an open project: a
+   * deactivation holds from the answer that says so until any answer says otherwise (E03-REQ-18).
+   */
+  const heard = useCallback(({ role, deactivated }) => {
+    if (role !== undefined) said.current.role += 1;
+    if (deactivated !== undefined) said.current.deactivated += 1;
+    setRecord((kept) => {
+      if (kept.state !== 'found') return kept;
+      const next = { role: role === undefined ? kept.role : role, deactivated: deactivated ?? kept.deactivated };
+      return next.role === kept.role && next.deactivated === kept.deactivated ? kept : { ...kept, ...next };
+    });
   }, []);
-  // A save refused for access: a check on its way may have been answered before that.
+  const roleMark = useCallback(() => said.current.role, []);
+  // A save refused for access, or a role that the queue found: a check on its way may have been answered before that.
   const roleRefused = useCallback((role) => {
-    setRole(role);
+    heard({ role });
     checks.current?.again();
-  }, [setRole]);
+  }, [heard]);
 
   useEffect(() => {
     live.current = true;
@@ -114,13 +137,19 @@ export default function ProjectPage({
   const read = useCallback(async ({ keepFound = false } = {}) => {
     // Taken before the reading is sent: what is kept from here on may be of what the answer does not hold.
     const readAt = Date.now();
+    const before = { ...said.current };
     let outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
     if (!keepFound && isAnothers(outcome, account.accountId)) outcome = { kind: 'failed', otherAccount: true };
     if (!live.current) return undefined;
     if (keepFound && recordNow.current.state === 'found') {
-      if (outcome.kind === 'found') setRecord((kept) => ({ ...kept, role: outcome.project.role }));
-      else if (outcome.kind === 'notFound') setRole(null);
-      else if (outcome.deactivated) setRecord((kept) => ({ ...kept, deactivated: true, role: null }));
+      // What was said again while it was out, it no longer says.
+      const says = saidByReading(outcome);
+      if (says) {
+        heard({
+          role: before.role === said.current.role ? says.role : undefined,
+          deactivated: before.deactivated === said.current.deactivated ? says.deactivated : undefined,
+        });
+      }
       // Another account's reading has the session read too (version 6 story 2.3, E03-REQ-24).
       if ((outcome.kind === 'signedOut' || outcome.otherAccount) && !endedNow.current) sessionLostNow.current?.(outcome.message);
       return outcome;
@@ -137,7 +166,7 @@ export default function ProjectPage({
     }
     setRecord({ state: 'failed', message });
     return outcome;
-  }, [id, account.accountId, setRole]);
+  }, [id, account.accountId, heard]);
 
   /** The one reading: joins the one that is out, else makes it. None retires another. */
   const readShared = useCallback((options) => {
@@ -176,12 +205,12 @@ export default function ProjectPage({
     }
     wasHeld.current = held;
   }, [held, id, replacing, readShared]);
-  // What a deactivation said of the account goes with the dialog, as the person is back.
+  // The dialog closes only once this account has signed in again, so it is not deactivated.
   const wasEnded = useRef(ended);
   useEffect(() => {
-    if (wasEnded.current && !ended) setRecord((kept) => (kept.deactivated ? { ...kept, deactivated: false } : kept));
+    if (wasEnded.current && !ended) heard({ deactivated: false });
     wasEnded.current = ended;
-  }, [ended]);
+  }, [ended, heard]);
 
   const open = record.state === 'found' && (claim === 'done' || wasOpen.current);
   // Recorded once the render is committed, so a render React discards never counts as mounted.
@@ -194,15 +223,18 @@ export default function ProjectPage({
   }, []);
   useEffect(() => {
     if (!open) return undefined;
-    const heard = () => { for (const listener of checkedListeners.current) listener(); };
+    const checked = () => { for (const listener of checkedListeners.current) listener(); };
     const made = createNewsChecks({
       accountId: account.accountId,
       since: recordNow.current.project.sequence,
-      ask: (since, signal) => readNews(id, since, account.accountId, { signal }),
+      ask: (since, signal, onReply) => readNews(id, since, account.accountId, { signal, onReply }),
       take(outcome) {
-        if (outcome.kind === 'deactivated') { setRecord((kept) => ({ ...kept, deactivated: true, role: null })); return; }
-        setRole(outcome.kind === 'news' ? outcome.role : null);
-        heard();
+        if (outcome.kind === 'deactivated') heard({ role: null, deactivated: true });
+        else if (outcome.kind === 'signedOut') heard({ deactivated: false });
+        else {
+          heard({ role: outcome.kind === 'news' ? outcome.role : null, deactivated: false });
+          checked();
+        }
       },
       readSession: (outcome) => sessionLostNow.current?.(outcome.message ?? (outcome.kind === 'otherAccount' ? REFUSALS.account_changed.message : undefined)),
       onStatus: setUpkeep,
@@ -229,7 +261,7 @@ export default function ProjectPage({
       made.stop();
       checks.current = null;
     };
-  }, [open, id, account.accountId, setRole, silence]);
+  }, [open, id, account.accountId, heard, silence]);
   useLayoutEffect(silence, [ended, confined, silence]);
   const signing = useCallback((busy) => {
     signingNow.current = busy;
@@ -257,7 +289,7 @@ export default function ProjectPage({
   if (open) {
     return (
       <App
-        shared={record.project} role={record.role} onRole={roleRefused} saving={ITEM_SAVING} account={account}
+        shared={record.project} role={record.role} onRole={roleRefused} roleMark={roleMark} saving={ITEM_SAVING} account={account}
         ended={ended} confined={confined} deactivated={record.deactivated === true} onReadRole={readRole}
         backTimes={backTimes} upkeep={upkeep} onChecked={onChecked} onSigning={signing}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}

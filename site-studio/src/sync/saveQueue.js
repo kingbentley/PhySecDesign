@@ -717,6 +717,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     return [...unsettled].filter(key => { const { asked } = entries.get(key); return asked && (lookFor.has(key) || isTooOld(asked.request)); });
   }
 
+  /** Runs from a reading that failed while the person may not edit until the next may be asked for. */
+  const lookWait = createWait(later, 'look');
+  let failedLooks = 0;
+  const lookAtOnce = () => { lookWait.drop(); failedLooks = 0; };
+
   /** Reads the project once for the open requests of the items `keys`, and returns a refusal that the page is to hear of. */
   async function lookForAll(keys) {
     let read;
@@ -740,7 +745,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
         tryLater(key, asked);
       }
     }
-    if (read.items) meet(read.items);
+    if (read.items) { failedLooks = 0; meet(read.items); }
+    // The checks would have one that the person may not edit looked for every few seconds: it waits, longer each time.
+    else if (barred && !read.isGone) lookWait.after(waitAfter(failedLooks++), () => {});
     if (read.isBack) stopped = stopped === 'access' ? null : stopped;
     else if (barred) stopped = 'access';
     else if (read.refusal) stopped = stopReason(read.refusal);
@@ -890,9 +897,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     },
     /**
      * The page has read the person's role again (E03-REQ-39): what could not be looked for in the project while they may
-     * not edit is looked for once more.
+     * not edit is looked for once more, after a wait since the last reading that failed (`waitAfter`).
      */
     lookAgain() {
+      if (lookWait.isWaiting()) return undefined;
       for (const key of unsettled) {
         const { asked } = entries.get(key);
         if (asked?.looked === 'failed') asked.looked = undefined;
@@ -954,11 +962,14 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       goOn();
       return start();
     },
+    /** The person is back on the page: the next `lookAgain` does not wait (`tryNow` says so too). */
+    lookAtOnce,
     /**
      * The network is back, or the page is shown again (E03-REQ-08, 09): what waits for its next try is tried at once, and
      * the waits begin again. A request on its way is left as it is, and nothing is sent that was not to be.
      */
     tryNow() {
+      lookAtOnce();
       const open = [...unsettled].map(key => entries.get(key));
       for (const entry of open) {
         if (entry.triesBefore) entry.isRestarted = true;

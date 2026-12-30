@@ -362,6 +362,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     projects: {},
     projectCreate: { accountId, name: "Head office", scopeName: "Initial design" },
     project: { id: projectId },
+    projectNews: { id: projectId, since: "0" },
     allProjects: {},
     projectChange: { ...PROJECT_STORE_ROUTES.projectChange!(projectId), accountId },
     projectMembers: { projectId },

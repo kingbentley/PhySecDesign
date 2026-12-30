@@ -259,6 +259,9 @@ export const PROJECT_MESSAGES = {
  */
 const deactivatedOutcome = (signedOut, { accountId }) => (typeof accountId === 'string' ? { ...signedOut, deactivated: true, accountId } : signedOut);
 
+/** The account that a "not found" names: the server names a session's on a project's reading and check (E04-REQ-08). */
+const namedIn = ({ accountId }) => (typeof accountId === 'string' ? { accountId } : {});
+
 /**
  * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
@@ -277,7 +280,7 @@ export function recordOutcome(status, body, schema, id) {
     return parsed.success && parsed.data.id === id ? { kind: 'found', project: parsed.data } : { kind: 'failed' };
   }
   const error = errorOf(body);
-  if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
+  if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error), ...namedIn(error) };
   const signedOut = signedOutOutcome(error);
   if (signedOut) return error.code === 'access_changed' ? deactivatedOutcome(signedOut, error) : signedOut;
   return error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' };
@@ -324,13 +327,13 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
 /**
  * Reads project `id` as `readProject` does, for the account `accountId` that the page shows. The reply names the account
  * that it is for, and so does a deactivated one's refusal: another's counts as none (E01-REQ-61; E04-REQ-08), `failed`
- * with `otherAccount: true`. "Not found" names nobody, so the session is read after it, and unless that is the same
- * account's the reading counts as none too, or is `signedOut`.
+ * with `otherAccount: true`. So does "not found"; one that names nobody has the session read after it, and unless that
+ * is the same account's the reading counts as none too, or is `signedOut`.
  */
 export async function readProjectFor(id, accountId, { read = readProject, session = readSession } = {}) {
   const outcome = await read(id);
   if (isAnothers(outcome, accountId)) return { kind: 'failed', otherAccount: true };
-  if (outcome.kind !== 'notFound') return outcome;
+  if (outcome.kind !== 'notFound' || outcome.accountId !== undefined) return outcome;
   const whose = await whoseAnswer(accountId, session);
   return whose ?? outcome;
 }
@@ -338,6 +341,7 @@ export async function readProjectFor(id, accountId, { read = readProject, sessio
 /** Whether a reading's outcome names an account that is not `accountId`. */
 export function isAnothers(outcome, accountId) {
   if (outcome.kind === 'found') return outcome.project.accountId !== accountId;
+  if (outcome.kind === 'notFound') return outcome.accountId !== undefined && outcome.accountId !== accountId;
   return Boolean(outcome.deactivated) && outcome.accountId !== accountId;
 }
 
@@ -363,7 +367,7 @@ export function newsOutcome(status, body, schema) {
     return parsed.success ? { kind: 'news', ...parsed.data } : { kind: 'unusable' };
   }
   const error = errorOf(body);
-  if (error.code === 'project_not_found') return { kind: 'notFound' };
+  if (error.code === 'project_not_found') return { kind: 'notFound', ...namedIn(error) };
   const signedOut = signedOutOutcome(error);
   if (signedOut) {
     const outcome = error.code === 'access_changed' ? deactivatedOutcome(signedOut, error) : signedOut;
@@ -375,23 +379,24 @@ export function newsOutcome(status, body, schema) {
 
 /**
  * One check of project `id` for what came after the change log's number `since`; the caller ends it with `signal`. Never
- * rejects. "Not found" has the session read, and answers for the account that it finds.
+ * rejects. `onReply` is called as the reply begins. A "not found" that names nobody has the session read, and answers for
+ * the account that it finds.
  */
 export async function readNews(id, since, accountId, {
-  fetcher = fetch, signal, loadRules = () => import('../../shared/projectItems.ts'), session = readSession,
+  fetcher = fetch, signal, onReply, loadRules = () => import('../../shared/projectItems.ts'), session = readSession,
 } = {}) {
   let answered = false;
   try {
     const [rules, response] = await Promise.all([
       loadRules(),
       fetcher(`${NEWS_URL}?${new URLSearchParams({ id, since })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal })
-        .then((reply) => { answered = true; return reply; }),
+        .then((reply) => { answered = true; onReply?.(); return reply; }),
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return { kind: 'unusable' };
     noteTwoStepSetupRequired(body);
     const outcome = newsOutcome(response.status, body, rules.projectNewsReply);
-    if (outcome.kind !== 'notFound') return outcome;
+    if (outcome.kind !== 'notFound' || outcome.accountId !== undefined) return outcome;
     const whose = await whoseAnswer(accountId, session);
     if (!whose) return outcome;
     // Another account's, or nobody's: the session is read, as for any such answer. One not read says nothing.

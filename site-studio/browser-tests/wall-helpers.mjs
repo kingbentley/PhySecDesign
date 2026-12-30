@@ -254,3 +254,23 @@ export async function signInAgain(page, member) {
 export const withoutChecks = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", (route) => route.fulfill({
   status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "Updating." } }),
 }));
+
+/**
+ * Moves the page's stopped clock in small steps until it sends its next check, and waits for that one's end: a longer step
+ * would run out the check's own 10 seconds before the server answered. Answers how far the clock was moved.
+ */
+export async function nextCheck(page) {
+  let request = null;
+  const sent = page.waitForRequest((one) => new URL(one.url()).pathname === "/api/v1/project/news").then((one) => { request = one; });
+  let moved = 0;
+  while (!request) {
+    expect(moved, "a check within 30 seconds").toBeLessThan(32_000);
+    await page.clock.runFor(500);
+    moved += 500;
+    await sentBy(page, { sent: [] });
+  }
+  await sent;
+  await (await request.response())?.finished();
+  await sentBy(page, { sent: [] });
+  return moved;
+}

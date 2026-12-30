@@ -2422,4 +2422,5 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-the-page-hears-of-a-changed-access-or-session-within-seconds-result.md`
   summary: Two browser tests fail in Chromium in a cloud session, also on the code before this story (c2111cc): `pending-input.spec.mjs` "Criterion 14, another tab signed in as another account" reads a reply's body after the page has gone, and `two-step-required.spec.mjs` "Dialogs not loaded (D-6)" counts 4 loads of the dialogs' chunk where it expects 2. CI's verdict on them is not known.
   owner: the orchestrator of version 6 story 2.4.
-  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-30; Claude, accepted on the product owner's instruction).
+  update (2026-12-30, the separate review's fixes): `pending-input` "Criterion 14" is fixed (the test's). "Dialogs not loaded (D-6)" passes with the image's unmodified headless shell and fails with its modified one: the cloud image's, not ours. Nothing to do while CI passes it.

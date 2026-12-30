@@ -5,16 +5,18 @@
 // The page is "silent" while it is hidden, or barred: under the session-ended or the set-up dialog, covered for another
 // account, or with a sign-in or a sign-out under way. "Back" is the page shown, focused or online again.
 //
-// | State       | back               | hidden          | barred              | wait over | answered                    | no answer in 10 s | left  |
-// | ----------- | ------------------ | --------------- | ------------------- | --------- | --------------------------- | ----------------- | ----- |
-// | waiting     | asks               | silent          | silent              | asks      | (a late one) nothing        | nothing           | ended |
-// | asking      | goes on; asks at   | silent, one out | silent; the one out | nothing   | own account: taken, then    | waits, longer     | ended |
-// |             | once if this one   |                 | is abandoned        |           | waiting, or asks at once    | each time         |       |
-// |             | ends with no answer|                 |                     |           | when there is more          |                   |       |
-// | silent, out | asking             | stays           | abandoned           | nothing   | taken, stays silent         | silent            | ended |
-// | silent      | asks               | stays           | stays               | nothing   | nothing                     | nothing           | ended |
-// | reading     | asks when read     | silent          | silent              | nothing   | nothing                     | nothing           | ended |
-// | ended       | nothing            | nothing         | nothing             | nothing   | nothing                     | nothing           |       |
+// | State       | back               | hidden          | barred              | wait over | reply begins      | answered                    | no answer in time | left  |
+// | ----------- | ------------------ | --------------- | ------------------- | --------- | ----------------- | --------------------------- | ----------------- | ----- |
+// | waiting     | asks               | silent          | silent              | asks      | nothing           | (a late one) nothing        | nothing           | ended |
+// | asking      | goes on; asks at   | silent, one out | silent; the one out | nothing   | connected; the    | own account: taken, then    | waits, longer     | ended |
+// |             | once if this one   |                 | is abandoned        |           | body has 60 s     | waiting, or asks at once    | each time         |       |
+// |             | ends with no answer|                 |                     |           |                   | when there is more          |                   |       |
+// | silent, out | asking             | stays           | abandoned           | nothing   | connected; 60 s   | taken, stays silent         | silent            | ended |
+// | silent      | asks               | stays           | stays               | nothing   | nothing           | nothing                     | nothing           | ended |
+// | reading     | asks when read     | silent          | silent              | nothing   | nothing           | nothing                     | nothing           | ended |
+// | ended       | nothing            | nothing         | nothing             | nothing   | nothing           | nothing                     | nothing           |       |
+//
+// "In time": the reply begins within 10 seconds, and its whole body is there within 60 seconds of that.
 //
 // "Silent" ending, by the page being shown or a dialog or a sign-out being over, asks at once. An abandoned request's
 // answer is nothing, whenever it comes: it may be of before a sign-in.
@@ -33,19 +35,21 @@ import { createWait, waitAfter } from '../sync/waits.js';
 
 export const CHECK_EVERY_MS = 3000;
 export const GONE_EVERY_MS = 30000;
+/** How long the reply may take to begin, and then its body to arrive. */
 export const CHECK_LIMIT_MS = 10000;
+export const CHECK_BODY_LIMIT_MS = 60000;
 /** After how many answers in a row that the page cannot read it says so. */
 export const UNUSABLE_MAX = 4;
 
 /**
  * The checks of the project that the account `accountId` has open, read at the change log's number `since`.
  *
- * `ask(since, signal)` sends one and resolves to `{ kind }`: 'news', with `accountId`, `role`, `sequence` and `isMore`;
+ * `ask(since, signal, onReply)` sends one, calls `onReply` as the reply begins, and resolves to `{ kind }`: 'news', with `accountId`, `role`, `sequence` and `isMore`;
  * 'notFound'; 'signedOut'; 'deactivated', with `accountId`; 'setupOwed'; 'unusable', with `isBriefly` when a reload would
  * show no more; or 'noAnswer'. One whose `accountId` is another's counts for nothing. `take(outcome)` hears of news, "not
- * found" and the own account's deactivation. `readSession(outcome)` has the page read its session. `onStatus` hears
+ * found", an ended session and the own account's deactivation. `readSession(outcome)` has the page read its session. `onStatus` hears
  * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `onNoAnswer` hears of a
- * check without an answer, and `onAnswer` of each that had one. `later(run, ms)` is the clock.
+ * check without an answer, and `onAnswer` of each that had one, as its reply begins. `later(run, ms)` is the clock.
  */
 export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, later = (run, ms) => setTimeout(run, ms) }) {
   let number = since;
@@ -68,8 +72,17 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     wait.drop();
     const mine = { controller: new AbortController(), isAsked: false };
     out = mine;
-    limit.after(CHECK_LIMIT_MS, () => { mine.controller.abort(); end(mine, { kind: 'noAnswer' }); });
-    Promise.resolve(ask(number, mine.controller.signal)).then((outcome) => end(mine, outcome), () => end(mine, { kind: 'noAnswer' }));
+    const giveUp = () => { mine.controller.abort(); end(mine, { kind: 'noAnswer' }); };
+    limit.after(CHECK_LIMIT_MS, giveUp);
+    // A part of the news may be slow to arrive on a slow link: the server has answered, so the page is connected.
+    const onReply = () => {
+      if (out !== mine) return;
+      mine.isReplied = true;
+      isUnheard = false;
+      limit.after(CHECK_BODY_LIMIT_MS, giveUp);
+      onAnswer();
+    };
+    Promise.resolve(ask(number, mine.controller.signal, onReply)).then((outcome) => end(mine, outcome), () => end(mine, { kind: 'noAnswer' }));
   }
 
   function rest(ms) {
@@ -101,10 +114,13 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     if (out !== mine) return;
     out = null;
     limit.drop();
+    // It can end with its request still out, as when the rules to read the reply by cannot be loaded: no request is left
+    // running without a time limit.
+    mine.controller.abort();
     const isAnothers = outcome.accountId !== undefined ? outcome.accountId !== accountId : outcome.kind === 'news' || outcome.kind === 'deactivated';
     const kind = isAnothers ? 'otherAccount' : outcome.kind;
     isUnheard = kind === 'noAnswer';
-    if (!isUnheard) onAnswer();
+    if (!isUnheard && !mine.isReplied) onAnswer();
     if (kind !== 'unusable') unusable = 0;
     if (kind === 'noAnswer' || kind === 'unusable') {
       if (kind === 'noAnswer') onNoAnswer();
@@ -126,7 +142,7 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
       rest(GONE_EVERY_MS);
       take(outcome);
     } else if (kind === 'signedOut' || kind === 'deactivated' || kind === 'otherAccount') {
-      if (kind === 'deactivated') take(outcome);
+      if (kind !== 'otherAccount') take(outcome);
       read(outcome);
     } else {
       rest(CHECK_EVERY_MS);

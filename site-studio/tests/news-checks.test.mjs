@@ -18,12 +18,13 @@ function page({ since = 0 } = {}) {
   const sessions = [];
   const statuses = [];
   let noAnswers = 0;
+  let answers = 0;
   let onAsk = () => {};
   const checks = createNewsChecks({
     accountId: OWN,
     since,
-    ask(number, signal) {
-      const one = { at: now, since: number, signal };
+    ask(number, signal, onReply) {
+      const one = { at: now, since: number, signal, onReply };
       one.reply = new Promise((resolve, reject) => { one.resolve = resolve; one.reject = reject; });
       asked.push(one);
       onAsk(one);
@@ -38,6 +39,7 @@ function page({ since = 0 } = {}) {
     },
     onStatus: (status) => statuses.push(status),
     onNoAnswer: () => { noAnswers += 1; },
+    onAnswer: () => { answers += 1; },
     later: (run, ms) => timers.push({ at: now + ms, run }),
   });
   async function advance(ms) {
@@ -58,6 +60,7 @@ function page({ since = 0 } = {}) {
     checks, asked, taken, sessions, statuses, advance, answer,
     watch: (run) => { onAsk = run; },
     noAnswers: () => noAnswers,
+    answers: () => answers,
     status: () => statuses.at(-1) ?? { isGone: false, cannotLoad: null },
     silence: async (next) => { checks.silence({ hidden: false, barred: false, ...next }); await flush(); },
     back: async () => { checks.back(); await flush(); },
@@ -239,6 +242,62 @@ describe("what an answer counts for", () => {
     assert.equal(p.taken.length, 1);
   });
 
+  test("a reply that has begun is a connection, and its body has 60 seconds; a part that takes longer than 10 to arrive is taken, not asked for again", async () => {
+    const p = await asking({ since: 2 });
+    await p.answer({ kind: "noAnswer" });
+    await p.advance(2000);
+    assert.equal(p.checks.isUnanswered(), true);
+    await p.advance(9999);
+    p.asked[1].onReply();
+    assert.equal(p.answers(), 1, "connected while the body arrives");
+    assert.equal(p.checks.isUnanswered(), false);
+    await p.advance(59_999);
+    assert.equal(p.asked.length, 2);
+    assert.equal(p.noAnswers(), 1);
+    await p.answer(news({ sequence: 9 }));
+    assert.equal(p.taken.length, 1);
+    assert.equal(p.answers(), 1, "heard once");
+    await p.advance(3000);
+    assert.equal(p.asked[2].since, 9);
+  });
+
+  test("a body that is not all there 60 seconds after the reply began is no answer", async () => {
+    const p = await asking();
+    await p.advance(5000);
+    p.asked[0].onReply();
+    await p.advance(59_999);
+    assert.equal(p.noAnswers(), 0);
+    await p.advance(1);
+    assert.equal(p.noAnswers(), 1);
+    assert.equal(p.asked[0].signal.aborted, true);
+    assert.equal(p.checks.isUnanswered(), true);
+    await p.advance(2000);
+    assert.equal(p.asked.length, 2);
+  });
+
+  test("a reply that begins for an abandoned check is nothing", async () => {
+    const p = await asking();
+    p.checks.again();
+    p.asked[0].onReply();
+    assert.equal(p.answers(), 0);
+    await p.advance(10_000);
+    assert.equal(p.noAnswers(), 1, "the new one has its own 10 seconds");
+  });
+
+  test("a check that ends with its request still out abandons it, so that none is left without a time limit", async () => {
+    for (const outcome of [{ kind: "noAnswer" }, { kind: "unusable" }]) {
+      const p = await asking();
+      // As `readNews` does when the rules cannot be loaded: it answers while the request is still pending.
+      await p.answer(outcome);
+      assert.equal(p.asked[0].signal.aborted, true, outcome.kind);
+    }
+    const p = await asking();
+    p.asked[0].onReply();
+    p.asked[0].reject(new Error("chunk"));
+    await p.advance(0);
+    assert.equal(p.asked[0].signal.aborted, true, "after the reply began");
+  });
+
   test("a sending that throws is no answer", async () => {
     const p = await asking();
     p.asked[0].reject(new Error("offline"));
@@ -298,7 +357,7 @@ describe("what an answer counts for", () => {
   });
 
   for (const [name, outcome, takes] of [
-    ["the session ended", { kind: "signedOut" }, 0],
+    ["the session ended", { kind: "signedOut" }, 1],
     ["the own account was deactivated", { kind: "deactivated", accountId: OWN }, 1],
     ["news of another account", news({ accountId: "account-other", sequence: 7 }), 0],
     ["news that names nobody", { kind: "news", sequence: 7, isMore: false }, 0],
@@ -380,7 +439,7 @@ test("random runs: never two checks at once, never one while silent, one again w
     };
     for (let step = 0; step < 80; step += 1) {
       const out = p.asked.filter((one) => !one.isAnswered);
-      switch (random(10)) {
+      switch (random(11)) {
         case 0: hidden = !hidden; await p.silence({ hidden, barred }); count("shown or hidden"); break;
         case 1: barred = !barred; await p.silence({ hidden, barred }); count(barred ? "barred" : "unbarred"); break;
         case 2: await p.back(); count("back"); break;
@@ -396,6 +455,11 @@ test("random runs: never two checks at once, never one while silent, one again w
             { kind: "noAnswer" }, { kind: "unusable" }, { kind: "unusable" }, { kind: "notFound" }, { kind: "signedOut" }, { kind: "deactivated", accountId: whose },
           ][seed % 5 === 0 && random(8) ? 3 : random(8)];
           await give(one, outcome);
+          break;
+        }
+        case 10: {
+          const one = out.at(-1);
+          if (one && open(one) && !one.hasReplied) { one.hasReplied = true; one.onReply(); await flush(); count("reply begun"); }
           break;
         }
         case 8: {
@@ -415,9 +479,9 @@ test("random runs: never two checks at once, never one while silent, one again w
     if (!left) {
       if (hidden || barred) { [hidden, barred] = [false, false]; await p.silence({}); }
       const before = p.asked.length;
-      const isOpen = p.asked.some(open);
+      const openOne = p.asked.find(open);
       // Nothing is answered from here: the one out runs out, and another follows.
-      await p.advance(isOpen ? 40_000 : 30_000);
+      await p.advance(openOne ? (openOne.hasReplied ? 90_000 : 40_000) : 30_000);
       assert.deepEqual(wrong, [], `seed ${seed}, at the end`);
       assert.ok(p.asked.length > before, `seed ${seed}: no check within 30 seconds of being shown`);
       count("goes on");
@@ -427,7 +491,7 @@ test("random runs: never two checks at once, never one while silent, one again w
   }
   const least = {
     "shown or hidden": 2000, barred: 1000, unbarred: 1000, back: 2000, news: 800, "news of another": 100, noAnswer: 300, unusable: 600,
-    notFound: 300, signedOut: 300, deactivated: 200, "deactivated of another": 20, late: 500, "session read": 500, left: 100, "goes on": 200, "line of four": 20, gone: 200,
+    "reply begun": 500, notFound: 300, signedOut: 300, deactivated: 200, "deactivated of another": 20, late: 500, "session read": 500, left: 100, "goes on": 200, "line of four": 20, gone: 200,
   };
   for (const [name, at] of Object.entries(least)) assert.ok((counts[name] ?? 0) >= at, `${name}: ${counts[name] ?? 0}, at least ${at}`);
   console.log(JSON.stringify(counts));

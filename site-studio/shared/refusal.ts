@@ -333,7 +333,10 @@ export interface RefusalBody {
     retryAfterSeconds?: number;
     /** `item_changed` alone: each item named with an old version, as it is now. */
     current?: CurrentItem[];
-    /** `access_changed` for an account that was deactivated: that account, so that a page can tell whose answer it has. */
+    /**
+     * The account that a session's refusal is for, so that a page can tell whose answer it has: `access_changed` after a
+     * deactivation, and `project_not_found` on a project's reading and check. No other refusal names one.
+     */
     accountId?: string;
   };
 }

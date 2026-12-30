@@ -51,7 +51,7 @@ The epic says what "check", "news" and "in use" mean, and has the wording in its
 | E04-REQ-40 | The source of the server and the shared code; a copy in which an update or a deletion of the table, or a second writer, is put in | Only the one insertion and readings; the test fails for each | Unit test, as `activity-append-only-sweep.test.mjs` does for the activity log |
 | E04-REQ-40 | Every declared route called by an administrator, an Editor, a Viewer and a token with the number of an entry | No entry changed or gone | Server test, or by the list of routes |
 | E04-REQ-41 | An operation, its repeat, a refused one, one by a person who is then renamed and removed | One entry, none more, none, the entry as it was | The present tests, named in the result file |
-| E04-REQ-42 | 20 changes of several kinds, two browsers, the local server | Each shown within 5 seconds of being typed or released and of being saved; the times recorded with the slowest | Browser run, recorded |
+| E04-REQ-42 | 20 changes of several kinds, two browsers, the local server | Each shown within 5 seconds of the save's answer; the time from typing or release recorded beside it (a typed change goes 2 seconds after the last key); the times recorded with the slowest | Browser run, recorded |
 | E04-REQ-42 | A check with nothing new and one with one operation, counted by the store's own `rowsRead`, and the requests of a page in an hour by the clock | Written into the result file and into `cloudflare-limits.md` beside the limits | Server test; read |
 | E04-REQ-43 | Chapters 7 and 9, the quick start and `README.md` | Each says what the build does; "reload the page to see the latest" stays only where it is still so; the PDF is rebuilt | Read |
 

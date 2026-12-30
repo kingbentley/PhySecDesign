@@ -30,9 +30,9 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS ${CHANGE_LOG_TABLE}_at ON ${CHANGE_LOG_TABLE} (at)`,
 ];
 
-/** The most operations one check is answered, and about the most characters of their changes. */
+/** The most operations one check is answered, and about the most bytes of their changes. */
 const NEWS_MAX = 100;
-const NEWS_LENGTH_MAX = 1_000_000;
+const NEWS_BYTES_MAX = 1_000_000;
 
 /** One operation as the log holds it. */
 export interface LoggedOperation {
@@ -85,20 +85,21 @@ export class ChangeLog {
   }
 
   /**
-   * The operations after the number `since`, the earliest first: at most `NEWS_MAX` of them or about `NEWS_LENGTH_MAX`
-   * of their changes, and always one if there is any. `isMore` says that others follow.
+   * The operations after the number `since`, the earliest first: at most `NEWS_MAX` of them or about `NEWS_BYTES_MAX`
+   * bytes of their changes, and always one if there is any. `isMore` says that others follow.
    */
   after(since: number): { operations: LoggedOperation[]; isMore: boolean } {
-    const rows = this.storage.sql.exec<{ id: number; at: number; account_id: string; account_name: string; via: string | null; changes: string }>(
-      `SELECT id, at, account_id, account_name, via, changes FROM ${CHANGE_LOG_TABLE} WHERE id > ? ORDER BY id LIMIT ?`,
+    const rows = this.storage.sql.exec<{ id: number; at: number; account_id: string; account_name: string; via: string | null; changes: string; bytes: number }>(
+      // As a blob, its length is in bytes; as text it would be in characters.
+      `SELECT id, at, account_id, account_name, via, changes, LENGTH(CAST(changes AS BLOB)) AS bytes FROM ${CHANGE_LOG_TABLE} WHERE id > ? ORDER BY id LIMIT ?`,
       since,
       NEWS_MAX + 1,
     );
     const operations: LoggedOperation[] = [];
-    let length = 0;
+    let bytes = 0;
     for (const row of rows) {
-      length += row.changes.length;
-      if (operations.length === NEWS_MAX || (operations.length > 0 && length > NEWS_LENGTH_MAX)) return { operations, isMore: true };
+      bytes += row.bytes;
+      if (operations.length === NEWS_MAX || (operations.length > 0 && bytes > NEWS_BYTES_MAX)) return { operations, isMore: true };
       const tokenName = row.via === null ? null : (JSON.parse(row.via) as { tokenName: string }).tokenName;
       operations.push({ sequence: row.id, at: row.at, accountId: row.account_id, name: row.account_name, tokenName, changes: JSON.parse(row.changes) as LoggedChange[] });
     }

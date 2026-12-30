@@ -1,16 +1,16 @@
 ---
 title: "The page hears of a changed access or session within seconds"
 ticket: 1
-status: in-review
+status: done
 interactive: false
-review: "medium"
+review: "high"
 review_model: "opus"
 baseline_revision: "c2111cc"
 ---
 
 # The page hears of a changed access or session within seconds: result
 
-Paths are under `site-studio/`. An open shared project now asks every 3 seconds what has changed, and shows a changed role, a removal or an ended session by itself. The changed items are not yet shown (story 2). **The separate review this story asks for has not been made** (see Review), so it is not done.
+Paths are under `site-studio/`. An open shared project now asks every 3 seconds what has changed, and shows a changed role, a removal or an ended session by itself. The changed items are not yet shown (story 2). The separate review was made and its findings are fixed (see "Separate review"). Those fixes change how the page keeps state, so they are to be reviewed again (`AGENTS.md`); another reviewer does that while story 2 is built.
 
 ## What is where
 
@@ -34,7 +34,7 @@ Paths are under `site-studio/`. An open shared project now asks every 3 seconds 
 | E04-REQ-08 | met | server: reading, check, save and use of a deactivated account name it; browser: no tab channel, another account; one request for a reading |
 | E04-REQ-09 | met | `project-news.spec.mjs`, 1280 and 375 wide |
 | E04-REQ-10 | met | browser with a moved clock; unit |
-| E04-REQ-11 | met, but see ruling 2 | browser: signed out by an administrator; deactivated with an edit unsaved |
+| E04-REQ-11 | met, but see ruling 2 | browser: signed out by an administrator; deactivated with an edit unsaved; a deactivation heard and then not so |
 | E04-REQ-12 | met | unit: the waits and the 10 seconds; `connection.spec.mjs`, Editor and Viewer |
 | E04-REQ-13 | met | browser: a refused edit, ten checks, no other request; `access-lost.spec.mjs` |
 | E04-REQ-14 | met | unit and browser |
@@ -74,9 +74,49 @@ Commits end with `Co-Authored-By: Claude Sonnet 5.6`, the model that wrote them,
 - Browser: "Save again" run at each check; another account's deactivation taken for the page's.
 - Not caught: removing `out ||` from `check`; no path reaches `check` with one out, so it is a second line of defence only.
 
-## Review
+## Separate review
 
-Requested: a separate `bmad-code-review` by a fresh agent on `opus` (the ticket's Notes; `AGENTS.md`). **Not made:** the builder ran without a tool to start another agent. The builder's own reading does not count. The orchestrator has to have it made, and its findings fixed, before the story is done; fixes that change how the page keeps state are reviewed again.
+Made by `bmad-code-review` at high depth on `opus` (c2111cc^..2091660): 1 decision, 6 patches, no high-severity finding. **Its method was incomplete:** the reviewer could not start subagents, so one agent did the six lenses, the triage and the gap sweep one after another. All seven findings are fixed. CodeRabbit's five findings on pull request 61 went into the same round.
+
+| Finding | What became of it | Test that fails without it |
+| --- | --- | --- |
+| F1 "deactivated" never taken back | Fixed. One fact: what the server said last of this page's session (`heard` in `ProjectPage.jsx`). Any answer to a check or a reading for this account sets or takes it back, and the session-ended dialog asks once more as it opens. | `project-news.spec.mjs`, "A check said deactivated and the person is not", both |
+| F2 a whole reading at every check | Fixed. `lookAgain` waits 2, 5, 15 and then 30 seconds since the last reading that failed; a return to the page (shown, focus, network) ends the wait. `save-settles` runs that case with checks on again: 11 readings over 10 checks without the fix, at most 4 with it. | `save-settles.spec.mjs`, "made a Viewer ... cannot be read"; `project-save-access.test.ts`, "asked for again by a check only after" |
+| F3 an older reading or look replaces a newer role | Fixed, both ways round. A reading or a look that was sent before the role was said again says nothing of it. Counted apart from "deactivated", as a refused save says the role alone. | `project-news.spec.mjs`, "overtaken by a check that says Viewer" and "A stale reading that says Viewer" (with a drawing begun); `project-save-access.test.ts`, "heard the role past" |
+| F4 a slow part asked for without end; size in characters | Fixed. 10 seconds until the reply begins, then 60 for the body; the page is connected while it arrives. The server counts bytes. Added to the table of `newsChecks.js` as "reply begins". | `news-checks.test.mjs`; `project-news.spec.mjs`, "takes longer than 10 seconds"; `project-news.test.ts`, "counted in bytes" |
+| F5 "not found" for another account taken as own | Fixed by option (a): `project_not_found` names the account on the reading and the check, to a session only. The page then reads no session after it. | `project-news.test.ts`, "who may not read"; `project-page-client.test.mjs` |
+| F6 two connections held by no browser test | Fixed: two tests. | `project-news.spec.mjs`, "Under the set-up dialog", "A check that is out as a save is refused" |
+| F7 tests that depend on the machine's speed | Fixed: each waits for the check's answer with no time of its own. The 5 seconds are story 4's measurement. | none needed |
+| CI, `two-step-everyone` "Exact set" | `projectNews` added to its hand list, and the file to the route sweeps of `TESTING.md`. | itself |
+
+CodeRabbit:
+
+| Finding | What became of it |
+| --- | --- |
+| `newsChecks.js` drops the deadline of a request still out | Valid. A check aborts its request as it ends. `news-checks.test.mjs`, "abandons it". |
+| `ProjectPage.jsx`: a delayed reading replaces a newer role and clears a drawing | Valid, as F3. The test with a drawing begun was added. |
+| E04-REQ-42 row: 5 seconds from typing cannot hold | Valid. The row of story 4's ticket now measures from the save's answer and records the time from typing beside it. |
+| `accepted-limits.md`: Story 2.3 counts 27 | Valid: 25. |
+| `minimalInputs` lacks `projectNews` (outside the diff) | Valid, the CI failure above. |
+
+The two browser tests listed as failing before this story:
+
+- `pending-input` "Criterion 14, another tab": the test read a reply's body after the page had reloaded. It now reads it before the page is given the reply. 21 of 21 pass.
+- `two-step-required` "Dialogs not loaded (D-6)": passes with the unmodified headless shell that the cloud image also holds (`/opt/pw-browsers/headless_shell_as_downloaded`), and fails with the image's modified one, which asks for the chunk 4 times where the test expects 2. Which modification does it is not known. Nothing was changed; CI passed it on 334e065.
+
+## Tests run for these fixes (Chromium; type check clean)
+
+- Unit: `npm test`, 2,179 passed.
+- Server: `project-news`, `two-step-everyone`, the route sweeps, `gate`, `token-gate`, `project-routes`, `project-store`, `project-room`, `account-deactivation`, `access-tokens-store` (412 passed, 6 skipped); the `project-save-*`, `project-changes-client` and `project-kept-random` files. Older tests changed for the new wait after a failed look: `project-save-access`, `-queue`, `-settles`.
+- Browser: `project-news`, `connection` (34), `pending-input` (21); `access-lost` with `project-news` (54); `session-in-place`, `connection`, `another-account`, `project-page`, `project-data`, `put-back`, `kept-offer`, `save-state`, `unsaved-list`, `leaving`, `view-only`, `shared-project`, `session-use`, `save-settles` (339). All passed. The last two runs were made before the abort of CodeRabbit's first finding, which changes `newsChecks.js` alone; `project-news`, `connection` and the unit tests ran after it.
+- Each fix of F1 to F4 was taken out and its test seen to fail; F5 and the byte count likewise on the server.
+
+## Rulings of the fixes (Claude, accepted on the product owner's instruction, 2026-12-30)
+
+10. "Deactivated" holds from the answer that says so until any answer for this account says otherwise; the dialog asks again as it opens, so that an old word is not shown as a new one.
+11. A reading or a look is overtaken by any answer taken after it was sent, also one that says the same. The next check corrects a case where the older answer arrived later.
+12. The 60 seconds of F4 count from when the reply begins, in all, and do not start again with each piece.
+13. "Project not found" that names the account needs no reading of the session. The epic's note that one is made holds only for a refusal that names nobody.
 
 ## Not verified
 
