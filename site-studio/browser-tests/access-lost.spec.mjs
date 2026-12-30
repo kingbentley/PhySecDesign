@@ -6,7 +6,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor,
+  chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, sentBy, signInAgain, status, statusButton, walls, withWalls as withWallsFor, withoutNews,
 } from "./wall-helpers.mjs";
 import { field, inspector, pressIn } from "./workspace-helpers.mjs";
 
@@ -223,6 +223,9 @@ test("A half-typed 4 as the role goes is saved by Save again, and a half-typed 0
 test("Save again with a deletion, an edit of a marked wall and a wall that someone else changed: the wall edited again is saved with both values, the deletion's line goes and nothing is sent for it, and the other's value stays (E03-REQ-12, 13)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes, ids, byName, other } = await withWalls(page, playwright, testInfo, "mixed", FOUR.slice(0, 3));
   const log = logOf(project.id);
+  // A check would say of South's edit that the wall was changed (version 6 story 2.4, E04-REQ-21), and nothing of it
+  // would be sent: here the store says it, as "Save again" sends it.
+  await withoutNews(page);
   await chooseWall(page, "North");
   const go = await heldBack(changes, () => setHeight(page, "4"));
   await chooseWall(page, "South");

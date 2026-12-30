@@ -280,12 +280,21 @@ describe("an own addition that arrives late (E04-REQ-23, INV-5)", () => {
     }
   });
 
-  it("deleted on the page since: back on the page and in the store, nothing listed, and its deletion is not sent", async () => {
-    const { page, id, made } = await drawn((page) => page.sent[0]!.answer(NO_ANSWER));
+  it("deleted on the page since, with nothing left to send of that: back on the page and in the store, nothing listed", async () => {
+    // Refused as the floor was full, with one addition still on its way: the removal then has nothing to send.
+    const { page, id, made } = await drawn(async (page) => { await page.sent[0]!.answer(NO_ANSWER); await page.pass(); await page.refuse(1, "item_limit"); });
     await page.remove(id);
+    expect(page.states()).toEqual([]);
     await news(page, operation([made]));
     await page.pass();
     expect([page.barrier(id)?.name, page.states(), page.sent.filter(({ body }) => body.changes[0].action === "delete").length]).toEqual(["Wall 9", [], 0]);
+  });
+
+  it("deleted while the addition is without an answer: the deletion waits, and goes on the version the news shows (E01-REQ-65)", async () => {
+    const { page, id, made } = await drawn((page) => page.sent[0]!.answer(NO_ANSWER));
+    await page.remove(id);
+    await news(page, operation([made]));
+    expect([page.barrier(id), page.sent.length, page.change(1)]).toEqual([undefined, 2, { action: "delete", item: "obstruction", id, version: 1 }]);
   });
 
   it("arrived and already deleted by someone else: listed as saved and deleted since, and nothing is sent again", async () => {

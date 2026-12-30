@@ -14,7 +14,10 @@
 // | known to be deleted from the store                   | nothing                              | nothing                          |                                 |
 // | the news is not newer                                | nothing                              | nothing                          |                                 |
 // | a request or a look for it is out                    | kept, judged after its answer        | kept                             | "Saving"; the answer or its end |
-// | own addition, deleted on the page since              | counted as saved and shown again     | nothing more of it               | the item again, or nothing      |
+// | own addition, deleted on the page, nothing left to   | counted as saved and shown again     | nothing more of it               | the item again, or nothing      |
+// |   send of that deletion                              |                                      |                                  |                                 |
+// | own addition, its deletion waiting behind it         | judged as a reading does: the        | nothing more of it               | "Saving"; the deletion's answer |
+// |                                                      | deletion is sent                     |                                  |                                 |
 // | own addition, not known to be in the store:          |                                      |                                  |                                 |
 // |   - one of its sendings had no answer                | judged as a reading does (arrived.js)| was saved, and deleted since     | the reading's line              |
 // |   - the same, in use and not edited since it was sent| kept until the use ends              | was saved, and deleted since     |                                 |
@@ -30,8 +33,9 @@
 // The rows are in the order of the questions below: the first that fits is taken. Whose work: what the page shows as "not
 // saved" is the person's and is neither replaced nor sent; what the store holds is the colleague's, and no version is
 // written over that the page did not show (INV-2). A deletion of the person's that waits behind an addition without an
-// answer is dropped when a check shows the addition (E04-REQ-23); where a reading of the queue's own finds it first, the
-// deletion is sent, as before.
+// answer is listed, and goes on the version the addition made (E01-REQ-65), as when a reading or a repeat finds the
+// addition. An item is shown again (E04-REQ-23) where its deletion was not kept to be sent: the header would else say
+// Saved over a page without what the store holds.
 
 /**
  * The news of each item in `operations`, `{ at, by, items, deleted }` in order, `items` as the queue has them
@@ -60,18 +64,19 @@ export function latestOf(operations) {
  * 'used' (the own addition was saved and deleted), 'read' (judged as a reading does), 'saved', 'conflict' or 'show'.
  *
  * `isKnown`: the queue has the item. `isGone`: it knows that the store deleted it. `isNewer` as above. `isBusy`: a request
- * or a look for it is out. `isAddition`: the store is not known to hold it. `isDeletedHere`: the page has deleted it.
+ * or a look for it is out. `isAddition`: the store is not known to hold it. `isDeletedHere`: the page has deleted it, and
+ * `isDeletionWaiting`, that deletion waits for the answer to an addition.
  * `isOpen`: a sending of it had no answer and may arrive or have arrived. `isAsSent`: the page has it as that sent it.
  * `isEdited`: it has an edit that is not saved. `isSame`: the news makes it just as the page's edit has it. `isInUse`: an
  * edit is begun that the page does not show yet. `isDeletion`: the news is a deletion.
  */
-export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedHere, isOpen, isAsSent, isEdited, isSame, isInUse, isDeletion }) {
+export function judge({ isKnown, isGone, isNewer, isBusy, isAddition, isDeletedHere, isDeletionWaiting, isOpen, isAsSent, isEdited, isSame, isInUse, isDeletion }) {
   if (!isKnown) return isDeletion ? 'ignore' : 'add';
   if (isGone || !isNewer) return 'ignore';
   if (isBusy) return 'wait';
   if (isAddition) {
     if (isDeletion) return isDeletedHere ? 'forget' : 'used';
-    if (isDeletedHere) return 'restore';
+    if (isDeletedHere && !isDeletionWaiting) return 'restore';
     if (isOpen) return isInUse && isAsSent && !isSame ? 'wait' : 'read';
     return isSame ? 'saved' : 'conflict';
   }

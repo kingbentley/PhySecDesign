@@ -249,11 +249,24 @@ export async function signInAgain(page, member) {
 
 /**
  * From here the page's checks for others' changes are answered that the server is updating (version 6 story 2.4), so that
- * a test sees what a save or a reading tells the page without one.
+ * a test sees what a save or a reading tells the page without one. Answers a function that lets the checks through again.
  */
-export const withoutChecks = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", (route) => route.fulfill({
-  status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "Updating." } }),
-}));
+export async function withoutChecks(page) {
+  const news = (url) => new URL(url).pathname === "/api/v1/project/news";
+  await page.route(news, (route) => route.fulfill({
+    status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "Updating." } }),
+  }));
+  return () => page.unroute(news);
+}
+
+/**
+ * From here the page's checks are answered as the server answers them, but that nothing has changed (version 6 story 2.4):
+ * the page hears of its role and goes on as after a check, and learns nothing of what was saved.
+ */
+export const withoutNews = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", async (route) => {
+  const reply = await route.fetch();
+  await route.fulfill(reply.ok() ? { response: reply, json: { ...(await reply.json()), operations: [] } } : { response: reply });
+});
 
 /**
  * Moves the page's stopped clock in small steps until it sends its next check, and waits for that one's end: a longer step

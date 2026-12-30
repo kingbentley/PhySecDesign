@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
-import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, nextCheck, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
+import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, nextCheck, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor, withoutChecks, withoutNews } from "./wall-helpers.mjs";
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
@@ -86,6 +86,8 @@ test.beforeEach(async ({ request, context }, testInfo) => {
 
 test("The reply to a save is lost, then answered as possibly saved: Unsaved with that line, the same request again by itself after 2 and 5 seconds, then Saved; one change in the store, told once (E01-REQ-23, 24)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes, byName } = await withWalls(page, playwright, testInfo, "lostreply", [{ name: "North" }], { clock: true });
+  // A check would show that the change was made, before the request is sent again (E04-REQ-20).
+  await withoutChecks(page);
   await chooseWall(page, "North");
   await stopClock(page);
   changes.hold = true;
@@ -115,6 +117,8 @@ test("The reply to a save is lost, then answered as possibly saved: Unsaved with
 for (const isLost of [false, true]) {
   test(`A new wall removed while its addition is ${isLost ? "without an answer" : "on its way"}: the deletion waits, then goes on the version the addition made, and the wall is gone from the store (E01-REQ-65)`, async ({ page, playwright }, testInfo) => {
     const { changes, byName } = await withWalls(page, playwright, testInfo, `removed${isLost}`, [{ name: "North" }]);
+    // A check would show that the addition was made, before the request is sent again (E04-REQ-20).
+    await withoutChecks(page);
     const repeats = await heldRepeats(page);
     const answer = await heldBack(changes, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
     if (isLost) { await answer(MADE); await expect(status(page)).toHaveText("Unsaved 1"); }
@@ -241,6 +245,8 @@ test("The session ends as a save without an answer is sent again: it is said to 
 for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the project", null]]) for (const isRead of [true, false]) {
   test(`The person is ${who} while an edit and a deletion that were made have no answer, and the project can${isRead ? "" : "not"} be read: read once, ${isRead && role ? "both are found saved" : "both are said to be possibly saved, never as not saved"}, and the deleted wall does not come back (E01-REQ-52, INV-2)`, async ({ page, playwright }, testInfo) => {
     const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `role${role ?? "none"}${isRead}`, [{ name: "North" }, { name: "South" }], { clock: true });
+    // A check would show that both were made, before the reading that the test is about (E04-REQ-20).
+    const withChecks = await withoutChecks(page);
     const repeats = await heldRepeats(page);
     await loseHeight(page, changes, "North", "4");
     await chooseWall(page, "South");
@@ -270,6 +276,9 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
     expect(await versions(playwright, origin, project)).toEqual({ North: 2 });
     // The checks of a Viewer have the project read again, after longer and longer waits and not at each of them.
     if (role && !isRead) {
+      // Checks that are answered, and that say nothing of what was saved.
+      await withChecks();
+      await withoutNews(page);
       for (let check = 0; check < 10; check += 1) await nextCheck(page);
       expect(read.count, "readings over 10 checks").toBeGreaterThan(2);
       expect(read.count, "readings over 10 checks").toBeLessThanOrEqual(4);

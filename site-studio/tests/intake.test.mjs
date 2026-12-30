@@ -4,7 +4,7 @@ import { judge, latestOf } from '../src/sync/intake.js';
 
 // What becomes of another's change (the table at the head of sync/intake.js), each cell by itself.
 
-const clean = { isKnown: true, isGone: false, isNewer: true, isBusy: false, isAddition: false, isDeletedHere: false, isOpen: false, isAsSent: false, isEdited: false, isSame: false, isInUse: false, isDeletion: false };
+const clean = { isKnown: true, isGone: false, isNewer: true, isBusy: false, isAddition: false, isDeletedHere: false, isDeletionWaiting: false, isOpen: false, isAsSent: false, isEdited: false, isSame: false, isInUse: false, isDeletion: false };
 const addition = { ...clean, isAddition: true, isEdited: true };
 
 /** Each row of the table: what is so, and what becomes of a change and of a deletion. */
@@ -13,7 +13,8 @@ const ROWS = [
   ['known to be deleted from the store', { ...clean, isGone: true }, 'ignore', 'ignore'],
   ['the news is not newer', { ...clean, isNewer: false }, 'ignore', 'ignore'],
   ['a request or a look for it is out', { ...clean, isBusy: true, isEdited: true, isOpen: true }, 'wait', 'wait'],
-  ['own addition, deleted on the page since', { ...addition, isDeletedHere: true, isOpen: true }, 'restore', 'forget'],
+  ['own addition, deleted on the page, nothing left to send', { ...addition, isDeletedHere: true, isOpen: true }, 'restore', 'forget'],
+  ['own addition, its deletion waiting behind it', { ...addition, isDeletedHere: true, isDeletionWaiting: true, isOpen: true }, 'read', 'forget'],
   ['own addition, a sending without an answer', { ...addition, isOpen: true }, 'read', 'used'],
   ['the same, in use and not edited since it was sent', { ...addition, isOpen: true, isAsSent: true, isInUse: true }, 'wait', 'used'],
   ['own addition, none open, as the news has it', { ...addition, isSame: true }, 'saved', 'used'],

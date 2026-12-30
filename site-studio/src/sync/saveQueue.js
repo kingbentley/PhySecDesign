@@ -690,6 +690,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       isBusy: Boolean(entry) && (entry === onItsWay || looking.has(key)),
       isAddition,
       isDeletedHere: entry?.wanted === null,
+      isDeletionWaiting: entry?.wanted === null && Boolean(entry.asked),
       isOpen: Boolean(open),
       isAsSent: Boolean(open) && sameValue(entry.wanted, open.sent),
       isEdited: entry?.object !== undefined && Boolean(entry.stuck || entry.kept || changeOf(entry)),

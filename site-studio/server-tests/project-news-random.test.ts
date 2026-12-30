@@ -340,6 +340,12 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         const request = sent.find((one) => one.reply === undefined);
         if (!request) return;
         const how = random();
+        // An addition sent again, the first sending still on its way, is refused as the floor being full.
+        if (!calm && request.body.changes[0].action === "add" && late.some((one) => one.body.operationId === request.body.operationId) && how < 0.6) {
+          request.reply = refused("item_limit");
+          count("refused as full");
+          return;
+        }
         if (!calm && how < 0.1) { request.reply = NO_ANSWER; late.push({ body: request.body }); count("request late"); return; }
         const reply = await serve(who, request.body, role);
         if (!calm && how < 0.3) { request.reply = NO_ANSWER; count("reply lost"); }

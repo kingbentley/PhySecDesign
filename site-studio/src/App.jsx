@@ -182,8 +182,8 @@ const NEVER_CHANGES=()=>()=>{};
 const NOT_DOWN=()=>false;
 
 function SharedWorkspace({ shared, role, ...props }){
-  // The project as it was when opened: a later read of the same project never replaces what is on the page. A
-  // save from this page does, with what the server then holds.
+  // The project as it was when opened: a later read of the same project never replaces what is on the page. The
+  // queue does, item by item: with what a save of this page made, and with what a check says others changed.
   // The role is the page's (ProjectPage.jsx): it follows every later read and check, those of a save included.
   const mayEdit = role === 'editor';
   const history = useProjectHistory(() => sharedProjectModel(shared), { mayEdit });
