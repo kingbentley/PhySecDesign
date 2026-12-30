@@ -2445,7 +2445,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
-  summary: A kind with one item on a floor or in the project, added by two people: another's that is later changed to the values of the person's own addition reads as that addition, as the store says nothing that tells them apart but the version, which a reading of an addition without an answer does not weigh. A later edit can then be kept over a version the person did not see (accepted limits, story 2.4, row 5).
+  summary: A kind with one item on a floor or in the project, added by two people: another's that is later changed to the values of the person's own addition reads as that addition, as the store says nothing that tells them apart but the version, which a reading of an addition without an answer does not weigh. A later edit can then be kept over a version the person did not see (accepted limits, story 2.4, row 5; E04-REQ-20).
   owner: version 6 story 2.5.
   Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
 
