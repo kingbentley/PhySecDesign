@@ -9,12 +9,12 @@ baseline_revision: "ba3a1d3"
 
 # A colleague's changes appear and never replace an edit: result
 
-Paths are under `site-studio/`. What a colleague or an agent saves is on an open page at its next check, about 3 seconds, without a reload. What the person has not saved, or has begun, is neither replaced nor sent over the colleague's change. The separate review was made in two halves after the build; what it found and what became of it is under "The separate reviews". **The fixes of those findings have not had the second review that `AGENTS.md` asks for.**
+Paths are under `site-studio/`. What a colleague or an agent saves is on an open page at its next check, about 3 seconds, without a reload. What the person has not saved, or has begun, is neither replaced nor sent over the colleague's change. The separate review was made in two halves after the build; what it found and what became of it is under "The separate reviews". The second review of those fixes (2026-12-30) is under "Third round": the mechanism it found failing again was simplified, not patched. **That simplification has not been reviewed yet.** Sections before "Third round" say what was so then, corrected where it no longer holds.
 
 ## What is where
 
 - `src/sync/intake.js`: what becomes of another's change, without React or the queue, with the table of its states at its head; and the last news of each item in an answer (`latestOf`).
-- `src/sync/saveQueue.js`: one way in, `takeNews`, a whole answer in one step. It does what the table says (`takeOne`), keeps news that has to wait, and judges it again at each turn, each edit and `judgeNews`. `theirs(item)` answers the news kept beside an edit; `known` answers what was taken in or is kept.
+- `src/sync/saveQueue.js`: one way in, `takeNews`, a whole answer in one step. It does what the table says (`takeOne`), keeps news that has to wait, and judges it again, in a microtask, at each turn, each edit and `judgeNews`. What it takes in the page draws at once (third round). `theirs(item)` answers the news kept beside an edit; `known` answers what was taken in or is kept.
 - `src/sync/itemKinds.js`: `withTakenIn` also adds and takes away.
 - `src/projects/newsChecks.js`: the number moves only once `take` has taken the answer in.
 - `src/projects/ProjectPage.jsx`, `src/App.jsx`: the checks hand their operations to the workspace's queue; the queue is told when something begun may have ended.
@@ -133,7 +133,7 @@ Two reports on head `5dbf36c`: the queue and the store (F1 to F8), and the page 
 | B6: two saves wrote a list as last drawn | They write the list as it is by then | browser, "in the moment before the page has drawn" (the wall; the note's save was read only) |
 | Missing tests | A dialog that opens while the session cannot be read; E04-REQ-20 and 22 in the browser; the page's own "in use" for a drag, a drawing and an alignment | each seen to fail with its fault put in |
 
-**F3 to F5, the cause.** All three are the time between telling the page and its drawing. What `coming`, `before`, `over` and `theirs` are for is now at the head of `saveQueue.js`. Matching by identifier alone was rejected: it would write over an edit made before the drawing. Identifier and values takes F3's cause out; one `over` object in place of two facts kept apart takes F5's out.
+**F3 to F5, the cause.** All three are the time between telling the page and its drawing. They were first covered in the queue (`coming`, `before`, `over`, `passed`); the third round took the time out instead.
 
 **Found beside the findings, and fixed:**
 
@@ -152,33 +152,11 @@ Two reports on head `5dbf36c`: the queue and the store (F1 to F8), and the page 
 10. A deletion is sent only for what the person deleted. An item that may be in the store and left the page with its floor is kept by the queue and not deleted. What the person had not yet sent on a floor that another deletes is for story 2.6 (`deferred-work.md`).
 11. A press on anything that can be dragged on the map is a use of its item from the press until the press ends, however it ends; the map tells it.
 12. News that makes an item as the person's unsaved edit has it saves it, also where a save of it is without an answer.
-13. A measurement's row is kept by its place in the note.
+13. A measurement's row is kept by its label, value and unit, and by its place for the rest (third round; by place alone before).
 
-## The random runs
+## The random runs of the first fixes
 
-2,400 runs of 130 steps (about 260 s here). Added: a deletion is sent only of what was deleted on that page; a listed item was edited there, and where a check said what the store has, differs from it; an addition saved by its reply and not edited since is not listed; `known` and `theirs` against the store's history; a kept edit's version was shown to the person; the queue never fails inside. Added to what happens: settings begun or set before the page shows them, the agent acting on what a person is at and on the floor added last, an old answer taken again, a request held back while the server's time is read, the page drawing later more often. Each cell that was met rarely is met at least 20 times (the least: 22).
-
-Faults put in, 600 runs without the counts:
-
-| Fault | Random runs | Fixed test |
-| --- | --- | --- |
-| `theirs` not kept at a conflict | caught | caught |
-| `over` not restored | caught | caught |
-| a reading under way not busy | caught | caught |
-| a news item's label not told | caught | caught |
-| `stuck` not asked before sending | **not caught** | "news while the request is still being made" |
-| `known` answers what is held alone | caught | caught |
-| older news over newer `theirs` | caught | caught |
-| F1 | caught | caught |
-| F2, the brought floor; and all of F2 | caught | caught |
-| F2, the floor rule alone | **not caught** (nothing deletes a floor) | "a floor taken off by the news" |
-| F3 | caught | "shown after the reply" |
-| F4 | **not caught** | "set in the moment between" |
-| F5, `theirs` without who and when | caught | "set in the moment between" |
-| F5, `over` the middle version | **not caught** | "two answers before one drawing" |
-| F5, `theirs` older than a reading | **not caught** | "a later reading of the project" |
-
-What the runs leave out, on purpose: a kept version of a kind with one item only that the page added too, and a listing that a reading alone made though the page is as the store has it (accepted limits, rows 5 and 7).
+2,400 runs, about 260 s, replaced in the third round; the faults that they were shown to catch are listed again there for the present runs.
 
 ## Tests run after the reviews' fixes (Chromium; type check clean)
 
@@ -186,8 +164,80 @@ What the runs leave out, on purpose: a kept version of a kind with one item only
 - Server: `project-save-*`, `project-kept-random`, `put-back*`, `project-changes*`, `project-news*`, 400 passed in 18 files. No route and nothing in `shared/` changed.
 - Browser, on the built Worker of these fixes, 312 passed: `project-news-changes` (22; 11 new) and `access-lost` (39; 1 added back) for what changed and what a deactivation shows; the files that press or drag on the map or that the queue's and the page's changes reach: `project-news.spec` (17), `project-walls` and `project-drawn` (15), `project-devices` and `project-drawing` (32), `every-control` (1), `view-only` and `save-settles` (23), `shared-project` and `project-data` (19), `save-state` and `unsaved-list` (39), `leaving`, `kept-offer`, `put-back` and `project-capacity` (105).
 
-## Still not verified
+## Third round: the second review's findings (2026-12-30)
 
-- The second review of these fixes.
-- The 5 seconds and the cost of a check (story 4).
-- WebKit (the finger's tests are Chromium's alone, as only it sends a finger's drag); the whole browser suite; Google's map; a real phone; a screen reader; a walk by hand.
+Two reports on head `c18b037`: the queue (M1, M2, L1 to L5) and the page (C1 to C7). C1 was B2's fault again and M1 a second one in F5's mechanism, so by `AGENTS.md` the mechanism was simplified.
+
+**What it is for** (Claude, accepted on the product owner's instruction). A colleague's change was taken in at one moment and drawn later; `coming`, `before`, `over`, `passed` and B6's forms covered what a person does in between, and F3, F4, F5, C1, B6, L1, L3 and L4 all came from that time. So the time goes: what is taken in is on the page and on the map in the same step, before any press or key can come.
+
+**How.** The queue calls `drawNow` before it decides on news or a reading; `App.jsx` renders what is set and not drawn (`flushSync`), so that an edit made just now is the queue's. It then decides, and `onTakeIn` is rendered at once (`flushSync`). `MapCanvas` draws in a layout effect. None of this works inside React's work, so news is judged in a microtask; readings and replies are after an await already. The test page records a call to draw made while it is inside a call of the queue (`brokenRule` in `save-queue-helpers.ts`), and the random runs do the same.
+
+**Taken out:** `coming`, `over`, `passed`, `LEAVING`, `takeKept`, the line that rewrote `theirs` after a reading, and the two functional forms of saving a wall and a note (B6). `before` is now only the object that `withTakenIn` replaces, not state of the queue.
+
+**Kept:** `isWhole` of `bring` and `decide`. The review found no test that noticed it gone. One does now: news of a new building that waits and is replaced by news naming the building alone would take its floor, and the person's wall on it, off the page. `withTakenIn`'s comparison of values is kept as a second guard behind `drawNow`.
+
+**Size of `saveQueue.js`:** 1,240 lines before, 1,225 after (without comments and empty lines 767 and 753; 77,334 and 75,376 bytes).
+
+| Finding | What became of it | A test that fails without it |
+| --- | --- | --- |
+| C1: an item pressed before the map had the news wrote over it | Gone with the time between | browser, "A wall's corner dragged at once" (seen to fail on the old build: "Saved", the colleague's corner gone) |
+| M1: a reading older than a check took a listed edit for saved | A reading passes over an item that has `theirs` | `project-save-news`, "a reading older than what a check said", "a reading newer" |
+| M2: nothing tested an edit not yet drawn as news comes | Tested for the queue and for `withTakenIn` | `project-save-news`, "set and not drawn"; `take-in`, "changed or removed since" |
+| L1: F5 and F6 after an unanswered addition found changed | Gone: the change is shown and the next edit made on it | `project-save-news`, "without an answer, found changed" |
+| L2: an addition sent for a deleted wall | Listed as "saved, and deleted since"; nothing sent | `project-save-news`, "the old deletion arrives" |
+| L3: a new floor's name replaced by the older one | Gone | `project-save-news`, "a new floor is renamed" (the moment it came from cannot be set up any more) |
+| L4: a value told and not drawn taken for a drawing | Gone with `passed` | `project-save-news`, "two answers, then the value of the first" (the same) |
+| L5: a seed did not repeat | Identifiers from the seed; two runs gave identical counts | by hand |
+| C2: two browser tests would fail at a phone's size | 1280 wide in both | the phone-size run below |
+| C3: a drawing chosen replaced a colleague's first placement | The floor's placement is in use while the Import or PDF window is open and while a file is read | browser, "while the person is choosing a PDF page" and "an image" |
+| C4: a second finger ended the first one's use | What is pressed is a set, cleared when the last pointer is let go | browser, "Two fingers on two cameras" |
+| C5: the next key in another measurement | Rows matched by content, by place for the rest | browser, "deletes the measurement above it" |
+| C6: the middle button was no press | Buttons 0 and 1; comment corrected | browser, "the mouse's middle button" |
+| C7: the note not saved in its test; a fixed wait | The note is saved too; no fixed wait | browser, "saved just after" |
+
+The tests of C3 to C6 were run with the old behaviour put back and failed.
+
+### Rulings of this round (Claude, accepted on the product owner's instruction, 2026-12-30)
+
+14. News is judged in a microtask, never in the caller's stack. Cost if wrong: a colleague's change is a microtask later.
+15. `drawNow` is not called before a reply: a reply takes in only a new building's floor, which the page cannot have renamed before that step. No test could be made to fail for it.
+16. C4 by a set of what is pressed, not an item for each pointer: smaller, and the same for the person. Leaflet starts no drag while another is held, so a marker that is not pressed, drawn late because of a press, cannot be dragged meanwhile. Google's map was not tried.
+17. C3 covers the page's own Import window too. The computer's file window opened by "Replace drawing" or "Import drawing" is not known to the page: accepted limits, row 8, for the product owner to choose.
+18. News of a deletion that is judged as a reading does, of an item that the page still shows, lists it as "saved, and deleted since" and nothing more of it is sent, no addition of its identifier either.
+
+One record for each item in place of `held`, `theirs`, `madeOn` and the waiting news is in `deferred-work.md` (story 2.5).
+
+### The random runs now
+
+1,000 runs of 130 steps in two files (`news-runs.ts`), about 60 s beside each other (the 2,400 before took about 260 s). The page takes in news at once, as `App.jsx` does; an edit, a number and a put-back may wait for the next drawing. Added: requests refused as expired; readings that hold what the store had when asked for; an item neither listed nor at work is as last told; `known` is not older than that; what a check said stands beside a listed item alone; no identifier known to be deleted is added again. Only a page that something happened to is checked. The rarest cells have a minimum of 1 in each half ("own addition: restore, used, forget", "edited: deleted -> wait", a deleted addition back); each has a fixed test, and the seeds repeat, so a count does not move until the code does.
+
+| Fault put in | Random runs | Fixed tests |
+| --- | --- | --- |
+| no `drawNow` before news | caught | caught |
+| no `drawNow` before a reading | **not caught** | caught |
+| news judged in the caller's stack | caught | caught |
+| M1 | caught | caught |
+| L2 | **not caught** | caught |
+| `isWhole` gone | **not caught** | caught |
+| `withTakenIn` by identifier alone | **not caught** (`drawNow` comes first) | caught (`take-in`) |
+| `stuck` not asked before sending | **not caught** | caught |
+| `theirs` not kept at a conflict | caught | caught |
+| a request out not waited for | caught | caught |
+
+### Tests of this round (Chromium; type check clean)
+
+- Unit: `npm test`, 2,216 passed.
+- Server: `project-save-*`, `project-kept-random`, `put-back*`, `project-changes*`, `project-news*`, 403 passed in 19 files, 78 s. No route and nothing in `shared/` changed.
+- Browser, on the built Worker of this round, 455 passed: `project-news-changes` (28; 6 new tests), `project-news.spec` and `access-lost`; `project-walls`, `project-drawn`, `project-devices`, `project-drawing` and `device-labels` (50; zones, routes, coverage, drawings and the Google map's stand-in); `every-control`, `view-only`, `save-settles` (24); `shared-project`, `project-data`, `save-state`, `unsaved-list` (58); `leaving`, `kept-offer`, `put-back`, `project-capacity` (105); `project-changes` (25), `may-have-been-saved`, `pending-input`, `another-account`, `connection`, `window-messages`. All draw the workspace or take in news.
+- At a phone's size with touch in Chromium: `project-news-changes` (28) and the two older tests changed below, passed.
+
+Two older tests failed, each because a check can tell the page first what the test says it has not heard. Both now hold the checks off, as `TESTING.md` says:
+
+- `project-changes`, "a name that a colleague's floor has taken": failed the same way on the source of `c18b037`; it was not in the earlier rounds' last list. The page shows the colleague's floors once a check comes, and the form then refuses the name. Checks answer "no news".
+- `access-lost`, "The role given back": failed once in this run and passed alone; a check can tell the page its role before "shown again". Checks are held off from the role being given back to the page being shown.
+
+### Not verified
+
+- The separate review of this round.
+- The 5 seconds and the cost of a check (story 4). A check's answer with news now draws twice at most in one task; the time of that was not measured.
+- WebKit (the finger's tests are Chromium's alone); the whole browser suite; Google's map, its drawing in the layout effect and its presses included; a real phone; a screen reader; a walk by hand.
