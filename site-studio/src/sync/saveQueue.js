@@ -753,7 +753,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       entry.asked = open;
       lookFor.delete(key);
       due.delete(key);
-      decide(key, items, false);
+      decide(key, items, false, { by, at });
       if (isDeletion) {
         entry.isGone = true;
         // Deleted, and still on the page: nothing more of it is sent, no addition of the identifier either.
@@ -812,9 +812,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
 
   /**
    * Takes in what the store holds of the item whose request is open, `items` being all that a reading found there, or with
-   * `isWhole` false what a check said.
+   * `isWhole` false what a check said, with `said`, `{ by, at }` of that check.
    */
-  function decide(key, items, isWhole = true) {
+  function decide(key, items, isWhole = true, said) {
     const entry = entries.get(key);
     const { request, change, sent, tries, unreadable, isUsed } = entry.asked;
     const found = items.find(item => itemKey(item) === key);
@@ -856,7 +856,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       return;
     }
     if (became === 'changedFirst') { entry.stuck = 'changed'; return; }
-    if (became === 'changedSince' || became === 'deletedSince') { entry.stuck = became; return; }
+    if (became === 'changedSince' || became === 'deletedSince') {
+      entry.stuck = became;
+      // Found by a reading, the check that follows says nothing new: room is made here (E01-REQ-22).
+      if (became === 'deletedSince') roomMade(entry);
+      return;
+    }
     if (change.action === 'delete') {
       Object.assign(entry, { held: null, refused: undefined, isGone: true });
       roomMade(entry);
@@ -878,7 +883,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       entry.stuck = 'changedSince';
     } else if (became === 'madeThenChanged') {
       entry.tried.clear();
-      show(entry, ITEM_KINDS[entry.item].shown(found));
+      show(entry, ITEM_KINDS[entry.item].shown(found), said);
     } else {
       entry.tried.clear();
       // Saved, whatever became of it since with the same values: a later edit is made on the store's present version.

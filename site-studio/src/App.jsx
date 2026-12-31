@@ -30,7 +30,7 @@ import { createWait, waitAfter } from './sync/waits.js';
 import { loadPage } from './pageCode.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
-import { colleagueLines, named, unnamed } from './sync/colleagueLines.js';
+import { colleagueLines, named } from './sync/colleagueLines.js';
 import TheirLine, { TheirText } from './sync/TheirLine.jsx';
 import { dateTimeText } from './dateTimeText.js';
 import { TypedValues, createTypedValues, useTypedValue } from './sync/typedValues.js';
@@ -227,7 +227,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // fields that hold a typed value. An item in neither is saved.
   const [queueRows,setQueueRows]=useState([]);
   const [typedRows,setTypedRows]=useState([]);
-  const unsavedItems=useMemo(()=>notSaved(named(queueRows,account?.accountId),typedRows),[queueRows,typedRows]);
+  // `plainItems` tells a reason once; what is drawn has the name of who changed or deleted an item in it (story 2.4).
+  const plainItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
+  const unsavedItems=useMemo(()=>named(plainItems,account?.accountId),[plainItems]);
   // What the page says of another's change where it touches what the person is at (version 6 story 2.4, story 3): the news
   // that waits for an edit begun, as the queue says it, and what a check last did to the selected item.
   const [newsWaiting,setNewsWaiting]=useState([]),[toldSelected,setToldSelected]=useState(null);
@@ -442,13 +444,22 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     for(const [name,handler] of events)window.addEventListener(name,handler,true);
     return()=>{for(const [name,handler] of events)window.removeEventListener(name,handler,true)};
   },[shared]);
+  /** What another's change sets of what is shown was begun by nobody: an added floor waiting to be opened still is. */
+  function setByOthers(values){
+    const{work}=working.current;
+    for(const each of added.current){
+      const begun={...each.begun.work};
+      for(const name in values)if(begun[name]===work[name])begun[name]=values[name];
+      each.begun={work:begun};
+    }
+  }
   /** In the step that shows what others saved (`onTakeIn`): what is said of the selected item and of an alignment's undo. */
   function tellOfTaken(items){
     const{shownKey,work}=working.current;
     for(const taken of items){
       const{item,id,object,before,by,at}=taken,key=itemKey(taken);
       // "Undo last alignment" would write over it (E04-REQ-37). It is of the floor that is shown.
-      if(item==='placement'&&id===work.floor.id)setAlignmentUndo(null);
+      if(item==='placement'&&id===work.floor.id){setAlignmentUndo(null);setByOthers({alignmentUndo:null})}
       const nameNow=()=>ITEM_KINDS[item].about(object??before).name?.trim()||ITEM_KINDS[item].about(object??before).kind;
       // The person's own addition that they had deleted (E04-REQ-23).
       if(taken.isBack)toast(nameNow()+' was saved after all and is shown again.');
@@ -456,8 +467,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       // What a reading found names nobody, and ends what was said of an earlier change.
       if(object||!by){setToldSelected(by?{key,item,id,by,at}:null);continue}
       // Deleted while selected: the floor's properties, and which it was (E04-REQ-32).
-      setSelected({kind:'plan'});
-      if(item==='zone')setActiveZoneId(null);
+      const floorShown={kind:'plan'};
+      setSelected(floorShown);setByOthers({selected:floorShown});
+      if(item==='zone'){setActiveZoneId(null);setByOthers({activeZoneId:null})}
+      // The focus would fall to the page with the properties it was in: it goes to the heading of those shown instead.
+      if(document.activeElement?.closest('.inspector'))setWentTo({});
       setToldSelected({key:itemKey({item:'placement',id:work.floor.id}),item:'placement',id:work.floor.id,by,at,gone:nameNow()});
     }
   }
@@ -484,7 +498,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     },
     onNumbered:devices=>{takeLabels(takenLabels.current,devices);const taken=[...takenLabels.current.values()];takeSaved(p=>withNumbers(p,devices,taken));},
     // A building's or a floor's name is compared by its form, and held in none of these.
-    isInUse:item=>!ITEM_KINDS[item.item].isName&&(typedValues.holds(item)||working.current.openKeys.includes(itemKey(item))||editedNote.current===item.id||heldOnMap.current.has(item.item==='analysis'||item.item==='placement'?item.item:item.id)),
+    isInUse:item=>!ITEM_KINDS[item.item].isName&&(typedValues.holds(item)||working.current.openKeys.includes(itemKey(item))||editedNote.current===item.id||(item.item==='analysis'||item.item==='placement'?item.id===working.current.work.floor.id&&heldOnMap.current.has(item.item):heldOnMap.current.has(item.id))),
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
       const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
@@ -1129,7 +1143,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // An item is told of once for each reason it has, with the number that the header shows then; the line goes when either
   // is no longer so.
   useEffect(()=>{
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,unnamed(standingReasons(row).join(' '),row)]).filter(([,reason])=>reason));
+    const reasons=new Map([...plainItems].map(([key,row])=>[key,standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
@@ -1143,7 +1157,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // items; what was said before stays said once it is back.
   const nameOfItem=of=>{const{kind,name,spoken}=ITEM_KINDS[of.item].about(itemOf(project,of)?.object??{});return spoken??(name?.trim()||kind)};
   const theirLines=!shared||isBarred?[]:colleagueLines({waiting:newsWaiting,told:toldSelected,shown:shownKey,unsaved:unsavedItems,me:account?.accountId,nameOf:nameOfItem,timeText:dateTimeText});
-  const theirLine=theirLines.find(line=>line.key===shownKey)?.text??null;
+  // Under the heading of the item shown, and beside an item's row in a window, there only while its news waits.
+  const theirText=key=>theirLines.find(line=>key?line.key===key&&line.waits:line.key===shownKey)?.text;
   const lineIds=theirLines.map(line=>line.id).join('\n');
   useEffect(()=>{if(toldSelected&&(toldSelected.key!==shownKey||(!toldSelected.gone&&unsavedItems.has(toldSelected.key))))setToldSelected(null)},[toldSelected,shownKey,unsavedItems]);
   // Each line is told once. Where it stands under the item's heading and can be seen, to a screen reader alone; else in
@@ -1165,7 +1180,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // "Undo last alignment" would write the earlier place over another's (E04-REQ-37): gone also while their change of the
   // drawing waits, or is kept beside an edit of it.
   useEffect(()=>{
-    if(alignmentUndo&&(unsavedItems.get(itemKey(drawingItem))?.by||newsWaiting.some(news=>itemKey(news)===itemKey(drawingItem))))setAlignmentUndo(null);
+    if(alignmentUndo&&(unsavedItems.get(itemKey(drawingItem))?.by||newsWaiting.some(news=>itemKey(news)===itemKey(drawingItem)))){setAlignmentUndo(null);setByOthers({alignmentUndo:null})}
   },[alignmentUndo,unsavedItems,newsWaiting]);
   // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
   const labelInProject=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
@@ -1332,7 +1347,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
   const unsavedLine=unsavedNews&&<span key={unsavedNews.number}>{unsavedNews.text}</span>;
   const colleagueNews=theirNews&&<span key={theirNews.number}>{theirNews.text}</span>;
-  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><TheirText value={theirLine}><div ref={appRef} className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
+  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><TheirText value={theirText}><div ref={appRef} className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
     <header className="app-header" inert={alignment?true:undefined}>
       <a href="#" className="brand" onClick={e=>{e.preventDefault();fitFloor();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
       <span className="studio-label">Site Survey Design</span>
@@ -1406,7 +1421,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         <div className="sidebar-bottom">{mayEdit&&<button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button>}<div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{project.floors.length} floors · {allDevices.length} devices</small></div>{mayEdit&&<IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton>}</div></div>
       </aside>
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mayEdit)importImage(e.dataTransfer.files[0])}}>
-        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{if(id===null)heldOnMap.current.clear();else heldOnMap.current.add(id)}} onError={message=>setMapError(message)}/>
+        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{if(id!==null){heldOnMap.current.add(id);return}heldOnMap.current.clear();queue?.judgeNews()}} onError={message=>setMapError(message)}/>
         {saveStatus==='error'&&<div className="autosave-warning" role="alert">Local save failed. Export your project to keep a copy. {saveError}</div>}<div className={'map-topbar'+(alignment?.phase==='source'?' marking-drawing':'')}>
           <AddressSearch onLocation={locateProperty} onPlacePlan={bringPlanTo} onImportPlan={()=>setModal('import')} planLocked={plan.locked||Boolean(alignment)} disablePlanActions={Boolean(alignment)} mayEdit={mayEdit} canMovePlan={!shared||isPlaced}/>
           <div className="source-wrap"><button className={'map-source '+(sourceMenu?'open':'')} onClick={()=>setSourceMenu(s=>!s)} aria-expanded={sourceMenu} aria-label="Choose map provider"><Stack size={19}/><span>{basemapLabel}</span><CaretDown size={14}/></button>{sourceMenu&&<div className="source-menu"><span className="eyebrow">BASEMAP</span><button onClick={()=>selectProvider('osm')}><MapTrifold size={21}/><span><strong>OpenStreetMap</strong><small>Street map · no key needed</small></span>{provider==='osm'&&mapStyle==='street'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('usgs')}><Buildings size={21}/><span><strong>USGS Imagery</strong><small>Satellite / aerial · U.S. coverage</small></span>{provider==='osm'&&mapStyle==='satellite'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('google')}><MapPin size={21}/><span><strong>Google Maps</strong><small>{googleKey?'Satellite & street':'Connect your Maps API key'}</small></span>{provider==='google'&&<Check size={18}/>}</button></div>}

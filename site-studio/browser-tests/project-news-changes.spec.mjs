@@ -547,15 +547,17 @@ test("A camera's marker with the keyboard's focus keeps it as a colleague's chan
   await other.dispose();
 });
 
-test("A new floor is opened once saved though a colleague changed the floor shown while it was on its way (E03-REQ-50)", async ({ page, playwright }, testInfo) => {
+test("A new floor is opened once saved though a colleague deleted the wall selected while it was on its way (E03-REQ-50)", async ({ page, playwright }, testInfo) => {
   const { other, ids, changes } = await opened(page, playwright, testInfo, "newfloor");
+  // Selected as Add is pressed, so that the colleague's deletion changes what is selected too.
+  await chooseWall(page, "North");
   await showBuildings(page);
   await pressIn(buildings(page), "Manage");
   await buildings(page).getByRole("button", { name: "Add floor" }).first().click();
   await buildings(page).getByRole("textbox").fill("Roof");
   const go = await heldBack(changes, () => buildings(page).getByRole("textbox").press("Enter"));
-  await other.change("obstruction", ids.north, { name: "North wall" });
-  await expect(walls(page)).toHaveText(["North wall", "South"], SOON);
+  await other.remove("obstruction", ids.north);
+  await expect(walls(page)).toHaveText(["South"], SOON);
   await go();
   await expect(page.locator(".toast")).toHaveText("Roof added. Import its drawing to begin.");
   await other.dispose();

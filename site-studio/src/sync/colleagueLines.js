@@ -11,14 +11,15 @@ export const who = ({ accountId, name, tokenName }, me) => (tokenName !== null ?
 const subject = name => (name.includes(', ') ? `${name},` : name);
 const sentence = text => text[0].toUpperCase() + text.slice(1);
 
-/** The rows of the queue, the one who changed or deleted an item named where its reason says "someone else" (E04-REQ-34). */
-export const named = (rows, me) => rows.map(row => {
-  if (!row.by || (row.reason !== REASONS.changed && row.reason !== REASONS.deleted)) return row;
+/**
+ * The items of `notSaved` as they are shown: the one who changed or deleted an item named where a reason says "someone
+ * else" (E04-REQ-34). Whether a reason was told already is asked of the items as they are (E04-REQ-35).
+ */
+export const named = (rows, me) => new Map([...rows].map(([key, row]) => {
+  if (!row.by) return [key, row];
   const by = subject(who(row.by, me));
-  return { ...row, reason: row.reason.replace('someone else', () => by), namedBy: by };
-});
-/** A line with the name taken out again, so that a name that comes later is not told as a new reason (E04-REQ-35). */
-export const unnamed = (line, row) => (row.namedBy ? line.replace(row.namedBy, () => 'someone else') : line);
+  return [key, { ...row, reasons: row.reasons.map(reason => (reason === REASONS.changed || reason === REASONS.deleted ? reason.replace('someone else', () => by) : reason)) }];
+}));
 
 const inUse = (news, me) => sentence(`${subject(who(news.by, me))} ${news.isDeletion
   ? 'deleted this while you were working on it. Your input is kept on this page and cannot be saved.'
@@ -37,11 +38,11 @@ export function colleagueLines({ waiting, told, shown, unsaved, me, nameOf, time
   const lines = waiting.map(news => {
     const key = itemKey(news);
     const text = inUse(news, me);
-    return { id: `use ${key} ${news.isDeletion}`, key, text, spoken: `${nameOf(news)}: ${text}` };
+    return { id: `use ${key} ${news.isDeletion}`, key, waits: true, text, spoken: `${nameOf(news)}: ${text}` };
   });
   // Gone once another item is chosen, or the person has edited this one (E04-REQ-31).
   if (told && told.key === shown && (told.gone || !unsaved.has(told.key)) && !lines.some(line => line.key === told.key)) {
-    const text = told.gone ? `${sentence(told.gone)} was deleted by ${who(told.by, me)}.` : `Changed by ${who(told.by, me)}, ${timeText(told.at)}.`;
+    const text = told.gone ? `${sentence(told.gone)} was deleted by ${who(told.by, me)}.` : `Last changed by ${who(told.by, me)}, ${timeText(told.at)}.`;
     lines.push({ id: `told ${told.key} ${told.gone ?? ''}`, key: told.key, text, spoken: told.gone ? text : `${nameOf(told)}: ${text}` });
   }
   return lines;

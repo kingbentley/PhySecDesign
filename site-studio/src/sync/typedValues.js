@@ -166,7 +166,7 @@ export function createTypedValues({ mayEdit, onRows }) {
  * what is typed next is compared with the number passed on, not with what it came back as. `read`, `leave` and `timed`
  * are told with `isPassedOn` whether the field holds such a text. `timed(text)` is for a value that may be valid and still not be
  * passed on while the field is in use, as it would change another value with it. `exact` is the item's value unrounded,
- * where `value` is rounded: once another has changed it, also by less than the field shows, the next committed text is
+ * where `value` is rounded: once another has changed it by less than the field shows, the next committed text is
  * compared with `exact` and passed on if it is not just that, also when it is what was sent before (E04-REQ-36); `read`,
  * `leave` and `timed` are told `isPassedOn` then.
  *
@@ -201,7 +201,8 @@ export function useTypedValue({ of, name, value, exact = value, show = String, r
   // came back as: that is the one of the render that has the commit, and of no later one.
   const isNew = !Object.is(drawn.value, value);
   if (!Object.is(drawn.exact, exact) && drawn.heard !== heard) {
-    moved.current = true;
+    // Only a change the field did not show: one it shows is its text now, and a step there and back is no edit.
+    moved.current = show(drawn.value) === show(value);
     sent.current = null;
   }
   if (isNew || drawn.commits !== commits || !Object.is(drawn.exact, exact) || drawn.heard !== heard) {

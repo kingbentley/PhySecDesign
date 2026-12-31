@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { colleagueLines, named, unnamed, who } from "../src/sync/colleagueLines.js";
+import { colleagueLines, named, who } from "../src/sync/colleagueLines.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 
 // What the page says of another's change (version 6 story 2.4, story 3; E04-REQ-30 to 35): who it names, which lines
@@ -33,7 +33,7 @@ describe("the lines that stand", () => {
 
   test("the selected item: with the time, until another is chosen or the person edits it (E04-REQ-31)", () => {
     const told = { ...wall, key, by: bo, at };
-    assert.deepEqual(texts({ told }), [`Changed by Bo, at ${at}.`]);
+    assert.deepEqual(texts({ told }), [`Last changed by Bo, at ${at}.`]);
     assert.deepEqual(texts({ told, shown: "device d" }), []);
     assert.deepEqual(texts({ told, unsaved: new Map([[key, {}]]) }), []);
     // While it is also in use, the line of that alone.
@@ -53,14 +53,23 @@ describe("the lines that stand", () => {
 });
 
 describe("the name in the reason of an edit that is not sent (E04-REQ-34)", () => {
-  test("in place of someone else, where known; other reasons stay; the name taken out again for what was told", () => {
-    const rows = named([{ reason: REASONS.changed, by: bo }, { reason: REASONS.deleted, by: mine }, { reason: REASONS.changed }, { reason: REASONS.changedSince, by: bo }], "account-1");
-    assert.deepEqual(rows.map((row) => row.reason), [
+  const rows = (by) => new Map([[key, { reasons: [REASONS.changed], by }], ["a", { reasons: [REASONS.deleted], by: mine }], ["b", { reasons: [REASONS.changed] }], ["c", { reasons: [REASONS.changedSince], by }]]);
+  const reasons = (of) => [...of.values()].flatMap((row) => row.reasons);
+
+  test("in place of someone else, where known; other reasons stay; the rows given are left as they are, to tell a reason once", () => {
+    const given = rows(bo);
+    assert.deepEqual(reasons(named(given, "account-1")), [
       "not saved: Bo changed this. Reload the page to see the latest. Reloading loses your edit.",
       "not saved: you, in another window, deleted this.",
       REASONS.changed,
       REASONS.changedSince,
     ]);
-    assert.deepEqual(rows.map((row) => unnamed(row.reason, row)), [REASONS.changed, REASONS.deleted, REASONS.changed, REASONS.changedSince]);
+    assert.deepEqual(given, rows(bo));
+  });
+
+  test("a name that is a word of the line, or one letter, is put in that one place only", () => {
+    for (const name of ["not", "a"]) {
+      assert.equal(named(rows({ ...bo, name }), "account-1").get(key).reasons[0], `not saved: ${name} changed this. Reload the page to see the latest. Reloading loses your edit.`);
+    }
   });
 });

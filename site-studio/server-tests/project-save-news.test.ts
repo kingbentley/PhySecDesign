@@ -123,7 +123,8 @@ describe("while a request is out (E04-REQ-19)", () => {
     await page.edit(WALL, { height: 4 });
     await page.refuse(0, "operation_expired");
     await news(page, operation([wall(WALL, 2, { height: 4 })]));
-    expect(page.states()).toEqual([[WALL, "unsaved"]]);
+    // It waits for the reading, not for anything the person began: nothing is said of it (E04-REQ-30).
+    expect([page.states(), page.waiting]).toEqual([[[WALL, "unsaved"]], []]);
     fail();
     await settled();
     expect([heights(page), page.states()]).toEqual([[4, 3], []]);
@@ -680,6 +681,24 @@ describe("a colleague's deletion makes room for what was refused as full (E01-RE
   });
 });
 
+describe("room made by a deletion that a reading finds (E01-REQ-22)", () => {
+  it("the refused wall goes again, once, also when the check that follows says nothing new", async () => {
+    const page = two();
+    const id = uuid();
+    await page.edit(WALL, { height: 4 });
+    page.held.delete(WALL);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.draw(id);
+    await page.refuse(1, "item_limit");
+    page.clock.now += 40 * 24 * 60 * 60 * 1000;
+    page.reading.answer = async () => page.found();
+    for (let n = 0; n < 4 && page.reading.count === 0; n += 1) await page.pass();
+    await news(page, operation([], [gone(WALL, 1)]));
+    expect(page.reasons()).toContainEqual([WALL, REASONS.deletedSince]);
+    expect(page.sent.filter(({ body }) => body.changes[0].action === "add" && body.changes[0].id === id)).toHaveLength(2);
+  });
+});
+
 describe("who is named (E04-REQ-30 to 34)", () => {
   it("news of an item in use is said to wait, with who and when and whether it deletes; said once per change, and no more when the use ends", async () => {
     const page = two();
@@ -747,6 +766,17 @@ describe("who is named (E04-REQ-30 to 34)", () => {
     expect([page.reasons(), page.named()]).toEqual([[[id, REASONS.changed]], [[id, undefined]]]);
     await news(page, operation([wall(id, 2, { height: 7 })]));
     expect(page.named()).toEqual([[id, by]]);
+  });
+
+  it("a change that news brings over an own addition without an answer is shown with who and when", async () => {
+    const page = two();
+    const id = uuid();
+    await page.draw(id);
+    page.make(0);
+    await page.sent[0]!.answer(NO_ANSWER);
+    page.theirs(id, { height: 7 });
+    await news(page, operation([wall(id, 1)]), operation([wall(id, 2, { height: 7 })]));
+    expect([page.barrier(id)?.height, page.takenBy]).toEqual([7, [{ id, by, at }]]);
   });
 
   it("refused as changed, and only then the news of the version the edit was made on: nobody is named by it", async () => {

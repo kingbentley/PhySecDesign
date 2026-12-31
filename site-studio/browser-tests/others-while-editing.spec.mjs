@@ -5,7 +5,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, chooseWall, handle, heightShown, holdTimers, openList, rows, sentBy, setRole, status, walls, withoutChecks,
+  answered, changesOf, chooseWall, drawWall, handle, heightShown, holdTimers, openList, rows, sentBy, setRole, status, walls, withoutChecks,
 } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
@@ -22,7 +22,7 @@ const CHANGED_IN_USE = `${NAME} changed this while you were working on it. Your 
 const DELETED_IN_USE = `${NAME} deleted this while you were working on it. Your input is kept on this page and cannot be saved.`;
 const TIME = String.raw`\d{1,2} \p{L}+ \d{4}, \d{2}:\d{2}`;
 const literal = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-const CHANGED_BY = new RegExp(`^Changed by ${literal(NAME)}, ${TIME}\\.$`, "u");
+const CHANGED_BY = new RegExp(`^Last changed by ${literal(NAME)}, ${TIME}\\.$`, "u");
 const theirLine = (page) => inspector(page).locator(".colleague-line");
 const toast = (page) => page.locator(".toast span");
 const markers = (page) => page.locator(".physec-device-marker");
@@ -41,7 +41,7 @@ const listen = (page) => page.evaluate(() => {
   new MutationObserver((records) => {
     for (const { addedNodes } of records) for (const node of addedNodes) {
       if (!(node instanceof Element)) continue;
-      if (node.closest("[role=status]") && /changed this|deleted this|Changed by|was deleted by/.test(node.textContent)) window.heard.push(node.textContent);
+      if (node.closest("[role=status]") && /changed this|deleted this|Last changed by|was deleted by/.test(node.textContent)) window.heard.push(node.textContent);
     }
   }).observe(document.body, { childList: true, subtree: true });
 });
@@ -151,8 +151,12 @@ for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 812 });
     await chooseWall(page, "North");
     await openProperties(page);
+    // With the focus in the properties it goes to the heading of those shown instead; from elsewhere it does not move.
+    const outside = page.getByRole("button", { name: /^Account/ });
+    await (width === 1280 ? heightShown(page) : outside).focus();
     await other.remove("obstruction", ids.north);
     await expect(theirLine(page)).toHaveText(`North was deleted by ${NAME}.`, SOON);
+    await expect(width === 1280 ? inspector(page).locator("h1") : outside).toBeFocused();
     await expect(inspector(page).getByText("PLAN OVERLAY")).toBeVisible();
     await expect(walls(page)).toHaveText(["South"]);
 
@@ -215,8 +219,12 @@ test("Given up with nothing edited, what waited is shown and the line goes: a he
   await page.mouse.down();
   await other.change("obstruction", ids.north, { height: 8 });
   await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
+  // With no check after it: the release itself has the page judge what waited.
+  const checks = await withoutChecks(page);
   await page.mouse.up();
-  await expect(heightShown(page)).toHaveValue("8", SOON);
+  await expect(heightShown(page)).toHaveValue("8");
+  await expect(theirLine(page).filter({ hasText: "while you were working" })).toHaveCount(0);
+  await checks();
   await nothingWaits();
 
   // Its shape drawn again, and cancelled.
@@ -309,6 +317,20 @@ test("The drawing: Undo last alignment goes when a colleague moves it and stays 
     const { id, version } = (await other.read()).items.find((item) => item.item === "placement");
     await other.send({ action: "change", item: "placement", id, version, values });
   };
+  // Also while their move waits for a text typed in a field of the drawing.
+  await holdTimers(page, 2000);
+  const width = inspector(page).getByLabel("Width");
+  const was = await width.inputValue();
+  await width.fill("80");
+  await placed({ rotation: 6 });
+  await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
+  await expect(undo).toHaveCount(0);
+  await width.fill(was);
+  await width.press("Enter");
+  await expect(inspector(page).getByLabel("Rotation")).toHaveValue("6", SOON);
+  await align();
+  await answered(page, () => pressIn(inspector(page), "Apply alignment"));
+  await expect(undo).toBeVisible();
   await placed({ rotation: 12 });
   await expect(undo).toHaveCount(0, SOON);
   await expect(theirLine(page)).toHaveText(CHANGED_BY);
@@ -351,6 +373,20 @@ test("A width that a colleague changes by less than it shows: the same text type
   expect(await sentBy(page, changes)).toBe(sent + 1);
   expect((await stored()).values.width).toBe(45.72);
   await expect(status(page)).toHaveText("Saved");
+
+  // A change that the field shows: a step there and back is no edit, so the exact value is not written over.
+  const latitude = inspector(page).getByLabel("Latitude");
+  const moved = await stored();
+  await other.send({ action: "change", item: "placement", id: ids.floor, version: moved.version, values: { lat: 41.8912344 } });
+  await expect(latitude).toHaveValue("41.89123", SOON);
+  const before = await sentBy(page, changes);
+  await latitude.press("ArrowUp");
+  await latitude.press("ArrowDown");
+  await expect(latitude).toHaveValue("41.89123");
+  await latitude.press("Enter");
+  expect(await sentBy(page, changes), "nothing is sent").toBe(before);
+  expect((await stored()).values.lat).toBe(41.8912344);
+  await expect(status(page)).toHaveText("Saved");
   await other.dispose();
 });
 
@@ -361,7 +397,7 @@ test("With the panel closed at 375 wide, a window open and My account open, a ch
   await clearMap(page);
   await listen(page);
   await other.change("obstruction", ids.north, { height: 5 });
-  await expect(toast(page)).toContainText(`North: Changed by ${NAME}`, SOON);
+  await expect(toast(page)).toContainText(`North: Last changed by ${NAME}`, SOON);
   await openProperties(page);
   await expect(theirLine(page)).toHaveText(CHANGED_BY);
   await clearMap(page);
@@ -372,7 +408,7 @@ test("With the panel closed at 375 wide, a window open and My account open, a ch
   await chooseWall(page, "South");
   await press(page.getByRole("button", { name: "Import site plan" }));
   await other.change("obstruction", ids.south, { height: 6 });
-  await expect(page.locator("dialog.modal .toast")).toContainText(`South: Changed by ${NAME}`, SOON);
+  await expect(page.locator("dialog.modal .toast")).toContainText(`South: Last changed by ${NAME}`, SOON);
   await page.keyboard.press("Escape");
 
   await chooseWall(page, "North");
@@ -381,7 +417,7 @@ test("With the panel closed at 375 wide, a window open and My account open, a ch
   const account = page.getByRole("dialog", { name: "My account" });
   await expect(account).toBeVisible();
   await other.change("obstruction", ids.north, { height: 7 });
-  await expect(account).toContainText(`North: Changed by ${NAME}`, SOON);
+  await expect(account).toContainText(`North: Last changed by ${NAME}`, SOON);
   expect(await heard(page)).toHaveLength(3);
   await other.dispose();
 });
@@ -390,6 +426,15 @@ test("An edit refused before the check has come says someone else, then the name
   const { other, ids, origin, project, member } = await opened(page, playwright, testInfo, "names");
   await page.setViewportSize({ width: 1280, height: 800 });
   await chooseWall(page, "North");
+  await page.evaluate(() => {
+    window.told = [];
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) {
+        if (node instanceof Element && node.closest("[role=status]") && node.textContent.includes("not saved:")) window.told.push(node.textContent);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const reasonsTold = () => page.evaluate(() => window.told);
   const checks = await withoutChecks(page);
   await other.change("obstruction", ids.north, { height: 7 });
   await heightShown(page).fill("5");
@@ -399,11 +444,12 @@ test("An edit refused before the check has come says someone else, then the name
   await checks();
   await expect(reason).toHaveText([`not saved: ${NAME} changed this. Reload the page to see the latest. Reloading loses your edit.`], SOON);
   await expect(heightShown(page)).toHaveValue("5");
+  expect(await reasonsTold(), "the reason was told before the name came, and is not told again").toHaveLength(1);
 
   const window_ = await colleague(playwright, origin, project, member);
   await chooseWall(page, "South");
   await window_.change("obstruction", ids.south, { height: 8 });
-  await expect(theirLine(page)).toContainText("Changed by you, in another window,", SOON);
+  await expect(theirLine(page)).toContainText("Last changed by you, in another window,", SOON);
   await window_.dispose();
   await other.dispose();
 });
@@ -422,6 +468,118 @@ test("Made a Viewer while a change waits for a typed height: the text is kept an
   await openList(page);
   await expect(rows(page)).toContainText(["not saved: access changed"]);
   expect(await sentBy(page, changes), "nothing is sent").toBe(0);
+  await other.dispose();
+});
+
+test("Another floor's drawing and analysis settings are not in use here: a colleague changes them while this floor's drawing and area are held, and nothing is said; nor is this floor's drawing while its area is drawn (E04-REQ-24, 30; INV-5)", async ({ page, playwright }, testInfo) => {
+  const { other, ids } = await opened(page, playwright, testInfo, "floors");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await answered(page, () => page.locator('input[type="file"][accept*="pdf"]').setInputFiles(png("Ground.png", 300, 200)));
+  const upper = crypto.randomUUID();
+  const area = { points: [POINT(1), { ...POINT(1), lng: -87.636 }, POINT(4)] };
+  await other.send(
+    { action: "add", item: "floor", id: upper, buildingId: ids.building, name: "Upper" },
+    { action: "add", item: "placement", id: upper, floorId: upper, values: placement() },
+    { action: "add", item: "analysis", id: upper, floorId: upper, values: { area: null, targetHeight: 1 } },
+    { action: "add", item: "analysis", id: ids.floor, floorId: ids.floor, values: { area, targetHeight: 0 } },
+  );
+  await passed(page, other, ids, "South wall");
+  await clearMap(page);
+  await mapStill(page);
+  await listen(page);
+  const theirsChange = async (turn) => {
+    for (const [item, values] of [["placement", { rotation: turn }], ["analysis", { targetHeight: turn / 10 }]]) {
+      const { version } = (await other.read()).items.find((one) => one.item === item && one.id === upper);
+      await other.send({ action: "change", item, id: upper, version, values });
+    }
+    await passed(page, other, ids, `South ${turn}`);
+  };
+  const hold = async (marker) => {
+    await mapStill(page);
+    const [x, y] = await centreOf(marker);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y + 15, { steps: 4 });
+  };
+
+  await press(sidebar(page).locator(".plan-row button").first());
+  await hold(page.getByTitle("Move site plan").first());
+  await theirsChange(20);
+  expect(await heard(page), "the drawing held").toEqual([]);
+  await answered(page, () => page.mouse.up());
+
+  await pressTool(page, "Coverage");
+  await pressIn(inspector(page), "Edit boundary");
+  await hold(page.locator(".physec-coverage-area-handle").first());
+  await theirsChange(30);
+  expect(await heard(page), "the area's corner held").toEqual([]);
+  await answered(page, () => page.mouse.up());
+
+  // In use is by kind: an area being drawn does not hold the drawing of its floor.
+  await pressTool(page, "Coverage");
+  await pressIn(inspector(page), "Redraw area");
+  await clickMap(page, [0.3, 0.3], [0.6, 0.35]);
+  const { version } = (await other.read()).items.find((one) => one.item === "placement" && one.id === ids.floor);
+  await other.send({ action: "change", item: "placement", id: ids.floor, version, values: { rotation: 40 } });
+  await passed(page, other, ids, "South again");
+  expect(await heard(page), "the area being drawn").toEqual([]);
+  await expect(status(page)).toHaveText("Saved");
+  await other.dispose();
+});
+
+test("A retention and a camera's bitrate being typed in the Capacity window as a colleague changes each: the line stands beside the one in question for as long as the news waits (E04-REQ-30)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, project, changes } = await opened(page, playwright, testInfo, "capacity");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await press(page.getByRole("button", { name: "Capacity", exact: true }));
+  const window_ = page.getByRole("dialog", { name: "Capacity planning" });
+  const lineIn = (place) => window_.locator(place).locator(".colleague-line");
+  await holdTimers(page, 2000);
+
+  const retention = window_.getByLabel("Retention days");
+  const was = await retention.inputValue();
+  await retention.fill("45");
+  await other.send({ action: "add", item: "capacity", id: project.id, values: { retentionDays: 60 } });
+  await expect(lineIn(".capacity-controls")).toHaveText(CHANGED_IN_USE, SOON);
+  // The short message goes; the line stays, as the news waits still.
+  await expect(window_.locator(".toast")).toHaveCount(0, SOON);
+  await expect(lineIn(".capacity-controls")).toHaveText(CHANGED_IN_USE);
+  await expect(window_.locator(".colleague-line")).toHaveCount(1);
+  await retention.fill(was);
+  await retention.press("Enter");
+  await expect(retention).toHaveValue("60", SOON);
+  await expect(window_.locator(".colleague-line")).toHaveCount(0);
+
+  await window_.getByLabel("C-01 stream bitrate").fill("9");
+  await other.change("device", ids.c1, { bitrateMbps: 8 });
+  await expect(window_.locator("tr", { hasText: "Gate" }).locator(".colleague-line")).toHaveText(CHANGED_IN_USE, SOON);
+  await expect(window_.locator(".colleague-line")).toHaveCount(1);
+  expect(await sentBy(page, changes), "nothing is sent").toBe(0);
+  await other.dispose();
+});
+
+test("A new wall removed while its addition had no answer arrives after all: it is back, and the page says so (E04-REQ-23)", async ({ page, playwright }, testInfo) => {
+  const { origin, other, ids, changes } = await opened(page, playwright, testInfo, "late");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await clearMap(page);
+  await mapStill(page);
+  await holdTimers(page, 4500);
+  changes.hold = true;
+  await drawWall(page, [0.3, 0.3], [0.6, 0.35]);
+  await expect.poll(() => changes.held.length).toBe(1);
+  // The first sending never answers; the next is refused as the floor is full, so that the removal has nothing to send.
+  await changes.held[0]((route) => route.abort());
+  await expect.poll(() => changes.held.length, SOON).toBe(2);
+  await changes.held[1]({ status: 409, contentType: "application/json", body: JSON.stringify({ error: { code: "item_limit", message: "Full." } }) });
+  await expect(inspector(page).locator(".save-reason")).toHaveCount(1);
+  await pressIn(inspector(page), "Remove wall");
+  await expect(walls(page)).toHaveText(["North", "South"]);
+  await expect(status(page)).toHaveText("Saved");
+  // The first sending reaches the server after all.
+  const reply = await page.request.post(`${origin}/api/v1/project/change`, { headers: { origin, "x-site-survey-design": "1" }, data: changes.sent[0] });
+  expect(reply.status(), "the late addition is saved").toBe(200);
+  await expect(walls(page)).toHaveCount(3, SOON);
+  await expect(toast(page)).toContainText("was saved after all and is shown again.");
+  await expect(status(page)).toHaveText("Saved");
   await other.dispose();
 });
 

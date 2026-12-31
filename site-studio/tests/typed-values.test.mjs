@@ -450,6 +450,28 @@ describe("a value that another changes by less than the field shows (E04-REQ-36)
     assert.deepEqual(page.sent, []);
   });
 
+  test("a value the field shows changed: a step away and back again sends nothing over theirs", async () => {
+    const page = await field({ read: Number, show: oneDecimal, value: 45.7, exact: 45.7 });
+    tookIn(page);
+    await page.draw(41.9, 41.912);
+    await page.type("42");
+    await page.type("41.9");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, []);
+  });
+
+  test("is over with the next commit: a value of more places sent here, then the shown text typed again, sends nothing", async () => {
+    const page = await field({ read: Number, show: oneDecimal, value: 45.7, exact: 45.7 });
+    tookIn(page);
+    await page.draw(45.7, 45.721);
+    await page.type("45.723");
+    await page.leaveTo(null);
+    await page.draw(45.7, 45.723);
+    await page.type("45.7");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, [45.723]);
+  });
+
   test("a camera's value, shown rounded and held whole: the field is told to read what is typed", async () => {
     const asked = [];
     const read = (text, isPassedOn) => { asked.push(isPassedOn); return !isPassedOn && text === "45.72" ? 45.721 : Number(text); };

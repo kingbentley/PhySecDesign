@@ -54,6 +54,8 @@ export function pageWith(...items: Wall[]) {
   const takenIn: string[] = [];
   /** Of those, the person's own additions that are shown again (E04-REQ-23). */
   const shownAgain: string[] = [];
+  /** Those a check told of, each with who and when. */
+  const takenBy: { id: string; by: unknown; at: unknown }[] = [];
   /** Every label the store has named to the page. */
   const labels = new Map();
   let rows: Row[] = [];
@@ -83,6 +85,7 @@ export function pageWith(...items: Wall[]) {
     onTakeIn: (items: { id: string }[]) => {
       takenIn.push(...items.map(({ id }) => id));
       shownAgain.push(...(items as { id: string; isBack?: boolean }[]).filter(({ isBack }) => isBack).map(({ id }) => id));
+      takenBy.push(...(items as { id: string; by?: unknown; at?: unknown }[]).filter(({ by }) => by).map(({ id, by, at }) => ({ id, by, at })));
       checkRule("onTakeIn");
       project = withTakenIn(project as never, items as never) as unknown as Project;
       void queue.take(project);
@@ -192,6 +195,7 @@ export function pageWith(...items: Wall[]) {
     reading,
     takenIn,
     shownAgain,
+    takenBy,
     /** The project as the store holds it now, read as someone with `role` in it. */
     found: (role = "editor") => ({ kind: "found", project: { ...contents, role, items: structuredClone([...held.values()]) } }),
     /** Someone else changes a wall in the store. */

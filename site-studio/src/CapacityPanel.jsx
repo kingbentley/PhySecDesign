@@ -4,6 +4,7 @@ import { buildCapacityPlan, CAPACITY_LIMITS, normalizeDeviceCapacity } from './c
 import { deviceLabel, labelById } from './deviceLabel.js';
 import ItemValues from './ItemValues.jsx';
 import SaveMark from './sync/SaveMark.jsx';
+import TheirLine from './sync/TheirLine.jsx';
 import { useTypedValue } from './sync/typedValues.js';
 import './capacity.css';
 
@@ -159,6 +160,7 @@ function DeviceCell({ row, savedAs }) {
     <strong>{deviceLabel(row.device)} · {row.device.name}</strong>
     <small>{row.floorLabel}</small>
     <Standing {...savedAs({ item: 'device', id: row.device.id, floorId: row.floorId })}/>
+    <TheirLine of={{ item: 'device', id: row.device.id }}/>
   </div>;
 }
 
@@ -258,7 +260,7 @@ export default function CapacityPanel({ project, mayEdit = true, saved = false, 
       <div>
         {mayEdit ? <LabeledInput label="Retention days" name="Retention days" value={plan.retentionDays} setting="retentionDays" whole unit="days"
           of={settingsItem} onCommit={onRetentionChange}/> : <ItemValues items={[['Retention', count(plan.retentionDays, 'day')]]}/>}
-        {saved && <Standing {...savedAs(settingsItem)} saveState={retentionState}/>}
+        {saved && <><Standing {...savedAs(settingsItem)} saveState={retentionState}/><TheirLine of={settingsItem}/></>}
       </div>
       <div className="capacity-tabs" role="group" aria-label="Capacity details">
         <button type="button" aria-pressed={view === 'recording'} onClick={() => setView('recording')}><VideoCamera size={16}/>Recording</button>
