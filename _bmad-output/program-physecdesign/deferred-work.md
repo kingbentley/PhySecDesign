@@ -2560,6 +2560,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The bundled web server sends `Expect: 100-continue` to the application for every body and passes the `100 Continue` on to a client that did not ask, HTTP/1.0 too (`decisions.md`, Limits 11). Without it some refusals are lost, small bodies' too; a proxy of the operator's own meets the same.
+  owner: story 2.22.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: My account's name change and "Sign out everywhere else" (`src/account/accountClient.js`) say "The server could not be reached" for a change that may have been saved (`may_have_been_saved`, or a 5xx with no known code), which the bundled web server now answers a change with while the application gives none. Story 2.21 did not change them: `src/account` was being changed by story 2.5.
+  owner: Epic 12 (fixes).
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
   summary: The self-hosted smoke suite can start both images with the helpers of `server-tests/selfhost-image.mjs` and `selfhost-https.mjs` (an installation from the delivered Compose files, a test authority, a client from outside).
   owner: story 2.24.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).

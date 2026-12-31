@@ -27,6 +27,7 @@ import {
   SECURITY_MESSAGES,
   linkExpiryText,
   securityChangeInput,
+  securityOutcome,
   sendAccountChange,
   sendSecurityChange,
   twoStepLabel,
@@ -451,8 +452,14 @@ describe("a change's reply (D-17, D-18)", () => {
     assert.deepEqual(changeOutcome(403, refusal("access_changed"), ENTRY_SCHEMA), { kind: "signedOut", message: REFUSALS.access_changed.message });
   });
 
-  test("an unknown code or a body that is not JSON is a failure, with internal_error's message", () => {
-    assert.deepEqual(changeOutcome(502, null, ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` });
+  test("a 5xx with no known code, as something between the page and the server answers, is as no answer: the change may have been saved", () => {
+    for (const [status, body] of [[502, null], [503, "Not available."], [520, "<html></html>"], [500, { error: { code: "no_such_code", message: "typed text" } }]]) {
+      assert.deepEqual(changeOutcome(status, body, ENTRY_SCHEMA), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer }, String(status));
+    }
+  });
+
+  test("a 4xx with an unknown code or a body that is not JSON is a failure, with internal_error's message", () => {
+    assert.deepEqual(changeOutcome(413, null, ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` });
     assert.deepEqual(changeOutcome(400, { error: { code: "no_such_code", message: "typed text" } }, ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` });
   });
 });
@@ -630,6 +637,13 @@ describe("spec 5: the two-step chip (D-19; criterion 12)", () => {
 });
 
 describe("spec 5: the detail's link and two-step changes", () => {
+  test("a 5xx with no known code may have been saved: a reset link may have been made, every other change is as no answer", () => {
+    assert.deepEqual(securityOutcome("resetLink", 502, null, null), { kind: "noAnswer", message: SECURITY_MESSAGES.mayBeIssued });
+    for (const change of ["resetLinkCancel", "twoStepReset", "twoStepRequire", "invitationCancel", "tokenRevoke"]) {
+      assert.deepEqual(securityOutcome(change, 503, "Not available.", null), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer }, change);
+    }
+  });
+
   test("each change's route (shared/routes.ts) and what it sends: the requirement alone carries the version (D-3)", () => {
     assert.deepEqual(SECURITY_CHANGE_URLS, {
       resetLink: "/api/v1/accounts/reset-link",

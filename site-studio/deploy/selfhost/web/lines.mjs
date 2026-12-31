@@ -27,7 +27,7 @@ const FAULTS = {
   encrypted: () => `is protected by a passphrase, which the web server cannot enter. Write it without one: openssl pkey -in ${named(KEY_FILE)} -out key-without-passphrase.pem, then put that file there`,
   no_key: () => "holds no private key in PEM form",
   bad_key: () => "holds a private key that cannot be read",
-  unsupported_key: () => "holds a kind of key that the web server cannot use. Use RSA, ECDSA (P-256, P-384, P-521) or Ed25519",
+  unsupported_key: () => "holds a kind of key that the web server cannot use. Use RSA or ECDSA (P-256, P-384, P-521)",
   another_key: () => `is not the key of the certificate in ${named(CERTIFICATE_FILE)}`,
   another_name: (file, code, host) => `is not for ${host}: its subject alternative names do not hold that name`,
   not_taken: () => "was not taken by the web server's program",
@@ -49,4 +49,5 @@ export const LINES = Object.freeze({
   notYetValid: (from) => `The certificate in ${named(CERTIFICATE_FILE)} is not valid before ${time(from)}: browsers refuse it until then. Check the file and this server's clock.`,
   ended: "The web server's program ended by itself. The container ends too.",
   unexpected: (code) => `The web server stops: an unexpected error (${code}).`,
+  lookFailed: (code) => `The certificate in use stays: looking at the certificate files failed (${code}). They are looked at again.`,
 });

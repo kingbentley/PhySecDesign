@@ -11,7 +11,7 @@ import { generateKeyPairSync, randomBytes, randomInt, X509Certificate } from "no
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { createServer } from "node:net";
+import { connect as netConnect, createServer } from "node:net";
 import path from "node:path";
 import tls from "node:tls";
 
@@ -58,6 +58,8 @@ export async function checkHttps(kit) {
   const HSTS = /HSTS_VALUE = "([^"]+)"/.exec(readFileSync(path.join(site, "server", "httpsRedirect.ts"), "utf8"))[1];
   const refusalText = /https_required: \{ status: (\d+), message: "([^"]+)" \}/.exec(readFileSync(path.join(site, "shared", "refusal.ts"), "utf8"));
   const HTTPS_REQUIRED = JSON.stringify({ error: { code: "https_required", message: refusalText[2] } });
+  const savedText = /may_have_been_saved: \{\s*status: (\d+),\s*message: "([^"]+)",?\s*\}/.exec(readFileSync(path.join(site, "shared", "refusal.ts"), "utf8"));
+  const MAY_HAVE_BEEN_SAVED = JSON.stringify({ error: { code: "may_have_been_saved", message: savedText[2] } });
   const env = PLATFORM.length ? { DOCKER_DEFAULT_PLATFORM: PLATFORM[1] } : {};
 
   // -------------------------------------------------------------------------------------------------------
@@ -178,6 +180,19 @@ export async function checkHttps(kit) {
       headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json", origin: `https://${at.authority}`, "x-site-survey-design": "1" }), ...(cookie ? { cookie } : {}), ...headers },
     };
   }
+  /** `lines` written as they are, and everything that comes back. For what no client of Node will send. */
+  const rawRequest = (at, lines, { secure = true, body = "" } = {}) =>
+    new Promise((resolve) => {
+      const to = { host: at.address, port: secure ? at.httpsPort : at.httpPort };
+      const write = () => socket.write(`${lines.join("\r\n")}\r\n\r\n${body}`);
+      const socket = secure ? tls.connect({ ...to, servername: at.host, ca: authority }, write) : netConnect(to, write);
+      let text = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk) => (text += chunk));
+      socket.setTimeout(20000, () => socket.destroy());
+      socket.once("error", () => resolve(text));
+      socket.once("close", () => resolve(text));
+    });
   async function api(at, requestPath, options) {
     const reply = await requestAt(at, apiOptions(at, requestPath, options));
     let json = null;
@@ -189,6 +204,30 @@ export async function checkHttps(kit) {
     return { ...reply, json, cookie: (reply.headers?.["set-cookie"] ?? []).map((line) => line.split(";")[0]).join("; ") };
   }
   const refusal = (reply) => `${reply.status} ${reply.json?.error?.code ?? reply.error ?? ""}`.trim();
+  /** "400 invalid_input" for the application's own refusal; anything else says what it lacks. */
+  const ownRefusal = (reply) => {
+    if (reply.headers?.["content-type"] !== "application/json; charset=utf-8") return `${reply.status} ${reply.error ?? "not the application's JSON"}`;
+    try {
+      return `${reply.status} ${JSON.parse(reply.body).error.code}`;
+    } catch {
+      return `${reply.status} no refusal body`;
+    }
+  };
+  /**
+   * How `tries` requests with a large body were answered. A client still sending when the web server has answered and
+   * closes may see the close and not the answer: that is no answer of anyone's, so it is left out, for less than half.
+   */
+  async function answersTo(tries, request) {
+    const answers = {};
+    let cut = 0;
+    for (let at = 0; at < tries; at += 1) {
+      const reply = await request();
+      if (reply.status === 0 && (reply.error === "ECONNRESET" || reply.error === "EPIPE")) cut += 1;
+      else answers[ownRefusal(reply)] = (answers[ownRefusal(reply)] ?? 0) + 1;
+    }
+    check(cut < tries / 2, `${cut} of ${tries} requests with a large body got no answer.`);
+    return Object.keys(answers).join(", ");
+  }
   const codeOf = async (at) => {
     await healthy(containerOf(at, "app"));
     return [...logs(containerOf(at, "app")).matchAll(CODE_LINE)].at(-1)?.[1];
@@ -432,6 +471,10 @@ export async function checkHttps(kit) {
           await requestAt(a, { secure, path: requestPath, method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ code, mark }) });
         }
         await requestAt(a, { secure, path: `/other-${label}?token=${mark}`, headers: { ...headers, host: "other.example" } });
+        const authorityHere = secure ? a.authority : `${a.host}:${a.httpPort}`;
+        for (const target of [`${secure ? "https" : "http"}://someone:${mark}@${authorityHere}/user-${label}`, `/hash-${label}#${mark}`]) {
+          await rawRequest(a, [`GET ${target} HTTP/1.1`, `Host: ${authorityHere}`, "Connection: close"], { secure });
+        }
       }
     }
     await probe("running");
@@ -452,17 +495,20 @@ export async function checkHttps(kit) {
 
     // A body over the application's limit: its own refusal, and never the web server's "not available". The
     // fault this finds came in some tries only, so there are many, of two sizes.
-    const answers = {};
     for (const [size, tries] of [[1024 * 1024 + 10, 60], [20 * 1024 * 1024, 20]]) {
       const large = "a".repeat(size);
-      for (let at = 0; at < tries; at += 1) {
-        const reply = await requestAt(a, { ...apiOptions(a, "/api/v1/session/sign-in", { body: {} }), body: large });
-        const answer = `${reply.status} ${reply.error ?? ""}`.trim();
-        answers[answer] = (answers[answer] ?? 0) + 1;
-      }
+      const answered = await answersTo(tries, () => requestAt(a, { ...apiOptions(a, "/api/v1/session/sign-in", { body: {} }), body: large }));
+      check(answered === "400 invalid_input", `Bodies of ${size} bytes were answered ${answered}, not the application's refusal each time.`);
     }
-    check(JSON.stringify(answers) === '{"400":80}', `Bodies over the limit were answered ${JSON.stringify(answers)}, not 400 by the application each time.`);
     passed("a body over the application's limit gets the application's refusal through the web server");
+
+    // And a small body that it refuses without reading: without being asked first, the web server lost some of
+    // these refusals too.
+    for (const size of [2, 9999, 200 * 1024]) {
+      const answered = await answersTo(60, () => requestAt(a, { ...apiOptions(a, "/api/v1/session/sign-in", { body: {}, headers: { origin: "https://other.example" } }), body: "a".repeat(size) }));
+      check(answered === "403 origin_refused", `Bodies of ${size} bytes from another origin were answered ${answered}.`);
+    }
+    passed("a body that the application does not read gets its refusal each time");
 
     // -----------------------------------------------------------------------------------------------------
     // Another name
@@ -511,6 +557,18 @@ export async function checkHttps(kit) {
       }
     }
     passed("over plain HTTP a page goes to the same address with the port, and a server address is refused with https_required");
+
+    // An address that is no path would end up as the host of the redirect's address.
+    for (const target of ["x:@evil.example/", "x:@evil.example/api/v1/setup/state"]) {
+      const text = await rawRequest(a, [`GET ${target} HTTP/1.1`, `Host: ${a.host}`, "Connection: close"], { secure: false });
+      check(text.startsWith("HTTP/1.1 400 ") && !/\r\nlocation:/i.test(text), `GET ${target} over HTTP answered ${JSON.stringify(text.slice(0, 200))}.`);
+    }
+    for (const secure of [true, false]) {
+      const authorityHere = secure ? a.authority : `${a.host}:${a.httpPort}`;
+      const text = await rawRequest(a, [`CONNECT ${authorityHere} HTTP/1.1`, `Host: ${authorityHere}`, "Connection: close"], { secure });
+      check(text.startsWith("HTTP/1.1 405 "), `CONNECT over ${secure ? "HTTPS" : "HTTP"} answered ${JSON.stringify(text.split("\r\n")[0])}.`);
+    }
+    passed("an address that is no path is redirected nowhere, and CONNECT is refused");
 
     // -----------------------------------------------------------------------------------------------------
     // The client's address
@@ -594,7 +652,10 @@ export async function checkHttps(kit) {
         await sleep(100);
       }
     })();
+    // Requests must have run through each renewal: two more than there were before it.
+    const stillAsked = (before) => until("requests during the renewal", () => asked.count >= before + 2, 60);
     try {
+      let count = asked.count;
       place(certificatesA, { certificate: next.certificate });
       await until("a line about one replaced file", () => lines(kept) === 1, 90, output);
       check((await serialOf(a)) === a.pair.serial, "With one file replaced, another certificate is served.");
@@ -603,11 +664,14 @@ export async function checkHttps(kit) {
       place(certificatesA, { key: next.key });
       await until("the new certificate", async () => (await serialOf(a)) === next.serial, 120, output);
       check(Date.now() - since < 120_000 * PATIENCE, "The new pair took more than two minutes.");
+      await stillAsked(count);
+      count = asked.count;
       // Written over the files that are there.
       const over = issue(a.host);
       since = Date.now();
       place(certificatesA, over, "over");
       await until("the certificate written over the last", async () => (await serialOf(a)) === over.serial, 120, output);
+      await stillAsked(count);
       // A pair that does not fit leaves the old one, with one line.
       place(certificatesA, issue(b.host));
       await until("a line about a pair for another name", () => output().includes(`certificate.pem is not for ${a.host}`), 90, output);
@@ -619,7 +683,7 @@ export async function checkHttps(kit) {
       asking = false;
       await load;
     }
-    check(asked.lost.length === 0 && asked.count > 100, `${asked.lost.length} of ${asked.count} requests were lost during the renewals: ${asked.lost.slice(0, 3).join(", ")}`);
+    check(asked.lost.length === 0, `${asked.lost.length} of ${asked.count} requests were lost during the renewals: ${asked.lost.slice(0, 3).join(", ")}`);
     check(!output().includes("PRIVATE KEY-----"), "The web server's output holds a key.");
     passed(`a renewed pair is in use without a restart and no request lost (${asked.count} asked); one that does not fit is not`);
 
@@ -629,6 +693,8 @@ export async function checkHttps(kit) {
     const [webNow] = [inspect(containerOf(a, "web"))];
     check(Object.values(webNow.NetworkSettings.Ports).flat().filter(Boolean).every((one) => !one.HostIp.includes(":")), "An IPv6 port is published as delivered.");
     const v6probe = `${RUN}-v6`;
+    // What a web server that is taken down here had logged, for the check of the log at the end.
+    let earlierLog = "";
     const canV6 = docker(["network", "create", "--ipv6", v6probe], { mayFail: true }).status === 0;
     if (canV6) docker(["network", "rm", v6probe]);
     if (canV6 && outside) {
@@ -641,6 +707,7 @@ export async function checkHttps(kit) {
       ];
       for (const [command, args] of steps) check(root_(command, args).status === 0, `${command} ${args.join(" ")} failed.`);
       // Taken down first, without its volumes, so that the network is made anew with IPv6.
+      earlierLog = logs(containerOf(a, "web"));
       compose(a, ["down"]);
       a.files.push("docker-compose.ipv6.yml");
       compose(a, ["up", "--detach", "--no-build"]);
@@ -660,23 +727,51 @@ export async function checkHttps(kit) {
     // -----------------------------------------------------------------------------------------------------
     // Without the application, and the log
 
-    compose(a, ["stop", "app"]);
+    // The application is killed while changes are sent. It may have taken any of them, so none is answered 503,
+    // which a program sends again by itself.
+    const rename = apiOptions(a, "/api/v1/account/name", { cookie, body: { accountId: account.json.accountId, name: ADMIN.name } });
+    const changes = [];
+    let changing = true;
+    const senders = Array.from({ length: 8 }, async () => {
+      while (changing) changes.push(await requestAt(a, rename));
+    });
+    const unanswered = () => changes.filter((reply) => reply.status !== 200).length;
+    try {
+      await until("changes before the kill", () => changes.length >= 24);
+      check(unanswered() === 0, `Before the kill a change was answered ${changes.find((reply) => reply.status !== 200)?.status}.`);
+      docker(["kill", containerOf(a, "app")]);
+      await until("changes after the kill", () => unanswered() >= 24);
+    } finally {
+      changing = false;
+      await Promise.all(senders);
+    }
+    for (const method of ["PUT", "PATCH", "DELETE"]) changes.push(await requestAt(a, { ...rename, method }));
+    for (const reply of changes.filter((one) => one.status !== 200)) {
+      check(reply.status === Number(savedText[1]) && reply.body === MAY_HAVE_BEEN_SAVED && !("retry-after" in reply.headers) && reply.headers["cache-control"] === "no-store" && reply.headers["x-content-type-options"] === "nosniff" && reply.headers["content-type"] === "application/json; charset=utf-8", `A change that the application left unanswered was answered ${reply.status} ${reply.error ?? ""}: ${reply.body}`);
+      hsts(reply, "The answer to an unanswered change");
+    }
+    passed(`a change that the application left unanswered is answered may_have_been_saved (${changes.length} sent, ${unanswered()} unanswered)`);
+
     const down = await requestAt(a, { path: "/" });
     check(down.status === 503 && down.body === "Site Survey Design is not available for the moment. Try again shortly." && /^\d+$/.test(down.headers["retry-after"] ?? ""), `With the application stopped the web server answered ${down.status}: ${down.body}`);
     hsts(down, "The answer while the application is stopped");
     check((await api(a, "/api/v1/status")).status === 503, "A server address did not answer 503.");
+    const head = await requestAt(a, { method: "HEAD", path: "/api/v1/status" });
+    check(head.status === 503 && head.body === "" && /^\d+$/.test(head.headers["retry-after"] ?? ""), `HEAD with the application stopped answered ${head.status}.`);
     check((await requestAt(a, { secure: false, path: "/x" })).status === 308, "Plain HTTP is not redirected while the application is stopped.");
     check(inspect(containerOf(a, "web")).State.Health.Status === "healthy", "The web server is unhealthy because the application is stopped.");
     await probe("stopped");
     passed("while the application does not answer, the web server says so with 503 and Retry-After");
 
-    const log = logs(containerOf(a, "web"));
+    const log = earlierLog + logs(containerOf(a, "web"));
     for (const [what, secret] of [...marks.map((mark) => ["a token", mark]), ["the set-up code", code], ["the password", ADMIN.password], ["a session cookie", cookie.split("=")[1]], ["the deployment key", a.settings.DEPLOYMENT_KEY]]) {
       check(!log.includes(secret), `The web server's output holds ${what}.`);
     }
     check(!log.includes("?token") && !log.includes("Authorization") && !log.includes("Set-Cookie"), "The web server's log holds a query string or a header.");
     for (const label of probes) {
-      check(log.includes(`/${label}"`) && log.includes(`/api/v1/${label}"`) && log.includes(`/other-${label}"`), `The requests of ${label} are not in the web server's log, so its silence proves nothing.`);
+      for (const logged of [`/${label}"`, `/api/v1/${label}"`, `/other-${label}"`, `/user-${label}"`, `/hash-${label}"`]) {
+        check(log.includes(logged), `The request ${logged} is not in the web server's log, so its silence proves nothing.`);
+      }
     }
     check(log.includes("502") || log.includes("503"), "The log does not name the requests the application did not answer.");
     passed("the web server's log has every request and no query string, header, cookie, token or code");

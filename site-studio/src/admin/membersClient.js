@@ -177,10 +177,11 @@ const STALE_CODES = new Set(['member_exists', 'membership_changed', 'account_dea
  * stays); `{ kind: 'accountChanged', message }` (shown, then the session read); `{ kind: 'signedOut',
  * message }` (`not_signed_in`, `access_changed`: the session read and story 1.6's dialog, the
  * refusal's own message shown if that read cannot be checked); `{ kind: 'noAnswer', message }`
- * (`may_have_been_saved`, story 12.1: as when no answer came); `{ kind: 'refused', message }` ("Not
+ * (`may_have_been_saved`, story 12.1, and a 5xx with no known code, as something between the page and
+ * the server answers: as when no answer came); `{ kind: 'refused', message }` ("Not
  * saved: " and the message: `two_step_setup_required`, `invalid_input`, `updating`, `internal_error`
  * and any other known code; `internal_error`'s for a success that is not the declared reply or a
- * reply with no known code, a 5xx included).
+ * 4xx with no known code).
  */
 export function memberChangeOutcome(change, status, body, schema) {
   const failed = { kind: 'refused', message: notSaved(REFUSALS.internal_error.message) };
@@ -190,7 +191,7 @@ export function memberChangeOutcome(change, status, body, schema) {
     return change === 'remove' ? { kind: 'removed' } : { kind: 'changed', member: parsed.data.member };
   }
   const { code } = errorOf(body);
-  if (!isKnownCode(code)) return failed;
+  if (!isKnownCode(code)) return status >= 500 ? { kind: 'noAnswer', message: MEMBERS_MESSAGES.noAnswer } : failed;
   if (STALE_CODES.has(code)) return { kind: 'stale', message: notSaved(REFUSALS[code].message) };
   switch (code) {
     case 'project_not_found':

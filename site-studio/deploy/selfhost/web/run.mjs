@@ -54,7 +54,14 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
 
     async function install(next, leaf) {
       number += 1;
-      const made = writePair(paths.work, number, next);
+      let made;
+      try {
+        made = writePair(paths.work, number, next);
+      } catch (error) {
+        // As before the look: the copy in use keeps its number.
+        number -= 1;
+        throw error;
+      }
       if (!web.valid()) {
         writePair(paths.work, number - 1, inUse);
         rmSync(made, { recursive: true, force: true });
@@ -79,13 +86,18 @@ export function runWeb({ env, paths, say, program, timing = {} }) {
     watch.start();
     server = web.start();
     let ended = false;
+    /** The kind of failure already said, so that one that lasts is said once. */
+    let failed = null;
     const next = () => {
       timer = setTimeout(async () => {
         try {
           await watch.look();
+          failed = null;
         } catch (error) {
           // The pair in use goes on being served, and the files are looked at again.
-          say(LINES.unexpected(error?.code ?? error?.name ?? "unknown"));
+          const kind = error?.code ?? error?.name ?? "unknown";
+          if (kind !== failed) say(LINES.lookFailed(kind));
+          failed = kind;
         }
         if (!ended && !stopRequested) next();
       }, every);

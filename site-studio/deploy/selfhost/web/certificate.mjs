@@ -78,7 +78,7 @@ export function checkPair({ certificate, key }, host) {
   }
   const type = privateKey.asymmetricKeyType;
   const curve = privateKey.asymmetricKeyDetails?.namedCurve;
-  if (type !== "rsa" && type !== "ed25519" && !(type === "ec" && CURVES.has(curve))) return no(KEY_FILE, "unsupported_key");
+  if (type !== "rsa" && !(type === "ec" && CURVES.has(curve))) return no(KEY_FILE, "unsupported_key");
 
   // The web server takes the first certificate of the file for its own.
   const [leaf] = chain;

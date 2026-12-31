@@ -109,7 +109,7 @@ describe("the web server's settings", () => {
 
 describe("the operator's files", { skip: noOpenssl }, () => {
   test("a pair for the host name is taken, with its chain, with each usual kind of key", (t) => {
-    for (const name of ["good", "rsa", "ed25519", "p384", "wildcard"]) {
+    for (const name of ["good", "rsa", "p384", "wildcard"]) {
       const { certificate, key } = made[name];
       const result = judge(t, { certificate: certificate + authority, key });
       assert.equal(why(result), "ok", name);
@@ -148,6 +148,8 @@ describe("the operator's files", { skip: noOpenssl }, () => {
       [{ certificate, key: traditional }, "private-key.pem: encrypted"],
       [{ certificate, key: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n" }, "private-key.pem: bad_key"],
       [made.secp256k1, "private-key.pem: unsupported_key"],
+      // Browsers built on Chromium cannot open a site with such a certificate.
+      [made.ed25519, "private-key.pem: unsupported_key"],
       [{ certificate, key: made.renewed.key }, "private-key.pem: another_key"],
       [{ certificate: authority + certificate, key }, "certificate.pem: wrong_order"],
     ];
@@ -156,7 +158,8 @@ describe("the operator's files", { skip: noOpenssl }, () => {
       assert.equal(why(result), expected);
       const line = LINES.refused(result, HOST);
       assert.ok(line.startsWith(`The web server did not start, and serves nothing. certificates/${expected.split(":")[0]} `), line);
-      for (const secret of [key, made.renewed.key, made.secp256k1.key, encrypted]) holdsNoKey(line, secret);
+      for (const secret of [key, made.renewed.key, made.secp256k1.key, made.ed25519.key, encrypted]) holdsNoKey(line, secret);
+      assert.doesNotMatch(line, /ed25519/i);
     }
     assert.match(LINES.refused(judge(t, made.other), HOST), new RegExp(`certificate\\.pem is not for ${HOST.replace(/\./g, "\\.")}`));
   });
@@ -332,8 +335,11 @@ describe("a renewed pair", () => {
   });
 });
 
+/** A start that serves where it should refuse never ends, so each of these tests has a time of its own. */
+const LIMIT = { timeout: 20_000 };
+
 /** `runWeb` with a stand-in for Caddy. */
-function web(t, files, { env = {}, valid = () => true } = {}) {
+function web(t, files, { env = {}, valid = () => true, shown: answer = (now) => now, reloaded = () => {}, asked = () => {} } = {}) {
   const root = folder(t);
   const paths = { certificates: certificates(t, files), work: path.join(root, "work"), socket: "/s/app.sock" };
   const said = [];
@@ -351,9 +357,13 @@ function web(t, files, { env = {}, valid = () => true } = {}) {
     },
     reload() {
       events.push("reload");
+      reloaded(shown);
       shown = new X509Certificate(readFileSync(current()[0])).fingerprint256;
     },
-    shown: async () => shown,
+    shown: async () => {
+      asked();
+      return answer(shown);
+    },
   });
   const started = runWeb({ env: { SITE_HOST: HOST, CERTIFICATES: "files", ...env }, paths, say: (line) => said.push(line), program, timing: { every: 10, shownWithin: 100, shownEvery: 5 } });
   t.after(() => started.stop());
@@ -368,7 +378,7 @@ function web(t, files, { env = {}, valid = () => true } = {}) {
 }
 
 describe("the web server's start", { skip: noOpenssl }, () => {
-  test("a refusal starts nothing, and writes no copy of anything", async (t) => {
+  test("a refusal starts nothing, and writes no copy of anything", LIMIT, async (t) => {
     for (const [files, env] of [[{ key: made.good.key }, {}], [made.other, {}], [made.good, { CERTIFICATES: "automatic" }], [made.good, { SITE_HOST: "" }], [{}, { CERTIFICATES: "" }]]) {
       const started = web(t, files, { env });
       assert.equal(await started.done, 1);
@@ -379,14 +389,14 @@ describe("the web server's start", { skip: noOpenssl }, () => {
     }
   });
 
-  test("a pair the program does not take ends the start with a line", async (t) => {
+  test("a pair the program does not take ends the start with a line", LIMIT, async (t) => {
     const started = web(t, made.good, { valid: () => false });
     assert.equal(await started.done, 1);
     assert.deepEqual(started.events, ["valid"]);
     assert.match(started.said[0], /serves nothing.*certificate\.pem was not taken/);
   });
 
-  test("it serves copies of its own, and takes a renewed pair whole with a reload", async (t) => {
+  test("it serves copies of its own, and takes a renewed pair whole with a reload", LIMIT, async (t) => {
     const started = web(t, made.good);
     await started.until("the start", () => started.events.includes("start"));
     const [certificate, key] = started.current();
@@ -408,7 +418,22 @@ describe("the web server's start", { skip: noOpenssl }, () => {
     assert.equal(await started.done, 0);
   });
 
-  test("a renewed pair the program does not take leaves the earlier one named", async (t) => {
+  test("the earlier copy stays until the program shows the new certificate", LIMIT, async (t) => {
+    // A program that goes on showing the first certificate for a while after the reload.
+    const lag = {};
+    const started = web(t, made.good, { shown: (now) => (lag.asked === undefined ? now : (lag.asked += 1) < 5 ? lag.before : now), reloaded: (before) => Object.assign(lag, { asked: 0, before, gone: [] }) , asked: (current) => lag.gone?.push(!existsSync(lag.first)) });
+    await started.until("the start", () => started.events.includes("start"));
+    lag.first = started.current()[0];
+    for (const [name, text] of Object.entries(made.renewed)) writeFileSync(path.join(started.paths.certificates, name === "key" ? "private-key.pem" : "certificate.pem"), text);
+    await started.until("the new pair", () => started.said.some((line) => line.startsWith("The new certificate is in use")));
+    assert.ok(lag.asked >= 5);
+    assert.deepEqual([...new Set(lag.gone)], [false], "the copy the program may still read was deleted");
+    assert.equal(existsSync(lag.first), false);
+    started.stop();
+    assert.equal(await started.done, 0);
+  });
+
+  test("a renewed pair the program does not take leaves the earlier one named", LIMIT, async (t) => {
     const started = web(t, made.good, { valid: (event) => event === 1 });
     await started.until("the start", () => started.events.includes("start"));
     for (const [name, text] of Object.entries(made.renewed)) writeFileSync(path.join(started.paths.certificates, name === "key" ? "private-key.pem" : "certificate.pem"), text);
@@ -420,7 +445,28 @@ describe("the web server's start", { skip: noOpenssl }, () => {
     assert.equal(await started.done, 0);
   });
 
-  test("an expired certificate serves, with a line; a program that ends by itself ends the start with 1", async (t) => {
+  test("a look that fails says once that the certificate stays, and the files are looked at again", LIMIT, async (t) => {
+    let full = true;
+    let asked = 0;
+    const started = web(t, made.good, {
+      valid: (event) => {
+        if (event === 1 || !full) return true;
+        asked += 1;
+        throw Object.assign(new Error("no room"), { code: "ENOSPC" });
+      },
+    });
+    await started.until("the start", () => started.events.includes("start"));
+    for (const [name, text] of Object.entries(made.renewed)) writeFileSync(path.join(started.paths.certificates, name === "key" ? "private-key.pem" : "certificate.pem"), text);
+    await started.until("several looks that fail", () => asked >= 3);
+    assert.deepEqual(started.said, [LINES.lookFailed("ENOSPC")]);
+    assert.doesNotMatch(started.said[0], /stops/);
+    full = false;
+    await started.until("the new pair", () => started.said.some((line) => line.startsWith("The new certificate is in use")));
+    started.stop();
+    assert.equal(await started.done, 0);
+  });
+
+  test("an expired certificate serves, with a line; a program that ends by itself ends the start with 1", LIMIT, async (t) => {
     // Made for one day; the start's clock is two days on.
     const root = folder(t);
     const paths = { certificates: certificates(t, made.short), work: path.join(root, "work"), socket: "/s" };
@@ -440,7 +486,7 @@ describe("the web server's start", { skip: noOpenssl }, () => {
     assert.equal(said.at(-1), LINES.ended);
   });
 
-  test("the copies are this user's alone", { skip: process.platform === "win32" && "no modes" }, (t) => {
+  test("the copies are this user's alone", { ...LIMIT, skip: process.platform === "win32" && "no modes" }, (t) => {
     const at = folder(t);
     const copy = writePair(at, 1, readPair(certificates(t, made.good)));
     assert.deepEqual(readdirSync(copy).sort(), ["certificate.pem", "private-key.pem"]);
@@ -460,7 +506,7 @@ describe("the delivered Caddyfile", () => {
   });
 
   test("refuses a server address over plain HTTP with the body of shared/refusal.ts", () => {
-    const body = /respond `([^`]*)` (\d+)/.exec(text);
+    const body = /respond `([^`]*https_required[^`]*)` (\d+)/.exec(text);
     assert.equal(body[1], JSON.stringify(refusalBody("https_required")));
     assert.equal(Number(body[2]), REFUSALS.https_required.status);
   });
@@ -468,6 +514,45 @@ describe("the delivered Caddyfile", () => {
   test("sends the header of server/httpsRedirect.ts", () => {
     const value = /HSTS_VALUE = "([^"]+)"/.exec(readFileSync(path.join(selfhost, "..", "..", "server", "httpsRedirect.ts"), "utf8"))[1];
     assert.ok(text.includes(`header Strict-Transport-Security "${value}"`));
+  });
+
+  test("answers a change that the application left unanswered with may_have_been_saved of shared/refusal.ts, and only a reading with 503", () => {
+    const errors = /handle_errors 502 503 504 \{([\s\S]*?)\n\t\}/.exec(text);
+    assert.ok(errors, "502, 503 and 504 are all answered");
+    const [, reading, change] = /handle @read \{([\s\S]*?)\}\s*handle \{([\s\S]*)\}/.exec(errors[1]);
+    assert.match(errors[1], /@read method GET HEAD\n/);
+    assert.match(reading, /header Retry-After 10\n[\s\S]*respond "[^"]+" 503/);
+    const body = /respond `([^`]*)` (\d+)/.exec(change);
+    assert.equal(body[1], JSON.stringify(refusalBody("may_have_been_saved")));
+    assert.equal(Number(body[2]), REFUSALS.may_have_been_saved.status);
+    assert.doesNotMatch(change, /Retry-After/);
+    assert.match(errors[1], /header Cache-Control no-store/);
+    assert.match(change, /header X-Content-Type-Options nosniff/);
+  });
+
+  test("redirects only an address that is a path, takes no CONNECT, and gives another greeting the certificate", () => {
+    assert.match(text, /@nopath not vars_regexp \{http\.request\.uri\} \^\/\n\s*handle @nopath \{\n\s*respond 400/);
+    assert.equal(text.match(/@connect method CONNECT\n\s*handle @connect \{\n\s*respond 405/g).length, 2);
+    for (const line of ["default_sni {$SITE_HOST}", "fallback_sni {$SITE_HOST}"]) assert.ok(text.includes(line), line);
+  });
+
+  test("waits 120 seconds for the application's answer", () => {
+    assert.match(text, /response_header_timeout 120s\n/);
+  });
+
+  test("leaves no query string, fragment or user of an address in its log", () => {
+    const [, pattern, by] = /request>uri regexp "([^"]+)" "([^"]*)"/.exec(text);
+    const logged = (uri) => uri.replace(new RegExp(pattern, "g"), by);
+    for (const [uri, expected] of [
+      ["/a?token=s", "/a"],
+      ["/a#s", "/a"],
+      ["/a#s?t", "/a"],
+      ["http://user:s@host/p?q=s#s", "http://host/p"],
+      ["x:@host/p", "host/p"],
+      ["s:s@host", "host"],
+      ["/a@b", "/a@b"],
+    ]) assert.equal(logged(uri), expected, uri);
+    assert.match(text, /request>headers delete\n\s*resp_headers delete/);
   });
 
   test("sets the forwarded headers anew and drops the ones it does not set", () => {
@@ -498,6 +583,10 @@ describe("the delivered Compose files", () => {
     assert.equal(service("web").match(/- "\$\{LISTEN_ADDRESS:-0\.0\.0\.0\}:\$\{HTTPS?_PORT:-(80|443)\}:8(080|443)"/g).length, 2);
   });
 
+  test("give the web server the socket and the certificates read-only", () => {
+    for (const line of ["- socket:/run/site-studio:ro\n", "- ./certificates:/certificates:ro\n"]) assert.ok(service("web").includes(line), line);
+  });
+
   test("give both containers few rights, a stop of 60 seconds, bounded logs and a restart", () => {
     for (const line of ["init: true", "restart: unless-stopped", "stop_grace_period: 60s", "read_only: true", "cap_drop: [ALL]", 'security_opt: ["no-new-privileges:true"]', "tmpfs: [/tmp]", "max-size: 10m", 'max-file: "5"']) {
       assert.ok(compose.includes(line), line);
@@ -515,6 +604,6 @@ describe("the delivered Compose files", () => {
     assert.doesNotMatch(compose, /ipv6|\[::/i);
     const ipv6 = delivered("docker-compose.ipv6.yml");
     assert.match(ipv6, /enable_ipv6: true/);
-    assert.equal(ipv6.match(/- "\[::\]:/g).length, 2);
+    assert.equal(ipv6.match(/- "\$\{LISTEN_ADDRESS_IPV6:-\[::\]\}:\$\{HTTPS?_PORT:-(80|443)\}:8(080|443)"/g).length, 2);
   });
 });

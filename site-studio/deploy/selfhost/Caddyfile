@@ -16,12 +16,12 @@
 	servers {
 		protocols h1 h2
 	}
-	# Every line, access and error alike: no query string, no user in an address, no header (D-9).
+	# Every line, access and error alike: no query string or what follows #, no user in an address, no header (D-9).
 	log default {
 		output stdout
 		format filter {
 			wrap json
-			request>uri regexp "^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@|\?.*" "$1"
+			request>uri regexp "^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@|[?#].*" "$1"
 			request>headers delete
 			resp_headers delete
 		}
@@ -46,6 +46,11 @@ https://{$SITE_HOST} {
 		header -Strict-Transport-Security
 		respond 421
 	}
+	# No tunnel through the web server.
+	@connect method CONNECT
+	handle @connect {
+		respond 405
+	}
 	handle {
 		reverse_proxy unix/{$UPSTREAM_SOCKET} {
 			header_up Host {$PUBLIC_AUTHORITY}
@@ -54,25 +59,38 @@ https://{$SITE_HOST} {
 			header_up -X-Forwarded-Host
 			header_up -CF-Connecting-IP
 			header_up -Forwarded
-			# The application is asked first, and a body is sent only when it reads it. It refuses a body over its
-			# limit without reading it; sent all the same, the write fails and its refusal was at times replaced by
-			# the 503 below.
+			# The application is asked first, and a body is sent only when it reads it. It refuses a request without
+			# reading it, a body over its limit among them; sent all the same, the write can fail, and its refusal is
+			# then replaced by the answer below. So it is asked for every body, however small: of 9,999 bytes too the
+			# write failed at times. Its "100 Continue" is passed on to a client that did not ask for it.
 			header_up Expect 100-continue
 			transport http {
 				expect_continue_timeout 30s
-				# Above the 60 seconds that an email may take (D-8, 5).
+				# Above the 60 seconds that an email may take (D-8, 5). It counts from when the request has been sent:
+				# a body that the application does not ask for is sent after 30 seconds, so up to 150 in all.
 				response_header_timeout 120s
 				# The answers are passed on as the application gives them.
 				compression off
 			}
 		}
 	}
+	# The application gave no answer. A reading is told to try again. A change may have been taken before the
+	# application stopped, so it gets the application's own refusal for that (shared/refusal.ts), with no wait: a
+	# program that sends a 503 again by itself could make the change twice.
 	handle_errors 502 503 504 {
 		header Strict-Transport-Security "max-age=31536000"
-		header Content-Type "text/plain; charset=utf-8"
 		header Cache-Control no-store
-		header Retry-After 10
-		respond "Site Survey Design is not available for the moment. Try again shortly." 503
+		@read method GET HEAD
+		handle @read {
+			header Content-Type "text/plain; charset=utf-8"
+			header Retry-After 10
+			respond "Site Survey Design is not available for the moment. Try again shortly." 503
+		}
+		handle {
+			header Content-Type "application/json; charset=utf-8"
+			header X-Content-Type-Options nosniff
+			respond `{"error":{"code":"may_have_been_saved","message":"The server stopped before it could answer, so this may have been saved. Check before you try again."}}` 500
+		}
 	}
 }
 
@@ -84,12 +102,21 @@ https:// {
 # Plain HTTP: a page goes to HTTPS; a server address is refused as on Cloudflare (D-6).
 http://{$SITE_HOST} {
 	log
+	@connect method CONNECT
+	handle @connect {
+		respond 405
+	}
 	@server path_regexp ^/(api|mcp|\.well-known)(/|$)
 	handle @server {
 		header Content-Type "application/json; charset=utf-8"
 		header Cache-Control no-store
 		header X-Content-Type-Options nosniff
 		respond `{"error":{"code":"https_required","message":"This address must be reached over HTTPS: use https:// instead of http://."}}` 403
+	}
+	# An address that is no path, such as "x:@other.example/", would send the browser to another host.
+	@nopath not vars_regexp {http.request.uri} ^/
+	handle @nopath {
+		respond 400
 	}
 	handle {
 		header Cache-Control no-store

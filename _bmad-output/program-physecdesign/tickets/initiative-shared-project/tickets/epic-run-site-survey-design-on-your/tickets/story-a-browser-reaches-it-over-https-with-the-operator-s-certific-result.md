@@ -3,7 +3,7 @@ title: "A browser reaches it over HTTPS with the operator's certificate"
 ticket: 2
 status: built
 interactive: false
-review: "medium, by the builder (no agent could be started); findings fixed"
+review: "medium, by the builder; then a separate review by a fresh agent and CodeRabbit, second round; findings fixed"
 baseline_revision: "b290f465b7a1d9119558dc4997de084ea4efb6af"
 ---
 
@@ -42,12 +42,12 @@ Paths are under `site-studio/`. `docker compose up -d` in `deploy/selfhost/` sta
 | E21-REQ-30, INV-4 | `clientAddress.ts`, `config.capnp` | C: every row of the ticket's table; H; I: from the host, a neighbouring container, another user at the socket (`EACCES`) | Pass |
 | E21-REQ-31 | `docker-compose.ipv6.yml` | I: no IPv6 port as delivered | Pass as delivered. With the IPv6 file: NOT VERIFIED, this machine has no IPv6 |
 | E21-REQ-32, INV-3 | `docker-compose.yml:9` | I: account, session cookie, code, project; `down -v` of one | Pass |
-| E21-REQ-33 | `Caddyfile:64` | By hand: an answer after 65.0 s arrived | Pass |
+| E21-REQ-33 | `Caddyfile`, `response_header_timeout` | U: 120 s. By hand: an answer after 65.0 s arrived | Pass |
 | E21-REQ-34, INV-5 | `Caddyfile:20` | I: a token, cookie, `Authorization`, `Referer`, the set-up code, running and stopped, HTTP and HTTPS; each request in the log. By hand: malformed requests, a client that breaks off | Pass |
 | E21-REQ-35, E21-REQ-36 | `Caddyfile:87` | U: the body against `shared/refusal.ts`; I | Pass |
 | E21-REQ-37 | `Caddyfile:41` | U: against `server/httpsRedirect.ts`; I: page, file, refusal, 503 | Pass |
 | E21-REQ-38 | `docker-compose.yml:9` | U; I: two folders named `selfhost`. By hand: capitals, hyphens, a digit first, a 246 character name | Pass. Dots: see Limits |
-| E21-REQ-39 | `Caddyfile:70` | I: 503, the sentence, `Retry-After`, HSTS | Pass |
+| E21-REQ-39 | `Caddyfile`, `handle_errors` | U; I: `GET` and `HEAD` 503 with the sentence and `Retry-After`; every other method `may_have_been_saved`; HSTS | Pass |
 | E21-REQ-40 | `Caddyfile:5` | U; I: the listeners | Pass |
 | E21-REQ-41 | `start/host.mjs`, `docker-compose.yml:9` | U; I: no `SITE_HOST`, a URL | Pass |
 | INV-6 | `image.capnp` | The bundle is `npm run build`'s; the server change is in `clientAddress.ts` | Pass |
@@ -88,7 +88,8 @@ Other runs after the last edit: `npm run typecheck`; `npm test` 2,362 pass, 1 sk
 
 - Two host names that differ only in where their dots stand make one Compose project. Starting the second replaces the first one's containers; its records are refused and kept, and the first is down until started again (`decisions.md`, Limits 9).
 - A project name from a host name of more than about 230 characters is too long for Docker's volume names.
-- An Ed25519 certificate is accepted and served; browsers may not accept one. Not checked.
+- The answers of the web server's own HTTP library carry no `Strict-Transport-Security` (`decisions.md`, Limits 10).
+- A client that sends a body without asking may get a `100 Continue`, an HTTP/1.0 client too (Limits 11).
 - A folder `certificates/` that is itself replaced by a rename is not seen until the container starts again.
 - The reason the application did not answer is not in the web server's log; the 503's line is.
 - The web server's log has two warnings of Caddy at each start and renewal (`header_up X-Forwarded-For` "unnecessary", HTTP/2 without TLS).
@@ -104,3 +105,32 @@ IPv6 with the second file: never run anywhere; its first run is in CI, if the ru
 ## Review
 
 Medium. Two passes by the builder over the changes since the baseline, as no agent could be started: a separate `bmad-code-review` with the attacks of the ticket's Notes is still owed. Found and fixed: the health check filling the log; the 503 in place of the application's refusal; the image check leaving out Docker's name server by a range of ports, and building with a context of its own in place of the Compose file's; its IPv6 steps, which could not have worked (IPv6 is off in a container without a network, and the network has to be made anew). Verdict: ready for the separate review.
+
+## Separate review
+
+By a fresh agent, of part 2. Claude's rulings, accepted on the product owner's instruction. Line numbers in the table above are from before these fixes.
+
+| Finding | Fix | Shown to fail without it |
+| --- | --- | --- |
+| R1, medium: a change the application had taken before it died was answered 503 with `Retry-After` | `GET` and `HEAD` keep the 503; every other method gets `may_have_been_saved` of `shared/refusal.ts` (`decisions.md`, D-6, 7) | U; I, the application killed during changes: "answered 503" |
+| R2, low: `x:@other.example/` over plain HTTP named another host in the redirect | 400 for an address that is no path | U; I has both reproductions |
+| R3, low: Ed25519 taken, Chromium cannot open the site | Refused as an unsupported key | U |
+| R4, low: an unasked `100 Continue`, to HTTP/1.0 too | Not fixed, recorded (Limits 11, `deferred-work.md` 2.22). Asking the application only for bodies of 10,000 bytes or more was built and taken back: I saw 4 of 40 refusals of 9,999-byte bodies lost. A limit in the web server would not refuse as Cloudflare does | I, small bodies from another origin |
+| R5, low: the IPv6 file ignored `LISTEN_ADDRESS` | `LISTEN_ADDRESS_IPV6`, default `[::]`; `docker compose config` shows the default and a given address | U |
+| R6, low: a frozen application holds a request with a body 150 s | The texts say so (D-8, 5) | - |
+| R7, low: faults that nothing caught | U asserts the 120 s, `handle_errors 502 503 504`, `default_sni`, `fallback_sni`, the log filter's cases, both `:ro`, and that the earlier copy stays until the new certificate is seen. A start that serves where it must refuse hung the unit file, as its test waited for an end that never came: these tests have 20 s each | U, each fault put in alone |
+| Small | What follows `#` is left out of the log; `CONNECT` is 405; the renewals ask for requests through each in place of 100 in all | U; I |
+| Pages | Users and project members: a 5xx with no known code says that it is not known whether this was saved | U; 4 tests failed before |
+| Left | My account's name change and "Sign out everywhere else" (`src/account`, story 2.5's): `deferred-work.md`, Epic 12 | - |
+
+## CodeRabbit, second round
+
+| Finding (on `fedd9ac`) | Fix | Shown to fail without it |
+| --- | --- | --- |
+| The IPv6 branch removed the web server whose log the last checks read | The log is kept before `compose down` and checked with the new one | I, the branch run with IPv4 standing in: a probe missing from the log |
+| Bodies over the limit: status 400 alone passed | The application's code and JSON type are asserted; a client cut off while still sending is left out, for less than half | - |
+| A failed look at renewed files said "The web server stops" | A line of its own, once for each kind of failure; the copy in use keeps its number | U |
+
+The IPv6 branch was read through and run here with IPv4 in place of the three steps that need IPv6 (the second Compose file, the addresses, the client's address): taking down, bringing up, health, sign-in, the checks after it and the clean-up pass. With IPv6 itself it has still never run.
+
+Runs after the last edit: `npm run typecheck`, `npm test`, `npm run build`, `smoke:selfhost-image` (both groups, amd64, finished bundle), and in Chromium `membership`, `project-members`, `user-detail`, `user-detail-security`, `user-tokens`, `users-links`. Not run again: arm64, the server suite (no server code changed).
