@@ -35,11 +35,11 @@ v6_key = "2-4-see-other-people-s-changes-within-seconds"
 
 [[epic]]
 id = 27
-slug = "epic-who-changed-it-is-told-to-editors"
-title = "Story 2.27: Tell only Editors who made a change, and answer only recent changes"
-description = "As the product owner, I want who changed something told only to a project's Editors, and nobody handed the project's whole past through the check for changes, so that a Viewer or an agent sees the project and not who did what in it."
+slug = "epic-who-made-a-change-and-what-it-was-before"
+title = "Story 2.27: Tell only Editors who made a change, and nobody what it was before"
+description = "As the product owner, I want who changed something told only to a project's Editors, and nobody given earlier or deleted values through the check for changes, so that a Viewer or an agent sees the project as it is and not who did what in it."
 covers = ["R2", "R26", "R27"]
-v6_key = "2-27-tell-only-editors-who-made-a-change-and-answer-only-recent"
+v6_key = "2-27-tell-only-editors-who-made-a-change-and-nobody-what-it-was"
 
 [[epic]]
 id = 5

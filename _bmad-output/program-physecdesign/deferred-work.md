@@ -2471,13 +2471,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Deleting a device does not remove it from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for its earlier values and who made them (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and whoever needs values gone for good needs a rule of its own.
   owner: version 6 story 2.10.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
-  update (2026-12-31, the product owner's decision, story 2.27): no longer as written. The check's route answers only changes of the last 72 hours, and says who made one to Editors alone. So for three days after a deletion a member or a token can still ask for the earlier values; after that no route gives it. It stays stored in the change log, which a later history screen may show.
+  update (2026-12-31, the product owner's decision, story 2.27): no longer as written. Once story 2.27 is built, the check's route sends no value of a deleted item and no earlier value, to anybody. Of a device that was deleted it gives the kind, the identifier, the deleted version and the time, and to Editors who deleted it. The values stay in the stored change log, which no route reads out; the wording of a deletion must still not promise that they are gone, and a later history screen may show them.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Deleting a survey note does not remove its text from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for it (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and a note may hold what someone later wants gone, so its refinement should weigh that.
   owner: version 6 story 2.16.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
-  update (2026-12-31, the product owner's decision, story 2.27): no longer as written. The check's route answers only changes of the last 72 hours, and says who made one to Editors alone. So for three days after a deletion a member or a token can still ask for the note's text; after that no route gives it. It stays stored in the change log, which a later history screen may show.
+  update (2026-12-31, the product owner's decision, story 2.27): no longer as written. Once story 2.27 is built, the check's route sends no value of a deleted item and no earlier value, to anybody. Of a note that was deleted it gives the kind, the identifier, the deleted version and the time, and to Editors who deleted it. The values stay in the stored change log, which no route reads out; the wording of a deletion must still not promise that they are gone, and a later history screen may show them.
 
 ## Deferred from: story 2.4, its closing (2026-12-31)
 
@@ -2493,17 +2493,12 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 ## Deferred from: story 2.27, its refinement (2026-12-31)
 
-- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-changed-it-is-told-to-editors/epic-who-changed-it-is-told-to-editors.md`
-  summary: After a page was more than 72 hours behind, it knows from a new reading of the project that an item was changed, and not by whom or when, an Editor's page too (E27-REQ-23). The comparison of a conflict, which shows who saved a value and when, needs words for that, or has to ask.
-  owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
-
-- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-changed-it-is-told-to-editors/epic-who-changed-it-is-told-to-editors.md`
-  summary: A page that is too far behind takes an item that a new reading lacks for deleted (E27-REQ-18). Once floors are loaded one at a time, a reading of one floor lacks the items of all others, which must not be taken for deleted.
-  owner: version 6 story 2.6.
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
-
-- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-changed-it-is-told-to-editors/epic-who-changed-it-is-told-to-editors.md`
-  summary: The History tab of a device lists its changes with the actor from the change log. The product owner has decided that only Editors are told who changed something and that nobody gets the old changes through the check's route; the log stays stored for a screen with a rule of its own (2026-12-31). The story has to settle, with the product owner, whether a Viewer sees the history, and whether with names. The same question comes with every later record that shows an actor to a Viewer or an agent, such as reviews, field records and packages.
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md`
+  summary: The History tab of a device lists its changes with the actor and the values before and after from the change log. The product owner has decided that only Editors are told who changed something and that nobody gets the whole history through the check's route; the log stays stored for a screen with a rule of its own (2026-12-31). The story has to settle, with the product owner, whether a Viewer sees the history, and whether with names. The same question comes with every later record that shows an actor to a Viewer or an agent, such as reviews, field records and packages.
   owner: version 6 story 3.7.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md`
+  summary: A check sends an entry of the change log only where the store holds the item in just the version that the entry made (E27-REQ-12). A restore of a revision has to raise the version of each item it changes and log it so; one that writes items without that is never told to an open page. Restoring a project from a backup (story 8.5) has to bring log and items back in step.
+  owner: version 6 story 4.2; story 8.5 for the backup.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).

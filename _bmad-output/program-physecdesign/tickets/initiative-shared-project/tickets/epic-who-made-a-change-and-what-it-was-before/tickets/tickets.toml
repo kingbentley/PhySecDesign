@@ -1,0 +1,16 @@
+# The one story of story 2.27: one branch, one pull request.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Only Editors are told who made a change, and a check tells only the present"
+description = "The server gives who made a change to a project's Editors alone, and answers a check only with what is still so: no earlier value and nothing of what was deleted. The page shows the same as before, with 'someone else' for a Viewer."
+verify = "Have an Editor move a wall while a Viewer has it selected: the Viewer's page says 'Last changed by someone else' with the time, another Editor's the name. Then ask the check's route from number 0 as the Viewer: the reply holds the wall's present place, neither an earlier place nor a deleted item's values, and no name or account ID but the Viewer's own."
+covers = ["E27-REQ-01", "E27-REQ-02", "E27-REQ-03", "E27-REQ-04", "E27-REQ-05", "E27-REQ-06", "E27-REQ-07", "E27-REQ-08", "E27-REQ-09", "E27-REQ-10", "E27-REQ-11", "E27-REQ-12", "E27-REQ-13", "E27-REQ-14", "E27-REQ-15", "E27-REQ-16", "E27-REQ-17", "E27-REQ-18", "E27-REQ-19", "E27-REQ-20", "E27-REQ-21", "E27-REQ-22", "E27-REQ-23"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 8.5 Connection loss and conflicts; section 17.1 What changes in the screens already designed; section 18.4 Showing agent actions", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7, AD-12, AD-22)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
