@@ -31,6 +31,8 @@ export const REASONS = {
   /** The page could not make the request, or the queue failed: nothing was sent. */
   notSent: 'not saved: this could not be sent. It is sent again with your next edit.',
   refused: 'not saved: the server did not accept this change.',
+  /** The page failed as it was to show something (version 6 story 2.5, E05-REQ-06): nothing more is sent from it. */
+  pageFailed: 'This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page.',
 };
 
 /** An edit that names an item whose addition is not saved (E01-REQ-28). */

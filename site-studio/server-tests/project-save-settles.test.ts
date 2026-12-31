@@ -977,7 +977,7 @@ function world(seed: number, ids: string[]) {
   const page = { may: true, clockLost: false, rows: [] as Row[], restored: new Set<string>() };
   const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items: items() };
   let project = sharedProjectModel(contents) as unknown as Project;
-  const take = (next: Project) => { project = next; void queue.take(project); };
+  const take = (next: Project) => { project = next; see(); void queue.take(project); };
   const queue = createItemQueue({
     contents,
     accountId: "account-1",
@@ -1034,13 +1034,16 @@ function world(seed: number, ids: string[]) {
   const barriers = () => project.floors[0]!.barriers;
   const show = (update: (list: Barrier[]) => Barrier[]) => take({ ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) });
   const found = () => (store.role === null ? { kind: "notFound", message: "" } : { kind: "found", project: { ...contents, role: store.role, serverTime: new Date(store.now).toISOString(), items: structuredClone(items()) } });
-  /** What a reading for the page's account answers now, as `readProjectFor` has it. */
-  const read = () => {
-    // A wall that the reading finds as the page has it is seen at that version.
+  /** A wall that the page has as the store holds it is seen at that version: the queue counts it as saved (version 6 story 2.5, E05-REQ-03). */
+  const see = () => {
     for (const [id, { version, values }] of store.items) {
       const on = barriers().find((wall) => wall.id === id);
       if (on && on.height === values.height && on.name === values.name && on.enabled === values.blocksViews) shownAt.set(id, version);
     }
+  };
+  /** What a reading for the page's account answers now, as `readProjectFor` has it. */
+  const read = () => {
+    see();
     return store.session === null ? { kind: "signedOut", message: "" } : store.session !== "account-1" ? { kind: "failed", otherAccount: true } : store.owesSetup ? { kind: "failed" } : found();
   };
   return {

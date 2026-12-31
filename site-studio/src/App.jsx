@@ -226,6 +226,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // How the project's items stand in its store (sync/saveState.js): those that the queue has not saved, and those of the
   // fields that hold a typed value. An item in neither is saved.
   const [queueRows,setQueueRows]=useState([]);
+  // The page failed to show what the save queue gave it: nothing more is sent from it, and no kept edit is put on it.
+  const [pageFailed,setPageFailed]=useState(false);
   const [typedRows,setTypedRows]=useState([]);
   // `plainItems` tells a reason once; what is drawn has the name of who changed or deleted an item in it (story 2.4).
   const plainItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
@@ -487,12 +489,17 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
     onWaiting:setNewsWaiting,
+    onFailed:()=>setPageFailed(true),
     // What a colleague saved is on the page and on the map in the step that takes it in, before any press or key can
     // come (version 6 story 2.4). `drawNow` first, so that what is set and not yet drawn is an edit by then.
     drawNow:()=>flushSync(()=>takeSaved(p=>p)),
     onTakeIn:items=>{
       typedValues.tookIn(items);
-      flushSync(()=>{takeSaved(p=>withTakenIn(p,items));tellOfTaken(items)});
+      // What fails as the new values are worked out would else fail as the page is drawn, which takes the page away: it is
+      // thrown from here instead, and the queue sends nothing more (version 6 story 2.5, E05-REQ-06).
+      let failed=null;
+      flushSync(()=>{takeSaved(p=>{try{return withTakenIn(p,items)}catch(error){failed={error};return p}});tellOfTaken(items)});
+      if(failed)throw failed.error;
       // A floor waiting to be opened is opened unless the floor shown was changed since Add: what others changed is taken into what was shown then.
       for(const each of added.current)each.begun={work:{...each.begun.work,floor:withTakenIn({buildings:[],floors:[each.begun.work.floor]},items).floors[0]}};
     },
@@ -1058,7 +1065,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const [connection]=useState(()=>shared?createConnection(window):null);
   const isDown=useSyncExternalStore(connection?.subscribe??NEVER_CHANGES,connection?.isDown??NOT_DOWN);
   // The one line that says the page is not kept up to date, or that its entries wait (E04-REQ-10, 12, 14).
-  const keptUpLine=keptUpToDateLine({isDown,holdsEntries:saveStatusShown,upkeep});
+  const keptUpLine=keptUpToDateLine({isFailed:pageFailed,isDown,holdsEntries:saveStatusShown,upkeep});
   useEffect(()=>{
     if(!queue)return undefined;
     connection.open();
@@ -1377,7 +1384,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
     {shared && <div className="connection-line" aria-live="polite">{keptUpLine&&<p className="ui-notice connection-banner">{keptUpLine}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
-    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined} judge={mayEdit?rows=>decidePutBack(rows,keptPage()):undefined} onNewsTaken={onNewsTaken}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit&&!pageFailed?putBack:undefined} judge={mayEdit&&!pageFailed?rows=>decidePutBack(rows,keptPage()):undefined} onNewsTaken={onNewsTaken}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>

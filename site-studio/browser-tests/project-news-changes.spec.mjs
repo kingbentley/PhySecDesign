@@ -5,7 +5,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { POINT, SOON, camera, colleague, openProperties, opened, placement, wall } from "./news-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, chooseWall, handle, heightShown, heldBack, holdTimers, open, openList, openedBy, rows, sentBy, setRole, status, store, walls, withoutChecks } from "./wall-helpers.mjs";
+  answered, changesOf, chooseWall, handle, heightShown, heldBack, holdTimers, list, open, openList, openedBy, rows, sentBy, setHeight, setRole, status, store, walls, withoutChecks } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // What a colleague saves is on an open page a few seconds later, and never replaces what the person has not saved (version 6
@@ -731,3 +731,38 @@ for (const does of ["chooses a file", "dismisses it"]) {
     await other.dispose();
   });
 }
+
+test("A page that fails while it shows a colleague's change sends nothing more, lists each unsaved edit with Copy and says to reload (version 6 story 2.5, E05-REQ-06; INV-3)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "cannotshow");
+  const line = "This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page.";
+  // A made-up fault, once: the page's count of what it has heard of the wall North, as it is about to show the change.
+  await page.evaluate((key) => {
+    const real = Map.prototype.set;
+    Map.prototype.set = function set(at, value) {
+      if (at !== key || typeof value !== "number") return real.call(this, at, value);
+      Map.prototype.set = real;
+      throw new Error("made up: the change cannot be shown");
+    };
+  }, `obstruction ${ids.north}`);
+  await other.change("obstruction", ids.north, { height: 7 });
+  await expect(page.locator(".connection-banner")).toHaveText(line, SOON);
+
+  // What the page did not show is not taken for an edit; an edit made now is listed and not sent.
+  await expect(status(page)).toHaveText("Saved");
+  await chooseWall(page, "South");
+  await setHeight(page, "4");
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await openList(page);
+  await expect(rows(page).locator(".save-reason")).toHaveText([line]);
+  await expect(rows(page).getByRole("button", { name: "Copy", exact: true })).toHaveCount(1);
+  await expect(list(page).getByRole("button", { name: "Save again" })).toHaveCount(0);
+  // Gone and back: a check is made, and nothing goes.
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/news", SOON);
+  expect(await sentBy(page, changes), "nothing is sent").toBe(0);
+  await expect(page.locator(".connection-banner")).toHaveText(line);
+  const held = await other.read();
+  expect([ids.north, ids.south].map((id) => held.items.find((item) => item.id === id).values.height)).toEqual([7, 3]);
+  await other.dispose();
+});

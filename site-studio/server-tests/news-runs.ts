@@ -292,8 +292,9 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         for (const [called, answer] of [["known", queue.known({ item, id })], ["theirs", queue.theirs({ item, id })]] as const) {
           if (!answer) continue;
           count(`${called} asked`);
-          if (called === "theirs" && answer.by === undefined) wrong.push(`theirs of ${key} does not say who`);
-          const at = history.get(key)!.filter((one) => one.version === answer.version);
+          // A check says who and when. A reading says neither, and of an item that is gone no version (E05-REQ-02).
+          if (called === "theirs" && (answer.by === undefined) !== (answer.at === undefined)) wrong.push(`theirs of ${key} says one of who and when alone`);
+          const at = history.get(key)!.filter((one) => (answer.version === undefined ? one.values === null : one.version === answer.version));
           if (!at.some((one) => text(one.values) === text(answer.values))) wrong.push(`${called} of ${key} says ${text(answer)}, and the store had ${text(at)}`);
         }
       }
@@ -592,9 +593,6 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
           for (const one of queue.kept() as Obj[]) {
             if (one.action !== "change" || one.version === null) continue;
             const key = itemKey(one as never);
-            // Of a kind with one item only, another's that is changed to the values of this page's addition reads as made by
-            // that addition: the store says nothing that tells them apart.
-            if (added.has(key) && ["placement", "analysis", "capacity"].includes(one.item)) continue;
             const made = history.get(key)?.find((each) => each.version === one.version);
             if (made && made.by !== who && !shown.has(`${key} ${text(made.values)}`)) wrong.push(`${key} is kept over version ${one.version} of ${made.by}, unseen: ${text(made.values)}`);
           }

@@ -188,9 +188,17 @@ function world(seed: number, initial: [string, Held][] = []) {
       pending = [];
       if (project === before) return;
       keepSettings();
+      see();
       isTaking = true;
       void queue.take(project);
       isTaking = false;
+    };
+    /** What the page has just as the store holds it is seen at that version: the queue counts it as saved (version 6 story 2.5, E05-REQ-03). */
+    const see = () => {
+      for (const { item, id, object } of itemsIn(project as never) as unknown as { item: Kind; id: string; object: never }[]) {
+        const held = store.items.get(keyOf(item, id));
+        if (held && Object.entries(ITEM_KINDS[item].values(object)).every(([name, value]) => sameDesignValue((held.values as Values)[name], value))) shownAt.set(keyOf(item, id), held.version);
+      }
     };
     const later = (update: (before: Project) => Project) => {
       pending.push(update);
