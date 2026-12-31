@@ -194,7 +194,7 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
       const random = randomFrom(seed);
       const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
       const projectId = uuid();
-      await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(projectId)), (instance) => {
+      await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(projectId)), (instance, state) => {
         const room = instance as ProjectRoom;
         const scope = { id: uuid(), name: "Initial design", state: "in_progress" as const, startedBy: "account-a", startedByName: "Ann", startedAt: 1 };
         const admission = (who: string) => ({
@@ -225,7 +225,7 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
           op("changeItems", { admission: admission(pick(["account-a", "account-b"])), operationId: `${new Date().toISOString().slice(0, 19)}Z.${uuid()}`, requestHash: "0".repeat(64), changes: itemChanges.parse(changes as ItemChange[]) });
         };
         for (let n = 0; n < 60; n += 1) act();
-        const log = () => room.ctx.storage.sql.exec<{ id: number; at: number; account_id: string; account_name: string; changes: string }>(`SELECT id, at, account_id, account_name, changes FROM ${CHANGE_LOG_TABLE} ORDER BY id`).toArray();
+        const log = () => state.storage.sql.exec<{ id: number; at: number; account_id: string; account_name: string; changes: string }>(`SELECT id, at, account_id, account_name, changes FROM ${CHANGE_LOG_TABLE} ORDER BY id`).toArray();
         const since = Math.floor(random() * log().length);
         const folded = new Map<string, Said>();
         let number = since;
