@@ -1,0 +1,33 @@
+name: selfhost-image
+
+# The self-hosted image, built as an operator builds it and checked on an x64 and on an arm64 machine (story 2.21,
+# D-11). `test.yml` runs it where it runs the browser tests; it can also be started by hand. A start by hand is
+# offered only once this file is on the repository's default branch.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    # About 5 minutes is expected for each machine.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    defaults:
+      run:
+        working-directory: site-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The check imports nothing but Node's own modules; the image installs what it builds from.
+      - name: Build the image and check it
+        run: npm run smoke:selfhost-image

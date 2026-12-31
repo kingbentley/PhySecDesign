@@ -223,7 +223,7 @@ test("wrong codes are counted: after five from one address the page states the w
   await expect(code).toBeFocused();
   // The wait is counted from the fifth failure, so a second may pass before the reply.
   await expect(code).toHaveAccessibleDescription(/Wait (1 minute|59 seconds) before trying again/);
-  await expect(code).toHaveAccessibleDescription(/deploy again to get a fresh set-up code/);
+  await expect(code).toHaveAccessibleDescription(/deploy or start Site Survey Design again to get a new set-up code/);
   await expectAccessible(page);
 });
 

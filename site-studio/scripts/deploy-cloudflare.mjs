@@ -63,13 +63,13 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ACCEPTANCE_PATH_PREFIX } from "../deploy/bundle-check.mjs";
+import { DEPLOYMENT_KEY_BYTES, isDeploymentKey } from "../deploy/deployment-key.mjs";
+import { generateSetupCode, parseSetupState, SETUP_CODE_ALPHABET, SETUP_CODE_LENGTH, SETUP_STATE_PATH } from "../deploy/setup-code.mjs";
 
-/** 32 symbols with no 0/O or 1/I look-alikes; 32 divides 256, so `byte & 31` has no bias. */
-export const SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-/** 24 symbols of 5 bits each: 120 bits, above the 20 characters CA-01 requires. */
-export const SETUP_CODE_LENGTH = 24;
+export { DEPLOYMENT_KEY_BYTES, isDeploymentKey, generateSetupCode, parseSetupState, SETUP_CODE_ALPHABET, SETUP_CODE_LENGTH, SETUP_STATE_PATH };
+
 export const SETUP_CODE_SECRET = "SETUP_CODE";
-export const SETUP_STATE_PATH = "/api/v1/setup/state";
 /** How long to keep asking a newly deployed Worker before giving up. */
 export const STATE_TIMEOUT_MS = 120_000;
 export const STATE_RETRY_MS = 3_000;
@@ -86,9 +86,7 @@ export const SETTLE_NOTICE = "Wait about a minute before using it: until every c
 export const DEPLOYMENT_KEY_SECRET = "DEPLOYMENT_KEY";
 /** The environment variable an operator supplies a key in (D-17). */
 export const DEPLOYMENT_KEY_ENV = "SITE_SURVEY_DEPLOYMENT_KEY";
-export const DEPLOYMENT_KEY_BYTES = 32;
 export const DEPLOYMENT_KEY_STATE_PATH = "/api/v1/deployment-key/state";
-const DEPLOYMENT_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /** The deploy command's key lines, word for word from story 1.5's `wording.md` (D-21). */
 export const KEY_LINES = Object.freeze({
@@ -210,16 +208,6 @@ export function generateDeploymentKey(random = randomBytes) {
   return Buffer.from(random(DEPLOYMENT_KEY_BYTES)).toString("base64url");
 }
 
-/**
- * Whether a supplied value is a deployment key: 43 base64url characters that decode to 32 bytes
- * and encode back to the same text (as the server's `parseDeploymentKey` checks).
- */
-export function isDeploymentKey(value) {
-  if (typeof value !== "string" || !DEPLOYMENT_KEY_PATTERN.test(value)) return false;
-  const bytes = Buffer.from(value, "base64url");
-  return bytes.length === DEPLOYMENT_KEY_BYTES && bytes.toString("base64url") === value;
-}
-
 const KEY_STATE_FINGERPRINTS = new Set(["none", "stored"]);
 const KEY_STATE_KEYS = new Set(["none", "present", "matches", "mismatch"]);
 
@@ -272,22 +260,6 @@ export function childEnvironment(env) {
     if (name.toUpperCase() !== DEPLOYMENT_KEY_ENV) copy[name] = value;
   }
   return copy;
-}
-
-/** A set-up code from a cryptographic random source. */
-export function generateSetupCode(random = randomBytes) {
-  const bytes = random(SETUP_CODE_LENGTH);
-  let code = "";
-  for (const byte of bytes) code += SETUP_CODE_ALPHABET[byte & 31];
-  return code;
-}
-
-/** The state from a set-up state reply, or null unless the reply is exactly `{ state: "open" | "closed" }`. */
-export function parseSetupState(body) {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
-  const keys = Object.keys(body);
-  if (keys.length !== 1 || keys[0] !== "state") return null;
-  return body.state === "open" || body.state === "closed" ? body.state : null;
 }
 
 /**
@@ -691,7 +663,7 @@ export function parseDeployArgs(argv) {
 export const ACTIVITY_SEED_ENV = "SITE_STUDIO_ACTIVITY_SEED";
 export const ACTIVITY_SEED_REFUSAL = "SITE_STUDIO_ACTIVITY_SEED is set to 1, and the activity seed route must never reach a Worker other than site-studio-test-*, so nothing was built or deployed. Unset SITE_STUDIO_ACTIVITY_SEED and run the command again.";
 /** The bundle check after the build: the seed route's paths all start here (shared/activitySeed.ts). */
-export const ACTIVITY_SEED_PATH_PREFIX = "/api/v1/acceptance/";
+export const ACTIVITY_SEED_PATH_PREFIX = ACCEPTANCE_PATH_PREFIX;
 export const ACTIVITY_SEED_IN_BUNDLE = "The build in dist/worker/ holds the activity seed route (another build may have run in this folder at the same time), and the seed route must never reach a Worker other than site-studio-test-*, so nothing was deployed. Unset SITE_STUDIO_ACTIVITY_SEED, let no other build run in this folder, and run the command again.";
 export const ACTIVITY_SEED_BUNDLE_UNREAD = "dist/worker/index.js could not be read to check that the build holds no activity seed route, so nothing was deployed. Run the command again.";
 

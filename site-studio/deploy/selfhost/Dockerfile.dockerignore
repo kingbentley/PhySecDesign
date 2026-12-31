@@ -1,0 +1,32 @@
+# What the images are built from (story 2.21, E21-REQ-17). Everything is left out, and then what goes in is
+# named. The paths are from the repository root.
+**
+
+!site-studio/.openai/hosting.json
+!site-studio/index.html
+!site-studio/package.json
+!site-studio/package-lock.json
+!site-studio/tsconfig.json
+!site-studio/tsconfig.build.json
+!site-studio/vite.config.mjs
+!site-studio/public
+!site-studio/scripts
+!site-studio/server
+!site-studio/shared
+!site-studio/src
+!site-studio/worker
+!site-studio/deploy/bundle-check.mjs
+!site-studio/deploy/deployment-key.mjs
+!site-studio/deploy/setup-code.mjs
+!site-studio/deploy/cloudflare/wrangler.jsonc
+!site-studio/deploy/selfhost/config.capnp
+!site-studio/deploy/selfhost/start.mjs
+!site-studio/deploy/selfhost/health.mjs
+!site-studio/deploy/selfhost/check-bundle.mjs
+!site-studio/deploy/selfhost/start/*.mjs
+
+# Never, also inside a folder that is taken in above.
+**/.env
+**/.env.*
+**/.dev.vars
+**/.dev.vars.*

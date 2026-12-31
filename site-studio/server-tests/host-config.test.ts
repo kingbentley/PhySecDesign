@@ -89,6 +89,9 @@ describe("host configurations", () => {
     const kinds = [...code.matchAll(/name\s*=\s*"DEPLOYMENT_KEY"\s*,\s*([A-Za-z]+)\s*=/g)].map((match) => match[1]);
     expect(kinds).toEqual(["fromEnvironment"]);
     expect(code.match(/"DEPLOYMENT_KEY"/g)).toHaveLength(2);
+    // Story 2.21 (D-1, 3): the set-up code too, so that no code is ever in the file.
+    expect(bindings).toContain('(name = "SETUP_CODE", fromEnvironment = "SETUP_CODE")');
+    expect([...code.matchAll(/name\s*=\s*"SETUP_CODE"\s*,\s*([A-Za-z]+)\s*=/g)].map((match) => match[1])).toEqual(["fromEnvironment"]);
   });
 
   it("uses the same compatibility date on both hosts", () => {

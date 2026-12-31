@@ -731,13 +731,6 @@ export function createProbeWrangler({ root, probe, ...options }) {
   };
 }
 
-/** The delivered configuration with one line more: the set-up code's binding, read from the environment. */
-export function withSetupCodeBinding(text) {
-  const marker = /^([ \t]*)bindings = \[(\r?\n)/m;
-  if (!marker.test(text)) throw new AcceptanceError("deploy/selfhost/config.capnp has no list of bindings.");
-  return text.replace(marker, (line, indent, end) => `${line}${indent}  (name = "SETUP_CODE", fromEnvironment = "SETUP_CODE"),${end}`);
-}
-
 /** The probe's configuration under workerd, with the date and flags of its Wrangler configuration. */
 export function clockRuntimeConfig(wranglerText) {
   const date = /"compatibility_date"\s*:\s*"([0-9-]+)"/.exec(wranglerText)?.[1];
@@ -834,7 +827,7 @@ export function createRuntimes({ root, binary, env = process.env, spawnImpl = sp
       const config = path.join(folder, "deploy", "selfhost", "config.capnp");
       const storage = path.join(folder, "data", "do");
       for (const directory of [path.dirname(config), path.join(folder, "dist", "worker"), storage]) mkdirSync(directory, { recursive: true });
-      writeFileSync(config, withSetupCodeBinding(readFileSync(path.join(root, "deploy", "selfhost", "config.capnp"), "utf8")));
+      copyFileSync(path.join(root, "deploy", "selfhost", "config.capnp"), config);
       copyFileSync(bundle, path.join(folder, "dist", "worker", "index.js"));
       return serve({ config, cwd: folder, directories: { "do-storage": storage, assets: path.join(root, "dist", "client") }, extraEnv: { SETUP_CODE: setupCode, DEPLOYMENT_KEY: deploymentKey }, ready: "/api/v1/status" });
     },

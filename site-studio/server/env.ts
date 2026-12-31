@@ -12,10 +12,11 @@ export interface Env {
   PROJECT_ROOM: DurableObjectNamespace<ProjectRoom>;
   INSTALLATION: DurableObjectNamespace<Installation>;
   /**
-   * The set-up code (story 1.2): a Worker secret set by the Cloudflare deploy command while no user
-   * exists. Absent self-hosted until story 2.21, so set-up is refused there. Never logged.
+   * The set-up code (story 1.2). On Cloudflare a Worker secret set by the deploy command while no user
+   * exists. Self-hosted, the environment variable of the same name, which the image's start gives the runtime
+   * while no user exists (story 2.21); `null` when unset, which refuses set-up. Never logged.
    */
-  SETUP_CODE?: string;
+  SETUP_CODE?: string | null;
   /**
    * The deployment key (story 1.5, D-14): 32 random bytes, base64url, a Worker secret the
    * Cloudflare deploy command creates once and never replaces. Self-hosted it comes from the

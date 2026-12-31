@@ -41,7 +41,7 @@ One TypeScript Worker build serves the app and the API on both hosts: Cloudflare
 | `shared/` | TypeScript shared by browser and server: the release and data-format version, reason codes and their wording, the entered-text type, and the route declarations with their input and reply schemas. |
 | `server/` | The Worker: `index.ts` (entry), `api/` (routing through the declarations), `objects/` (the shared object base: data-format version, conversion runner, version rule, alarm schedule, object-call helper), `project-room/` and `installation/` (the two Durable Object classes), `email/` (the messages, and the only requests to an outside service), `files/` and `update/` (the file-store and update interfaces, the only place for host-specific code). |
 | `deploy/cloudflare/` | `wrangler.jsonc` for Cloudflare. |
-| `deploy/selfhost/` | `config.capnp` for `workerd` and the self-hosted smoke test. |
+| `deploy/selfhost/` | `config.capnp` for `workerd`, the self-hosted smoke test, and the Docker image's `Dockerfile` and start script. |
 | `server-tests/` | Server tests run inside the Workers runtime with Vitest and `@cloudflare/vitest-plugin`. |
 | `worker/`, `scripts/prepare-sites-build.mjs`, `.openai/` | The separate static Sites package, unchanged. |
 
@@ -58,6 +58,7 @@ Commands:
     npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
     npm run smoke:selfhost-address    # after a build: the client's address under workerd, directly and through a proxy on this machine
     npm run smoke:selfhost-jobs    # background jobs under workerd: a job that always fails, tried again after 1 and 2 minutes, and one due just after it (over 3 minutes; not in CI)
+    npm run smoke:selfhost-image    # builds the self-hosted Docker image and checks it (needs Docker on Linux; CI runs it on x64 and arm64)
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
     npm run test:browser:built    # the same on the build already in dist/, for example: npm run test:browser:built -- view-only
 
@@ -71,9 +72,17 @@ Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`)
 
 An installation made before story 1.17 must be created again, since deploying over it keeps its stored data: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. And for one made before story 2.1 saved buildings and floors: its `sessions` table has no `ref` column, so every signed-in page fails. Everything in it is lost: accounts, projects, settings and Activity. The stored data is the Worker's two Durable Object classes, `Installation` and `ProjectRoom`, and goes with the Worker: check the name, delete the Worker (`npx wrangler delete --name <worker>`, run from `site-studio/`; this cannot be undone), then run the deploy command again and complete set-up. The deployment key goes with the Worker too, so the deploy is a first deploy again: it makes and prints a new key unless you supply one. This follows Cloudflare's documentation and has not been tried on an installation. One made before story 1.16 cannot be signed in to at all (see **Run locally**); the remedy is the same.
 
-Run self-hosted after a build (Linux in production, inside the Docker image of a later story):
+Run self-hosted after a build (in production on Linux, in the Docker image described below):
 
     npx workerd serve deploy/selfhost/config.capnp --directory-path do-storage=/var/lib/site-studio/do --directory-path assets=dist/client --socket-addr http=127.0.0.1:8787
+
+Run by hand like this, set-up needs a code of your own in the `SETUP_CODE` environment variable (at least 20 letters and digits).
+
+**The Docker image** (x64 and arm64) does this by itself. Build it from the repository root:
+
+    docker build -f site-studio/deploy/selfhost/Dockerfile --target app -t site-survey-app .
+
+It needs `SITE_HOST`, the host name people will use, and a volume at `/var/lib/site-studio` for its records; it listens on the Unix socket `/run/site-studio/app.sock` and on no network port. While no administrator exists, each start prints a new set-up code to the container's output, and only the last one works. The web server for HTTPS, the Compose file and the full list of settings are still to come in story 2.21.
 
 An installation made before story 1.17, or before story 2.1 saved buildings and floors, must be created again here too, for the same reasons and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
 

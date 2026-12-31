@@ -36,7 +36,6 @@ import {
   runSmtpAcceptance,
   subjectFor,
   watchProcess,
-  withSetupCodeBinding,
 } from "../deploy/acceptance/smtp.mjs";
 import { AcceptanceError } from "../deploy/acceptance/two-step.mjs";
 import { checkAddress, checkPassword, checkUser, createTerminal, isTerminal } from "../deploy/acceptance/smtp-prompts.mjs";
@@ -456,7 +455,7 @@ describe("the whole run against stand-ins", () => {
     for (const expected of [
       /commit 0123456789abcdef0123456789abcdef01234567/, /Wrangler 4\.164\.0/, /workerd 1\.20261117\.1/, new RegExp(PROVIDER_HOST.replaceAll(".", "\\.")),
       /Cloudflare: pass/, /Self-hosted: pass/, /refused \| 535 \| sign_in/, /secure_failed/, /arrived/, /NotValidForName/, /names the host as `cloudflare`/, /names the host as `selfhost`/,
-      /one line/, /SETUP_CODE/, /Not shown/, /expectedServerHostname/, /number alone/, /2026-12-19T09:/, /removed: confirmed/i,
+      /as delivered, in a temporary copy/, /SETUP_CODE/, /Not shown/, /expectedServerHostname/, /number alone/, /2026-12-19T09:/, /removed: confirmed/i,
     ]) assert.match(record, expected);
     assert.equal(record.includes(FOLDER), false);
     for (const { method, path: route } of TEST_ROUTES) assert.ok(record.includes(`${method} ${route}`));
@@ -906,10 +905,10 @@ describe("what the record and the last lines say", () => {
   test("nothing is said to have been used that was not reached", async () => {
     const full = createWorld();
     await full.run();
-    for (const text of [/with one line more/, /made-up user name/]) assert.match(lastRecord(full), text);
+    for (const text of [/as delivered, in a temporary copy/, /made-up user name/]) assert.match(lastRecord(full), text);
     const stopped = createWorld({ ended: (label) => (label === "deploy command" ? { code: 1 } : undefined) });
     await stopped.run();
-    for (const text of [/with one line more/, /made-up user name/, /NOT refused/, /was not read/]) assert.doesNotMatch(lastRecord(stopped), text);
+    for (const text of [/as delivered, in a temporary copy/, /made-up user name/, /NOT refused/, /was not read/]) assert.doesNotMatch(lastRecord(stopped), text);
   });
 });
 
@@ -1355,20 +1354,6 @@ describe("the real effects (fake spawn: nothing is started)", () => {
     assert.equal(started[0].options.env.CLOUDFLARE_ACCOUNT_ID, ACCOUNT_ID);
   });
 
-  test("the self-hosted configuration gains one line and nothing else, with no code in it", () => {
-    const delivered = read("deploy/selfhost/config.capnp");
-    for (const text of [delivered.replace(/\r\n/g, "\n"), delivered.replace(/\r?\n/g, "\r\n")]) {
-      const lines = text.split("\n");
-      const changed = withSetupCodeBinding(text).split("\n");
-      assert.equal(changed.length, lines.length + 1);
-      const at = changed.findIndex((line, index) => line !== lines[index]);
-      assert.equal(changed[at].trim(), '(name = "SETUP_CODE", fromEnvironment = "SETUP_CODE"),');
-      assert.equal(changed[at - 1].trim(), "bindings = [");
-      assert.deepEqual([...changed.slice(0, at), ...changed.slice(at + 1)], lines);
-    }
-    assert.throws(() => withSetupCodeBinding("no bindings"));
-  });
-
   test("workerd: the code and the key are in its environment alone, its network as delivered, its output never shown", async () => {
     const base = mkdtempSync(path.join(os.tmpdir(), "smtp-acceptance-test-"));
     try {
@@ -1409,7 +1394,7 @@ describe("the real effects (fake spawn: nothing is started)", () => {
       const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name));
       assert.deepEqual(files.map((file) => path.relative(folder, file).split(path.sep).join("/")).sort(), ["deploy/selfhost/config.capnp", "dist/worker/index.js"]);
       assert.equal(files.some((file) => [setupCode, deploymentKey].some((value) => readFileSync(file, "utf8").includes(value))), false);
-      assert.equal(readFileSync(path.join(folder, "deploy", "selfhost", "config.capnp"), "utf8"), withSetupCodeBinding(read("deploy/selfhost/config.capnp")));
+      assert.equal(readFileSync(path.join(folder, "deploy", "selfhost", "config.capnp"), "utf8"), read("deploy/selfhost/config.capnp"));
 
       // Only whether the two reasons were held is ever answered, also when one is split between chunks.
       assert.deepEqual(started.reasons(), { NotValidForName: false, UnknownIssuer: false });

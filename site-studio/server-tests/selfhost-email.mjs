@@ -551,10 +551,10 @@ function reaches(named, at) {
 
 // --- The configuration.
 
-/** config.capnp with this run's three bindings more: the code from the environment, as the key is, and the stand-in. */
+/** config.capnp with this run's one binding more: the stand-in. It reads the code from the environment, as the key. */
 function delivered() {
   const text = readFileSync(path.join(selfhost, "config.capnp"), "utf8");
-  return withBinding(withBinding(text, '(name = "SETUP_CODE", fromEnvironment = "SETUP_CODE")'), `(name = "EMAIL_STAND_IN", text = "${emailStandIn}")`);
+  return withBinding(text, `(name = "EMAIL_STAND_IN", text = "${emailStandIn}")`);
 }
 
 /** The same with the private mail server's block on, for this machine's 127.0.0.1 and the run's authority. */

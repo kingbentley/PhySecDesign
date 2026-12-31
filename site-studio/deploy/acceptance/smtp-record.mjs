@@ -209,7 +209,7 @@ export function buildRecordMarkdown(observed) {
     const reasons = observed.reasons;
     lines.push("", `- workerd's log held NotValidForName: ${reasons ? yesNo(reasons.NotValidForName) : "not read"}; UnknownIssuer: ${reasons ? yesNo(reasons.UnknownIssuer) : "not read"}. Nothing else of it was kept.`);
   }
-  if (observed.selfHostedStarted) lines.push("- The self-hosted configuration was `deploy/selfhost/config.capnp`, its network included, with one line more in a temporary copy: a `SETUP_CODE` binding read from the environment, since set-up needs a code and the delivered file has no binding for one.");
+  if (observed.selfHostedStarted) lines.push("- The self-hosted configuration was `deploy/selfhost/config.capnp`, as delivered, in a temporary copy: it reads the run's set-up code from the environment variable `SETUP_CODE`.");
 
   lines.push("", "## Cloudflare's log", "", `- The installation's log showed the reason: ${logLine(observed.log)} (read by the product owner in the dashboard)`);
   if (observed.log && observed.log.reason !== "NotValidForName") lines.push("- The line for a failed secure connection on Cloudflare (`wording.md`) needs a ruling before build 6.");

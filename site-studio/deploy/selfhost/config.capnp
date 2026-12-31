@@ -7,7 +7,8 @@
 #     --directory-path assets=dist/client \
 #     --socket-addr http=127.0.0.1:8787
 # Set the DEPLOYMENT_KEY environment variable first (32 random bytes, base64url); without it
-# two-step verification and email are unavailable.
+# two-step verification and email are unavailable. To create the first administrator, set SETUP_CODE too
+# (at least 20 letters and digits).
 # The --directory-path and --socket-addr flags override the defaults below. Disk paths are resolved
 # from the working directory (run from site-studio/); `embed` paths from this file's folder. HTTPS is provided in
 # front of workerd by the Docker set-up (story 2.21). Allowed platform features only: no D1,
@@ -58,6 +59,10 @@ const siteStudio :Workerd.Worker = (
     # `null` when it is unset, which counts as no key. Never write a key in this file. Story 2.23
     # replaces this binding with the self-hosted key file.
     (name = "DEPLOYMENT_KEY", fromEnvironment = "DEPLOYMENT_KEY"),
+    # The set-up code (story 2.21, D-1): read from the environment variable of the same name, `null` when it is
+    # unset, which refuses set-up. The image's start script makes a new one for each start while no
+    # administrator exists. Run by hand, give a code of your own, and never write a code in this file.
+    (name = "SETUP_CODE", fromEnvironment = "SETUP_CODE"),
     # Which kind of host this is (story 1.18, D-15): a plain word, not a secret. Only texts of the
     # Settings page's Email group depend on it.
     (name = "HOST_KIND", text = "selfhost"),
