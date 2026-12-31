@@ -447,7 +447,13 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
     }
     assert.fail(`${entry} did not happen: ${log.join(", ")}`);
   };
-  return { supervisor, log, printed, runtimes, until };
+  /** The exit code; a start that does not end fails its test here, and its runtimes are closed with the test. */
+  const ended = () => {
+    let timer;
+    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the start did not end: ${log.join(", ")}`)), 5000)));
+    return Promise.race([supervisor.done, late]).finally(() => clearTimeout(timer));
+  };
+  return { supervisor, log, printed, runtimes, until, ended };
 }
 
 const OPEN = { body: { state: "open" } };
@@ -463,7 +469,7 @@ describe("the start with a stand-in for the runtime", () => {
     assert.deepEqual(run.printed, [run.runtimes[1].code]);
     run.supervisor.stop();
     run.supervisor.stop();
-    assert.equal(await run.supervisor.done, 0);
+    assert.equal(await run.ended(), 0);
     assert.equal(run.log.filter((entry) => entry === "stop 2").length, 1, "a second stop does nothing");
   });
 
@@ -472,7 +478,7 @@ describe("the start with a stand-in for the runtime", () => {
     await run.until("decided");
     assert.deepEqual(order(run.log), ["start 1 without a code", "asked 1", "say closed", "decided"]);
     run.supervisor.stop();
-    assert.equal(await run.supervisor.done, 0);
+    assert.equal(await run.ended(), 0);
   });
 
   for (const [what, answer] of [
@@ -484,7 +490,7 @@ describe("the start with a stand-in for the runtime", () => {
   ]) {
     test(`the state route answers ${what} for the whole time: exit 1, no code`, async (t) => {
       const run = driven(t, () => answer);
-      assert.equal(await run.supervisor.done, 1);
+      assert.equal(await run.ended(), 1);
       assert.ok(run.log.includes("say no_answer"));
       assert.deepEqual(run.printed, []);
       assert.ok(!run.log.includes("make code"));
@@ -493,7 +499,7 @@ describe("the start with a stand-in for the runtime", () => {
 
   test("the runtime with the code never answers: exit 1, nothing printed", async (t) => {
     const run = driven(t, (number) => (number === 1 ? OPEN : null));
-    assert.equal(await run.supervisor.done, 1);
+    assert.equal(await run.ended(), 1);
     assert.deepEqual(run.printed, []);
   });
 
@@ -502,7 +508,7 @@ describe("the start with a stand-in for the runtime", () => {
       const run = driven(t, (number) => (number === ending ? null : OPEN));
       await run.until(ending === 1 ? "start 1 without a code" : "start 2 with a code");
       run.runtimes[ending - 1].die();
-      assert.equal(await run.supervisor.done, 1);
+      assert.equal(await run.ended(), 1);
       assert.ok(run.log.includes("say ended_before_answer"));
       assert.deepEqual(run.printed, []);
     }
@@ -512,7 +518,7 @@ describe("the start with a stand-in for the runtime", () => {
     const run = driven(t, () => CLOSED);
     await run.until("decided");
     run.runtimes[0].die();
-    assert.equal(await run.supervisor.done, 1);
+    assert.equal(await run.ended(), 1);
     assert.ok(run.log.includes("say ended_by_itself"));
   });
 
@@ -520,21 +526,21 @@ describe("the start with a stand-in for the runtime", () => {
     const asking = driven(t, () => null);
     await asking.until("start 1 without a code");
     asking.supervisor.stop();
-    assert.equal(await asking.supervisor.done, 0);
+    assert.equal(await asking.ended(), 0);
     assert.ok(!asking.log.includes("make code"));
 
     const between = driven(t, () => OPEN, { exitsOnStop: false });
     await between.until("stop 1");
     between.supervisor.stop();
     between.runtimes[0].die();
-    await between.supervisor.done;
+    await between.ended();
     assert.ok(!between.log.includes("make code"), between.log.join(", "));
     assert.deepEqual(between.printed, []);
   });
 
   test("a runtime that does not stop is ended by force, and the start ends with 1", async (t) => {
     const run = driven(t, () => OPEN, { exitsOnStop: false });
-    assert.equal(await run.supervisor.done, 1);
+    assert.equal(await run.ended(), 1);
     assert.ok(run.log.includes("kill 1"));
     assert.ok(!run.log.includes("make code"));
   });
