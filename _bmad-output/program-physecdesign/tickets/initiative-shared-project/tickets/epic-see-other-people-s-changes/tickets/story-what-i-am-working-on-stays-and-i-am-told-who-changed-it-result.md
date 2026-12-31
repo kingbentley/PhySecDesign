@@ -1,7 +1,7 @@
 ---
 title: "What I am working on stays, and I am told who changed it"
 ticket: 3
-status: built
+status: done
 interactive: false
 review: "medium"
 baseline_revision: "ca957f1"

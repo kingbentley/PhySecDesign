@@ -1,7 +1,7 @@
 ---
 title: "Kept edits and the change log agree with what the page shows"
 ticket: 4
-status: built
+status: done
 interactive: false
 review: "medium"
 baseline_revision: "7dcecd3"
@@ -73,7 +73,7 @@ After the review's fixes (2026-12-31): type check; `npm test`, 2,240 passed; ser
 
 ## Review of the whole story, and its fixes (2026-12-31)
 
-A fresh agent reviewed 2897320..5fb5283: 0 high, 1 medium, 6 low. CodeRabbit's two points on 5fb5283 and the WebKit failures of its full run are fixed in the same round. The fixes had no further separate review, as no agent could be started: the author read the diff against `REVIEW.md`.
+A fresh agent reviewed 2897320..5fb5283: 0 high, 1 medium, 6 low. CodeRabbit's two points on 5fb5283 and the WebKit failures of its full run are fixed in the same round. The fixes had no further separate review, as no agent could be started: the author read the diff against `REVIEW.md`. The orchestrator read the change of the sliders (`typedValues.js`, `App.jsx`, `CameraControls.jsx`) on 2026-12-31 and found no fault.
 
 | Finding | What became of it | The test that fails without it |
 | --- | --- | --- |

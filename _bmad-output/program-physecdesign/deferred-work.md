@@ -2476,3 +2476,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Deleting a survey note does not remove its text from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for it (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and a note may hold what someone later wants gone, so its refinement should weigh that.
   owner: version 6 story 2.16.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.4, its closing (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-kept-edits-and-the-change-log-agree-with-what-the-page-shows-result.md`
+  summary: The browser test "The session ends under the set-up dialog, and the reading of it fails ..." (`site-studio/browser-tests/connection.spec.mjs`, line 328) would fail on a machine that takes more than about 1.1 s to reach the dialog's fields after the cookies are cleared: the page then reads the session and the project by itself and shows the session-ended dialog in place of the set-up dialog. No check for others' changes is sent then. What starts that reading is not known; find that first, as it may be the page's and not the test's.
+  owner: version 6 story 2.5 (its orchestrator).
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit.md`
+  summary: The ticket's extra check for a high-risk story has no record of having been made: two people at one floor for ten minutes with the running app, one at 375 wide, the network of one cut now and then, and afterwards both pages, a new opening and the change log compared. The random runs (without a browser) and the walkthrough of 2026-12-31 (single steps) cover its parts, not the whole.
+  owner: version 6 story 2.5 (its walkthrough).
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).

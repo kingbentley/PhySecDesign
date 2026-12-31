@@ -9,7 +9,7 @@ baseline_revision: "ba3a1d3"
 
 # A colleague's changes appear and never replace an edit: result
 
-Paths are under `site-studio/`. What a colleague or an agent saves is on an open page at its next check, about 3 seconds, without a reload. What the person has not saved, or has begun, is neither replaced nor sent over the colleague's change. The separate review was made in two halves after the build; what it found and what became of it is under "The separate reviews". The second review of those fixes (2026-12-30) is under "Third round": the mechanism it found failing again was simplified, not patched. **That simplification has not been reviewed yet.** Sections before "Third round" say what was so then, corrected where it no longer holds.
+Paths are under `site-studio/`. What a colleague or an agent saves is on an open page at its next check, about 3 seconds, without a reload. What the person has not saved, or has begun, is neither replaced nor sent over the colleague's change. The separate review was made in two halves after the build; what it found and what became of it is under "The separate reviews". The second review of those fixes (2026-12-30) is under "Third round": the mechanism it found failing again was simplified, not patched. A third review read that simplification ("Fourth round"). Sections before "Third round" say what was so then, corrected where it no longer holds.
 
 ## What is where
 
