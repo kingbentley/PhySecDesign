@@ -75,6 +75,8 @@ function writeAll(file, bytes) {
 }
 
 function flushFolder(folder) {
+  // Windows, where only the unit tests run this, cannot flush a folder.
+  if (process.platform === "win32") return;
   const handle = openSync(folder, "r");
   try {
     fsyncSync(handle);

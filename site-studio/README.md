@@ -82,7 +82,7 @@ Run by hand like this, set-up needs a code of your own in the `SETUP_CODE` envir
 
     docker build -f site-studio/deploy/selfhost/Dockerfile --target app -t site-survey-app .
 
-It needs `SITE_HOST`, the host name people will use, and a volume at `/var/lib/site-studio` for its records; it listens on the Unix socket `/run/site-studio/app.sock` and on no network port. While no administrator exists, each start prints a new set-up code to the container's output, and only the last one works. The web server for HTTPS, the Compose file and the full list of settings are still to come in story 2.21.
+It runs as user 65532, and needs `SITE_HOST`, the host name people will use, and a volume at `/var/lib/site-studio` for its records; it listens on the Unix socket `/run/site-studio/app.sock` and on no network port. While no administrator exists, each start prints a new set-up code to the container's output, and only the last one works. The web server for HTTPS, the Compose file and the full list of settings are still to come in story 2.21.
 
 An installation made before story 1.17, or before story 2.1 saved buildings and floors, must be created again here too, for the same reasons and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
 

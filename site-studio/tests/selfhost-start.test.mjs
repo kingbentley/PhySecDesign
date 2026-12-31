@@ -79,7 +79,7 @@ describe("settings", () => {
     }
   });
 
-  test("the command the lines give makes a key the server takes", { skip: spawnSync("openssl", ["version"]).status !== 0 && "needs openssl" }, () => {
+  test("the command the lines give makes a key the server takes", { skip: spawnSync("sh", ["-c", "openssl version"]).status !== 0 && "needs sh and openssl" }, () => {
     const made = spawnSync("sh", ["-c", MAKE_KEY_COMMAND], { encoding: "utf8" }).stdout.trim();
     assert.equal(readSettings({ SITE_HOST: "a.example", DEPLOYMENT_KEY: made }).ok, true);
     assert.ok(LINES.noKey.includes(MAKE_KEY_COMMAND) && LINES.badKey.includes(MAKE_KEY_COMMAND));
@@ -436,7 +436,8 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
     say: (line, detail) => log.push(`say ${line}${detail ? ` ${detail}` : ""}`),
     decided: () => log.push("decided"),
     undecide: () => {},
-    timing: { answerMs: 600, pollMs: 10, stopMs: 300, ...timing },
+    // Long, so that a busy machine ends no start early; a test about a limit sets a short one.
+    timing: { answerMs: 3000, pollMs: 10, stopMs: 10_000, ...timing },
   };
   const supervisor = supervise(deps);
   supervisor.begin();
@@ -450,7 +451,7 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
   /** The exit code; a start that does not end fails its test here, and its runtimes are closed with the test. */
   const ended = () => {
     let timer;
-    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the start did not end: ${log.join(", ")}`)), 5000)));
+    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the start did not end: ${log.join(", ")}`)), 15_000)));
     return Promise.race([supervisor.done, late]).finally(() => clearTimeout(timer));
   };
   return { supervisor, log, printed, runtimes, until, ended };
@@ -489,7 +490,7 @@ describe("the start with a stand-in for the runtime", () => {
     ["nothing at all", null],
   ]) {
     test(`the state route answers ${what} for the whole time: exit 1, no code`, async (t) => {
-      const run = driven(t, () => answer);
+      const run = driven(t, () => answer, { timing: { answerMs: 600 } });
       assert.equal(await run.ended(), 1);
       assert.ok(run.log.includes("say no_answer"));
       assert.deepEqual(run.printed, []);
@@ -539,7 +540,7 @@ describe("the start with a stand-in for the runtime", () => {
   });
 
   test("a runtime that does not stop is ended by force, and the start ends with 1", async (t) => {
-    const run = driven(t, () => OPEN, { exitsOnStop: false });
+    const run = driven(t, () => OPEN, { exitsOnStop: false, timing: { stopMs: 300 } });
     assert.equal(await run.ended(), 1);
     assert.ok(run.log.includes("kill 1"));
     assert.ok(!run.log.includes("make code"));
