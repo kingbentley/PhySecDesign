@@ -189,7 +189,10 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
   type Any = { id: string; version: number; item?: string };
 
   it("40 rooms", async () => {
-    const count = { parts: 0, partsWithNone: 0, leftOut: 0, sentItems: 0, deletions: 0 };
+    const count = { parts: 0, partsWithNone: 0, leftOut: 0, deletions: 0 };
+    // Each action on each kind that was made, and each kind that was sent.
+    const made: Record<string, number> = {};
+    const sent = { building: 0, floor: 0, obstruction: 0 };
     for (let seed = 1; seed <= 40; seed += 1) {
       const random = randomFrom(seed);
       const pick = <T>(of: T[]) => of[Math.floor(random() * of.length)]!;
@@ -221,6 +224,7 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
             const two = pick(walls);
             if (two.id !== one.id && random() < 0.4) changes.push(changeItem(two as never, { height: 3 }));
           }
+          for (const { action, item } of changes as { action: string; item: string }[]) made[`${action} ${item}`] = (made[`${action} ${item}`] ?? 0) + 1;
           operations += 1;
           op("changeItems", { admission: admission(pick(["account-a", "account-b"])), operationId: `${new Date().toISOString().slice(0, 19)}Z.${uuid()}`, requestHash: "0".repeat(64), changes: itemChanges.parse(changes as ItemChange[]) });
         };
@@ -245,7 +249,9 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
             for (const one of [...changed.buildings, ...changed.floors]) folded.set(one.id, { version: one.version, values: one, ...said });
             for (const one of changed.items) folded.set(`${one.item} ${one.id}`, { version: one.version, values: one, ...said });
             for (const one of deleted) folded.set(`${one.item} ${one.id}`, { version: one.version, values: null, ...said });
-            count.sentItems += changed.buildings.length + changed.floors.length + changed.items.length;
+            sent.building += changed.buildings.length;
+            sent.floor += changed.floors.length;
+            sent.obstruction += changed.items.length;
             count.deletions += deleted.length;
           }
           if (isMore) for (let n = Math.floor(random() * 4); n > 0; n -= 1) act();
@@ -264,11 +270,12 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
         for (const [key, { values }] of folded) expect(held.get(key) ?? null, `seed ${seed}: ${key}`).toEqual(values);
       });
     }
-    console.log(JSON.stringify(count));
+    console.log(JSON.stringify({ ...count, made, sent }));
     expect(count.parts).toBeGreaterThan(100);
     expect(count.partsWithNone).toBeGreaterThan(5);
     expect(count.leftOut).toBeGreaterThan(500);
-    expect(count.sentItems).toBeGreaterThan(100);
+    for (const each of ["add obstruction", "change obstruction", "delete obstruction", "rename floor", "add building"]) expect(made[each], each).toBeGreaterThan(50);
+    for (const [kind, times] of Object.entries(sent)) expect(times, `sent: ${kind}`).toBeGreaterThan(20);
     expect(count.deletions).toBeGreaterThan(50);
   });
 });
