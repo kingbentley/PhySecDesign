@@ -108,7 +108,7 @@ So the search was made again with a build, never committed, in which a check fol
 - **The test rested on no check coming** (27 runs of tests, now holding the checks off, or waiting for one before going offline): `access-lost` 1, `connection` 2, `copying` 2, `leaving` 1, `project-changes` 6, `project-devices` 4, `project-drawing` 1, `project-drawn` 2, `put-back` 2, `save-settles` 3, `unsaved-list` 3.
 - **About the cadence, and left** (they fail at 150 ms and are right to): `project-news`, "A part of the news that takes longer than 10 seconds ..." (counts the checks); `save-settles`, "... made a Viewer ... cannot be read ..." (the waits between readings over 10 checks); `project-members`, "Standard Editor ..." (waits for the network to be idle).
 - **Not of the checks:** `two-step-required`, "Dialogs not loaded (D-6)", the cloud image's (`deferred-work.md`).
-- **Seen on the way:** in `connection`, "With the network off", a reply to a check already out as the network went took the "Not connected" line away until the next check failed, so the line was told twice. The page had an answer then; the test now goes offline just after a check.
+- **Seen on the way:** in `connection`, "With the network off", a reply to a check already out as the network went took the "Not connected" line away until the next check failed, so the line was told twice. The page had an answer then; the test now goes offline just after the page has heard a check's reply (its `check-answered` event, not the response as the test sees it, which the page may handle later).
 
 At the normal cadence, the source restored and built again: the twelve changed files, 271 passed.
 

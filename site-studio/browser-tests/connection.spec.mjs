@@ -52,8 +52,9 @@ for (const [width, size] of Object.entries(WIDTHS)) {
       new MutationObserver((records) => { window.told += records.reduce((sum, { addedNodes }) => sum + addedNodes.length, 0); })
         .observe(document.querySelector(".connection-line"), { childList: true, subtree: true });
     });
-    // Just after a check: the reply of one that is out as the network goes would take the banner away for a moment.
-    await page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/news");
+    // Just after the page has heard a check's reply: one heard after the network goes takes the banner away for a moment.
+    // The body that may still be arriving says nothing of the connection.
+    await page.evaluate(() => new Promise((done) => window.addEventListener("site-survey-design:check-answered", () => done(), { once: true })));
     await context.setOffline(true);
     await expect(banner(page)).toHaveText(TEXT);
     await setHeight(page, "4");
