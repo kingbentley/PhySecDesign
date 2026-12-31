@@ -100,7 +100,7 @@ Added by the build of part 1 (2026-12-31; Claude, accepted on the product owner'
 
 8. **The socket folder has a lock too.** The start takes a second `flock`, on a file of the socket volume, and hands it to the runtime. Reason: the lock of item 6 is per records volume. Two containers with their own records and one socket volume by mistake would each remove the other's socket, and one could print a code for the answers of the other.
 9. **A volume must have room.** Before anything on it changes, the start writes and removes 1 MiB on the records volume and in `do/`. Reason: on a full volume a start that only reads can succeed, and the fault then shows later; INV-2 asks for a refusal. A volume with less than 1 MiB free refuses, also when its installation is set up.
-10. **What counts as records:** anything in `do/`, and anything at the volume's root that the start does not make itself (`lost+found` aside).
+10. **What counts as records:** anything in `do/` but the start's own probe file, and anything at the volume's root that the start does not make itself (`lost+found` aside).
 
 Added after the separate review of part 1 (2026-12-31; Claude, accepted on the product owner's instruction):
 

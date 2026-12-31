@@ -40,11 +40,11 @@ Source criteria of the epic met here: A Compose file starts the application and 
 - **E21-REQ-31 — IPv6 (parent R25):** WHERE the operator turns IPv6 on, the server shall see each IPv6 client at its own address; as delivered, no IPv6 port shall be published.
 - **E21-REQ-32 — Two installations (parent R25):** Two installations started from the same images with different host names shall share no user, project or session.
 - **E21-REQ-33 — It waits (parent R25):** The web server shall wait at least 60 seconds for an answer of the application.
-- **E21-REQ-34 — Its log (parent R25):** The web server's log, its error lines included, shall hold no query string, cookie, token or code.
+- **E21-REQ-34 — Its log (parent R25):** The web server's log, its error lines included, shall hold no query string, cookie, header or code, so no token sent in one of them; a token in the path itself stays visible, as on Cloudflare.
 - **E21-REQ-35 — Plain HTTP, a page (parent R25):** WHEN a page is asked for over plain HTTP, the web server shall redirect to the same address over HTTPS.
 - **E21-REQ-36 — Plain HTTP, a server address (parent R32):** IF an address under `/api`, `/mcp` or `/.well-known` is asked for over plain HTTP, THEN the web server shall refuse it with `https_required`, as on Cloudflare.
 - **E21-REQ-37 — Only HTTPS from then on (parent R32):** The web server shall send with every answer of the installation the same `Strict-Transport-Security` header as on Cloudflare.
-- **E21-REQ-38 — A project of its own (parent R25):** The Compose file shall give each host name containers, networks and volumes of its own, whatever its folder is called.
+- **E21-REQ-38 — A project of its own (parent R25):** The Compose file shall give each host name containers, networks and volumes of its own, whatever its folder is called. Two host names that differ only in where their dots stand get one Compose project; the records volume's guard then refuses the second and keeps the records (`decisions.md`, Limits 9).
 - **E21-REQ-39 — Not ready yet (parent R25):** WHILE the application does not answer, the web server shall say that the installation is not available for the moment.
 - **E21-REQ-40 — Nothing else open (parent R25):** The web server shall offer no administration interface.
 - **E21-REQ-41 — The host name (parent R25):** IF the host name is missing or is not a plain DNS name, THEN the start shall end with what is wrong.

@@ -19,7 +19,7 @@ import { takeFolderLock, takeLock } from "../deploy/selfhost/start/lock.mjs";
 import { INITIAL, step } from "../deploy/selfhost/start/machine.mjs";
 import { mountPoints } from "../deploy/selfhost/start/mounts.mjs";
 import { prepare, Refused } from "../deploy/selfhost/start/prepare.mjs";
-import { decideRecords, noteSetUp, parseRecord, readVolume, writeVolume } from "../deploy/selfhost/start/records.mjs";
+import { decideRecords, noteSetUp, parseRecord, readVolume, recordsAreEmpty, writeVolume } from "../deploy/selfhost/start/records.mjs";
 import { run as runStart } from "../deploy/selfhost/start/run.mjs";
 import { runtimeCommand } from "../deploy/selfhost/start/runtime.mjs";
 import { hostNameProblem, readSettings } from "../deploy/selfhost/start/settings.mjs";
@@ -96,8 +96,11 @@ describe("settings", () => {
   });
 
   test("the command the lines give makes a key the server takes", { skip: spawnSync("sh", ["-c", "openssl version"]).status !== 0 && "needs sh and openssl" }, () => {
-    const made = spawnSync("sh", ["-c", MAKE_KEY_COMMAND], { encoding: "utf8" }).stdout.trim();
-    assert.equal(readSettings({ SITE_HOST: "a.example", DEPLOYMENT_KEY: made }).ok, true);
+    const made = spawnSync("sh", ["-c", MAKE_KEY_COMMAND], { encoding: "utf8" });
+    assert.equal(made.status, 0, made.stderr);
+    const key = made.stdout.trim();
+    assert.notEqual(key, "");
+    assert.equal(readSettings({ SITE_HOST: "a.example", DEPLOYMENT_KEY: key }).settings.deploymentKey, key);
     assert.ok(LINES.noKey.includes(MAKE_KEY_COMMAND) && LINES.badKey.includes(MAKE_KEY_COMMAND));
   });
 });
@@ -155,12 +158,24 @@ describe("whose records", () => {
     assert.equal(read(), '{"host":"b.example","setUp":true}\n');
   });
 
-  test("the record is written before the records folder is made", (t) => {
+  test("a records folder that cannot be written stops the start before the record is made or changed", (t) => {
+    // A folder where the probe belongs fails the probe for any user, root too, as a folder of mode 0500 would.
+    for (const [before, decision] of [[null, { action: "create" }], [record("b.example"), { action: "rename", from: "b.example" }]]) {
+      const volume = folder(t);
+      mkdirSync(path.join(volume, "do", "probe.tmp"), { recursive: true });
+      if (before) writeFileSync(path.join(volume, "installation.json"), before);
+      const all = snapshot(volume);
+      assert.throws(() => writeVolume(volume, "a.example", decision));
+      assert.deepEqual(snapshot(volume), all, decision.action);
+    }
+  });
+
+  test("a first start cut off before its record locks nobody out", (t) => {
     const volume = folder(t);
-    // A file where the folder belongs stops the start at that step.
-    writeFileSync(path.join(volume, "do"), "");
-    assert.throws(() => writeVolume(volume, "a.example", { action: "create" }));
-    assert.equal(readFileSync(path.join(volume, "installation.json"), "utf8"), record("a.example"));
+    mkdirSync(path.join(volume, "do"));
+    writeFileSync(path.join(volume, "do", "probe.tmp"), "x");
+    assert.deepEqual(readVolume(volume), { record: null, hasRecords: false, inFolder: false });
+    assert.equal(recordsAreEmpty(volume), true);
   });
 
   test("a link where the probe or the draft belongs is removed, and what it leads to stays", { skip: noLinks }, (t) => {
@@ -284,8 +299,24 @@ describe("before the runtime starts", { skip: noFlock }, () => {
     assert.ok(pid > 0, parent.stderr);
     assert.equal(takeLock(path.join(paths.records, "lock")).held, false, "the parent has ended, the child holds it");
     process.kill(pid, "SIGKILL");
-    for (let tries = 0; tries < 100 && !takeLock(path.join(paths.records, "lock")).held; tries += 1) await new Promise((next) => setTimeout(next, 20));
-    assert.equal(takeLock(path.join(paths.socketFolder, "lock")).held, true);
+    let after = takeLock(path.join(paths.records, "lock"));
+    for (let tries = 0; tries < 100 && !after.held; tries += 1) {
+      await new Promise((next) => setTimeout(next, 20));
+      after = takeLock(path.join(paths.records, "lock"));
+    }
+    assert.equal(after.held, true, "the child has ended, the records lock is free");
+    closeSync(after.fd);
+  });
+
+  test("a change of name refused for a socket folder in use changes nothing on the volume", async (t) => {
+    const { paths, said, start } = place(t);
+    writeFileSync(path.join(paths.records, "installation.json"), '{"host":"a.example"}\n');
+    writeFileSync(path.join(paths.records, "lock"), "");
+    takeLock(path.join(paths.socketFolder, "lock"));
+    const before = snapshot(paths.records);
+    await assert.rejects(start({ SITE_HOST: "b.example", SITE_HOST_BEFORE: "a.example" }), refused(LINES.socketInUse));
+    assert.deepEqual(snapshot(paths.records), before);
+    assert.deepEqual(said, []);
   });
 
   test("another installation's volume is refused and every file of it stays as it was", async (t) => {

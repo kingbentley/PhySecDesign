@@ -44,7 +44,7 @@ Paths are under `site-studio/`. `docker compose up -d` in `deploy/selfhost/` sta
 | E21-REQ-32, INV-3 | `docker-compose.yml:9` | I: account, session cookie, code, project; `down -v` of one | Pass |
 | E21-REQ-33 | `Caddyfile:64` | By hand: an answer after 65.0 s arrived | Pass |
 | E21-REQ-34, INV-5 | `Caddyfile:20` | I: a token, cookie, `Authorization`, `Referer`, the set-up code, running and stopped, HTTP and HTTPS; each request in the log. By hand: malformed requests, a client that breaks off | Pass |
-| E21-REQ-35, 36 | `Caddyfile:87` | U: the body against `shared/refusal.ts`; I | Pass |
+| E21-REQ-35, E21-REQ-36 | `Caddyfile:87` | U: the body against `shared/refusal.ts`; I | Pass |
 | E21-REQ-37 | `Caddyfile:41` | U: against `server/httpsRedirect.ts`; I: page, file, refusal, 503 | Pass |
 | E21-REQ-38 | `docker-compose.yml:9` | U; I: two folders named `selfhost`. By hand: capitals, hyphens, a digit first, a 246 character name | Pass. Dots: see Limits |
 | E21-REQ-39 | `Caddyfile:70` | I: 503, the sentence, `Retry-After`, HSTS | Pass |

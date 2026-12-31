@@ -365,8 +365,12 @@ async function checkCode() {
     check(!codes.includes(code), `After ${how} the start printed an earlier code.`);
     codes.push(code);
   };
-  await again("a restart", () => docker(["restart", "--time", "60", app]));
-  check(inspect(app).State.ExitCode === 0, "A running container did not end cleanly.");
+  await again("a restart", () => {
+    docker(["stop", "--time", "60", app]);
+    // Read while it is stopped: Docker resets the exit code when the container starts again.
+    check(inspect(app).State.ExitCode === 0, `A running container did not end cleanly: exit ${inspect(app).State.ExitCode}.`);
+    docker(["start", app]);
+  });
   await again("docker kill", () => {
     docker(["kill", app]);
     docker(["start", app]);

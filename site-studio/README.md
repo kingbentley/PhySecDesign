@@ -76,7 +76,7 @@ Run self-hosted after a build (in production on Linux, in the Docker image descr
 
     npx workerd serve deploy/selfhost/config.capnp --directory-path do-storage=/var/lib/site-studio/do --directory-path assets=dist/client --socket-addr http=127.0.0.1:8787
 
-Run by hand like this, set-up needs a code of your own in the `SETUP_CODE` environment variable (at least 20 letters and digits).
+Run by hand like this, set-up needs a code of your own in the `SETUP_CODE` environment variable (at least 20 letters and digits). A restart makes no new code there: where the set-up page says to start the server again for one, set a new `SETUP_CODE` before the restart.
 
 **The Docker image** (x64 and arm64) does this by itself. Build it from the repository root:
 

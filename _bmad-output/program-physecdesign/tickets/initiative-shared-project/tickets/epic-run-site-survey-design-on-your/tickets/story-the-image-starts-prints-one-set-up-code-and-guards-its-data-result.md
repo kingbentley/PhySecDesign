@@ -40,7 +40,7 @@ Paths are under `site-studio/`. The application has its image. On an empty volum
 | E21-REQ-07, INV-2 | `machine.mjs`, `ask.mjs` | U: 500, another form, another word, no JSON, nothing, ends at once; I: broken configuration, a bundle answering 500 | Pass |
 | E21-REQ-08, INV-5 | `runtime.mjs:12`, `start.mjs:29` | I: not in `docker inspect`, `docker top`, or any file of the container and its volumes; U: in no argument | Pass |
 | E21-REQ-09 | `machine.mjs` | U; I: runtime killed, container exit 1 | Pass |
-| E21-REQ-10, 11, INV-3 | `records.mjs:38`, `prepare.mjs:33` | U; I: another name refused, volume byte for byte as before; confirmed change keeps the records and their key; without a name only with `unknown` | Pass |
+| E21-REQ-10, E21-REQ-11, INV-3 | `records.mjs:38`, `prepare.mjs:33` | U; I: another name refused, volume byte for byte as before; confirmed change keeps the records and their key; without a name only with `unknown` | Pass |
 | E21-REQ-12 | `lock.mjs`, `prepare.mjs` | U; I: second container refused, the first answers, a start succeeds after `docker kill`; the runtime holds the lock | Pass |
 | E21-REQ-13 | `bundle-check.mjs`, `check-bundle.mjs` | U; I: refused at the start (also unreadable) and at the build | Pass |
 | E21-REQ-14 | `Dockerfile` (`USER 65532:65532`) | I: uid, no capability, `EROFS` | Pass for the image's user. Capabilities and the read-only system are the run's flags, which part 2's Compose file has to give |
@@ -136,3 +136,14 @@ It found the fixes sound, with six things left. Each new test was seen to fail w
 | G6 low: comment on a stop in the first moments | `start.mjs` says 143 under an init process | none, words |
 
 Runs after these: `npm run typecheck` pass; `npm test` 2,327 pass; the image check, group `start`, pass on amd64. Arm64 and the smoke test were not run again.
+
+## CodeRabbit, 2026-12-31
+
+One round on the pull request, fixed together (Claude, accepted on the product owner's instruction).
+
+- The socket folder's lock is taken before anything on the records volume changes, so a change of name refused for it leaves the volume as it was.
+- `do/` is made and probed before `installation.json` is made or changed. A probe file left in `do/` by a start cut off counts as no record.
+- Tests tightened: the records lock after its holder ended, the key command's result, and the exit code of a stop read before the container starts again.
+- Words: INV-5's exceptions for certificate keys, E21-REQ-34 and tokens in a path, E21-REQ-38 and names that differ only in their dots, and the README on a new code after a hand start.
+
+Run after it: `npm test` 2,364 pass, 1 skipped; `npm run typecheck`; `npm run build`; the image check, group `start`, pass on amd64. Arm64 and the https group were not run again.

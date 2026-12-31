@@ -30,7 +30,7 @@ Our data stays on our own machine: a server with Docker and a host name of its o
 - **INV-2 — Refuse, and lose nothing:** IF a start cannot make sure of what it needs, THEN it shall end with the reason, before the runtime touches a record.
 - **INV-3 — Its own data:** An installation shall never read, change or serve the records of another.
 - **INV-4 — The true address:** No client shall be able to choose the address it is counted and shown under.
-- **INV-5 — No secret left lying:** No password, key, token, cookie or code shall stand in a log, a file of ours, a process's arguments or an image. The exceptions are the set-up code in the application's output and, until version 6 story 2.23, the deployment key in the operator's `.env` and the container's settings.
+- **INV-5 — No secret left lying:** No password, key, token, cookie or code shall stand in a log, a file of ours, a process's arguments or an image. The exceptions are the set-up code in the application's output and, until version 6 story 2.23, the deployment key in the operator's `.env` and the container's settings; and the private keys of certificates where the web server needs them: the operator's own key file, the checked copy in memory, and, with the authority's account, the volume `certificates-kept`.
 - **INV-6 — One product:** The Worker bundle shall be the one that runs on Cloudflare, with the same rules and refusals.
 
 INV-2 has one step before it can end: to learn whether an administrator exists, the runtime opens the records, after the checks of host name and lock.
@@ -91,12 +91,12 @@ INV-2 has one step before it can end: to learn whether an administrator exists, 
 **Apart from each other**
 
 - **E21-REQ-32 — Two installations (parent R25):** Two installations started from the same images with different host names shall share no user, project or session.
-- **E21-REQ-38 — A project of its own (parent R25):** The Compose file shall give each host name containers, networks and volumes of its own, whatever its folder is called.
+- **E21-REQ-38 — A project of its own (parent R25):** The Compose file shall give each host name containers, networks and volumes of its own, whatever its folder is called. Two host names that differ only in where their dots stand get one Compose project; the records volume's guard then refuses the second and keeps the records (`decisions.md`, Limits 9).
 
 **The web server's manners**
 
 - **E21-REQ-33 — It waits (parent R25):** The web server shall wait at least 60 seconds for an answer of the application.
-- **E21-REQ-34 — Its log (parent R25):** The web server's log, its error lines included, shall hold no query string, cookie, token or code.
+- **E21-REQ-34 — Its log (parent R25):** The web server's log, its error lines included, shall hold no query string, cookie, header or code, so no token sent in one of them; a token in the path itself stays visible, as on Cloudflare.
 - **E21-REQ-35 — Plain HTTP, a page (parent R25):** WHEN a page is asked for over plain HTTP, the web server shall redirect to the same address over HTTPS.
 - **E21-REQ-36 — Plain HTTP, a server address (parent R32):** IF an address under `/api`, `/mcp` or `/.well-known` is asked for over plain HTTP, THEN the web server shall refuse it with `https_required`, as on Cloudflare.
 - **E21-REQ-37 — Only HTTPS from then on (parent R32):** The web server shall send with every answer of the installation the same `Strict-Transport-Security` header as on Cloudflare.

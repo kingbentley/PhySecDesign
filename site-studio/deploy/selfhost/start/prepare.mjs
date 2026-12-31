@@ -1,7 +1,8 @@
 // The checks before the runtime starts (story 2.21, INV-2), in the order that counts: settings, bundle, /tmp,
 // that the records are a volume of their own, the records lock and the records folder's lock, whose records
-// they are, that they can be written, the socket folder's lock. Nothing on the records volume is read or
-// written before its locks are held, and nothing but the lock file is made there for a volume that is refused.
+// they are, the socket folder's lock, that they can be written. Nothing on the records volume is read or
+// written before its locks are held, and nothing but the lock file is made there for a start that is refused
+// before the records are written.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -97,6 +98,10 @@ export async function prepare({ env, paths, say }) {
   const empty = onVolume("records volume", () => recordsAreEmpty(paths.records));
   // Set up, and nothing left: refused before a runtime could make new, empty databases.
   if (decision.setUp && empty) refuse(LINES.records_missing);
+  // The socket's folder has a lock of its own, so that two installations given one by mistake never answer
+  // for each other. Taken before anything on the records volume changes.
+  const socket = lockIn("socket folder", paths.socketFolder);
+  if (!socket.held) refuse(LINES.socketInUse);
   onVolume("records volume", () => writeVolume(paths.records, settings.host, decision));
   folder ??= lockRecordsFolder(recordsFolder);
   if (decision.action === "create") say(LINES.newInstallation(settings.host));
@@ -105,11 +110,6 @@ export async function prepare({ env, paths, say }) {
   if (settings.before && (decision.action === "keep" || decision.action === "create")) say(LINES.beforeNotNeeded);
   if (empty && decision.action === "keep") say(LINES.emptyRecords(settings.host));
   if (!settings.deploymentKey) say(LINES.noKey);
-
-  // The socket's folder has a lock of its own, so that two installations given one by mistake never answer
-  // for each other.
-  const socket = lockIn("socket folder", paths.socketFolder);
-  if (!socket.held) refuse(LINES.socketInUse);
 
   return { settings, lockFiles: [records.fd, folder.fd, socket.fd], setUpCompleted: decision.setUp === true };
 }

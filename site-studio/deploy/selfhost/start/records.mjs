@@ -66,8 +66,8 @@ export function readVolume(volume) {
     // Anything but a small plain file is no record; reading a pipe would never end.
     record = stats.isFile() && stats.size <= RECORD_MAX ? readFileSync(file, "utf8") : "";
   }
-  let hasRecords = names.some((name) => !OURS.has(name));
-  const inFolder = names.includes(RECORDS_FOLDER) && readdirSync(path.join(volume, RECORDS_FOLDER)).length > 0;
+  const hasRecords = names.some((name) => !OURS.has(name));
+  const inFolder = names.includes(RECORDS_FOLDER) && !recordsAreEmpty(volume);
   return { record, hasRecords: hasRecords || inFolder, inFolder };
 }
 
@@ -117,10 +117,10 @@ export function noteSetUp(volume, host) {
   writeRecord(volume, host, true);
 }
 
-/** Whether the records folder holds nothing, or is not there. */
+/** Whether the records folder holds nothing, or is not there. A probe left by a start cut off is no record. */
 export function recordsAreEmpty(volume) {
   try {
-    return readdirSync(path.join(volume, RECORDS_FOLDER)).length === 0;
+    return readdirSync(path.join(volume, RECORDS_FOLDER)).every((name) => name === PROBE_FILE);
   } catch (error) {
     if (error.code === "ENOENT") return true;
     throw error;
@@ -128,14 +128,15 @@ export function recordsAreEmpty(volume) {
 }
 
 /**
- * Makes the volume ready for the runtime: the records folder, the record when it is new or changes, and a
- * proof that the volume can still be written. Throws on any failure; a record is then as it was, or new whole.
+ * Makes the volume ready for the runtime: the records folder, a proof that the volume and the folder can still
+ * be written, and only then the record when it is new or changes, before the folder gets any records. Throws on
+ * any failure; a record is then as it was, or new whole.
  */
 export function writeVolume(volume, host, { action, setUp }) {
   const records = path.join(volume, RECORDS_FOLDER);
-  // Before anything changes: a full or read-only volume ends the start here.
+  // Before the record changes: a full or read-only volume or folder ends the start here.
   probe(volume);
-  if (action !== "keep") writeRecord(volume, host, setUp);
   mkdirSync(records, { recursive: true, mode: 0o700 });
   probe(records);
+  if (action !== "keep") writeRecord(volume, host, setUp);
 }
