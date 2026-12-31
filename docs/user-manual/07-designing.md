@@ -2,7 +2,7 @@
 
 This chapter follows the order most people work in: open a project, bring in a drawing, line it up with the map, place equipment, and check what the cameras see.
 
-> The design of a project is kept on your installation and shared by its members. Floor drawings are not saved yet. See [What is saved](#what-is-saved).
+> The design of a project is kept on your installation and shared by its members, who see each other's changes within seconds. Floor drawings are not saved yet. See [What is saved](#what-is-saved) and [Working at the same time](#working-at-the-same-time).
 
 ## Open a project
 
@@ -58,13 +58,20 @@ To keep the values somewhere else, select **Copy** beside an item marked **Unsav
 
 ### Without a connection
 
-A line says "Not connected. Your entries are kept on this page until you are back online. Keep this page open." You can go on working. When the connection is back, what waits is sent by itself, and the line goes.
+A line says "Not connected. Your entries are kept on this page until you are back online. Keep this page open." You can go on working. When the connection is back, what waits is sent by itself, what others saved meanwhile appears, and the line goes. A Viewer, who has nothing to send, sees "Not connected. Changes other people make are not shown until you are back online."
 
 ### If your access changes
 
-If you are made a **Viewer** or removed from the project while something is not saved, the page shows **View only**, and the list marks those items "not saved: access changed". They stay on this page for you to copy. They are not sent by themselves, even if you may edit again, unless you change such an item again. Where the installation gave no answer, the list says that the edit may have been saved.
+An open page hears of a change of your access within a few seconds, without a reload.
 
-When you may edit again and the page is still open, come back to the page: the list then has **Save again**, which sends them. A deletion that was refused is not sent again: the item is back on the page, so delete it again if you still want to. An item that someone else changed in the meantime is not written over.
+- If you are made a **Viewer**, the page shows **View only** and says "You can no longer edit this project." Others' changes still appear.
+- If you are removed from the project, the page also stays, as **View only**, and says "You no longer have access to this project. What you see here is not kept up to date." It asks again every 30 seconds, and goes on as before if you are given access again.
+- If you are made an **Editor**, you can edit from then on.
+- If you are signed out, for example in another tab or by an administrator, the window "Your session has ended" appears.
+
+If something was not saved when your access went, the list marks those items "not saved: access changed". They stay on this page for you to copy. They are not sent by themselves, even if you may edit again, unless you change such an item again. Where the installation gave no answer, the list says that the edit may have been saved.
+
+When you may edit again and the page is still open, the list has **Save again**, which sends them. A deletion that was refused is not sent again: the item is back on the page, so delete it again if you still want to. An item that someone else changed in the meantime is not written over.
 
 If your account was deactivated, the window "Your session has ended" lists your unsaved edits with **Copy** and **Copy all**. Copy them before you close the page: you cannot sign in again to get them.
 
@@ -75,6 +82,41 @@ If you close the page, reload it or go to another address while something is **S
 **What is not kept:** if you leave anyway, or the browser closes or crashes, everything that is not saved is lost, along with what you had not finished. Do not rely on the question on a phone or tablet: an iPhone or iPad does not ask it.
 
 For what happens when you sign out, or someone else signs in, see [Sign out](06-signing-in-and-your-account.md#sign-out).
+
+## Working at the same time
+
+Others can work on the project while you have it open. What a member or an agent saves appears on your page by itself, usually within 5 seconds, without a reload: new, changed and deleted items, and new buildings, floors and names. The floor you are on, the map and what you have selected stay as they are. A page you are not looking at, such as one in a background tab, does not ask for changes. It catches up when you come back to it.
+
+A drawing that someone else places or replaces appears as a place and a file name only, because drawings are not saved: see [Bring in a floor drawing](#bring-in-a-floor-drawing).
+
+### What you are working on
+
+The page does not take out of your hands what you are working on: a field you are typing in, a slider or an item you are holding or dragging, a note you are changing, a shape you are drawing again, an alignment you are making, or a drawing file you are choosing. Their change to that item waits, and a line under its heading on the right says:
+
+- "*name* changed this while you were working on it. Your input is kept. If you save it, it stays on this page as not saved."
+- "*name* deleted this while you were working on it. Your input is kept on this page and cannot be saved."
+
+If you give up without changing anything, their change appears. In the **Capacity** window the same line stands beside the retention or the device in question. Where the line is not on your screen, as on a phone with **Properties** closed, it appears as a short message at the top.
+
+### Who changed it
+
+- When someone changes the item you have selected, a line under its heading says "Last changed by *name*, *time*." It stays until you choose another item or edit this one.
+- When someone deletes the item you have selected, the floor's properties are shown, with "*item* was deleted by *name*."
+
+*name* is the person's name. For an agent it is the name of its access token, followed by ", an agent of" and its owner's name. A change from your own other tab or device is by "you, in another window".
+
+### When you both changed the same item
+
+If someone else changes or deletes an item while you have an edit of it that is not saved, nothing is merged and nothing of theirs is written over, even where you changed different things, such as its name and its position. Your value stays on your page, marked **Unsaved**, theirs stays in the project, and the list of what is not saved says "not saved: *name* changed this. Reload the page to see the latest. Reloading loses your edit." or "not saved: *name* deleted this." For a moment it may say "someone else", until the page has heard who it was. **Copy** your values first, then reload. If they saved just what you have, your edit counts as saved.
+
+### When the page is not up to date
+
+| The page says | What it means |
+| --- | --- |
+| "Not connected. …" | There is no connection. See [Without a connection](#without-a-connection). |
+| "You no longer have access to this project. …" | See [If your access changes](#if-your-access-changes). |
+| "Other people’s changes cannot be loaded at the moment. Reload the page to see the latest." | The installation answers, but the page cannot read the answer. Reload the page. Copy what is not saved first. |
+| "Other people’s changes cannot be loaded at the moment." | The installation is busy with something such as an update. Wait: the line goes when the changes load again. |
 
 ## Add buildings and floors
 
@@ -198,7 +240,7 @@ The items in the catalog are general examples, not real products. Type the real 
 
 ### Correct a mistake
 
-There is no **Undo** in a project yet. Change the value back, or move the item back. You can delete a wall, an obstacle, a cable route and a zone. **Undo last alignment** takes back the last two-point alignment.
+There is no **Undo** in a project yet. Change the value back, or move the item back. You can delete a wall, an obstacle, a cable route and a zone. **Undo last alignment** takes back the last two-point alignment. It goes away if someone else moves that floor's drawing meanwhile.
 
 ## Check what one camera sees
 

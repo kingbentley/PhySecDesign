@@ -10,7 +10,7 @@ Your organisation runs its own copy, called an **installation**. People sign in 
 >
 > In practice:
 >
-> - Each project has one design, kept on your installation. Its members see the same design, on any device.
+> - Each project has one design, kept on your installation. Its members see the same design, on any device, and see each other's changes within a few seconds.
 > - Your changes are saved by themselves. The top of the page says whether they are **Saved**.
 > - The floor drawings are not saved. After you reload the page, import each one again: it comes back where it was.
 > - Some things are not available in a project yet: undo, saved versions, sharing for review, opening a project file, photos in notes, and costs.

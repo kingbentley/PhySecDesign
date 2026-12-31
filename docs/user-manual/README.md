@@ -2,7 +2,7 @@
 
 For the people who install Site Survey Design, look after it, and use it.
 
-Edition: 29 December 2026, for the test version of that date
+Edition: 31 December 2026, for the test version of that date
 
 The same manual is available as one file to print: [Site-Survey-Design-User-Manual.pdf](Site-Survey-Design-User-Manual.pdf).
 

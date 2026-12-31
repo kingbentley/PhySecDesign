@@ -10,6 +10,9 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | --- | --- | --- |
 | "The server could not be reached. Check the connection and try again." | Your device has no connection to the installation. | Check your internet connection. If other sites work, tell an administrator. |
 | "Not connected. Your entries are kept on this page until you are back online. Keep this page open." | The project's page cannot reach the installation. | Keep the page open and check your connection. Your changes are sent when it is back. |
+| "Not connected. Changes other people make are not shown until you are back online." | The same, on the page of someone who only looks. | Check your connection. |
+| "You no longer have access to this project. What you see here is not kept up to date." | You were removed from the project. | Ask an administrator. Copy what is not saved. |
+| "Other people’s changes cannot be loaded at the moment. …" | The page cannot show what others save. | If the line asks you to reload, copy what is not saved and reload. Otherwise wait. |
 | "The set-up could not be loaded. Check the connection and try again, or skip for now and turn it on later from My account." | The set-up of two-step verification did not arrive. | Select **Try again**, or **Skip for now**. |
 | "… could not be loaded. Check the connection and try again." | Part of the page did not arrive. | Select **Try again**. |
 | "Site Survey Design is busy. Try again in a moment." or "Site Survey Design is busy. Try again shortly." | Many people are signing in at once. | Wait a few seconds. |
@@ -36,7 +39,8 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 
 - **A floor drawing:** drawings are not saved yet. Import the same file again, and for a PDF the same page. It comes back where it was.
 - **A change:** it may not have been saved before the page was closed or reloaded. Make it again, and wait for **Saved**. If someone else signed in while it was unsaved, see [My edits are not there after someone else signed in](#my-edits-are-not-there-after-someone-else-signed-in).
-- **Someone else's change:** reload the page to see the latest.
+- **Someone else's change:** it appears by itself within a few seconds. If a line says that the page is not connected, that you no longer have access, or that others' changes cannot be loaded, see [When the page is not up to date](07-designing.md#when-the-page-is-not-up-to-date). Where you have an edit of the same item that is not saved, the page keeps yours: see [When you both changed the same item](07-designing.md#when-you-both-changed-the-same-item).
+- **Something that was there:** someone else may have deleted it.
 
 ## A change stays Unsaved
 
@@ -44,12 +48,12 @@ Select **Unsaved** at the top of the page. The list says why. Copy what you want
 
 | The list says | What to do |
 | --- | --- |
-| "… someone else changed this. Reload the page to see the latest. Reloading loses your edit." | Copy your values, reload, and make the change again. |
-| "… someone else deleted this." | The item is gone. Copy your values, and add it again if it is still wanted. |
+| "… *name* changed this. Reload the page to see the latest. Reloading loses your edit." ("someone else" until the page has heard who) | Copy your values, reload, and make the change again. |
+| "… *name* deleted this." or "… someone else deleted this." | The item is gone. Copy your values, and add it again if it is still wanted. |
 | "… you were signed out …" | Sign in again with the same account. It is then sent. |
 | "… set up two-step verification first …" | Set it up. It is then sent. |
 | "… this could not be sent …" | It goes with your next edit on the page. |
-| "… access changed" | If you may edit again, come back to the page and select **Save again**. |
+| "… access changed" | If you may edit again, select **Save again**. |
 | "… already uses this name." | Select the item in the list, type another name, and select **Save**. |
 | "… may have been saved …" | The installation did not confirm it. If the line says it is sent again by itself, wait. Otherwise do what the line says, such as reload the page to check. |
 | "Waiting for … to be saved." | Save the item it names first. This one then follows. |
