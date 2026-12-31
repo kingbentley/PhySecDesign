@@ -2502,3 +2502,17 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A check sends an entry of the change log only where the store holds the item in just the version that the entry made (E27-REQ-12). A restore of a revision has to raise the version of each item it changes and log it so; one that writes items without that is never told to an open page. Restoring a project from a backup (story 8.5) has to bring log and items back in step.
   owner: version 6 story 4.2; story 8.5 for the backup.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.27, its review (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/tickets/story-only-editors-are-told-who-made-a-change-and-a-check-tells-only-the-present-result.md`
+  summary: If the page fails while it draws what a check brought, the item is missing until a reload, and nothing says so. `takeNews` (`site-studio/src/sync/saveQueue.js`) answers that the news was taken once it is queued, and the page takes it in afterwards; a throw of `onTakeIn` there comes after the number has moved. It was so before story 2.27. No valid data is known that makes it throw. Story 2.5 goes on from this code.
+  evidence: The review made `onTakeIn` throw once: the page had no wall, the queue held it as known, and the same news sent again was ignored. To weigh: clear what was taken in only after `onTakeIn` returned; that changes how the page keeps data, so it is reviewed again.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/tickets/story-only-editors-are-told-who-made-a-change-and-a-check-tells-only-the-present-result.md`
+  summary: An edit refused because the floor is full does not always go by itself once room is made. Where a colleague's item was added and deleted again before the page heard of it, the page is told only of the deletion of an item it does not know, and `judge` (`site-studio/src/sync/intake.js`) ignores it. The edit stays listed as not saved, and changing it sends it again; nothing is lost. Before story 2.27 this happened within one answer only.
+  evidence: The review ran both: told of the addition and then the deletion, the wall was sent twice; told of the deletion alone, once. The deletion does not carry its floor, so the repair is more than a line.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).

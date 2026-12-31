@@ -50,7 +50,8 @@
 //
 // The number of the last part moves only once `take` has taken them in, so that nothing is lost: the next check asks from
 // the same number again where `take` answers false, as where nothing is there yet to take it, and where it throws, which
-// counts as an answer that the page cannot use.
+// counts as an answer that the page cannot use. `take` answers once the queue has them; a fault of the page as it then
+// draws them is not heard of here, and what was not drawn is missing until a reload.
 //
 // What `take` hears of news that is the last part has `askedAt`, when its check was sent: as of then the page knows the
 // project (E04-REQ-38).

@@ -1,7 +1,7 @@
 ---
 title: "Only Editors are told who made a change, and a check tells only the present"
 ticket: 1
-status: built
+status: done
 interactive: false
 review: "medium"
 baseline_revision: "6d8476423dd18fbc226e4bbf5f3ab8c0f2f1dd8e"
@@ -9,7 +9,7 @@ baseline_revision: "6d8476423dd18fbc226e4bbf5f3ab8c0f2f1dd8e"
 
 # Only Editors are told who made a change, and a check tells only the present: result
 
-Paths are under `site-studio/`. The server names who made a change to a signed-in Editor, and to the person who made it; to a Viewer's page and to every access token it names nobody, also beside each entered text. A check answers only what is still so. The page says "someone else" and takes the parts of a long answer in together. The separate review that the ticket asks for has not been made yet (see "Review").
+Paths are under `site-studio/`. The server names who made a change to a signed-in Editor, and to the person who made it; to a Viewer's page and to every access token it names nobody, also beside each entered text. A check answers only what is still so. The page says "someone else" and takes the parts of a long answer in together.
 
 ## What is where
 
@@ -86,7 +86,18 @@ A temporary browser test against the locally run build, not kept. The Viewer's p
 
 ## Review
 
-The build's review step was made by the building agent itself, inline and not by fresh reviewers: it could start no subagent. It found no further fault. **The separate `bmad-code-review` by a fresh agent, which the ticket asks for and which is also the review of the whole story, is still to be made**, with the ticket's two questions.
+The build's review step was made by the building agent itself, inline and not by fresh reviewers: it could start no subagent. It found no further fault.
+
+The separate `bmad-code-review` of the whole story was made on 2026-12-31 by a fresh agent, at high depth, on `7ae9b2b..7d4fc9c`: no high or medium finding, three low ones.
+
+- The ticket's first question, whether a Viewer or a token still finds who made a change: no reply found. 1,116 requests over every declared route but sign-out, as a Viewer, a Viewer's read token and an Editor's read-and-draft token, with valid, stale, repeated and malformed input: no hit in bodies, error texts or headers.
+- The second, whether a page can lack an item or show an earlier state: no order of events found, but for a fault of the page while it draws (first finding). 1,000 seeds with the real `newsChecks.js` and parts of 3 operations ended as the store has it.
+- Findings, both of the first in code from before this story: an item missing after such a fault, and an edit refused for room that does not go by itself (`deferred-work.md`, owner story 2.5; the comment in `newsChecks.js` corrected); accepted limit 5 now says where the order can be seen.
+- The rulings above were found sound, and the changed thresholds of `news-runs.ts` no real loss of coverage.
+
+## The orchestrator's walk (2026-12-31, Chromium, the locally run build)
+
+Two browsers at one project and a read-and-draft token. The Editor read the colleague's name; as a Viewer, "someone else", and none of the replies captured held the name or account ID. The token was told no maker, and of a wall changed twice only its present state. A wall that the token saved came to the open Editor's page with the agent's name.
 
 ## Not verified
 
