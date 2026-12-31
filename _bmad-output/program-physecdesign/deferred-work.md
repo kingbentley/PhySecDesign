@@ -2528,7 +2528,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
-  summary: The records volume holds `installation.json`, `lock` and the folder `do/`. A volume with less than 1 MiB free refuses a start. Folders added beside `do/` must be among the names the start knows as its own (`deploy/selfhost/start/records.mjs`), or a volume without `installation.json` counts as holding records. Not shown: a disk that fills while the server runs, and the lock on a network disk (NFS), where `flock` may not hold between machines.
+  summary: The records volume holds `installation.json`, `lock` and the folder `do/`. A volume with less than 1 MiB free refuses a start. Folders added beside `do/` must be among the names the start knows as its own (`deploy/selfhost/start/records.mjs`), or a volume without `installation.json` counts as holding records. Not shown: a disk that fills while the server runs, and the lock on a network disk (NFS), where `flock` may not hold between machines. The start also locks the folder `do/` itself; an NFS client may refuse an exclusive lock on a folder, which cannot be opened for writing, and the start would then refuse that disk (not tried).
   owner: stories 2.25 and 2.26.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
 

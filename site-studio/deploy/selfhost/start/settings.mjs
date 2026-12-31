@@ -34,6 +34,8 @@ export function readSettings(env) {
   const hostProblem = hostNameProblem(host);
   if (hostProblem) return { ok: false, setting: "SITE_HOST", problem: hostProblem };
 
+  if (host === BEFORE_UNKNOWN) return { ok: false, setting: "SITE_HOST", problem: `the word ${BEFORE_UNKNOWN} is kept for SITE_HOST_BEFORE. Give the DNS name people will use` };
+
   const before = lower(env.SITE_HOST_BEFORE ?? "");
   if (before !== "" && before !== BEFORE_UNKNOWN && hostNameProblem(before)) {
     return { ok: false, setting: "SITE_HOST_BEFORE", problem: `it must be empty, the earlier host name, or the word ${BEFORE_UNKNOWN}` };

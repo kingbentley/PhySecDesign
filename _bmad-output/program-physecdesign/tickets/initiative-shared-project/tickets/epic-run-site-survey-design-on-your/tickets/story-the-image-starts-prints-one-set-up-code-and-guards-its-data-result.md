@@ -3,7 +3,7 @@ title: "The image starts, prints one set-up code and guards its data"
 ticket: 1
 status: built
 interactive: false
-review: "medium, by the builder itself (no reviewer agent could be started)"
+review: "medium by the builder, then a separate review; its findings fixed, the fixes not yet reviewed again"
 baseline_revision: "f500fed9a3579557a7105f4b46b97c4e398130cd"
 ---
 
@@ -21,7 +21,7 @@ Paths are under `site-studio/`. The application has its image. On an empty volum
 | `deploy/setup-code.mjs`, `bundle-check.mjs`, `deployment-key.mjs` | Taken out of the deploy command, used by both |
 | `deploy/selfhost/config.capnp` | The `SETUP_CODE` line. The three smoke checks and `deploy/acceptance/smtp.mjs` no longer add their own |
 | `server-tests/selfhost-image.mjs` (`npm run smoke:selfhost-image`) | The image check, group `start` |
-| `tests/selfhost-start.test.mjs` | 47 unit tests of the rules |
+| `tests/selfhost-start.test.mjs` | 70 unit tests of the rules |
 | `.github/workflows/selfhost-image.yml`, `test.yml` | The check on `ubuntu-latest` and `ubuntu-24.04-arm`, where the browser tests run; also by hand |
 | `src/admin/setupClient.js`, `shared/refusal.ts`, `server/env.ts` | The words of D-10 |
 
@@ -82,7 +82,7 @@ The default build (`npm ci` and `npm run build` in the `bundle` stage) was run o
 
 - On the server, root, whoever may use Docker, and a process of user 65532 can read the code and the key.
 - A volume with less than 1 MiB free refuses a start, also for an installation that is set up.
-- A records folder that is not a mounted volume, with a writable container file system, is accepted; the records go with the container. Part 2's Compose file mounts the volume.
+- Set-up completed within about 5 seconds of an end of the server may be noted only at the next start (`decisions.md`, Limits 8).
 - The code's lines name `https://<host>` without a port: `HTTPS_PORT` is part 2's.
 - `docker stop` without a time gives 10 seconds, not 60. Part 2's Compose file sets 60.
 - A disk that fills later, and the lock on a network disk, are not shown (2.25, 2.26).
@@ -98,3 +98,26 @@ The CI job and its time on either machine (the check took 157 s here on amd64 wi
 ## Review
 
 Medium, both passes by the builder, as no agent could be started: the ticket asks for a separate `bmad-code-review` and the hand attacks of its Notes. Found and fixed: the user number (above); unit tests that rested on a fast machine, hung instead of failing, or could not run on Windows; the image check passing the outside code; the exit not waiting for the last line. Verdict: ready for the separate review.
+
+## Separate review
+
+A separate reviewer confirmed each finding with Docker. Rulings: Claude, accepted on the product owner's instruction. Each test below was seen to fail with its fix taken out (`U` in `tests/selfhost-start.test.mjs`, on a copy of the sources; `I` the image check).
+
+| Finding | What became of it | Test that fails without it |
+| --- | --- | --- |
+| F1 medium: records partly lost, a code printed | Fixed: the note `"setUp":true` in `installation.json`; `open` with the note is refused; empty records are said (`machine.mjs`, `records.mjs`, `run.mjs`) | U "set-up is noted while serving, and a later start that hears open gives no code"; also, with one part out each: "set-up was completed and the runtime says open", "set-up completed while serving", "a note that cannot be written", "the note ... kept by a change of name", "records that are empty". I "an installation that was set up and lost its records" (passes; faults shown in U) |
+| F2 medium: two servers on one `do/` | Fixed: a lock on the folder `do/`; a mount at or below `do/` refused (`lock.mjs`, `mounts.mjs`, `prepare.mjs`) | U "the records folder itself is locked", "records that are no volume are refused, and so is a records folder mounted by itself"; I "a second installation cannot run on the first one's records folder" |
+| No volume given | Fixed: refused, with the `--volume` to give | U "records that are no volume are refused"; I "No records volume" |
+| F3 low: `SITE_HOST_BEFORE` stays active | Fixed: "Now remove SITE_HOST_BEFORE."; a line while it is not needed; `unknown` refused as `SITE_HOST` | U "an earlier name that is not needed is said at each start" (each of the three parts) |
+| F4 low: no writable `/tmp` | Fixed: refused before the lock | U "a temporary folder that cannot be written"; I "No memory folder at /tmp" |
+| F5 low: probe and draft written through links | Fixed: removed, then opened `wx` | U "a link where the probe or the draft belongs is removed" |
+| F6 low: `lock` as a pipe hangs | Fixed: opened without waiting, not through a link, plain files only | U "a lock that is a pipe or a link is refused at once"; I "A lock that is a pipe" |
+| F7 low: a stop in the first moments is lost | Not solved in the image: a start script before Node would have the same gap. `--init` in the image check and the README; `init: true` noted on part 2's ticket | I "A stop at the very start was lost" (seen: exit 137 with `--init` taken out; the start is held back by a preload) |
+| F8 low: 3,451 lines from a failing route | Fixed: the pause doubles to 2 seconds | U "a route that keeps failing is asked less and less often"; I fewer than 500 lines |
+| T1: socket lock held by the runtime | The image check reads the runtime's `fdinfo` for the three locks, as an open file alone proves no lock | I |
+| T2: "decided" removed at start and stop | Tested through `start/run.mjs`, taken out of `start.mjs` | U "a mark left by an earlier start is removed", and the whole-start test's stop |
+| T3: last line at the exit; record before `do/` | Tested | U "the last line is not lost at the exit", "the record is written before the records folder is made" |
+| T4: wording promised an order | Wording corrected; the order is the unit test's | |
+| CI comment on 15 of 20 jobs | Now 17 | |
+
+Runs after the fixes: `npm run typecheck` pass; `npm test` 2,321 pass; `npm run build`; `npm run smoke:selfhost` pass; the image check, group `start`, pass on amd64 (169 s) and emulated arm64 (332 s), with a finished bundle. The server and browser suites were not run: no file they read changed. The epic's requirements are unchanged: no promise changed. The fixes change how the start keeps state and have not had a second review.

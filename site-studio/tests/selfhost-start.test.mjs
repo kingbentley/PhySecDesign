@@ -2,21 +2,24 @@
 // volume holds, the table of states and events, and the start driven with a stand-in for the runtime. The
 // image itself is checked by `npm run smoke:selfhost-image`.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, test } from "node:test";
 import { ACCEPTANCE_PATH_PREFIX, bundleProblem } from "../deploy/bundle-check.mjs";
 import { healthy } from "../deploy/selfhost/health.mjs";
 import { askSetupState } from "../deploy/selfhost/start/ask.mjs";
 import { LINES, MAKE_KEY_COMMAND } from "../deploy/selfhost/start/lines.mjs";
-import { takeLock } from "../deploy/selfhost/start/lock.mjs";
+import { takeFolderLock, takeLock } from "../deploy/selfhost/start/lock.mjs";
 import { INITIAL, step } from "../deploy/selfhost/start/machine.mjs";
+import { mountPoints } from "../deploy/selfhost/start/mounts.mjs";
 import { prepare, Refused } from "../deploy/selfhost/start/prepare.mjs";
-import { decideRecords, parseRecord, readVolume, writeVolume } from "../deploy/selfhost/start/records.mjs";
+import { decideRecords, noteSetUp, parseRecord, readVolume, writeVolume } from "../deploy/selfhost/start/records.mjs";
+import { run as runStart } from "../deploy/selfhost/start/run.mjs";
 import { runtimeCommand } from "../deploy/selfhost/start/runtime.mjs";
 import { hostNameProblem, readSettings } from "../deploy/selfhost/start/settings.mjs";
 import { supervise } from "../deploy/selfhost/start/supervise.mjs";
@@ -25,6 +28,7 @@ import { ACTIVITY_SEED_PATH_PREFIX } from "../scripts/deploy-cloudflare.mjs";
 
 const noFlock = spawnSync("flock", ["--version"]).status !== 0 && "needs the flock program (Linux)";
 const KEY = randomBytes(32).toString("base64url");
+const noLinks = process.platform === "win32" && "needs links that any user can make";
 
 /** A folder for one test, removed after it. */
 function folder(t) {
@@ -115,6 +119,50 @@ describe("whose records", () => {
     }
   });
 
+  test("the note that set-up was completed is read, kept by a change of name, and only ever true", () => {
+    const noted = JSON.stringify({ host: "a.example", setUp: true });
+    assert.deepEqual(parseRecord(noted), { host: "a.example", setUp: true });
+    assert.deepEqual(parseRecord(record("a.example")), { host: "a.example", setUp: false }, "a record without the note stays valid");
+    for (const value of [false, "true", 1, null]) assert.equal(parseRecord(JSON.stringify({ host: "a.example", setUp: value })), null, String(value));
+    assert.deepEqual(decideRecords({ host: "a.example", before: "" }, { record: noted, hasRecords: false }), { action: "keep", setUp: true });
+    assert.deepEqual(decide("a.example", { record: noted, hasRecords: true }), { action: "rename", from: "a.example", setUp: true });
+    assert.deepEqual(decide("", { record: noted, hasRecords: true }), { action: "refuse", reason: "other_installation", remembered: "a.example" });
+  });
+
+  test("the note is written whole, and a change of name keeps it", (t) => {
+    const volume = folder(t);
+    const read = () => readFileSync(path.join(volume, "installation.json"), "utf8");
+    writeVolume(volume, "a.example", { action: "create" });
+    noteSetUp(volume, "a.example");
+    assert.equal(read(), '{"host":"a.example","setUp":true}\n');
+    writeVolume(volume, "b.example", { action: "rename", from: "a.example", setUp: true });
+    assert.equal(read(), '{"host":"b.example","setUp":true}\n');
+    mkdirSync(path.join(volume, "installation.json.new"));
+    assert.throws(() => noteSetUp(volume, "c.example"));
+    assert.equal(read(), '{"host":"b.example","setUp":true}\n');
+  });
+
+  test("the record is written before the records folder is made", (t) => {
+    const volume = folder(t);
+    // A file where the folder belongs stops the start at that step.
+    writeFileSync(path.join(volume, "do"), "");
+    assert.throws(() => writeVolume(volume, "a.example", { action: "create" }));
+    assert.equal(readFileSync(path.join(volume, "installation.json"), "utf8"), record("a.example"));
+  });
+
+  test("a link where the probe or the draft belongs is removed, and what it leads to stays", { skip: noLinks }, (t) => {
+    for (const name of ["probe.tmp", "installation.json.new", path.join("do", "probe.tmp")]) {
+      const volume = folder(t);
+      mkdirSync(path.join(volume, "do"));
+      writeFileSync(path.join(volume, "kept"), "a record that must stay");
+      symlinkSync(path.join(volume, "kept"), path.join(volume, name));
+      writeVolume(volume, "a.example", { action: "create" });
+      assert.equal(readFileSync(path.join(volume, "kept"), "utf8"), "a record that must stay", name);
+      assert.equal(readFileSync(path.join(volume, "installation.json"), "utf8"), record("a.example"), name);
+      assert.equal(existsSync(path.join(volume, name)), false, name);
+    }
+  });
+
   test("a volume is new only when it holds nothing but what the start makes", (t) => {
     const volume = folder(t);
     for (const name of ["lock", "installation.json.new", "probe.tmp"]) writeFileSync(path.join(volume, name), "x");
@@ -155,13 +203,27 @@ describe("whose records", () => {
   });
 });
 
+/** Writes what /proc/self/mountinfo would say with `points` mounted. */
+function mounted(paths, ...points) {
+  const escaped = (point) => point.replace(/[ \t\n\\]/g, (letter) => `\\${letter.charCodeAt(0).toString(8).padStart(3, "0")}`);
+  writeFileSync(paths.mountinfo, points.map((point, index) => `${index + 2} 1 0:${index} / ${escaped(point)} rw - ext4 /dev/x rw\n`).join(""));
+}
+
 /** The folders and bundle of one start, and what it printed. */
 function place(t, { bundle = "export default {};" } = {}) {
   const root = folder(t);
-  const paths = { records: path.join(root, "records"), socketFolder: path.join(root, "run"), bundle: path.join(root, "index.js") };
+  const paths = {
+    records: path.join(root, "records"),
+    socketFolder: path.join(root, "run"),
+    socket: path.join(root, "run", "app.sock"),
+    bundle: path.join(root, "index.js"),
+    decided: path.join(root, "decided"),
+    mountinfo: path.join(root, "mountinfo"),
+  };
   mkdirSync(paths.records);
   mkdirSync(paths.socketFolder);
   if (bundle !== null) writeFileSync(paths.bundle, bundle);
+  mounted(paths, paths.records);
   const said = [];
   const start = (env) => prepare({ env, paths, say: (line) => said.push(line) });
   return { paths, said, start };
@@ -174,9 +236,9 @@ describe("before the runtime starts", { skip: noFlock }, () => {
     const { paths, said, start } = place(t);
     const { settings, lockFiles } = await start({ SITE_HOST: "a.example" });
     assert.equal(settings.host, "a.example");
-    assert.equal(lockFiles.length, 2);
+    assert.equal(lockFiles.length, 3, "the records lock, the records folder and the socket folder");
     assert.deepEqual(said, [LINES.newInstallation("a.example"), LINES.noKey]);
-    assert.equal(parseRecord(readFileSync(path.join(paths.records, "installation.json"), "utf8")), "a.example");
+    assert.equal(parseRecord(readFileSync(path.join(paths.records, "installation.json"), "utf8")).host, "a.example");
   });
 
   test("a volume in use is refused before anything on it is read or written, and so is a socket folder in use", async (t) => {
@@ -239,6 +301,103 @@ describe("before the runtime starts", { skip: noFlock }, () => {
     }
   });
 
+  test("the records folder itself is locked, however its storage is reached", async (t) => {
+    const first = place(t);
+    const { lockFiles } = await first.start({ SITE_HOST: "a.example" });
+    assert.equal(takeFolderLock(path.join(first.paths.records, "do")).held, false, "the lock is held on a new folder");
+    assert.equal(lockFiles.length, 3);
+    // The same storage under another volume, with a lock file and a socket folder of its own.
+    const second = place(t);
+    symlinkSync(path.join(first.paths.records, "do"), path.join(second.paths.records, "do"), "dir");
+    writeFileSync(path.join(second.paths.records, "installation.json"), "{");
+    await assert.rejects(second.start({ SITE_HOST: "a.example" }), refused(LINES.inUse));
+  });
+
+  test("records that are no volume are refused, and so is a records folder mounted by itself", async (t) => {
+    const { paths, said, start } = place(t);
+    const inner = path.join(paths.records, "do");
+    for (const [points, line] of [
+      [[paths.socketFolder], LINES.noVolume(paths.records)],
+      [[], LINES.noVolume(paths.records)],
+      [[paths.records, inner], LINES.folderMounted(inner)],
+      [[paths.records, path.join(inner, "site-studio-installation")], LINES.folderMounted(inner)],
+    ]) {
+      mounted(paths, ...points);
+      await assert.rejects(start({ SITE_HOST: "a.example" }), refused(line));
+      assert.deepEqual(readdirSync(paths.records), []);
+    }
+    assert.ok(LINES.noVolume("/var/lib/site-studio").includes("--volume"));
+    mounted(paths, paths.records, `${inner}-other`);
+    await start({ SITE_HOST: "a.example" });
+    assert.deepEqual(said.slice(0, 1), [LINES.newInstallation("a.example")]);
+    assert.deepEqual(mountPoints("36 35 98:0 /x /mnt/a\\040b rw - ext4 /dev/r rw\n"), ["/mnt/a b"]);
+  });
+
+  test("a temporary folder that cannot be written is refused by name", async (t) => {
+    const { paths, start } = place(t);
+    paths.decided = path.join(paths.records, "absent", "decided");
+    await assert.rejects(start({ SITE_HOST: "a.example" }), refused(LINES.temporary("ENOENT")));
+    assert.ok(LINES.temporary("EROFS").includes("/tmp"));
+    assert.deepEqual(readdirSync(paths.records), []);
+  });
+
+  test("a lock that is a pipe or a link is refused at once", { timeout: 60_000 }, async (t) => {
+    for (const make of [(file) => assert.equal(spawnSync("mkfifo", [file]).status, 0), (file) => symlinkSync(`${file}.target`, file), (file) => mkdirSync(file)]) {
+      for (const where of ["records", "socketFolder"]) {
+        const { paths } = place(t);
+        make(path.join(paths[where], "lock"));
+        // In a process of its own: a start that waits for the pipe's other end would never return.
+        const script = `
+          const { prepare } = await import(${JSON.stringify(new URL("../deploy/selfhost/start/prepare.mjs", import.meta.url).href)});
+          await prepare({ env: { SITE_HOST: "a.example" }, paths: ${JSON.stringify(paths)}, say: () => {} }).then(() => console.log("started"), (error) => console.log(error.message));`;
+        const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 15_000 });
+        assert.equal(result.stdout.trim(), LINES.lockFile(where === "records" ? "records volume" : "socket folder"), `${where}: ${result.error?.code ?? result.stderr}`);
+        assert.equal(existsSync(path.join(paths[where], "lock.target")), false);
+      }
+    }
+  });
+
+  test("an earlier name that is not needed is said at each start, and one that is used says to remove it", async (t) => {
+    const { paths, said, start } = place(t);
+    const again = async (env) => {
+      said.length = 0;
+      const { lockFiles } = await start(env);
+      for (const fd of lockFiles) closeSync(fd);
+      return said.filter((line) => line.includes("SITE_HOST_BEFORE"));
+    };
+    assert.deepEqual(await again({ SITE_HOST: "a.example", SITE_HOST_BEFORE: "old.example" }), [LINES.beforeNotNeeded]);
+    assert.deepEqual(await again({ SITE_HOST: "a.example", SITE_HOST_BEFORE: "unknown" }), [LINES.beforeNotNeeded]);
+    assert.deepEqual(await again({ SITE_HOST: "a.example" }), []);
+    assert.deepEqual(await again({ SITE_HOST: "b.example", SITE_HOST_BEFORE: "a.example" }), [LINES.renamed("a.example", "b.example")]);
+    rmSync(path.join(paths.records, "installation.json"));
+    writeFileSync(path.join(paths.records, "do", "x"), "");
+    assert.deepEqual(await again({ SITE_HOST: "b.example", SITE_HOST_BEFORE: "unknown" }), [LINES.adopted("b.example")]);
+    for (const line of [LINES.renamed("a", "b"), LINES.adopted("b")]) assert.ok(line.endsWith("Now remove SITE_HOST_BEFORE."), line);
+    assert.equal(readSettings({ SITE_HOST: "Unknown" }).setting, "SITE_HOST");
+  });
+
+  test("records that are empty are said to be, unless set-up was completed on them", async (t) => {
+    const { paths, said, start } = place(t);
+    writeFileSync(path.join(paths.records, "installation.json"), '{"host":"a.example"}\n');
+    const again = async () => {
+      said.length = 0;
+      const answer = await start({ SITE_HOST: "a.example", DEPLOYMENT_KEY: KEY });
+      for (const fd of answer.lockFiles) closeSync(fd);
+      return answer;
+    };
+    assert.equal((await again()).setUpCompleted, false);
+    assert.deepEqual(said, [LINES.emptyRecords("a.example")], "do/ is not there");
+    await again();
+    assert.deepEqual(said, [LINES.emptyRecords("a.example")], "do/ is empty");
+    writeFileSync(path.join(paths.records, "do", "x"), "");
+    await again();
+    assert.deepEqual(said, []);
+    rmSync(path.join(paths.records, "do", "x"));
+    noteSetUp(paths.records, "a.example");
+    assert.equal((await again()).setUpCompleted, true);
+    assert.deepEqual(said, []);
+  });
+
   test("a records volume that cannot be used is refused with the error's code alone", async (t) => {
     const { paths, start } = place(t);
     rmSync(paths.records, { recursive: true });
@@ -290,7 +449,7 @@ test("healthy only once the start has decided, and while the installation answer
 
 // The table of states and events (start/machine.mjs), every cell: the next state and what is done.
 describe("the table of states and events", () => {
-  const at = (name, run, code) => ({ name, run, code: code ?? null });
+  const at = (name, run, code, completed = false, noteSaid = false) => ({ name, run, code: code ?? null, completed, noteSaid });
   const events = {
     "answer open": { type: "answer", open: true },
     "answer closed": { type: "answer", open: false },
@@ -300,22 +459,45 @@ describe("the table of states and events", () => {
     stop: { type: "stop" },
     "stop-overdue": { type: "stop-overdue" },
     begin: { type: "begin" },
+    noted: { type: "noted" },
+    "note-failed": { type: "note-failed", code: "ENOSPC" },
+    retry: { type: "retry" },
   };
-  const states = { new: at("new", 0), asking: at("asking", 1), restarting: at("restarting", 1), arming: at("arming", 2), serving: at("serving", 2), stopping: at("stopping", 2, 0), "stopping after a failure": at("stopping", 2, 1), ended: at("ended", 2, 0) };
+  const states = {
+    new: at("new", 0),
+    asking: at("asking", 1),
+    "asking, completed": at("asking", 1, null, true),
+    restarting: at("restarting", 1),
+    arming: at("arming", 2),
+    waiting: at("waiting", 2),
+    noting: at("noting", 2),
+    "noting, said": at("noting", 2, null, false, true),
+    serving: at("serving", 2, null, true),
+    stopping: at("stopping", 2, 0),
+    "stopping after a failure": at("stopping", 2, 1),
+    ended: at("ended", 2, 0),
+  };
+  /** Events that are not of one runtime. */
+  const unnumbered = ["stop", "begin", "noted", "note-failed", "retry"];
   const short = ({ state, actions }) =>
-    `${state.name}${state.name === "stopping" || state.name === "ended" ? ` ${state.code}` : ""}${state.run ? ` run ${state.run}` : ""}: ${actions.map((a) => [a.do, a.line, a.withCode === true ? "with-code" : undefined, a.do === "end" ? a.code : undefined].filter((v) => v !== undefined).join(" ")).join(", ")}`;
+    `${state.name}${state.name === "stopping" || state.name === "ended" ? ` ${state.code}` : ""}${state.run ? ` run ${state.run}` : ""}: ${actions.map((a) => [a.do, a.line, a.detail, a.withCode === true ? "with-code" : undefined, a.do === "end" ? a.code : undefined].filter((v) => v !== undefined).join(" ")).join(", ")}`;
 
   // Every cell that does something. All others change nothing and do nothing.
+  const asking = {
+    deadline: "stopping 1 run 1: undecide, say no_answer, stop",
+    "exited cleanly": "ended 1 run 1: undecide, say ended_before_answer, end 1",
+    "exited badly": "ended 1 run 1: undecide, say ended_before_answer, end 1",
+    stop: "stopping 0 run 1: undecide, stop",
+  };
+  const running = {
+      "exited cleanly": "ended 1 run 2: undecide, say ended_by_itself, end 1",
+      "exited badly": "ended 1 run 2: undecide, say ended_by_itself, end 1",
+      stop: "stopping 0 run 2: undecide, stop",
+    };
   const cells = {
     new: { begin: "asking run 1: start", stop: "ended 0: undecide, end 0" },
-    asking: {
-      "answer open": "restarting run 1: stop",
-      "answer closed": "serving run 1: say closed, decided",
-      deadline: "stopping 1 run 1: undecide, say no_answer, stop",
-      "exited cleanly": "ended 1 run 1: undecide, say ended_before_answer, end 1",
-      "exited badly": "ended 1 run 1: undecide, say ended_before_answer, end 1",
-      stop: "stopping 0 run 1: undecide, stop",
-    },
+    asking: { ...asking, "answer open": "restarting run 1: stop", "answer closed": "noting run 1: say closed, note, decided" },
+    "asking, completed": { ...asking, "answer open": "stopping 1 run 1: undecide, say records_missing, stop", "answer closed": "serving run 1: say closed, decided" },
     restarting: {
       "exited cleanly": "arming run 2: start with-code",
       "exited badly": "arming run 2: start with-code",
@@ -323,18 +505,17 @@ describe("the table of states and events", () => {
       "stop-overdue": "stopping 1 run 1: say would_not_stop, kill",
     },
     arming: {
-      "answer open": "serving run 2: print-code, decided",
-      "answer closed": "serving run 2: say closed, decided",
+      "answer open": "waiting run 2: print-code, watch, decided",
+      "answer closed": "noting run 2: say closed, note, decided",
       deadline: "stopping 1 run 2: undecide, say no_answer, stop",
       "exited cleanly": "ended 1 run 2: undecide, say ended_before_answer, end 1",
       "exited badly": "ended 1 run 2: undecide, say ended_before_answer, end 1",
       stop: "stopping 0 run 2: undecide, stop",
     },
-    serving: {
-      "exited cleanly": "ended 1 run 2: undecide, say ended_by_itself, end 1",
-      "exited badly": "ended 1 run 2: undecide, say ended_by_itself, end 1",
-      stop: "stopping 0 run 2: undecide, stop",
-    },
+    waiting: { ...running, "answer closed": "noting run 2: note" },
+    noting: { ...running, noted: "serving run 2: ", "note-failed": "noting run 2: say note_failed ENOSPC, retry", retry: "noting run 2: note" },
+    "noting, said": { ...running, noted: "serving run 2: ", "note-failed": "noting run 2: retry", retry: "noting run 2: note" },
+    serving: running,
     stopping: {
       "exited cleanly": "ended 0 run 2: undecide, end 0",
       "exited badly": "ended 1 run 2: undecide, end 1",
@@ -351,7 +532,7 @@ describe("the table of states and events", () => {
   for (const [stateName, state] of Object.entries(states)) {
     test(stateName, () => {
       for (const [eventName, event] of Object.entries(events)) {
-        const run = event.type === "stop" || event.type === "begin" ? {} : { run: state.run };
+        const run = unnumbered.includes(event.type) ? {} : { run: state.run };
         const next = step(state, { ...event, ...run });
         const expected = cells[stateName][eventName];
         if (expected === undefined) assert.deepEqual(next, { state, actions: [] }, eventName);
@@ -368,19 +549,39 @@ describe("the table of states and events", () => {
 
   test("starts with no runtime", () => assert.deepEqual(INITIAL, at("new", 0)));
 
+  test("a note that was written is remembered, and one that failed is tried until it is", () => {
+    const noted = step(states.noting, { type: "noted" }).state;
+    assert.equal(noted.completed, true);
+    const failed = step(states.noting, { type: "note-failed", code: "EIO" }).state;
+    assert.equal(step(failed, { type: "retry" }).state.name, "noting");
+  });
+
   test("every line the table says is one the start has", () => {
-    const said = Object.values(states).flatMap((state) => Object.values(events).flatMap((event) => step(state, { ...event, run: event.type === "stop" || event.type === "begin" ? undefined : state.run }).actions));
+    const said = Object.values(states).flatMap((state) => Object.values(events).flatMap((event) => step(state, { ...event, run: unnumbered.includes(event.type) ? undefined : state.run }).actions));
     const names = said.filter((action) => action.do === "say").map((action) => action.line);
     assert.ok(names.length > 5);
-    for (const name of names) assert.equal(typeof LINES[name], "string", name);
+    for (const name of names) assert.ok(["string", "function"].includes(typeof LINES[name]), name);
   });
 });
+
+/** A stand-in's state route on `socket`, answering as `answers()` says; null answers nothing. */
+function stateRoute(socket, answers, asked = () => {}) {
+  const server = createServer((request, response) => {
+    const answer = answers();
+    if (answer === null) return;
+    asked();
+    response.writeHead(answer.status ?? 200, { "content-type": "application/json" });
+    response.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
+  });
+  server.listen(socket);
+  return server;
+}
 
 /**
  * The start driven with a stand-in for the runtime: an HTTP server on a socket that answers the state route as
  * `answers(run)` says. `log` holds what happened, in order. The code itself is never put in it.
  */
-function driven(t, answers, { timing, exitsOnStop = true } = {}) {
+function driven(t, answers, { timing, exitsOnStop = true, setUpCompleted = false, noteSetUp = () => {} } = {}) {
   const root = folder(t);
   const socket = process.platform === "win32" ? `\\\\.\\pipe\\selfhost-start-${process.pid}-${randomBytes(6).toString("hex")}` : path.join(root, "app.sock");
   const log = [];
@@ -394,14 +595,11 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
       log.push(`start ${run} ${code ? "with a code" : "without a code"}`);
       let end;
       const exited = new Promise((resolve) => (end = resolve));
-      const server = createServer((request, response) => {
-        const answer = answers(run);
-        if (answer === null) return;
-        log.push(`asked ${run}`);
-        response.writeHead(answer.status ?? 200, { "content-type": "application/json" });
-        response.end(typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body));
-      });
-      server.listen(socket);
+      const server = stateRoute(
+        socket,
+        () => answers(run),
+        () => log.push(`asked ${run}`),
+      );
       servers.add(server);
       const close = (clean) => {
         if (!servers.delete(server)) return;
@@ -434,10 +632,15 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
       printed.push(code);
     },
     say: (line, detail) => log.push(`say ${line}${detail ? ` ${detail}` : ""}`),
+    setUpCompleted,
+    noteSetUp: () => {
+      noteSetUp();
+      log.push("noted");
+    },
     decided: () => log.push("decided"),
     undecide: () => {},
     // Long, so that a busy machine ends no start early; a test about a limit sets a short one.
-    timing: { answerMs: 3000, pollMs: 10, stopMs: 10_000, ...timing },
+    timing: { answerMs: 3000, pollMs: 10, pollMaxMs: 100, watchMs: 20, stopMs: 10_000, ...timing },
   };
   const supervisor = supervise(deps);
   // Whatever the test left running is ended, so that a failing test fails rather than hangs the run.
@@ -474,7 +677,7 @@ describe("the start with a stand-in for the runtime", () => {
   test("set-up open: asked without a code, then a code, and it is printed only after the runtime that has it answers", async (t) => {
     const run = driven(t, () => OPEN);
     await run.until("decided");
-    assert.deepEqual(order(run.log), ["start 1 without a code", "asked 1", "stop 1", "make code", "start 2 with a code", "asked 2", "print code", "decided"]);
+    assert.deepEqual(order(run.log).slice(0, 8), ["start 1 without a code", "asked 1", "stop 1", "make code", "start 2 with a code", "asked 2", "print code", "decided"]);
     assert.deepEqual(run.printed, [run.runtimes[1].code]);
     run.supervisor.stop();
     run.supervisor.stop();
@@ -485,7 +688,8 @@ describe("the start with a stand-in for the runtime", () => {
   test("set-up closed: one runtime, no code made or printed, and it goes on serving", async (t) => {
     const run = driven(t, () => CLOSED);
     await run.until("decided");
-    assert.deepEqual(order(run.log), ["start 1 without a code", "asked 1", "say closed", "decided"]);
+    await run.until("noted");
+    assert.deepEqual(order(run.log), ["start 1 without a code", "asked 1", "say closed", "noted", "decided"]);
     run.supervisor.stop();
     assert.equal(await run.ended(), 0);
   });
@@ -505,6 +709,55 @@ describe("the start with a stand-in for the runtime", () => {
       assert.ok(!run.log.includes("make code"));
     });
   }
+
+  test("set-up completed while serving: noted once, after some asks", async (t) => {
+    let answer = OPEN;
+    const run = driven(t, () => answer);
+    await run.until("decided");
+    const asks = () => run.log.filter((entry) => entry === "asked 2").length;
+    for (let tries = 0; tries < 500 && asks() < 4; tries += 1) await new Promise((next) => setTimeout(next, 10));
+    assert.ok(asks() >= 4, "it asks on while set-up is open");
+    assert.ok(!run.log.includes("noted"));
+    answer = CLOSED;
+    await run.until("noted");
+    const then = asks();
+    await new Promise((next) => setTimeout(next, 150));
+    assert.equal(asks(), then, "and no longer once it is noted");
+    assert.equal(run.log.filter((entry) => entry === "noted").length, 1);
+    run.supervisor.stop();
+    assert.equal(await run.ended(), 0);
+  });
+
+  test("a note that cannot be written is said once and tried again, and the server goes on", async (t) => {
+    let tries = 0;
+    const run = driven(t, () => CLOSED, {
+      noteSetUp: () => {
+        tries += 1;
+        if (tries < 4) throw Object.assign(new Error("full"), { code: "ENOSPC" });
+      },
+    });
+    await run.until("noted");
+    assert.equal(tries, 4);
+    assert.deepEqual(run.log.filter((entry) => entry.startsWith("say")), ["say closed", "say note_failed ENOSPC"]);
+    assert.ok(!run.log.some((entry) => entry.startsWith("stop")));
+    run.supervisor.stop();
+    assert.equal(await run.ended(), 0);
+  });
+
+  test("set-up was completed and the runtime says open: exit 1, no code", async (t) => {
+    const run = driven(t, () => OPEN, { setUpCompleted: true });
+    assert.equal(await run.ended(), 1);
+    assert.ok(run.log.includes("say records_missing") && run.log.includes("stop 1"), run.log.join(", "));
+    assert.ok(!run.log.includes("make code") && !run.log.includes("noted"));
+    assert.deepEqual(run.printed, []);
+  });
+
+  test("a route that keeps failing is asked less and less often", async (t) => {
+    const run = driven(t, () => ({ status: 500, body: {} }), { timing: { answerMs: 1500, pollMaxMs: 2000 } });
+    assert.equal(await run.ended(), 1);
+    const asks = run.log.filter((entry) => entry === "asked 1").length;
+    assert.ok(asks >= 3 && asks <= 10, `asked ${asks} times`);
+  });
 
   test("the runtime with the code never answers: exit 1, nothing printed", async (t) => {
     const run = driven(t, (number) => (number === 1 ? OPEN : null));
@@ -580,4 +833,106 @@ describe("the start with a stand-in for the runtime", () => {
     supervisor.begin();
     assert.equal(await supervisor.done, 1);
   });
+});
+
+/** Runs `run.mjs` itself on folders of its own, with a stand-in for the runtime that answers as `answer()` says. */
+function whole(t, at, answer) {
+  const said = [];
+  const servers = new Set();
+  let locks = [];
+  const started = runStart({
+    env: { SITE_HOST: "a.example", DEPLOYMENT_KEY: KEY },
+    paths: at.paths,
+    say: (line) => said.push(line),
+    startRuntime: ({ lockFiles }) => {
+      assert.equal(lockFiles.length, 3);
+      locks = lockFiles;
+      let end;
+      const exited = new Promise((resolve) => (end = resolve));
+      rmSync(at.paths.socket, { force: true });
+      const server = stateRoute(at.paths.socket, answer);
+      servers.add(server);
+      const close = () => {
+        if (!servers.delete(server)) return;
+        server.closeAllConnections();
+        server.close(() => end({ clean: true }));
+      };
+      return { exited, stop: close, kill: close };
+    },
+    timing: { pollMs: 10, watchMs: 20 },
+  });
+  t.after(() => started.stop());
+  const until = async (what, reached) => {
+    for (let tries = 0; tries < 500; tries += 1) {
+      if (reached()) return;
+      await new Promise((next) => setTimeout(next, 10));
+    }
+    assert.fail(`${what} did not happen: ${said.join(" | ")}`);
+  };
+  // A start in the image ends with its process, and the locks with it; here they are let go by hand.
+  const ended = started.done.then((code) => {
+    for (const fd of new Set(locks)) closeSync(fd);
+    return code;
+  });
+  /** A start that does not end fails its test rather than hangs the run. */
+  const exitCode = () => {
+    let timer;
+    const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the start did not end: ${said.join(" | ")}`)), 15_000)));
+    return Promise.race([ended, late]).finally(() => clearTimeout(timer));
+  };
+  return { stop: started.stop, exitCode, said, until };
+}
+
+describe("a whole start", { skip: noFlock }, () => {
+  test("set-up is noted while serving, and a later start that hears open gives no code", async (t) => {
+    const at = place(t);
+    const record = () => readFileSync(path.join(at.paths.records, "installation.json"), "utf8");
+    let answer = OPEN;
+    const first = whole(t, at, () => answer);
+    await first.until("the mark", () => existsSync(at.paths.decided));
+    assert.equal(first.said.filter((line) => line.startsWith("Set-up code: ")).length, 1);
+    assert.equal(record(), '{"host":"a.example"}\n');
+    answer = CLOSED;
+    await first.until("the note", () => record() === '{"host":"a.example","setUp":true}\n');
+    first.stop();
+    assert.equal(await first.exitCode(), 0);
+    assert.equal(existsSync(at.paths.decided), false, "the mark is removed at the stop");
+
+    const lost = whole(t, { paths: at.paths }, () => OPEN);
+    assert.equal(await lost.exitCode(), 1);
+    assert.deepEqual(lost.said, [LINES.records_missing]);
+    assert.equal(record(), '{"host":"a.example","setUp":true}\n');
+    assert.match(LINES.records_missing, /records are missing.*nothing was given out.*-wal.*new volume/);
+  });
+
+  test("a start that hears closed notes it", async (t) => {
+    const at = place(t);
+    const started = whole(t, at, () => CLOSED);
+    await started.until("the note", () => {
+      const record = path.join(at.paths.records, "installation.json");
+      return existsSync(record) && readFileSync(record, "utf8").includes('"setUp":true');
+    });
+    started.stop();
+    assert.equal(await started.exitCode(), 0);
+  });
+
+  test("a mark left by an earlier start is removed before anything else", async (t) => {
+    const at = place(t);
+    writeFileSync(at.paths.decided, "");
+    const started = runStart({ env: {}, paths: at.paths, say: () => {} });
+    assert.equal(await started.done, 1);
+    assert.equal(existsSync(at.paths.decided), false);
+  });
+});
+
+test("the last line is not lost at the exit, though the output is full", { skip: process.platform !== "linux" && "pipes are written at once elsewhere" }, async () => {
+  const fill = `data:text/javascript,process.stdout.write("x".repeat(${4 * 1024 * 1024}) + String.fromCharCode(10))`;
+  const child = spawn(process.execPath, ["--import", fill, fileURLToPath(new URL("../deploy/selfhost/start.mjs", import.meta.url))], { env: {}, stdio: ["ignore", "pipe", "ignore"] });
+  const status = new Promise((resolve) => child.once("exit", resolve));
+  // Read late, so that the pipe is full when the start ends.
+  await new Promise((next) => setTimeout(next, 500));
+  let text = "";
+  for await (const chunk of child.stdout) text += chunk;
+  assert.equal(await status, 1);
+  assert.ok(text.endsWith(`${LINES.setting("SITE_HOST", readSettings({}).problem)}\n`), `the last line is missing; ${text.length} characters came`);
 });

@@ -132,7 +132,8 @@ jobs:
     # group, not by time, in file name order except that files with their own worker options (`trace`)
     # are grouped apart, so the slowest shard is not simply a project's time over
     # seven; seven is the smallest count whose slowest shard is within about 2 minutes of eight's in
-    # the estimates from measured times, and with the free plan's 20 jobs at once a run takes 15
+    # the estimates from measured times, and with the free plan's 20 jobs at once a run takes 17 (this
+    # file's `site-studio` job, the 14 shards and the two of `selfhost-image`)
     # (_bmad-output/program-physecdesign/ci-speedup-2026-11-29.md, "Added 2026-12-26"). The shard count
     # is written in the list below, in the job's name and in the run step (its name and its command).
     # One shard locally: `npm run test:browser -- --project <name> --shard=<i>/7`.

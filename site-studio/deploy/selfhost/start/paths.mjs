@@ -15,6 +15,8 @@ export const PATHS = Object.freeze({
   /** The socket volume, which the web server shares. */
   socketFolder: "/run/site-studio",
   socket: "/run/site-studio/app.sock",
+  /** What is mounted where. */
+  mountinfo: "/proc/self/mountinfo",
   /** There while the start has decided about the code and serves; in memory (/tmp). */
   decided: "/tmp/site-studio-decided",
 });

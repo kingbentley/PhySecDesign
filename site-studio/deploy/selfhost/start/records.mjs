@@ -1,8 +1,10 @@
 // Whose records the volume holds, and that it can be written (story 2.21, D-5). Every function here is called
 // with the records lock held.
 //
-// `installation.json` on the volume holds the host name of its installation: `{"host":"..."}`. It is written
-// before the runtime first starts, and whole or not at all: a file beside it, flushed, then renamed.
+// `installation.json` on the volume holds the host name of its installation, `{"host":"..."}`, and once the
+// runtime has said that an administrator exists, `"setUp":true` too: the note that set-up was completed. The
+// note only ever refuses a start (machine.mjs). The file is written whole or not at all: a file beside it,
+// flushed, then renamed.
 import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
 import { BEFORE_UNKNOWN, hostNameProblem } from "./settings.mjs";
@@ -18,7 +20,7 @@ const RECORD_MAX = 1024;
 /** What a volume may hold beside its records and still be a new one. */
 const OURS = new Set([LOCK_FILE, RECORD_FILE, RECORD_DRAFT, RECORDS_FOLDER, PROBE_FILE, "lost+found"]);
 
-/** The remembered host name in the record's text, or null when the text is not a record. */
+/** `{ host, setUp }` from the record's text, or null when the text is not a record. */
 export function parseRecord(text) {
   let value;
   try {
@@ -26,9 +28,11 @@ export function parseRecord(text) {
   } catch {
     return null;
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).join() !== "host") return null;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const keys = Object.keys(value).sort().join();
+  if (keys !== "host" && !(keys === "host,setUp" && value.setUp === true)) return null;
   const { host } = value;
-  return typeof host === "string" && host !== "" && hostNameProblem(host) === null ? host : null;
+  return typeof host === "string" && host !== "" && hostNameProblem(host) === null ? { host, setUp: keys !== "host" } : null;
 }
 
 /**
@@ -39,9 +43,10 @@ export function decideRecords({ host, before }, { record, hasRecords }) {
   if (record !== null) {
     const remembered = parseRecord(record);
     if (remembered === null) return { action: "refuse", reason: "record_unreadable" };
-    if (remembered === host) return { action: "keep" };
-    if (before === remembered) return { action: "rename", from: remembered };
-    return { action: "refuse", reason: "other_installation", remembered };
+    const note = remembered.setUp ? { setUp: true } : {};
+    if (remembered.host === host) return { action: "keep", ...note };
+    if (before === remembered.host) return { action: "rename", from: remembered.host, ...note };
+    return { action: "refuse", reason: "other_installation", remembered: remembered.host };
   }
   if (!hasRecords) return { action: "create" };
   if (before === BEFORE_UNKNOWN) return { action: "adopt" };
@@ -63,8 +68,10 @@ export function readVolume(volume) {
   return { record, hasRecords };
 }
 
+/** Writes a new file. What had the name before, a link too, is removed and never written through. */
 function writeAll(file, bytes) {
-  const handle = openSync(file, "w", 0o600);
+  rmSync(file, { force: true });
+  const handle = openSync(file, "wx", 0o600);
   try {
     let written = 0;
     while (written < bytes.length) written += writeSync(handle, bytes, written);
@@ -95,20 +102,37 @@ function probe(folder) {
   }
 }
 
+function writeRecord(volume, host, setUp) {
+  const draft = path.join(volume, RECORD_DRAFT);
+  writeAll(draft, Buffer.from(JSON.stringify(setUp ? { host, setUp: true } : { host }) + "\n"));
+  renameSync(draft, path.join(volume, RECORD_FILE));
+  flushFolder(volume);
+}
+
+/** Notes that set-up was completed. Throws on any failure; the record is then as it was. */
+export function noteSetUp(volume, host) {
+  writeRecord(volume, host, true);
+}
+
+/** Whether the records folder holds nothing, or is not there. */
+export function recordsAreEmpty(volume) {
+  try {
+    return readdirSync(path.join(volume, RECORDS_FOLDER)).length === 0;
+  } catch (error) {
+    if (error.code === "ENOENT") return true;
+    throw error;
+  }
+}
+
 /**
  * Makes the volume ready for the runtime: the records folder, the record when it is new or changes, and a
  * proof that the volume can still be written. Throws on any failure; a record is then as it was, or new whole.
  */
-export function writeVolume(volume, host, { action }) {
+export function writeVolume(volume, host, { action, setUp }) {
   const records = path.join(volume, RECORDS_FOLDER);
   // Before anything changes: a full or read-only volume ends the start here.
   probe(volume);
-  if (action !== "keep") {
-    const draft = path.join(volume, RECORD_DRAFT);
-    writeAll(draft, Buffer.from(JSON.stringify({ host }) + "\n"));
-    renameSync(draft, path.join(volume, RECORD_FILE));
-    flushFolder(volume);
-  }
+  if (action !== "keep") writeRecord(volume, host, setUp);
   mkdirSync(records, { recursive: true, mode: 0o700 });
   probe(records);
 }

@@ -16,6 +16,13 @@ export const LINES = Object.freeze({
     acceptance: `${NOT_STARTED} The Worker bundle in the image holds a route for acceptance tests. Build the image without SITE_STUDIO_ACTIVITY_SEED.`,
   },
   inUse: `${NOT_STARTED} Another container is using these records. Stop it first. Only one server can use a records volume.`,
+  noVolume: (folder) =>
+    `${NOT_STARTED} No volume is mounted at ${folder}, so the records would go with the container. Give one, with docker run: --volume site-survey-records:${folder}`,
+  folderMounted: (folder) =>
+    `${NOT_STARTED} ${folder} is mounted by itself, so another server could be using the same records. Mount the whole records volume at its parent folder and nothing inside it.`,
+  temporary: (code) =>
+    `${NOT_STARTED} /tmp cannot be written (${code}). A container with a read-only file system needs a memory folder there, with docker run: --tmpfs /tmp`,
+  lockFile: (what) => `${NOT_STARTED} The file lock on the ${what} is not a plain file. Remove it and start again.`,
   socketInUse: `${NOT_STARTED} Another container is using the socket folder. Give each installation its own socket volume.`,
   records: {
     record_unreadable: () => `${NOT_STARTED} installation.json on the records volume cannot be read as a host name. Nothing was changed. Restore the file, or write {"host":"your host name"} in it.`,
@@ -25,8 +32,14 @@ export const LINES = Object.freeze({
       `${NOT_STARTED} The records volume holds data but no installation.json, so whose records these are is not known. Nothing was changed. If they are this installation's, set SITE_HOST_BEFORE=${BEFORE_UNKNOWN}.`,
   },
   newInstallation: (host) => `New installation for ${host}. Its records are empty.`,
-  renamed: (from, host) => `The records of ${from} now belong to ${host}.`,
-  adopted: (host) => `The records without a host name now belong to ${host}.`,
+  renamed: (from, host) => `The records of ${from} now belong to ${host}. Now remove SITE_HOST_BEFORE.`,
+  adopted: (host) => `The records without a host name now belong to ${host}. Now remove SITE_HOST_BEFORE.`,
+  beforeNotNeeded: "SITE_HOST_BEFORE is set and not needed. Remove it: left set, it would let records be taken over later without a question.",
+  emptyRecords: (host) => `The records of ${host} are empty.`,
+  records_missing:
+    "The server did not start. Set-up was completed on this installation, and now the records say that there is no administrator: records are missing from the volume. No set-up code was made and nothing was given out. Restore the volume with all its files, the -wal ones too, copied while the server is stopped, or begin with a new volume.",
+  note_failed: (code) =>
+    `Set-up is complete, but that could not be written to installation.json on the records volume (${code}). The server goes on and tries again.`,
   volume: (what, code) => `${NOT_STARTED} The ${what} cannot be used (${code}). Check that it is mounted, that user 65532 can read and write it, and that the disk is not full.`,
   closed: "An administrator exists, so there is no set-up code.",
   code: (code, host, time) =>

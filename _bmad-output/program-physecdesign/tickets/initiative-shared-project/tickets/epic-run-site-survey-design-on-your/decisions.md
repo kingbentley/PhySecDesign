@@ -25,6 +25,11 @@ The orchestrator checked the plan on 2026-12-31 before anything was built, above
 8. Weighed and not taken: reading the runtime's SQLite files (ties us to their form), a marker file "set up" (could say something else than the records), a code made in the installation object (another way of set-up than on Cloudflare, and the code would be stored).
 9. For version 6 story 9.3: while an update is recorded, the state route may answer `updating`. The start then has to tell this from a failure.
 
+Added after the separate review of part 1 (2026-12-31; Claude, accepted on the product owner's instruction):
+
+10. **The note that set-up was completed.** `installation.json` becomes `{"host":"...","setUp":true}` once the runtime has said `closed`: at a start, or while it serves with set-up open, as the start then asks again about every 5 seconds. A start that hears `open` with the note stops the runtime, makes no code and ends with exit code 1: records are missing. Reason: records partly lost (database files without their `-wal`, emptied files, one folder of two restored) made a start print a code, and whoever read it became administrator over what was left. The note only ever refuses; it never opens or closes set-up. A record without it stays valid, and a change of name keeps it. A note that cannot be written while serving is said once and tried again; the server goes on.
+11. **A route that fails is asked less often:** the pause doubles from 50 ms to 2 seconds. A failing start had logged thousands of lines.
+
 ## D-2 Certificates
 
 1. **An explicit choice:** `CERTIFICATES=automatic` (the default) or `files`. A missing file is then a failure and never a silent change to the other way. Measured: given a file for another name, Caddy by itself turned to Let's Encrypt; and for a name such as `survey.internal` it made a certificate of its own that no browser trusts, even with another authority set globally.
@@ -81,6 +86,13 @@ Added by the build of part 1 (2026-12-31; Claude, accepted on the product owner'
 8. **The socket folder has a lock too.** The start takes a second `flock`, on a file of the socket volume, and hands it to the runtime. Reason: the lock of item 6 is per records volume. Two containers with their own records and one socket volume by mistake would each remove the other's socket, and one could print a code for the answers of the other.
 9. **A volume must have room.** Before anything on it changes, the start writes and removes 1 MiB on the records volume and in `do/`. Reason: on a full volume a start that only reads can succeed, and the fault then shows later; INV-2 asks for a refusal. A volume with less than 1 MiB free refuses, also when its installation is set up.
 10. **What counts as records:** anything in `do/`, and anything at the volume's root that the start does not make itself (`lost+found` aside).
+
+Added after the separate review of part 1 (2026-12-31; Claude, accepted on the product owner's instruction):
+
+11. **The folder `do/` has a lock of its own,** taken on the opened folder and handed to the runtime. Reason: the lock of item 6 is on a file of the volume's root, and with one installation's `do/` reached from a second volume two servers ran on one storage.
+12. **The records folder must be a volume, and `do/` no volume of its own** (read from `/proc/self/mountinfo`; anything mounted below `do/` counts too). Without a volume the records would go with the container. A `do/` mounted by itself has another volume's name and lock file around it.
+13. **Also refused:** a `/tmp` that cannot be written (the start would print a code and then end); a `lock` that is not a plain file (a pipe made the start wait for ever), also through a link; `unknown` as `SITE_HOST`. The probe file and the record's draft are removed and then made anew, never written through a link.
+14. **`SITE_HOST_BEFORE` is to be removed:** the lines of a change of name and of adopting say so, and while it is set and not needed each start says so. Left set, it would take records over later without a question. A volume that has its record, no note and nothing in `do/` is said to be empty.
 
 ## D-6 Plain HTTP, HSTS
 
@@ -164,6 +176,7 @@ The server's own line for "too many" (`shared/refusal.ts`) changes in the same w
 5. Rootless Docker, Podman, Docker Desktop and Windows are not checked.
 6. A renewed certificate file is noticed within a minute, not at once.
 7. Let's Encrypt itself was not used (D-2, 9).
+8. Set-up completed less than about 5 seconds before the server stops, or is ended by force, may not be noted; the next start that hears `closed` notes it. Records lost in between are not recognised (D-1, 10). Neither are records lost together with `installation.json` and then adopted with `unknown`.
 
 ## Experiments of 2026-12-31
 

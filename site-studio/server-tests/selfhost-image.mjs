@@ -84,16 +84,18 @@ function temporaryFolder() {
   return made;
 }
 
-/** The rights a Compose file gives: no network but the socket, read-only, no capability. */
-const RIGHTS = ["--network", "none", "--read-only", "--tmpfs", "/tmp", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"];
+/** The rights a Compose file gives: an init process, no network but the socket, read-only, no capability. */
+const RIGHTS = ["--init", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"];
+const MEMORY = ["--tmpfs", "/tmp"];
 
 let containerCount = 0;
 /** Starts the application. `env` values travel in docker's own environment, never in its arguments. */
-function startApp({ records, socket, env = {}, mounts = [] }) {
+function startApp({ records, socket, env = {}, mounts = [], memory = MEMORY }) {
   const name = `${RUN}-app-${(containerCount += 1)}`;
   containers.add(name);
   const names = Object.keys(env).flatMap((variable) => ["--env", variable]);
-  docker(["run", "--detach", "--name", name, ...PLATFORM, ...RIGHTS, "--volume", `${records.name ?? records}:/var/lib/site-studio${records.readOnly ? ":ro" : ""}`, "--volume", `${socket.name ?? socket}:/run/site-studio${socket.readOnly ? ":ro" : ""}`, ...mounts, ...names, IMAGE], { env });
+  const kept = records ? ["--volume", `${records.name ?? records}:/var/lib/site-studio${records.readOnly ? ":ro" : ""}`] : [];
+  docker(["run", "--detach", "--name", name, ...PLATFORM, ...RIGHTS, ...memory, ...kept, "--volume", `${socket.name ?? socket}:/run/site-studio${socket.readOnly ? ":ro" : ""}`, ...mounts, ...names, IMAGE], { env });
   return name;
 }
 
@@ -190,6 +192,16 @@ function volumeState(name) {
   return onVolume(name, script);
 }
 const onVolume = (name, script) => docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--volume", `${name}:/v`, "--entrypoint", "node", IMAGE, "-e", script]).stdout;
+
+/** The record of whose records a volume holds, read in the running container. */
+const record = (name) => docker(["exec", name, "cat", "/var/lib/site-studio/installation.json"]).stdout.trim();
+
+/** A new volume with everything that `from` holds, owners and modes kept. */
+function copyOfVolume(from, label) {
+  const name = volume(label);
+  docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--volume", `${from}:/a:ro`, "--volume", `${name}:/b`, "--entrypoint", "cp", IMAGE, "-a", "/a/.", "/b/"]);
+  return name;
+}
 
 /** A start that must refuse: it ends with 1, prints `line`, and prints no code. Answers its output. */
 async function refusedStart(options, line, what, seconds) {
@@ -299,7 +311,8 @@ async function checkCode() {
   const env = { SITE_HOST: "A.Example.Test", DEPLOYMENT_KEY: KEY, SETUP_CODE: OUTSIDE_CODE };
   const app = startApp({ records, socket, env });
   const first = await codeOfStart(app);
-  // Asked at once: the code is printed only once the server that takes it answers.
+  // That the code is printed only once that server answers is an order this check cannot see: the unit test
+  // "set-up open" shows it.
   check(setupState(app) === "open", "Set-up is not open behind the printed code.");
   const output = logs(app);
   check(output.includes(`New installation for ${HOST}. Its records are empty.`), "The first start did not say that the records are empty.");
@@ -322,22 +335,22 @@ async function checkCode() {
     { code: first },
   );
   check(found.count > 100 && found.hits.length === 0, `Files hold the set-up code: ${found.hits.join(", ")} (of ${found.count} read)`);
-  passed("one code, printed once the server answers, and in no file, argument or docker inspect");
+  passed("one code, a server that takes codes behind it, and the code in no file, argument or docker inspect");
 
   const process_ = inside(
     app,
     `const fs = require("fs"); const status = fs.readFileSync("/proc/1/status", "utf8");
      const pid = fs.readdirSync("/proc").find((p) => /^[0-9]+$/.test(p) && (() => { try { return fs.readFileSync("/proc/" + p + "/cmdline", "utf8").split("\\0").includes("/app/bin/workerd"); } catch { return false; } })());
-     const open = fs.readdirSync("/proc/" + pid + "/fd").map((fd) => { try { return fs.readlinkSync("/proc/" + pid + "/fd/" + fd); } catch { return ""; } });
+     const locked = fs.readdirSync("/proc/" + pid + "/fd").map((fd) => { try { return fs.readFileSync("/proc/" + pid + "/fdinfo/" + fd, "utf8").includes("FLOCK") ? fs.readlinkSync("/proc/" + pid + "/fd/" + fd) : ""; } catch { return ""; } });
      let write = "written"; try { fs.writeFileSync("/app/x", ""); } catch (error) { write = error.code; }
-     return { uid: /^Uid:\\s+(\\d+)/m.exec(status)[1], capabilities: /^CapEff:\\s+(\\w+)/m.exec(status)[1], open, write,
+     return { uid: /^Uid:\\s+(\\d+)/m.exec(status)[1], capabilities: /^CapEff:\\s+(\\w+)/m.exec(status)[1], locked, write,
        modes: ["/var/lib/site-studio", "/var/lib/site-studio/installation.json", "/run/site-studio/app.sock"].map((f) => fs.statSync(f).mode & 0o077) };`,
   );
   check(process_.uid === "65532" && /^0+$/.test(process_.capabilities), `The start runs as user ${process_.uid} with capabilities ${process_.capabilities}.`);
   check(process_.write === "EROFS", `Writing beside the app answered ${process_.write}, not EROFS.`);
   check(process_.modes.every((mode) => mode === 0), "The records or the socket are open to another user.");
-  check(process_.open.includes("/var/lib/site-studio/lock"), "The runtime does not hold the records lock.");
-  passed("user 65532, no capability, a read-only system, and the runtime holds the lock too");
+  for (const held of ["/var/lib/site-studio/lock", "/var/lib/site-studio/do", "/run/site-studio/lock"]) check(process_.locked.includes(held), `The runtime does not hold the lock on ${held}.`);
+  passed("user 65532, no capability, a read-only system, and the runtime holds the three locks too");
 
   // Each kind of start before set-up prints a new code.
   const codes = [first];
@@ -369,6 +382,8 @@ async function checkCode() {
   const made = setUp(app, codes.at(-1));
   check(made.status === 200, `Set-up with the newest printed code answered ${refusal(made)}.`);
   check(setupState(app) === "closed", "Set-up is still open after it completed.");
+  // Written while the server runs, within some seconds.
+  await waitFor(app, "noting that set-up was completed", () => record(app) === `{"host":"${HOST}","setUp":true}`, 30);
   passed("every earlier code and the outside SETUP_CODE are refused, and the newest creates the administrator");
 
   turnOnTwoStep(app);
@@ -398,6 +413,14 @@ async function checkCode() {
   await refusedStart({ records, socket: volume("socket-second"), env: { SITE_HOST: HOST } }, /Another container is using these records\./, "A second container");
   await refusedStart({ records: volume("records-second"), socket, env: { SITE_HOST: HOST } }, /Another container is using the socket folder\./, "A second installation on the socket folder");
   check(setupState(app) === "closed", "The first container stopped answering when a second one tried.");
+  // The same storage from a second installation: the records folder mounted by itself, and reached by a link.
+  const own = volume("records-own");
+  await refusedStart({ records: own, socket: volume("socket-own"), env: { SITE_HOST: HOST }, mounts: ["--mount", `type=volume,source=${records},target=/var/lib/site-studio/do,volume-subpath=do`] }, /\/var\/lib\/site-studio\/do is mounted by itself/, "The records folder of another volume mounted");
+  const linked = volume("records-linked");
+  onVolume(linked, `const fs = require("fs"); fs.symlinkSync("/mnt/other/do", "/v/do"); fs.chownSync("/v", 65532, 65532);`);
+  await refusedStart({ records: linked, socket: volume("socket-linked"), env: { SITE_HOST: HOST }, mounts: ["--volume", `${records}:/mnt/other`] }, /Another container is using these records\./, "The records folder of another volume reached by a link");
+  check(setupState(app) === "closed", "The first container stopped answering when its storage was asked for.");
+  passed("a second installation cannot run on the first one's records folder");
   docker(["kill", app]);
   remove(app);
   const next = startApp({ records, socket, env: { SITE_HOST: HOST, DEPLOYMENT_KEY: KEY } });
@@ -430,6 +453,15 @@ async function checkStop(app, socket) {
   check(logs(client).includes("answered 401"), `A request in progress at the stop was not answered: ${logs(client)}`);
   check(inspect(app).State.ExitCode === 0, `A stop during a request ended with ${inspect(app).State.ExitCode}.`);
   remove(client);
+  // A stop before Node has its handler: the start is held back for some seconds, and the init process ends it.
+  const slow = path.join(temporaryFolder(), "slow.cjs");
+  writeFileSync(slow, `if (process.argv[1]?.endsWith("start.mjs")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${8000 * PATIENCE});\n`);
+  chmodSync(slow, 0o644);
+  const early = startApp({ records: volume("records-early"), socket: volume("socket-early"), env: { SITE_HOST: HOST, NODE_OPTIONS: "--require=/mnt/slow.cjs" }, mounts: ["--volume", `${slow}:/mnt/slow.cjs:ro`] });
+  await sleep(1000 * PATIENCE);
+  docker(["stop", "--time", "30", early]);
+  check(inspect(early).State.ExitCode !== 137 && codesIn(logs(early)).length === 0, `A stop at the very start was lost: exit ${inspect(early).State.ExitCode}.`);
+  remove(early);
   docker(["start", app]);
   await healthy(app);
   const before = Date.now();
@@ -450,7 +482,8 @@ async function checkRecords({ records, socket }) {
 
   const renamed = startApp({ records, socket, env: { SITE_HOST: OTHER_HOST, SITE_HOST_BEFORE: HOST, DEPLOYMENT_KEY: KEY } });
   await healthy(renamed);
-  check(logs(renamed).includes(`The records of ${HOST} now belong to ${OTHER_HOST}.`), "The change of name was not said.");
+  check(logs(renamed).includes(`The records of ${HOST} now belong to ${OTHER_HOST}. Now remove SITE_HOST_BEFORE.`), "The change of name was not said.");
+  check(record(renamed) === `{"host":"${OTHER_HOST}","setUp":true}`, "The change of name lost the note that set-up was completed.");
   check(setupState(renamed) === "closed" && !logs(renamed).includes("DEPLOYMENT_KEY"), "The records, or their key, are not as before under the new name.");
   signIn(renamed);
   remove(renamed);
@@ -467,6 +500,19 @@ async function checkRecords({ records, socket }) {
   check(setupState(adopted) === "closed", "The adopted records hold no administrator.");
   remove(adopted);
   passed("another host name is refused with the files unchanged; a confirmed change keeps every record");
+
+  // Records partly lost: the note stays, the runtime says that there is no administrator.
+  for (const [label, damage] of [
+    ["records-gone", `fs.rmSync("/v/do", { recursive: true }); fs.mkdirSync("/v/do"); fs.chownSync("/v/do", 65532, 65532);`],
+    ["records-emptied", `for (const f of fs.readdirSync("/v/do", { recursive: true })) { const p = "/v/do/" + f; if (!fs.statSync(p).isFile()) continue; if (/-(wal|shm)$/.test(p)) fs.rmSync(p); else fs.truncateSync(p); }`],
+  ]) {
+    const lost = copyOfVolume(records, label);
+    // Noted by a start that heard closed; the adopted records had lost the record that held the note.
+    onVolume(lost, `const fs = require("fs"); if (!fs.readFileSync("/v/installation.json", "utf8").includes('"setUp":true')) process.exit(1); ${damage}`);
+    const out = await refusedStart({ records: lost, socket, env: { SITE_HOST: OTHER_HOST } }, /records are missing from the volume/, `Records partly lost (${label})`, 90);
+    check(!out.includes("Set-up code"), "A start on lost records named a code.");
+  }
+  passed("an installation that was set up and lost its records starts for nobody and prints no code");
 
   const env = (extra) => ({ SITE_HOST: OTHER_HOST, ...extra });
   const keyed = async (variables, line, what) => {
@@ -491,6 +537,13 @@ async function checkRefusals() {
   const fresh = volume("records-refusals");
   await refusedStart({ records: fresh, socket, env: {} }, /SITE_HOST: it is not set/, "No host name");
   await refusedStart({ records: fresh, socket, env: { SITE_HOST: "https://a.example.test" } }, /SITE_HOST: give the name alone/, "A host name with a scheme");
+  await refusedStart({ records: fresh, socket, env: { SITE_HOST: "unknown" } }, /SITE_HOST: the word unknown/, "The word unknown as host name");
+  await refusedStart({ records: null, socket, env }, /No volume is mounted at \/var\/lib\/site-studio/, "No records volume");
+  await refusedStart({ records: fresh, socket, env, memory: [] }, /\/tmp cannot be written \(EROFS\)/, "No memory folder at /tmp");
+  const piped = volume("records-pipe");
+  docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--volume", `${piped}:/v`, "--entrypoint", "sh", IMAGE, "-c", "mkfifo /v/lock && chown 65532:65532 /v /v/lock"]);
+  await refusedStart({ records: piped, socket, env }, /The file lock on the records volume is not a plain file\./, "A lock that is a pipe", 30);
+  passed("no records volume, no /tmp and a lock that is a pipe end the start with their lines");
 
   const folder = temporaryFolder();
   const mounted = (name, text, mode = 0o644) => {
@@ -531,7 +584,8 @@ async function checkRefusals() {
   const config = ["--volume", `${mounted("broken.capnp", "this is no configuration\n")}:/app/deploy/selfhost/config.capnp:ro`];
   await refusedStart({ records: fresh, socket, env, mounts: config }, /The server ended before it said whether set-up is open, so there is no set-up code\./, "A runtime that ends at once");
   const stub = 'export class Installation {}\nexport class ProjectRoom {}\nexport default { fetch: () => new Response("no", { status: 500 }) };\n';
-  await refusedStart({ records: fresh, socket, env, mounts: worker(mounted("failing.js", stub)) }, /The server did not say within 60 seconds whether set-up is open/, "A state route that answers 500", 90);
+  const failing = await refusedStart({ records: fresh, socket, env, mounts: worker(mounted("failing.js", stub)) }, /The server did not say within 60 seconds whether set-up is open/, "A state route that answers 500", 90);
+  check(failing.split("\n").length < 500, `A start whose state route fails logged ${failing.split("\n").length} lines.`);
   passed("a runtime that ends at once, or never says open or closed, gives no code and exit code 1");
 }
 
