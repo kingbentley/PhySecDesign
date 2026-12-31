@@ -286,7 +286,8 @@ for (const kind of ["mouse", "finger"]) {
     for (const [n, press_, change] of [
       [1, async () => { await chooseWall(page, "North"); await mapStill(page); return centreOf(handle(page, 1)); },
         () => other.change("obstruction", ids.north, { points: [POINT(1), moved] })],
-      [2, async () => centreOf(markers(page).first()),
+      // The map draws anew after the release before: a marker measured meanwhile may be the one just replaced.
+      [2, async () => { await mapStill(page); return centreOf(markers(page).first()); },
         () => other.change("device", ids.c1, { lat: POINT(3).lat + 0.0001 })],
     ]) {
       const release = await pointer(page, context, kind, await press_());

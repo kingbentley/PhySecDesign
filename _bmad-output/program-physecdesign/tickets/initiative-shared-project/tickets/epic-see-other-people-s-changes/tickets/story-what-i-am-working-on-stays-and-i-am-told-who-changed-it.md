@@ -81,3 +81,4 @@ Verify: Begin to type a camera's name, and have a colleague move that camera: th
 - A line about news that waits goes when that news does. A line about the selected item says a past event with its time, which stays true; it goes with the selection.
 - Not covered by a test: a real phone, a real screen reader, Google Maps (as in story 2.2).
 - Tests that matter: new `browser-tests/others-while-editing.spec.mjs`; `tests/typed-values.test.mjs`; `server-tests/project-intake.test.ts`; browser: `project-drawing`, `project-devices`, `project-drawn`, `window-messages`, `unsaved-list`, `shared-classes`. A new control, if any, goes into `editing-controls.mjs`.
+- The line about the selected item says "Last changed by ‹name›, ‹time›." (Claude, accepted on the product owner's instruction, 2026-12-31): one answer may hold several people's changes of an item, and only the last is named.
