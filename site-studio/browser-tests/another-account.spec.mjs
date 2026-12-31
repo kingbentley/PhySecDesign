@@ -601,6 +601,8 @@ test("The second account signs out without a warning and the entry stays; the fi
   await shownAgain(page);
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
   const menu = async () => {
+    // The page that opens a project has a header of its own: a menu open in it goes as the project comes.
+    await expect(page.locator("main.workspace")).toBeVisible();
     await page.getByRole("button", { name: /^Account:/ }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
   };

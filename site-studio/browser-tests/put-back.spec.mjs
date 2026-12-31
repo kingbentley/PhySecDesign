@@ -200,6 +200,7 @@ test("Two walls are kept as another member signs in; they change one of them and
   await answer({ status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "not_signed_in", message: "Sign in to do this." } }) });
   await signInAgain(page, other);
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(page.locator("main.workspace")).toBeVisible();
   of.changes.hold = false;
 
   await of.other("South", { action: "change", values: { height: 9 } });

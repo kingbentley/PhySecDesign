@@ -99,6 +99,10 @@ The separate `bmad-code-review` of the whole story was made on 2026-12-31 by a f
 
 Two browsers at one project and a read-and-draft token. The Editor read the colleague's name; as a Viewer, "someone else", and none of the replies captured held the name or account ID. The token was told no maker, and of a wall changed twice only its present state. A wall that the token saved came to the open Editor's page with the agent's name.
 
+## CI
+
+- `29bc26c`: 13 of 14 browser groups passed, WebKit's all. Chromium's second failed once, in `another-account.spec.mjs` "The second account signs out without a warning": the test opened the account menu in the header of the page that opens a project, and the project came, with a header of its own, before it pressed "Sign out". Older than this story and in code that it does not touch; seen again by holding the project's reading until the menu was open. The test, and one in `put-back.spec.mjs` with the same steps, now wait for the workspace.
+
 ## Not verified
 
 - WebKit, the whole browser suite and the whole server suite: CI's.
