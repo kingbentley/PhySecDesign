@@ -226,7 +226,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // How the project's items stand in its store (sync/saveState.js): those that the queue has not saved, and those of the
   // fields that hold a typed value. An item in neither is saved.
   const [queueRows,setQueueRows]=useState([]);
-  // The page failed to show what the save queue gave it: nothing more is sent from it, and no kept edit is put on it.
+  // The page failed to show what the save queue gave it: nothing more is sent from it, and no kept edit is put on it. The
+  // queue says so (`hasFailed`), and whatever acts asks it; this has the page drawn again.
   const [pageFailed,setPageFailed]=useState(false);
   const [typedRows,setTypedRows]=useState([]);
   // `plainItems` tells a reason once; what is drawn has the name of who changed or deleted an item in it (story 2.4).
@@ -494,9 +495,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     // come (version 6 story 2.4). `drawNow` first, so that what is set and not yet drawn is an edit by then.
     drawNow:()=>flushSync(()=>takeSaved(p=>p)),
     onTakeIn:items=>{
-      typedValues.tookIn(items);
       // What fails as the new values are worked out would else fail as the page is drawn, which takes the page away: it is
-      // thrown from here instead, and the queue sends nothing more (version 6 story 2.5, E05-REQ-06).
+      // thrown from here instead, and the queue sends nothing more (version 6 story 2.5, E05-REQ-06). Once before anything
+      // is changed or told of, so that the page announces nothing that it does not show.
+      withTakenIn(working.current.project,items);
+      typedValues.tookIn(items);
       let failed=null;
       flushSync(()=>{takeSaved(p=>{try{return withTakenIn(p,items)}catch(error){failed={error};return p}});tellOfTaken(items)});
       if(failed)throw failed.error;
@@ -1085,7 +1088,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useEffect(()=>{if(!queue)return;if(mayEdit)queue.resume();else queue.mayEditChanged()},[queue,mayEdit]);
   // "Put back" (version 6 story 2.3, story 7): the kept edits `rows` become the page's own unsaved edits, and are saved as
   // any other. `take(refs)` takes them out of the browser and answers those it took. All of it is done at once, so that
-  // each edit is at every moment in the browser or on the page (account/putBack.js). Null for a person who may not edit.
+  // each edit is at every moment in the browser or on the page (account/putBack.js). Null for a person who may not edit, and
+  // once the page has failed.
   function keptPage(){
     const now=working.current;
     // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
@@ -1094,7 +1098,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   }
   function putBack(rows,take){
     const now=working.current;
-    if(!shared||!now.mayEdit)return null;
+    // Asked of the queue: a press that waited for the session runs with what the page had when it was made.
+    if(!shared||!now.mayEdit||queue.hasFailed())return null;
     return putBackKept({rows,page:keptPage(),take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
   }
   // The typed values first: the queue then sends each item once, with them.
@@ -1151,7 +1156,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   },[]);
   // Something begun may have ended with no edit: what a colleague changed meanwhile is then shown (E04-REQ-25). After
   // the queue has been given the project, so that an edit it did end with is there first.
-  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy,choosingFile]);
+  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,shownKey,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy,choosingFile]);
   // The person is back: a dialog over the page has closed, and the project was read again or could not be. The same person
   // is signed in again, or has set up two-step verification. Nothing else has the queue go on for a reading or a check.
   useEffect(()=>{queue?.resume()},[queue,backTimes]);

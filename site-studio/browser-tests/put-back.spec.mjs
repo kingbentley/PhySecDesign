@@ -412,6 +412,41 @@ test("A press taken back with Escape while the session is read does nothing; a r
   await expect.poll(async () => (await heights(of)).North).toBe(4);
 });
 
+test("The page fails while Put back waits for the sign-in: nothing is taken out of the browser, and the reload offers it still (version 6 story 2.5, E05-REQ-06; INV-3)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "failswaiting");
+  await keep(page, of, [wallEdit(of, "North", 4)]);
+  await show(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const session = (url) => url.pathname === "/api/v1/session";
+  await page.route(session, async (route) => { await held; await route.continue(); });
+  await putBack(page).click();
+  await expect(panel(page)).toContainText("Checking the sign-in…");
+  // A made-up fault, once: the page's count of what it has heard of the wall South, as it is about to show a change of it.
+  await page.evaluate((key) => {
+    const real = Map.prototype.set;
+    Map.prototype.set = function set(at, value) {
+      if (at !== key || typeof value !== "number") return real.call(this, at, value);
+      Map.prototype.set = real;
+      throw new Error("made up: the change cannot be shown");
+    };
+  }, `obstruction ${of.ids.South}`);
+  await of.other("South", { action: "change", values: { height: 9 } });
+  await expect(page.locator(".connection-banner")).toContainText("This page cannot go on", SOON);
+  const read = page.waitForResponse((reply) => session(new URL(reply.url())));
+  release();
+  await read;
+  await page.unroute(session);
+  await expect(panel(page)).not.toContainText("Checking the sign-in…");
+  await expect(putBack(page)).toHaveCount(0);
+  await expect(keptRows(page)).toHaveCount(1);
+  expect((await entriesOf(page)).flatMap((entry) => entry.edits), "nothing was taken").toHaveLength(1);
+  await open(page, of.origin, of.project);
+  await show(page);
+  await putBack(page).click();
+  await expect.poll(async () => (await heights(of)).North).toBe(4);
+});
+
 test("Where the browser gives no lock for tabs, the press ends, and the next one puts back (E03-REQ-31)", async ({ page, playwright }, testInfo) => {
   const of = await opened(page, playwright, testInfo, "nolock");
   await keep(page, of, [wallEdit(of, "North", 4)]);

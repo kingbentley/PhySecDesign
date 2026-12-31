@@ -363,11 +363,14 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     return waiting.has(key) && !entry.isMarked && !isRefused(entry) && maySend() && !awaited(entry, change) ? SAVING : UNSAVED;
   }
 
+  /** Whether a change or an addition of the item that had no answer may still arrive (the head of this file). */
+  const mayStillArrive = entry => entry.unanswered.some(one => one.action !== 'delete' && canStillArrive(entry, one));
+
   /** Why an Unsaved item is not saved. */
   function reasonOf(entry) {
     const { stuck, asked } = entry;
     // Nothing goes any more: no line that says it will. What may have been saved, or was someone else's doing, stays said.
-    if (isBroken) return asked ? REASONS.unanswered : REASONS[stuck ?? 'pageFailed'];
+    if (isBroken) return asked ? REASONS.unanswered : REASONS[stuck ?? (mayStillArrive(entry) ? 'unanswered' : 'pageFailed')];
     // What may have been made is not said to be refused, and nothing is promised that does not come.
     if (asked && isBarred()) return asked.looked === 'gone' ? REASONS.mayBeNoMember : REASONS.mayBeAccess;
     if (asked && stopped) return MAY_BE[stopped] ?? REASONS.unanswered;
@@ -380,9 +383,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     if (isRefused(entry)) return entry.refused.reason;
     // A change or an addition that may still arrive: what the person may no longer send, or cannot for now, is not said to
     // be not saved (E01-REQ-52). A deletion that was taken back keeps its own reason.
-    const mayArrive = entry.unanswered.some(one => one.action !== 'delete' && canStillArrive(entry, one));
     const lost = isBarred() || entry.isMarked;
-    if (mayArrive && (lost || stopped) && !(entry.kept && !(waiting.has(itemKey(entry)) && changeOf(entry)))) {
+    if (mayStillArrive(entry) && (lost || stopped) && !(entry.kept && !(waiting.has(itemKey(entry)) && changeOf(entry)))) {
       return lost ? REASONS.mayBeAccess : MAY_BE[stopped] ?? REASONS.unanswered;
     }
     const named = !entry.isMarked && maySend() && awaited(entry, changeOf(entry));
@@ -841,7 +843,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // Found stuck before a check said of it, by a reading or a refusal that names nobody (E04-REQ-34): the check still says
     // who and when. News that is older than what is known, or of the version that a refused edit was made on, which may be
     // the page's own save heard of late, changes nothing (`heard`).
-    if (what === 'ignore' && entry?.stuck && (isDeletion || !GONE.includes(entry.stuck))) heard(entry, theirs);
+    if (what === 'ignore' && entry?.stuck && (isDeletion || !GONE.includes(entry.stuck))) {
+      heard(entry, theirs);
+      // Also one that was set to just this while the news waited, when `take` could not settle it (E04-REQ-22).
+      const { theirs: newest } = entry;
+      if (!entry.asked && entry !== onItsWay && newest && isAsPageHas(entry, newest)) settleAs(entry, { version: newest.version, values: newest.values });
+    }
     // An item that the page never had is deleted: that made room, on a floor that the check does not say (E05-REQ-05).
     if (what === 'ignore' && !entry && isDeletion) roomMade({ item, floorId });
     if (what === 'ignore' || what === 'wait') return what;
@@ -901,8 +908,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   }
 
   /**
-   * A reading told that the store holds `found` of an item that is kept from it, and that no request is made or looked for
-   * of: saved where that is newer and just as the page has it (E05-REQ-03), else another's if it is newer (E05-REQ-02).
+   * A reading told that the store holds `found` of an item that is stopped, or whose change the store refused, and that no
+   * request is made or looked for of: saved where that is newer and just as the page has it (E05-REQ-03), else another's if it is newer (E05-REQ-02).
    */
   function takeFound(entry, found) {
     if (found.version > (entry.held?.version ?? 0) && isAsPageHas(entry, found)) settleAs(entry, found);
@@ -1065,7 +1072,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       failedLooks = 0;
       for (const saved of read.items) {
         const entry = unsettled.has(itemKey(saved)) && !keys.includes(itemKey(saved)) ? entries.get(itemKey(saved)) : null;
-        if (entry?.stuck && !entry.asked && entry !== onItsWay && !GONE.includes(entry.stuck)) takeFound(entry, heldOf(saved));
+        if (!entry || entry.asked || entry === onItsWay || GONE.includes(entry.stuck)) continue;
+        const found = heldOf(saved);
+        // Also a change that the store refused of just these values (E05-REQ-03). A refused addition is `meet`'s.
+        if (entry.stuck || (entry.held && isRefused(entry) && isAsPageHas(entry, found))) takeFound(entry, found);
       }
       meet(read.items);
     }
@@ -1368,6 +1378,11 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       for (const entry of open) entry.wait?.now();
       return start();
     },
+    /**
+     * Whether the page has failed to show something, so that nothing more goes (`hand`): the one place that says it
+     * (E05-REQ-06). `onFailed` only has the page draw itself again.
+     */
+    hasFailed: () => isBroken,
     /** Whether a request that it repeats by itself is without an answer. */
     isUnanswered: () => !isBroken && isOpen && !stopped && mayEdit() && [...unsettled].some(key => entries.get(key).asked?.noAnswer),
     open() {

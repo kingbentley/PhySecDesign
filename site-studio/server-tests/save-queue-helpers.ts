@@ -52,11 +52,14 @@ export function pageWith(...items: Wall[]) {
   const checkRule = (what: string) => { if (inPage > 0) brokenRule.push(what); };
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
-  /** Set, the page fails the next time it is given something to show: before it shows it, or with "after" once it has. */
-  const cannotShow = { next: false as boolean | "after" };
+  /**
+   * Set, the page fails the next time it is given something to show: before it shows it, with "after" once it has, or with
+   * "labels" the next time it is given the store's labels alone.
+   */
+  const cannotShow = { next: false as boolean | "after" | "labels" };
   /** How often the queue said that the page failed. */
   const failures = { count: 0 };
-  const failIf = (when: true | "after") => {
+  const failIf = (when: true | "after" | "labels") => {
     if (cannotShow.next !== when) return;
     cannotShow.next = false;
     throw new Error("made up: the page cannot show this");
@@ -105,6 +108,7 @@ export function pageWith(...items: Wall[]) {
     },
     // As the page does: it shows them in place of its guesses.
     onNumbered: (devices: never) => {
+      failIf("labels");
       takeLabels(labels, devices);
       const all = [...labels.values()];
       project = withNumbers(project as never, devices, all as never) as unknown as Project;

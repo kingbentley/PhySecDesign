@@ -732,6 +732,44 @@ for (const does of ["chooses a file", "dismisses it"]) {
   });
 }
 
+test("A page that cannot work out a colleague's deletion does not say that it was deleted (version 6 story 2.5, E05-REQ-06)", async ({ page, playwright }, testInfo) => {
+  const { other, ids } = await opened(page, playwright, testInfo, "cannotsay");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await chooseWall(page, "North");
+  // A made-up fault: the step that works out the new values of the wall North.
+  await page.evaluate((id) => {
+    const real = Array.prototype.reduce;
+    Array.prototype.reduce = function reduce(...given) {
+      if (this[0]?.id === id && "before" in this[0]) throw new Error("made up: the change cannot be worked out");
+      return real.apply(this, given);
+    };
+  }, ids.north);
+  await other.remove("obstruction", ids.north);
+  await expect(page.locator(".connection-banner")).toContainText("This page cannot go on", SOON);
+  await expect(walls(page)).toHaveText(["North", "South"]);
+  await expect(page.getByText(/North was deleted by/)).toHaveCount(0);
+  await other.dispose();
+});
+
+test("A note's form set back to what it was and closed shows at once what a colleague changed meanwhile (E04-REQ-25)", async ({ page, playwright }, testInfo) => {
+  const { other, ids } = await opened(page, playwright, testInfo, "setback");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const note = crypto.randomUUID();
+  await other.send({ action: "add", item: "note", id: note, floorId: ids.floor, values: { title: "Ladder", notes: "", measurements: [], anchor: { kind: "device", deviceId: ids.c1 } } });
+  const notes = sidebar(page).locator(".survey-note-list button");
+  await expect(notes).toContainText(["Ladder"], SOON);
+  await press(notes.filter({ hasText: "Ladder" }));
+  await field(inspector(page), "Survey title").fill("Ladders");
+  await field(inspector(page), "Survey title").fill("Ladder");
+  await other.change("note", note, { title: "Steps" });
+  await expect(inspector(page)).toContainText("changed this while you were working on it", SOON);
+  // No further check is answered: only the closing of the form can show it.
+  await withoutChecks(page);
+  await press(inspector(page).getByRole("button", { name: "Close survey note" }));
+  await expect(notes).toContainText(["Steps"]);
+  await other.dispose();
+});
+
 test("A page that fails while it shows a colleague's change sends nothing more, lists each unsaved edit with Copy and says to reload (version 6 story 2.5, E05-REQ-06; INV-3)", async ({ page, playwright }, testInfo) => {
   const { other, ids, changes } = await opened(page, playwright, testInfo, "cannotshow");
   const line = "This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page.";

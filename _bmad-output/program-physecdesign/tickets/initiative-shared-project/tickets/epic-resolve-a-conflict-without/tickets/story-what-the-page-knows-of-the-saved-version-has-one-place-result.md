@@ -23,7 +23,7 @@ Paths are under `site-studio/`. Each item in the save queue now has two records 
 | --- | --- | --- |
 | E05-REQ-01 | met | `server-tests/project-save-saved.test.ts`: an edit that waits, was refused as changed, was made and changed since, may have been saved; then news, a reading and a reply. Copy and the kept edit hold the person's values alone |
 | E05-REQ-02 | met | the same file: the three orders of the ticket, a reply that did not find the item, a reading made for another item, and what `stored` answers |
-| E05-REQ-03 | met | the same file: an addition without an answer set since; the same with a deletion taken back |
+| E05-REQ-03 | met | the same file: an addition without an answer set since; the same with a deletion taken back; since the separate review also a change that the store refused, and an edit set while the news of it waited |
 | E05-REQ-04 | met | the same file, by a reading and by a check, edited since and not; the exemption in `server-tests/news-runs.ts` is gone and the runs pass |
 | E05-REQ-05 | met | the same file; the case of `accepted-limits.md`, story 2.5, row 2, stays |
 | E05-REQ-06, INV-3 | met | the same file for a colleague's change, a reply and a reading, and an edit, a check, "Save again", the network and the role back after each; `browser-tests/project-news-changes.spec.mjs` for a colleague's change in the built page. A component that fails while it draws is not covered (row 7 of story 2.5) |
@@ -71,7 +71,29 @@ Each against `project-save-saved.test.ts`, taken out after: the older version ke
 
 ## Review
 
-By the builder, inline: no agent can be started from here. It added two guards (an entry listed twice in one failed batch; what was to be shown kept after the item was saved). The separate review by a fresh agent is still to come, with the ticket's question. By reading and by the runs: `held` can have values that are not the store's at its version in one place only, an addition found changed since whose several sendings differed; such an entry is stopped, and nothing of it is sent.
+First by the builder, inline: no agent can be started from here. It added two guards (an entry listed twice in one failed batch; what was to be shown kept after the item was saved). The separate review by a fresh agent followed (next section). By reading and by the runs: `held` can have values that are not the store's at its version in one place only, an addition found changed since whose several sendings differed; such an entry is stopped, and nothing of it is sent.
+
+## Separate review
+
+A fresh agent reviewed commit `b1a20e1`. Each finding was checked against the code, and fixed by the builder of the fixes (rulings: Claude, accepted on the product owner's instruction, 2026-12-31). The review steps for the fixes were done inline, as no agent can be started from here.
+
+| Finding | Done | Test |
+| --- | --- | --- |
+| 1 (medium): "Put back" pressed before the page failed still took kept edits out of the browser, as the running press had what the page had then | confirmed. The queue answers `hasFailed()`, and `putBack` asks it at the moment of taking out | `put-back.spec.mjs`, "The page fails while Put back waits for the sign-in" |
+| 2 (low): an edit set to just what the store has stayed listed, where the news of that version waited as it was set | confirmed. `takeOne` settles a stopped item when the news that it ignores leaves `theirs` equal to the page's value | `project-save-saved.test.ts`, "set to what a reading found while the news of it waited" |
+| 3 (low): after a failure a row lost that its change may have been saved | confirmed. Where a change or addition may still arrive, the line is that it may have been saved (`mayStillArrive`) | the same file, "keeps its line that it may have been saved" |
+| 4 (low): three guards without a test | the newer version in `takeFound`: not reachable for a stopped item (a sending refused as changed leaves the list, and every other stop has a newer `theirs`), but reachable and needed for a refused one since the change below: at the same version an earlier sending may still arrive. `if (isBroken) return null` before `send`: reachable, where a deletion is taken back in the `tell` before the request goes. `hand` around `onNumbered`: reachable by a check that brings a device. All three kept, each with a test | the same file, "not at the version it was made on", "the tell that comes just before a request goes", "the store's labels alone" |
+| 5 (low): the page could announce a deletion that it did not show; a comment in `newsChecks.js` no longer held | confirmed. `onTakeIn` works the values out once before anything is changed or told of, and throws from there; the catch in the step that draws stays for a value set and not yet drawn. Comment rewritten | `project-news-changes.spec.mjs`, "does not say that it was deleted" |
+| Noted: a refused edit stayed listed when a reading made for another item found just its value | settled there too, a line in `lookForAll`; a refused addition is left to `meet`, as before | the same unit test file, "refused as invalid" |
+| Seen while closing the five seeds: a note's form set back to its old values and closed did not have `judgeNews` called, so waiting news of the note was shown only at the next answered check | `shownKey` added to what the effect in `App.jsx` watches | `project-news-changes.spec.mjs`, "set back to what it was and closed" |
+
+- Ruling: that the page has failed is held by the queue alone (`hasFailed`, `isBroken`); `pageFailed` in React has the page drawn again and nothing that acts may rest on it - one source that is right for a press made before the failure - cost if wrong: none known.
+- Ruling: E05-REQ-03 is not applied to an edit that only waits its turn: it goes on the version it was made on, the store refuses it, and the next check settles it - settling it would drop a request that may be about to be made - cost if wrong: it is listed for about 3 seconds.
+- Faults put in, each seen to fail its test and taken out: no settling on ignored news; the may-have-been-saved line lost; `takeFound` without the newer version; no guard before `send`; no `hand` around `onNumbered`; a refused edit not given to `takeFound`; in the built app, `putBack` not asking the queue, no working out before the step that draws, and `shownKey` not watched.
+
+The five seeds of the random runs that failed at ten times the usual number were faults of the runs, not of the queue, and are fixed in `server-tests/` (their entry in `deferred-work.md`). The fixed seeds 339, 1318, 2628, 2910 and 8440 now run each time.
+
+Tests after the fixes: type check clean; `npm test` 2252 passed; server 444 passed in 21 files (`project-save-*`, `project-kept-random`, `put-back*`, `project-news*`, `project-changes-client`); the build; Chromium, the built app: `put-back`, `kept-offer`, `project-news-changes`, `project-news-told`, `save-settles`, `unsaved-list` (124 passed). WebKit is left to CI.
 
 ## For the next parts
 
@@ -81,5 +103,4 @@ By the builder, inline: no agent can be started from here. It added two guards (
 
 - WebKit and the phone project: CI runs them.
 - A failure of a component while it draws (`accepted-limits.md`, story 2.5, row 7).
-- A failure thrown by `onNumbered` alone has no test of its own; it goes through the same function as the two that have.
 - The orchestrator's walk in two browsers (the ticket's "Verify"); `project-news-changes`, "Two browsers", passes and is that walk.

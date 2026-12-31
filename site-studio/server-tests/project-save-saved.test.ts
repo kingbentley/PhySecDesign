@@ -13,8 +13,8 @@ const at = "2026-12-24T12:00:05.000Z";
 const by = { accountId: "account-2", name: "Bo", tokenName: null };
 type Page = ReturnType<typeof pageWith>;
 type Theirs = { version?: number; values: Record<string, unknown> | null; by?: unknown; at?: unknown } | null;
-type Kept = { id: string; action: string; version: number | null; values?: Record<string, unknown>; base?: Record<string, unknown>; why?: string };
-type Queue = { takeNews(of: unknown): boolean; theirs(of: unknown): Theirs; kept(): Kept[]; unsaved(of: unknown): { values: Record<string, unknown> } | null; sendAgain(): void; tryNow(): void; lookAgain(): void; pressed(of: unknown): void; mayEditChanged(): void; resume(): void; isUnanswered(): boolean };
+type Kept = { id: string; action: string; version: number | null; sent: unknown[]; values?: Record<string, unknown>; base?: Record<string, unknown>; why?: string };
+type Queue = { takeNews(of: unknown): boolean; theirs(of: unknown): Theirs; kept(): Kept[]; unsaved(of: unknown): { values: Record<string, unknown> } | null; sendAgain(): void; tryNow(): void; lookAgain(): void; pressed(of: unknown): void; mayEditChanged(): void; resume(): void; isUnanswered(): boolean; hasFailed(): boolean };
 const queueOf = (page: Page) => page.queue as unknown as Queue;
 
 const wall = (id: string, version: number, values: Record<string, unknown> = {}) => {
@@ -275,6 +275,55 @@ describe("a reading that finds the item just as the page has it (E05-REQ-03)", (
   });
 });
 
+describe("a stopped or refused edit that the store has just so (E05-REQ-03)", () => {
+  it("set to what a reading found while the news of it waited: saved, nothing listed", async () => {
+    const page = two();
+    await page.edit(WALL, { height: 4 });
+    page.theirs(WALL, { height: 7 });
+    page.reading.answer = async () => page.found();
+    await lostThenRead(page, 0);
+    expect([page.states(), theirs(page)?.version]).toEqual([[[WALL, "unsaved"]], 2]);
+    // Typed and not yet drawn as the check's news of that version is judged.
+    page.type(WALL, { height: 7 });
+    await news(page, operation([wall(WALL, 2, { height: 7 })]));
+    expect([page.states(), page.sent.length]).toEqual([[], 2]);
+  });
+
+  /** Has the project read for another wall's edit, which has no answer. */
+  async function readForOther(page: Page) {
+    const n = page.sent.length;
+    await page.edit(OTHER, { height: 4 });
+    page.reading.answer = async () => page.found();
+    await lostThenRead(page, n);
+  }
+
+  it("refused as invalid, and a reading for another item finds just its value, saved since by someone else: saved", async () => {
+    const page = two();
+    await page.edit(WALL, { height: 5 });
+    await page.refuse(0, "invalid_input");
+    page.theirs(WALL, { height: 5 });
+    await readForOther(page);
+    // Only the other wall, whose own request goes again, is listed.
+    expect([page.states().map(([id]) => id), keptOf(page)]).toEqual([[OTHER], undefined]);
+  });
+
+  it("not at the version it was made on: an earlier sending may still arrive, and the edit stays listed", async () => {
+    const page = two();
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    await page.edit(WALL, { height: 3 });
+    page.reading.answer = async () => page.found();
+    await page.pass();
+    // The 4 has not arrived by now: the 3 goes as a change of its own, which the store refuses.
+    await page.refuse(1, "operation_expired");
+    expect(page.change(2).values).toEqual({ height: 3 });
+    await page.refuse(2, "invalid_input");
+    await readForOther(page);
+    expect(page.states().map(([id]) => id)).toEqual([WALL, OTHER]);
+    expect(keptOf(page)!.sent).toContainEqual({ height: 4 });
+  });
+});
+
 describe("settings that two people add (E05-REQ-04)", () => {
   const setHeight = (page: Page, coverageTargetHeight: number) => page.set((now) => ({ ...now, floors: now.floors.map((floor) => ({ ...floor, coverageArea: null, coverageTargetHeight })) }));
   const settings = (version: number, targetHeight: number) => ({ item: "analysis", id: FLOOR, version, floorId: FLOOR, values: { area: null, targetHeight } });
@@ -376,6 +425,50 @@ describe("what cannot be shown (E05-REQ-06)", () => {
       expect(keptUpToDateLine({ isFailed: true, isDown: true, holdsEntries: true, upkeep: { cannotLoad: "reload" } })).toBe(REASONS.pageFailed);
     });
   }
+
+  it("the page fails on the store's labels alone: nothing more is sent", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = two();
+    page.cannotShow.next = "labels";
+    const texts = Object.fromEntries(["name", "model", "mounting", "requirement", "notes"].map((key) => [key, nameOf("Dome")]));
+    const device = { item: "device", id: uuid(), version: 1, floorId: FLOOR, values: { type: "camera", label: "C-001", lat: 41.8898, lng: -87.6366, ...texts } };
+    await news(page, operation([device]));
+    expect([page.cannotShow.next, page.failures.count, queueOf(page).hasFailed()]).toEqual([false, 1, true]);
+    await page.edit(WALL, { height: 5 });
+    expect([page.sent.length, page.reasons()]).toEqual([0, [[WALL, REASONS.pageFailed]]]);
+  });
+
+  it("the page fails in the tell that comes just before a request goes: that request does not go", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = two();
+    await page.edit(OTHER, { height: 4 });
+    await page.refuse(0, "item_changed");
+    await page.edit(WALL, { height: 4 });
+    await page.sent[1]!.answer(NO_ANSWER);
+    await page.pass();
+    // It goes again once the person is signed in: the queue waits for the next edit with it.
+    await page.refuse(2, "not_signed_in");
+    page.cannotShow.next = true;
+    // Deleting the wall that someone else changed brings it back, which is where the page fails.
+    await page.remove(OTHER);
+    expect([page.cannotShow.next, page.failures.count, page.sent.length]).toEqual([false, 1, 3]);
+  });
+
+  it("an edit that may still arrive keeps its line that it may have been saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const page = two();
+    await page.edit(WALL, { height: 4 });
+    await page.sent[0]!.answer(NO_ANSWER);
+    // The right to edit goes: the project is read for the wall, and does not have the change yet.
+    page.editing.may = false;
+    page.reading.answer = async () => ({ ...(page.found() as object), isBarred: true });
+    queueOf(page).mayEditChanged();
+    await settled();
+    expect([page.reading.count, page.reasons()]).toEqual([1, [[WALL, REASONS.mayBeAccess]]]);
+    page.cannotShow.next = true;
+    await news(page, operation([wall(OTHER, 2, { height: 8 })]));
+    expect([page.failures.count, page.reasons()]).toEqual([1, [[WALL, REASONS.unanswered]]]);
+  });
 
   it("what was not shown is not taken for the person's edit, and an edit on the value the page still has stays on its version", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
