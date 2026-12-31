@@ -235,7 +235,7 @@ test("Unsaved analysis settings, a route, a zone and a note are chosen in the li
   await press(zoneRow(page));
   await openProperties(page);
   await field(inspector(page), "Zone type").selectOption("parking");
-  await expect(reasons(page)).toHaveText(["not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit."]);
+  await expect(reasons(page)).toHaveText(["not saved: someone else changed this."]);
   await expect(field(inspector(page), "Zone type")).toHaveValue("parking");
 
   // The others are held: each is on its way or waits its turn.
@@ -449,7 +449,7 @@ for (const isTyped of [false, true]) test(isTyped
   }
   // Once the project is read the page says whose the note is now; what was typed stays in the form, and saving it sends
   // nothing that writes over the other title.
-  const changedByOther = ["not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit."];
+  const changedByOther = ["not saved: someone else changed this."];
   await expect(reasons(page)).toHaveText(changedByOther);
   await expect(field(inspector(page), "Installation notes")).toHaveValue("Behind the door");
   const before = changes.sent.length;

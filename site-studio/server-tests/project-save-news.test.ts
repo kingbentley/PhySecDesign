@@ -219,7 +219,7 @@ describe("an edit that is not saved (E04-REQ-21, 22; INV-1, INV-2)", () => {
       page.editing.may = true;
       void page.queue.sendAgain();
       await settled();
-      expect([state, page.sent.filter(({ body }) => body.changes[0].id === WALL).length, page.header()]).toEqual([state, state === "refused" ? 1 : 0, ["unsaved", 1]]);
+      expect([state, page.sent.filter(({ body }) => body.changes[0].id === WALL).length, page.header()]).toEqual([state, state === "refused" ? 1 : 0, ["conflict", 1]]);
     }
   });
 
@@ -442,7 +442,7 @@ describe("first settings, begun before a colleague's came (E04-REQ-24, INV-2)", 
     const page = pageWith();
     page.typeWith((now) => ({ ...now, floors: now.floors.map((floor) => ({ ...floor, coverageArea: null, coverageTargetHeight: 1 })) }));
     await news(page, operation([settingsAt(1, 2)]));
-    expect([page.reasons(), page.header(), page.sent.length]).toEqual([[[FLOOR, REASONS.changed]], ["unsaved", 1], 0]);
+    expect([page.reasons(), page.header(), page.sent.length]).toEqual([[[FLOOR, REASONS.changed]], ["conflict", 1], 0]);
     expect(page.queue.kept()).toEqual([expect.objectContaining({ id: FLOOR, action: "add", version: null, why: "changed" })]);
     expect(theirs(page, FLOOR, "analysis")).toMatchObject({ version: 1, by, values: { targetHeight: 2 } });
   });

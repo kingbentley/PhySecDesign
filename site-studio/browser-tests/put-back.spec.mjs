@@ -232,7 +232,7 @@ test("The wall is changed after the project is opened and before Put back is pre
   await withoutChecks(page);
   await of.other("North", { action: "change", values: { height: 7 } });
   await putBack(page).click();
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   await openList(page);
   await expect(listRows(page)).toContainText("not saved: someone else changed this.");
   expect((await heights(of)).North).toBe(7);

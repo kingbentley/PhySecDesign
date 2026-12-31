@@ -8,7 +8,7 @@ import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { sameDesignValue } from "../src/projectHistory.js";
 import { ITEM_KINDS, isOnlyOne, itemsIn, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
-import { UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
+import { SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { placeOf } from "../src/sync/unsavedList.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
@@ -386,9 +386,9 @@ function check(run: World, where: string) {
       // It waits only for a device that is itself not known to be saved.
       if (isWaiting(reason)) expect(namedBy(found.item, valuesOn(found)).some((id) => rows.has(run.keyOf("device", id))), `${at}: a ${found.item} waits for nothing`).toBe(true);
     }
-    for (const { state, reason } of member.rows()) expect(Boolean(reason), `${at}: a reason for Unsaved alone`).toBe(state === UNSAVED);
-    const unsaved = member.rows().filter((row) => row.state === UNSAVED).length;
-    if (unsaved) expect(projectState(notSaved(member.rows())), at).toEqual({ state: UNSAVED, count: unsaved });
+    for (const { state, reason } of member.rows()) expect(Boolean(reason), `${at}: a reason for every row but Saving`).toBe(state !== SAVING);
+    const [state, count] = [CONFLICT, UNSAVED].map((one) => [one, member.rows().filter((row) => row.state === one).length] as const).find(([, many]) => many) ?? [];
+    if (state) expect(projectState(notSaved(member.rows())), at).toEqual({ state, count });
   }
 }
 
@@ -913,7 +913,7 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
     expect([member.requests, member.rows(), run.problems]).toEqual([[], [], []]);
   });
 
-  it("two pages that import the first drawing of one floor at once: the second stays Unsaved as changed by someone else, and writes nothing over the first", async () => {
+  it("two pages that import the first drawing of one floor at once: the second is in conflict as changed by someone else, and writes nothing over the first", async () => {
     const run = world(1);
     const [one, two] = run.members as [Member, Member];
     await settled();
@@ -922,7 +922,7 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
     await settled();
     await answerAll(one);
     await answerAll(two);
-    expect(two.rows().map(({ item, state, reason }) => [item, state, reason])).toEqual([["placement", UNSAVED, REASONS.changed]]);
+    expect(two.rows().map(({ item, state, reason }) => [item, state, reason])).toEqual([["placement", CONFLICT, REASONS.changed]]);
     expect([...run.store.items.values()].map(({ version, values }) => [version, values.filename])).toEqual([[1, "A.png"]]);
     expect([two.floor().plan.filename, run.problems]).toEqual(["B.png", []]);
     expect(placeOf({ item: "placement", id: FLOOR, floorId: FLOOR } as never, two.project() as never)).toEqual({ floorId: FLOOR, select: { kind: "plan" }, at: AT });
@@ -1061,7 +1061,7 @@ describe("an edit that waits for a device (E01-REQ-28, 58; INV-3)", () => {
     one.settings({ coverageTargetHeight: 3 });
     await settled();
     await answerAll(one);
-    expect(one.rows().map(({ item, state, reason }) => [item, state, reason])).toEqual(["route", "note", "zone", "analysis"].map((item) => [item, UNSAVED, REASONS.changed]));
+    expect(one.rows().map(({ item, state, reason }) => [item, state, reason])).toEqual(["route", "note", "zone", "analysis"].map((item) => [item, CONFLICT, REASONS.changed]));
     expect([one.floor().routes[0]!.name, one.floor().surveyNotes[0]!.title, one.floor().zones[0]!.name, one.floor().coverageTargetHeight]).toEqual(["Mine", "Mine", "Mine", 3]);
   });
 

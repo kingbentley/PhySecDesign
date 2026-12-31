@@ -1,5 +1,5 @@
-import { CheckCircle, CircleNotch, WarningCircle } from '@phosphor-icons/react';
-import { SAVED, SAVING, UNSAVED } from './saveState.js';
+import { ArrowsLeftRight, CheckCircle, CircleNotch, WarningCircle } from '@phosphor-icons/react';
+import { CONFLICT, SAVED, SAVING, UNSAVED } from './saveState.js';
 import './save-state.css';
 
 /** Each state's label and shape (UX section 6): neither is told by colour alone. */
@@ -7,6 +7,7 @@ const LOOKS = {
   [SAVED]: { label: 'Saved', Icon: CheckCircle },
   [SAVING]: { label: 'Saving', Icon: CircleNotch },
   [UNSAVED]: { label: 'Unsaved', Icon: WarningCircle },
+  [CONFLICT]: { label: 'Conflict', Icon: ArrowsLeftRight },
 };
 export const saveStateText = ({ state, count = 0 }) => LOOKS[state].label + (count ? ` ${count}` : '');
 

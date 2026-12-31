@@ -23,7 +23,9 @@ import KeptNotices from './account/KeptNotices.jsx';
 import { decidePutBack, putBackKept, putBackPage } from './account/putBack.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
-import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
+import { CONFLICT, SAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
+import { Comparing } from './sync/CompareButton.jsx';
+import ComparePanel from './sync/ComparePanel.jsx';
 import { NOTHING_LOST, editsToKeep, wouldBeLost } from './sync/unsavedWork.js';
 import { createConnection, onBack, watchUnanswered } from './sync/connection.js';
 import { createWait, waitAfter } from './sync/waits.js';
@@ -582,6 +584,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       return true;
     },
     saved:(item,id)=>queue.saved({item,id}),
+    compare:(item,id,from)=>openCompare({item,id},from),
     mayHold:(item,id)=>queue.mayHold({item,id}),
     formOpened(){formsOpened.current+=1},
   };
@@ -1172,11 +1175,43 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
     toldUnsaved.current=reasons;
-    const {count}=projectState(unsavedItems);
-    const text=more.size?saveStateText({state:UNSAVED,count})+'. '+newsText(listed(more,project)):'';
+    const {state,count}=projectState(unsavedItems);
+    // The comparison that is open tells of its own item itself (version 6 story 2.5, E05-REQ-18).
+    if(comparing)more.delete(itemKey(comparing));
+    const text=more.size?saveStateText({state,count})+'. '+newsText(listed(more,project)):'';
     const stands=news=>news.count===count&&[...news.reasons].every(([key,reason])=>reasons.get(key)===reason);
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
   },[unsavedItems]);
+  // The comparison of an item in conflict (version 6 story 2.5): the page keeps which item it is of, and nothing of its
+  // values, which are read from the queue at each drawing. `compareSeen` is what was last shown.
+  const [comparing,setComparing]=useState(null),compareFrom=useRef(null),compareSeen=useRef(null);
+  // Not while the list is barred, as another account may be signed in (E05-REQ-20): nothing of it is on the page then, and
+  // it is there again only for the person's own session, as the page is reloaded for another's.
+  const compared=comparing&&!isBarred?queue.comparing(comparing):null;
+  function openCompare(of,from){compareFrom.current=from;compareSeen.current=null;setComparing({item:of.item,id:of.id})}
+  /** What a "Compare" of `of`, or of the item shown, does; null where that is not in conflict (CompareButton.jsx). */
+  function compareOf(of=shownItem){
+    return of&&unsavedItems.get(itemKey(of))?.state===CONFLICT?from=>openCompare(of,from):null;
+  }
+  // To where it was opened from, or else to the save status.
+  function focusBack(){
+    const from=compareFrom.current;
+    (from?.isConnected?from:document.querySelector('.save-status')??viewOnlyMark.current)?.focus();
+  }
+  function closeCompare(){flushSync(()=>setComparing(null));focusBack()}
+  // The conflict is over: the panel is gone, and says why where the item is saved.
+  useEffect(()=>{
+    if(!comparing||isBarred)return;
+    if(compared){compareSeen.current=compared;return}
+    setComparing(null);
+    if(!queue.isUnsaved(comparing)){
+      const seen=compareSeen.current,now=itemOf(project,comparing)?.object;
+      // The person's own values as they were: then it is the saved ones that came to be the same.
+      const bySomeone=seen&&now&&sameDesignValue(ITEM_KINDS[comparing.item].values(now),seen.mine);
+      toast(bySomeone?'This is saved now: the same values were saved by someone else.':'This is saved now.');
+    }
+    focusBack();
+  });
   // What is said of another's change (version 6 story 2.4, E04-REQ-30 to 35). Not while the list is barred, as it names
   // items; what was said before stays said once it is back.
   const nameOfItem=of=>{const{kind,name,spoken}=ITEM_KINDS[of.item].about(itemOf(project,of)?.object??{});return spoken??(name?.trim()||kind)};
@@ -1208,6 +1243,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   },[alignmentUndo,unsavedItems,newsWaiting]);
   // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
   const labelInProject=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
+  // A device's label and place, for the values that name one.
+  const deviceById=id=>project.floors.flatMap(each=>each.devices).find(each=>each.id===id)??null;
+  const compareRow=compared&&listed(unsavedItems,project).find(row=>row.key===itemKey(comparing));
+  const comparePanel=compareRow&&<ComparePanel key={compareRow.key} item={comparing.item} about={compareRow} data={compared} me={account?.accountId} timeText={dateTimeText}
+    device={labelInProject} place={deviceById} onClose={closeCompare}/>;
   function textOfUnsaved({row,kind,name,place,reasons}){
     const saved={...queue.unsaved(row),typed:typedValues.texts(row)};
     return unsavedText({item:row.item,kind,name,place,reasons,...saved},labelInProject);
@@ -1371,7 +1411,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
   const unsavedLine=unsavedNews&&<span key={unsavedNews.number}>{unsavedNews.text}</span>;
   const colleagueNews=theirNews&&<span key={theirNews.number}>{theirNews.text}</span>;
-  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><TheirText value={theirText}><div ref={appRef} className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
+  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><TheirText value={theirText}><Comparing value={compareOf}><div ref={appRef} className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
     <header className="app-header" inert={alignment?true:undefined}>
       <a href="#" className="brand" onClick={e=>{e.preventDefault();fitFloor();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
       <span className="studio-label">Site Survey Design</span>
@@ -1598,10 +1638,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       <CapacityPanel mayEdit={mayEdit} saved={Boolean(shared)} savedAs={savedAs} retentionState={capacityState} project={project}
         onRetentionChange={retentionDays=>setProject(current=>({...current,capacity:{retentionDays}}))}
         onChangeDevice={changeCapacityDevice} onLocate={locateDevice}/>
+      {comparePanel}
     </Modal>}
     {modal==='export'&&<Modal title="Export design" onClose={closeModal} wide className="report-export-modal">
       <ReportExportPanel project={project} floor={floor} dori={dori} photos={!shared} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
     </Modal>}
     {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
-  </div></TheirText></TypedValues></NoticeHostContext>
+    {/* In the Capacity window where it was opened there: the browser draws that window over everything else. */}
+    {modal!=='capacity'&&comparePanel&&createPortal(comparePanel,document.body)}
+  </div></Comparing></TheirText></TypedValues></NoticeHostContext>
 }

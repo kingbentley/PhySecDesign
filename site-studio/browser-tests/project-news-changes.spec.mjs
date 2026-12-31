@@ -17,7 +17,7 @@ test.use({ actionTimeout: 20_000 });
 
 const APP = { "x-site-survey-design": "1" };
 // The colleague is named, as a check has said who it was (E04-REQ-34).
-const CHANGED = `not saved: ${SECOND.name} changed this. Reload the page to see the latest. Reloading loses your edit.`;
+const CHANGED = `not saved: ${SECOND.name} changed this.`;
 const missing = (name) => `${name} is placed on this floor, but the drawing is not saved yet. Import it again to see it.`;
 const planImage = (page) => page.locator(".physec-plan-image img");
 const markers = (page) => page.locator(".physec-device-marker");
@@ -107,7 +107,7 @@ test("Two browsers: a camera added, a wall changed and a floor renamed in one ar
   await heightShown(there).fill("2");
   await heightShown(there).press("Enter");
   await context.setOffline(false);
-  await expect(status(there)).toHaveText("Unsaved 1", SOON);
+  await expect(status(there)).toHaveText("Conflict 1", SOON);
   await openList(there);
   await expect(rows(there).locator(".save-reason")).toHaveText([CHANGED.replace(SECOND.name, "Walls two")]);
   await expect(heightShown(there)).toHaveValue("2");
@@ -135,7 +135,7 @@ for (const width of [1280, 375]) {
     await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
     await expect(heightShown(page)).toHaveValue("5");
     await heightShown(page).press("Enter");
-    await expect(status(page)).toHaveText("Unsaved 1");
+    await expect(status(page)).toHaveText("Conflict 1");
     await expect(inspector(page).locator(".save-reason")).toHaveText([CHANGED]);
     await expect(heightShown(page)).toHaveValue("5");
 
@@ -148,7 +148,7 @@ for (const width of [1280, 375]) {
     await expect(walls(page)).toHaveText(["North", "South end"], SOON);
     await expect(field(inspector(page), "Survey title")).toHaveValue("My ladder");
     await pressIn(inspector(page), "Save survey note");
-    await expect(status(page)).toHaveText("Unsaved 2");
+    await expect(status(page)).toHaveText("Conflict 2");
     expect(await sentBy(page, changes), "nothing was sent over the colleague's values").toBe(0);
     const held = await other.read();
     expect([held.items.find((item) => item.id === ids.north).values.height, held.items.find((item) => item.id === note).values.title.value]).toEqual([7, "Their ladder"]);
@@ -294,7 +294,7 @@ for (const kind of ["mouse", "finger"]) {
       await other.change("obstruction", ids.south, { name: `South ${n}` });
       await expect(walls(page)).toHaveText(["North", `South ${n}`], SOON);
       await release(40);
-      await expect(status(page)).toHaveText(`Unsaved ${n}`);
+      await expect(status(page)).toHaveText(`Conflict ${n}`);
     }
     await openList(page);
     await expect(rows(page).locator(".save-reason")).toHaveText([CHANGED, CHANGED]);
@@ -325,7 +325,7 @@ test("Two fingers on two cameras as a colleague moves the first: dragged and lif
   await other.change("obstruction", ids.south, { name: "South wall" });
   await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
   await touch("touchEnd");
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   expect(await sentBy(page, changes), "nothing is sent").toBe(0);
   expect((await other.read()).items.find((item) => item.id === ids.c1).values.lat).toBeCloseTo(lat, 9);
   await other.dispose();
@@ -345,7 +345,7 @@ test("A camera dragged by the mouse's middle button as a colleague moves it: the
   await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
   await page.mouse.move(at[0] + 40, at[1] + 40, { steps: 6 });
   await page.mouse.up({ button: "middle" });
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   expect(await sentBy(page, changes), "nothing is sent").toBe(0);
   expect((await other.read()).items.find((item) => item.id === ids.c1).values.lat).toBeCloseTo(lat, 9);
   await other.dispose();
@@ -387,7 +387,7 @@ test("An analysis area being drawn on a floor that has none, as a colleague save
   await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
   await openProperties(page);
   await pressIn(inspector(page), "Finish area");
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   expect(await sentBy(page, changes), "nothing is sent").toBe(0);
   expect((await other.read()).items.find((item) => item.item === "analysis").values.area).toEqual(theirs);
   await other.dispose();
@@ -419,7 +419,7 @@ test("A drawing being aligned as a colleague moves it: applied, the alignment is
   await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
   await clickMap(page, [0.4, 0.4], [0.62, 0.5]);
   await pressIn(inspector(page), "Apply alignment");
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   expect(await sentBy(page, changes), "nothing is sent").toBe(sent);
   expect((await other.read()).items.find((item) => item.item === "placement").values.lat).toBe(lat);
   await other.dispose();
@@ -440,7 +440,7 @@ for (const chosen of ["a PDF page", "an image"]) {
     await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
     if (chosen === "a PDF page") await page.getByRole("button", { name: "Use page 1" }).click();
     else await choose();
-    await expect(status(page)).toHaveText("Unsaved 1", SOON);
+    await expect(status(page)).toHaveText("Conflict 1", SOON);
     expect(await sentBy(page, changes), "nothing is sent").toBe(0);
     expect((await other.read()).items.find((item) => item.item === "placement").values.filename.value).toBe("theirs.png");
     await other.dispose();
@@ -660,7 +660,7 @@ test("A typed height committed by its timer and not yet drawn, as a colleague's 
   await other.change("obstruction", ids.south, { name: "South wall" });
   await expect(walls(page)).toHaveText(["North", "South wall"], SOON);
   await page.evaluate(() => window.holdDrawing(false));
-  await expect(status(page)).toHaveText("Unsaved 1", SOON);
+  await expect(status(page)).toHaveText("Conflict 1", SOON);
   expect(await sentBy(page, changes), "nothing is sent").toBe(0);
   expect((await other.read()).items.find((item) => item.id === ids.north).values.height).toBe(7);
   await other.dispose();
@@ -718,7 +718,7 @@ for (const does of ["chooses a file", "dismisses it"]) {
     expect(await top(), "the drawing waits while the window is open").toBe(at);
     if (does === "chooses a file") {
       await chooser.setFiles(png("Mine.png", 200, 200));
-      await expect(status(page)).toHaveText("Unsaved 1", SOON);
+      await expect(status(page)).toHaveText("Conflict 1", SOON);
     } else {
       // Playwright cannot close its stand-in for the window: the event that the browser then fires.
       await input.dispatchEvent("cancel");

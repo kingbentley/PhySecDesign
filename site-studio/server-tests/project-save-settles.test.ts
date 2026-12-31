@@ -7,7 +7,7 @@ import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { whatBecame } from "../src/sync/arrived.js";
 import { withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
-import { SAVED, SAVING, UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
+import { SAVED, SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, OTHER, POINTS, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, settled, uuid, wallOf, type Barrier, type Body, type Change, type Project, type Row } from "./save-queue-helpers";
 
@@ -1084,13 +1084,13 @@ function checkPage(run: ReturnType<typeof world>, where: string, others: boolean
     if (!others && !rows.has(id) && !run.cameLate.has(id)) expect(run.sameAsStore(id), `${where}: Saved, and so in the store as on the page`).toBe(true);
   }
   for (const { id, state, reason } of page.rows) {
-    expect(Boolean(reason), `${where}: a reason for Unsaved alone`).toBe(state === UNSAVED);
+    expect(Boolean(reason), `${where}: a reason for every row but Saving`).toBe(state !== SAVING);
     if (!others && reason?.startsWith("not saved:") && !page.restored.has(id) && !run.cameLate.has(id)) expect(run.sameAsStore(id), `${where}: "${reason}" of what is saved`).toBe(false);
     if (run.storedLast.has(id)) expect(reason, `${where}: of an addition that stored what was typed last`).not.toBe(REASONS.changed);
     if (reason?.includes("again by itself")) expect(run.waits() + requests.length + readings.length + times.length, `${where}: a repeat is promised`).toBeGreaterThan(0);
   }
-  const unsaved = page.rows.filter((row) => row.state === UNSAVED).length;
-  if (unsaved) expect(projectState(notSaved(page.rows)), where).toEqual({ state: UNSAVED, count: unsaved });
+  const [state, count] = [CONFLICT, UNSAVED].map((one) => [one, page.rows.filter((row) => row.state === one).length] as const).find(([, many]) => many) ?? [];
+  if (state) expect(projectState(notSaved(page.rows)), where).toEqual({ state, count });
 }
 
 /** With `comesBack` the network comes back, or the page is shown again, after some of the steps, once or twice over. */

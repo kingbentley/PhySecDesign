@@ -282,7 +282,7 @@ describe("a stopped or refused edit that the store has just so (E05-REQ-03)", ()
     page.theirs(WALL, { height: 7 });
     page.reading.answer = async () => page.found();
     await lostThenRead(page, 0);
-    expect([page.states(), theirs(page)?.version]).toEqual([[[WALL, "unsaved"]], 2]);
+    expect([page.states(), theirs(page)?.version]).toEqual([[[WALL, "conflict"]], 2]);
     // Typed and not yet drawn as the check's news of that version is judged.
     page.type(WALL, { height: 7 });
     await news(page, operation([wall(WALL, 2, { height: 7 })]));

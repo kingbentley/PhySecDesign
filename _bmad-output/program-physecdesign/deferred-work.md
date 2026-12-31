@@ -2113,6 +2113,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.5.
   Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken: edits on the page by story 2.5, stories 2 and 3 (E05-REQ-08 to 35), kept edits by its story 4 (E05-REQ-36 to 40). The kept form keeps its number: the names in `values` say what the person changed, and where what it was is not known, nothing is chosen beforehand. A kept edit of an item deleted since stays in the offer.
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): an edit on the page reads Conflict and its two sides are compared. Choosing is story 3's, kept edits story 4's.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: Kept edits name floors. Once floors are loaded one at a time and can be deleted, the offer has to be worked out for a floor that is not loaded, and an edit on a deleted floor stays in it to be copied.
@@ -2218,6 +2219,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.5.
   Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken by story 2.5, stories 2 and 3 (E05-REQ-11, 24): Rename of a name in Conflict opens the comparison.
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): a name in Conflict has Compare in the list of floors, and Rename opens the comparison in place of the form. Until story 3 offers a side, only a reload ends it.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: Deletion of buildings and floors. The queue never sends one for a name (`isKept` of `itemKinds.js`), and only an item the store has nothing of goes from the page. A new building found without its first floor has that floor taken off the page and nothing sent for it. Deleting will need a rule for what the page holds on a floor that goes, and for an open form on one. `mayHold` still answers the values of an addition without an answer after the item was deleted: only the forms of names ask it, so it has to be settled with their deletion.
@@ -2384,6 +2386,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken by story 2.5, story 1: codes in the queue. The filter over sentences stays, as it reads what earlier builds kept and what the server said; story 2 has a test over every reason.
   update (2026-12-31, story 2.5, story 1, built; SCRUM-447): the queue keeps why a deletion was taken back as a code, with the line only where the server's refusal gave one, and compares no sentence. The filter over sentences in `keptText.js` stays, as ruled; the test over every reason is story 2's.
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): the test over every reason is `site-studio/tests/conflict.test.mjs`; the two sentences that asked for a reload are gone.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: An item held as `stuck: 'changed'` keeps the version that the edit was made on, and not the other person's present value.
@@ -2392,6 +2395,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-29, story 2.4 refined): from story 2.4, story 2 on the queue keeps the other person's present values beside such an item, with their version, who made them and when (E04-REQ-21). Showing them stays here.
   update (2026-12-31, story 2.5 refined): taken by story 2.5: story 1 (E05-REQ-01, 02) also where a reading found the change, story 2 (E05-REQ-12) shows it.
   update (2026-12-31, story 2.5, story 1, built; SCRUM-447): the saved version is kept beside the edit also where a reading found the change (`theirs`). Showing it is story 2's (E05-REQ-12).
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): shown, beside the person's own.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: A name has a rule of its own in the form for a change made since it was opened. Bring it under the same choice.
@@ -2406,6 +2410,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.5.
   Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
   update (2026-12-31, story 2.5 refined): taken by story 2.5, stories 2 and 3 (E05-REQ-08, 13, 21 to 34). A kept entry still holds no name: put back, it says "changed since your edit".
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): such an edit reads Conflict and can be compared. Choosing is story 3's.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Nobody can delete a building or a floor yet, so the intake has the row and no case. Deleting needs a rule for the floor that is shown, has a form open, or holds unsaved edits when its deletion arrives. Once floors are loaded one at a time, a check still answers the changes of every floor: news for one that is not loaded must not be lost, nor be taken for all of what it holds.
@@ -2551,10 +2556,18 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md`
   summary: What the comparison reads of the saved version has three shapes besides the full one. `theirs` of a check has `version`, `values`, `by`, `at`; of a reading `version` and `values` alone, and of an item that the reading found gone `values: null` alone; a reply that did not find the item gives `values: null` too. After a refusal as changed there is none until the next check (E05-REQ-17). A check that is older than what a reading found adds no name, so a row can say "someone else" where it named the colleague of an earlier version.
-  owner: version 6 story 2.5 (stories 2 and 3).
+  owner: version 6 story 2.5 (story 3).
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): the comparison reads all three: with no `theirs` it says that the saved version is being loaded, without `by` that the item was changed or deleted since, and of a deletion it uses no version. What is left is story 3's: what it applies names a version, which a deletion may not have; and a choice can be offered on a reading's values, which name nobody.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md`
   summary: Five seeds of the queue's random runs failed when run with ten times the seeds, in the same words with the queue before story 2.5 and after it. All five were faults of the runs, none of the queue. `project-save-settles` seeds 339 and 1318: the run did not count the person's own later edit of a held wall as leave to send it (nothing was against E03-REQ-12). Seed 2628 of the same file: a refusal by design, in runs where most replies cannot be read. `news-runs` seeds 2910 and 8440: the run did not call `judgeNews` as a use ended with the role, which `App.jsx` does.
   owner: version 6 story 2.5 (its orchestrator).
   Status: done (2026-12-31; Claude, accepted on the product owner's instruction): the runs are corrected, each of the five seeds runs every time, and each cause has a fixed test.
+
+## Deferred from: story 2.5, story 2 (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-a-clash-is-shown-side-by-side-result.md`
+  summary: A text typed and kept since the right to edit was lost is no value of the page's, so the comparison of an item in Conflict does not show it under "Yours"; the list and Copy have it. Story 3 settles what choosing means for such an item: "Save again" or a new value takes the text up.
+  owner: version 6 story 2.5 (story 3).
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).

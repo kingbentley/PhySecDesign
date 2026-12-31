@@ -8,7 +8,7 @@ import { changeOutcome } from "../src/projects/projectChanges.js";
 import { editedBarrier, sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, itemsIn } from "../src/sync/itemKinds.js";
 import { createSaveQueue } from "../src/sync/saveQueue.js";
-import { SAVED, SAVING, UNSAVED, itemKey, notSaved, projectState, standingReasons } from "../src/sync/saveState.js";
+import { SAVED, SAVING, UNSAVED, itemKey, notSaved, projectState, standingReasons, CONFLICT } from "../src/sync/saveState.js";
 import { createTypedValues } from "../src/sync/typedValues.js";
 import { listed, newsText, placeOf } from "../src/sync/unsavedList.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
@@ -441,15 +441,17 @@ describe("the save state (E01-REQ-19, 20; INV-2, INV-4)", () => {
       await page.edit(WALL, { height: 4 });
       await page.edit(OTHER, { height: 5 });
       await page.sent[0]!.answer(reply);
-      expect(page.states(), what).toEqual([[WALL, UNSAVED], [OTHER, SAVING]]);
-      expect(page.header(), "Unsaved comes before Saving, and counts its own alone").toEqual([UNSAVED, 1]);
+      // Someone else's change or deletion is a conflict (version 6 story 2.5, E05-REQ-08).
+      const kept = ["stale", "deleted"].includes(what) ? CONFLICT : UNSAVED;
+      expect(page.states(), what).toEqual([[WALL, kept], [OTHER, SAVING]]);
+      expect(page.header(), "it comes before Saving, and counts its own alone").toEqual([kept, 1]);
       await page.save(1);
-      expect([page.states(), page.header()], what).toEqual([[[WALL, UNSAVED]], [UNSAVED, 1]]);
+      expect([page.states(), page.header()], what).toEqual([[[WALL, kept]], [kept, 1]]);
       if (["stale", "deleted", "expired", "no answer", "may have been saved", "updating", "a failure", "unreadable"].includes(what)) {
         // Also when it is put back: the store may hold something else.
         for (const height of [6, 3]) {
           await page.edit(WALL, { height });
-          expect([page.states(), page.sent.length], what).toEqual([[[WALL, UNSAVED]], 2]);
+          expect([page.states(), page.sent.length], what).toEqual([[[WALL, kept]], 2]);
         }
       } else {
         await page.edit(WALL, { height: 3 });
@@ -762,7 +764,7 @@ describe("the reason of each refusal (E01-REQ-21, 26, 31)", () => {
       const page = pageWith(wallOf(WALL, 1));
       await page.edit(WALL, { height: 4 });
       await page.refuse(0, code);
-      expect(page.states(), code).toEqual([[WALL, UNSAVED]]);
+      expect(page.states(), code).toEqual([[WALL, code === "item_changed" || code === "item_not_found" ? CONFLICT : UNSAVED]]);
       const [[, reason]] = page.reasons() as [[string, string]];
       const known = REFUSALS[code].status < 500 && !late.has(code);
       expect([reason.startsWith("not saved:"), reason.includes("may have been saved")], `${code}: ${reason}`).toEqual([known, !known && !mayBe.has(code)]);
@@ -1078,7 +1080,7 @@ describe("deletions that are not made (E01-REQ-27, 54, 57, 58)", () => {
         if (!early) await page.remove(WALL);
         const what = `${code}, early: ${early}`;
         expect([page.sent.length, page.barrier(WALL)?.height, page.reasons()], what).toEqual([1, isBack ? 4 : undefined, isBack ? [[WALL, REASONS.changed]] : []]);
-        expect(page.header(), what).toEqual(isBack ? [UNSAVED, 1] : [SAVED, 0]);
+        expect(page.header(), what).toEqual(isBack ? [CONFLICT, 1] : [SAVED, 0]);
       }
     }
   });

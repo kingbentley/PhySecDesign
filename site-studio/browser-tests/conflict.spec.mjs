@@ -1,0 +1,374 @@
+import { expect, test } from "@playwright/test";
+import { refusalFor } from "./answer-in-turn.mjs";
+import { controlsOn, editingAmong, listProblems } from "./editing-controls.mjs";
+import { signInServers } from "./playwright.config.mjs";
+import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
+import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
+import { POINT, SOON, camera, openProperties, opened, placement, wall } from "./news-helpers.mjs";
+import {
+  changesOf, chooseWall, expectAccessible, heldBack, list, openList, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, withoutChecks,
+} from "./wall-helpers.mjs";
+import { field, fillHidden, inspector, press, pressIn, sidebar } from "./workspace-helpers.mjs";
+
+// The comparison of an item in conflict (version 6 story 2.5, story 2; E05-REQ-08 to 20). Against the real built Worker, a
+// colleague's changes made through the server's own route. It only shows: each test sees that nothing is sent by it.
+
+test.describe.configure({ timeout: 180_000 });
+test.use({ actionTimeout: 20_000 });
+
+/** A folder outside the repository that the screenshots are put in, to be looked at; without it none are taken. */
+const SHOTS = process.env.SITE_SURVEY_SHOTS;
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+
+test.beforeEach(async ({ request, context }, testInfo) => {
+  await stayLocal(context);
+  const [first, second] = signInServers(testInfo.project.name);
+  await completeSetupThroughApi(request, first);
+  await setUpSecondServer(request, second);
+});
+
+const panel = (page) => page.getByRole("dialog", { name: /^Compare: / });
+const value = (page, name) => panel(page).getByRole("group", { name, exact: true });
+const side = (page, name, which) => value(page, name).getByRole("group", { name: which, exact: true }).locator(".compare-value");
+const markers = (page) => page.locator(".physec-device-marker");
+const other = (page) => panel(page).locator(".compare-other");
+const WHO = new RegExp(`^Last changed by ${SECOND.name}, \\d{1,2} \\w+ \\d{4}, \\d{2}:\\d{2}\\.$`);
+const sizes = { 1280: { width: 1280, height: 800 }, 375: { width: 375, height: 812 }, zoomed: { width: 640, height: 400 } };
+
+/** Moves the focus by Tab until it is on `target`: a person at the keyboard. */
+async function tabTo(page, target) {
+  for (let turn = 0; turn < 80; turn += 1) {
+    if (await target.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Tab does not reach it");
+}
+
+/** Nothing in the panel is wider than it, and it is not wider than the screen (E05-REQ-19). */
+async function expectWithinWidth(page) {
+  const wide = await panel(page).evaluate((element) => {
+    const backdrop = element.parentElement;
+    const edge = element.getBoundingClientRect();
+    const out = [...element.querySelectorAll("*")].filter((each) => {
+      if (each.closest("svg") && each.tagName !== "svg") return false;
+      const box = each.getBoundingClientRect();
+      return box.width > 1 && (box.right > edge.right + 0.5 || box.left < edge.left - 0.5 || each.scrollWidth > each.clientWidth + 1 && getComputedStyle(each).overflowX !== "visible");
+    }).map((each) => each.className);
+    return { out, sideways: backdrop.scrollWidth - backdrop.clientWidth, past: edge.right - innerWidth };
+  });
+  expect(wide.out).toEqual([]);
+  expect(wide.sideways).toBeLessThanOrEqual(0);
+  expect(wide.past).toBeLessThanOrEqual(0);
+  // Each saved value beside the person's own, not under it.
+  for (const sides of await panel(page).locator(".compare-sides").all()) {
+    const boxes = await sides.locator(":scope > .compare-side").evaluateAll((all) => all.map((each) => { const { x, y } = each.getBoundingClientRect(); return { x, y }; }));
+    if (boxes.length === 2) expect([boxes[1].y === boxes[0].y, boxes[1].x > boxes[0].x]).toEqual([true, true]);
+  }
+}
+
+for (const width of [1280, 375]) {
+  test(`A camera moved by a colleague and renamed offline, ${width} wide: Conflict, and Compare by the keyboard has the name under Saved and Yours and the position under Also changed, with who and when (story 2's Verify; E05-REQ-08, 09, 12 to 14, 18)`, async ({ page, context, playwright }, testInfo) => {
+    const { other: colleague, ids, changes } = await opened(page, playwright, testInfo, `verify${width}`, "conflict");
+    await page.setViewportSize(sizes[width]);
+    await press(markers(page).nth(0));
+    await openProperties(page);
+    await expect(field(inspector(page), "Device name")).toHaveValue("Gate");
+    await context.setOffline(true);
+    await fillHidden(field(inspector(page), "Device name"), "My gate");
+    await colleague.change("device", ids.c1, { lat: POINT(3).lat + 0.0002 });
+    await context.setOffline(false);
+    await expect(status(page)).toHaveText("Conflict 1", SOON);
+    const sent = await sentBy(page, changes);
+    await expect(inspector(page).locator(".save-state")).toHaveText(["Conflict"]);
+    await expect(inspector(page).locator(".save-reason")).toHaveText([`not saved: ${SECOND.name} changed this.`]);
+
+    await statusButton(page).focus();
+    await page.keyboard.press("Enter");
+    const compare = list(page).getByRole("button", { name: "Compare", exact: true });
+    await tabTo(page, compare);
+    await page.keyboard.press("Enter");
+    await expect(panel(page).getByRole("heading", { level: 2 })).toBeFocused();
+    await expect(panel(page).locator(".compare-who")).toHaveText(WHO);
+    await expect(side(page, "The name", "Saved")).toHaveText(["Gate"]);
+    await expect(side(page, "The name", "Yours")).toHaveText(["My gate"]);
+    await expect(value(page, "The name").getByText("The saved value is as it was when you made your edit.")).toBeVisible();
+    await expect(other(page).getByRole("heading", { level: 3 })).toHaveText("Also changed, and kept as saved");
+    await expect(other(page).getByRole("group", { name: "The position", exact: true })).toBeVisible();
+    await expect(side(page, "The position", "Saved")).toHaveText([`${POINT(3).lat + 0.0002}, ${POINT(3).lng}`]);
+    await expect(value(page, "The position").getByRole("group", { name: "Yours" })).toHaveCount(0);
+    await expectWithinWidth(page);
+    await expectAccessible(page, ".compare-backdrop");
+    await expectSharedClasses(page, { within: ".compare-backdrop" });
+    await shot(page, `camera-${width}`);
+
+    // Read and closed with the keyboard; the focus goes back to where it was opened from, and the item stays in Conflict.
+    await tabTo(page, panel(page).getByRole("button", { name: "Close", exact: true }));
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(compare).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(compare).toBeFocused();
+    await expect(status(page)).toHaveText("Conflict 1");
+    expect(await sentBy(page, changes), "nothing is sent by the comparison").toBe(sent);
+    await colleague.dispose();
+  });
+
+  test(`One item in Conflict, one Unsaved and one Saving, ${width} wide: three rows with their marks; when someone saves just the person's values the comparison closes and says so (E05-REQ-09, 10)`, async ({ page, playwright }, testInfo) => {
+    const { other: colleague, ids, changes } = await opened(page, playwright, testInfo, `three${width}`, "conflict");
+    await page.setViewportSize(sizes[width]);
+    const news = await withoutChecks(page);
+    await chooseWall(page, "North");
+    const refuseNorth = await heldBack(changes, () => setHeight(page, "4"));
+    await colleague.change("obstruction", ids.north, { height: 7 });
+    await refuseNorth();
+    await chooseWall(page, "South");
+    const refuseSouth = await heldBack(changes, () => setHeight(page, "2"));
+    await refuseSouth(refusalFor("invalid_input", { field: "changes.0.values.height" }));
+    await press(markers(page).nth(0));
+    await openProperties(page);
+    await heldBack(changes, () => fillHidden(field(inspector(page), "Device name"), "Held"));
+    await news();
+    await expect(status(page)).toHaveText("Conflict 1", SOON);
+    await openList(page);
+    await expect(rows(page).locator(".save-state")).toHaveText(["Conflict", "Unsaved", "Saving"]);
+    await expect(rows(page).getByRole("button", { name: "Copy", exact: true })).toHaveCount(2);
+    await expect(rows(page).nth(0).getByRole("button", { name: "Compare" })).toBeVisible();
+    await expect(rows(page).getByRole("button", { name: "Compare" })).toHaveCount(1);
+    await expect(rows(page).nth(0).locator(".save-reason")).toHaveText([`not saved: ${SECOND.name} changed this.`]);
+    await expectAccessible(page, ".project-save-state");
+    await shot(page, `list-${width}`);
+
+    await press(rows(page).nth(0).getByRole("button", { name: "Compare" }));
+    await expect(side(page, "The height", "Saved")).toHaveText(["7"]);
+    await expect(side(page, "The height", "Yours")).toHaveText(["4"]);
+    // Changed once more while it is open: shown, and told once.
+    await colleague.change("obstruction", ids.north, { height: 8 });
+    await expect(side(page, "The height", "Saved")).toHaveText(["8"], SOON);
+    await expect(panel(page).locator(".compare-news")).toHaveText(`${SECOND.name} changed this again.`);
+    await expect(value(page, "The height").getByText("Changed on both sides.")).toBeVisible();
+    await shot(page, `changed-again-${width}`);
+    // Someone saves just the person's values: the conflict is over.
+    await colleague.change("obstruction", ids.north, { height: 4 });
+    await expect(panel(page)).toHaveCount(0, SOON);
+    await expect(page.locator(".toast")).toContainText("This is saved now: the same values were saved by someone else.");
+    await expect(status(page)).toHaveText("Unsaved 1");
+    // Its button is gone with the conflict: the focus is on the save status, or the row that took its place in the list.
+    await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest(".project-save-state")))).toBe(true);
+    await colleague.dispose();
+  });
+}
+
+test("Compare from a wall's properties, a building's and a floor's name with Rename, the retention and a device in the Capacity window (E05-REQ-11)", async ({ page, playwright }, testInfo) => {
+  const { other: colleague, ids, project } = await opened(page, playwright, testInfo, "places", "conflict");
+  await colleague.send({ action: "add", item: "capacity", id: project.id, values: { retentionDays: 30 } });
+  await expect.poll(async () => (await colleague.read()).items.some(({ item }) => item === "capacity")).toBe(true);
+  await page.reload();
+  await expect(status(page)).toHaveText("Saved");
+  const news = await withoutChecks(page);
+  const held = await changesOf(page);
+  const conflicted = async (edit, theirs) => {
+    const refuse = await heldBack(held, edit);
+    await theirs();
+    await refuse();
+  };
+  await chooseWall(page, "North");
+  await conflicted(() => setHeight(page, "4"), () => colleague.change("obstruction", ids.north, { height: 7 }));
+  await showBuildings(page);
+  await pressIn(buildings(page), "Manage");
+  const rename = async (button, name) => {
+    await pressIn(buildings(page), button);
+    await buildings(page).locator(".floor-inline-form input").fill(name);
+    await buildings(page).locator(".floor-inline-form input").press("Enter");
+  };
+  const theirName = (item, id, name) => colleague.send((now) => ({ action: "rename", item, id, version: (item === "floor" ? now.floors : now.buildings)[0].version, name }));
+  await conflicted(() => rename("Rename Building A", "My building"), () => theirName("building", ids.building, "Their building"));
+  await conflicted(() => rename("Rename floor Ground floor", "My floor"), () => theirName("floor", ids.floor, "Their floor"));
+  await pressIn(page.locator(".workflow-nav"), "Capacity");
+  const capacity = page.locator("dialog.modal[open]");
+  await conflicted(() => fillHidden(field(capacity, "Retention days"), "45"), () => colleague.change("capacity", project.id, { retentionDays: 60 }));
+  await conflicted(() => fillHidden(field(capacity, "Gate PoE allocation").or(capacity.getByRole("spinbutton", { name: /PoE allocation$/ })).first(), "9"), () => colleague.change("device", ids.c1, { poeWatts: 12 }));
+  await news();
+  await expect(status(page)).toHaveText("Conflict 5", SOON);
+
+  // In the Capacity window, over it, and back to it.
+  const inWindow = capacity.getByRole("button", { name: "Compare", exact: true });
+  await expect(inWindow).toHaveCount(2);
+  for (const [at, name, saved, mine] of [[0, "The retention", "60", "45"], [1, "The PoE allocation", "12", "9"]]) {
+    await inWindow.nth(at).click();
+    await expect(side(page, name, "Saved")).toHaveText([saved]);
+    await expect(side(page, name, "Yours")).toHaveText([mine]);
+    await shot(page, `capacity-${at}`);
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(capacity).toBeVisible();
+    await expect(inWindow.nth(at)).toBeFocused();
+  }
+  await pressIn(capacity, "Close dialog");
+
+  const sent = await sentBy(page, held);
+  await chooseWall(page, "North");
+  await openProperties(page);
+  await inspector(page).getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText("Compare: North");
+  await expect(side(page, "The height", "Saved")).toHaveText(["7"]);
+  await panel(page).getByRole("button", { name: "Close the comparison" }).click();
+  await expect(inspector(page).getByRole("button", { name: "Compare", exact: true })).toBeFocused();
+
+  await showBuildings(page);
+  await expect(buildings(page).getByRole("button", { name: "Compare", exact: true })).toHaveCount(2);
+  await shot(page, "floor-list");
+  for (const [rename, saved, mine] of [["Rename My building", "Their building", "My building"], ["Rename floor My floor", "Their floor", "My floor"]]) {
+    if (await buildings(page).getByRole("button", { name: "Manage" }).count()) await pressIn(buildings(page), "Manage");
+    const button = buildings(page).getByRole("button", { name: rename, exact: true });
+    await button.click();
+    await expect(buildings(page).locator(".floor-inline-form")).toHaveCount(0);
+    await expect(side(page, "The name", "Saved")).toHaveText([saved]);
+    await expect(side(page, "The name", "Yours")).toHaveText([mine]);
+    await page.keyboard.press("Escape");
+    await expect(button).toBeFocused();
+  }
+  await buildings(page).getByRole("button", { name: "Compare", exact: true }).first().click();
+  await expect(panel(page).getByRole("heading", { level: 2 })).toHaveText("Compare: My building");
+  await page.keyboard.press("Escape");
+  expect(await sentBy(page, held), "nothing is sent by the comparisons").toBe(sent);
+  await colleague.dispose();
+});
+
+test("Opened after a refusal and before the check: the saved version is being loaded, then both sides, told once; a Viewer is told someone else; a deleted item shows the person's values alone (E05-REQ-13, 17)", async ({ page, playwright }, testInfo) => {
+  const { other: colleague, ids, origin, project, member, changes } = await opened(page, playwright, testInfo, "waits", "conflict");
+  const news = await withoutChecks(page);
+  await chooseWall(page, "North");
+  const refuse = await heldBack(changes, () => setHeight(page, "4"));
+  await colleague.change("obstruction", ids.north, { height: 7 });
+  await refuse();
+  await chooseWall(page, "South");
+  const refuseSouth = await heldBack(changes, () => setHeight(page, "2"));
+  await colleague.remove("obstruction", ids.south);
+  await refuseSouth();
+  await chooseWall(page, "North");
+  await inspector(page).getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(panel(page).locator(".compare-waiting")).toHaveText("The saved version is being loaded.");
+  await expect(panel(page).locator(".compare-row, .compare-who")).toHaveCount(0);
+  await shot(page, "waiting");
+  await page.evaluate(() => {
+    window.said = [];
+    new MutationObserver((records) => {
+      for (const { addedNodes } of records) for (const node of addedNodes) if (node.textContent && node.parentElement?.closest("[aria-live], [role=status]")) window.said.push(node.textContent);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await setRole(playwright, origin, project, member, "viewer");
+  await news();
+  await expect(side(page, "The height", "Saved")).toHaveText(["7"], SOON);
+  await expect(panel(page).locator(".compare-who")).toHaveText(/^Last changed by someone else, /);
+  await expect(panel(page).locator(".compare-news")).toHaveText(/^The saved version is loaded\. Last changed by someone else, /);
+  await expect(side(page, "The height", "Yours")).toHaveText(["4"]);
+  expect((await page.evaluate(() => window.said)).filter((line) => line.startsWith("The saved version is loaded"))).toHaveLength(1);
+  await shot(page, "viewer");
+  await page.keyboard.press("Escape");
+
+  await openList(page);
+  // A Viewer's page: every "Compare" on it is one that stays for a Viewer (editing-controls.mjs).
+  const compares = (await controlsOn(page)).filter((control) => control.endsWith("/ Compare"));
+  expect(compares).toContain("header / button / Compare");
+  expect(compares).toContain("inspector / button / Compare");
+  expect([listProblems(compares), editingAmong(compares)]).toEqual([[], []]);
+  await press(rows(page).filter({ hasText: "South" }).getByRole("button", { name: "Compare" }));
+  await expect(panel(page).locator(".compare-who")).toHaveText(/^Deleted by someone else, /);
+  await expect(panel(page).locator(".compare-summary")).toHaveText("Your values are not in the project.");
+  await expect(panel(page).getByRole("group", { name: "Saved", exact: true })).toHaveCount(0);
+  await expect(side(page, "The height", "Yours")).toHaveText(["2"]);
+  await shot(page, "deleted");
+  await page.keyboard.press("Escape");
+
+  // The session ends and the same person signs in again: the comparison is still there. Another account: it is gone.
+  await press(rows(page).filter({ hasText: "North" }).getByRole("button", { name: "Compare" }));
+  await page.context().clearCookies();
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible(SOON);
+  await signInAgain(page, member);
+  await expect(side(page, "The height", "Saved")).toHaveText(["7"]);
+  const another = await person(playwright, origin, { email: emailFor("waitsother", testInfo, "conflict"), name: "Another Other", projects: [{ projectId: project.id, role: "editor" }] });
+  await page.context().clearCookies();
+  await signInThroughApi(page.context(), origin, another);
+  await expect(panel(page)).toHaveCount(0, SOON);
+  await expect(page.locator(".compare-panel")).toHaveCount(0);
+  await expect(page.getByText("Compare: North")).toHaveCount(0);
+  await colleague.dispose();
+});
+
+/** A long text with line breaks, and words with no space. */
+const LONG = `${"A long line about the ladder. ".repeat(60)}\n\n${"Unbroken".repeat(150)}\n${"Second part. ".repeat(80)}`.slice(0, 3996).trim() + " end";
+/** A ring of `n` corners. */
+const ring = (n, more = 0) => Array.from({ length: n }, (_, at) => ({ lat: 41.8899 + 0.0002 * Math.sin((2 * Math.PI * at) / n) + (at === 3 ? more : 0), lng: -87.6366 + 0.0003 * Math.cos((2 * Math.PI * at) / n) }));
+
+test("The longest texts and names, an outline of 100 corners and a drawing: saved beside own at 1280, 375 and 1280 at 200%, nothing wider than the screen (E05-REQ-16, 19)", async ({ page, playwright }, testInfo) => {
+  const { other: colleague, ids } = await opened(page, playwright, testInfo, "long", "conflict");
+  const [note, zone, ringed] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  await colleague.send(
+    { action: "add", item: "obstruction", id: ringed, floorId: ids.floor, values: { type: "obstacle", name: "Ring", points: ring(100), height: 3, blocksViews: true } },
+    { action: "add", item: "note", id: note, floorId: ids.floor, values: { title: "Ladder", notes: "", measurements: [], anchor: { kind: "point", ...POINT(2) } } },
+    { action: "add", item: "zone", id: zone, floorId: ids.floor, values: { name: "Yard", type: "other", targetLevel: null, targetPercent: 90, points: ring(100) } },
+    { action: "add", item: "placement", id: ids.floor, floorId: ids.floor, values: placement({ name: "Plan" }) },
+  );
+  await page.reload();
+  await expect(sidebar(page).locator(".survey-note-list button")).toContainText(["Ladder"], SOON);
+  const news = await withoutChecks(page);
+  const held = await changesOf(page);
+  const conflicted = async (edit, theirs) => {
+    const refuse = await heldBack(held, edit);
+    await theirs();
+    await refuse();
+  };
+  await press(sidebar(page).locator(".survey-note-list button", { hasText: "Ladder" }));
+  await openProperties(page);
+  await fillHidden(field(inspector(page), "Survey title"), "N".repeat(100));
+  await fillHidden(field(inspector(page), "Installation notes"), LONG);
+  await conflicted(() => pressIn(inspector(page), "Save survey note"), () => colleague.change("note", note, { title: "Their title ".repeat(8).trim(), notes: "" }));
+  await press(sidebar(page).locator(".zone-sidebar-list button", { hasText: "Yard" }));
+  await conflicted(() => fillHidden(field(inspector(page), "Zone name"), "Zed".repeat(26)), () => colleague.change("zone", zone, { name: "Their yard", points: ring(100, 0.0000126) }));
+  await chooseWall(page, "Ring");
+  await openProperties(page);
+  await pressIn(inspector(page), "Edit shape");
+  await pressIn(inspector(page), "Undo last point");
+  await conflicted(() => pressIn(inspector(page), "Save obstruction"), () => colleague.change("obstruction", ringed, { points: ring(100, 0.0000126) }));
+  await press(page.locator(".brand"));
+  await conflicted(() => fillHidden(field(inspector(page), "Width").or(field(inspector(page), "Rotation")).first(), "33"), () => colleague.change("placement", ids.floor, { rotation: 25, name: "Their plan" }));
+  await news();
+  await expect(status(page)).toHaveText("Conflict 4", SOON);
+  const sent = await sentBy(page, held);
+  for (const [at, what] of ["note", "zone", "outline", "drawing"].entries()) {
+    for (const [name, size] of Object.entries(sizes)) {
+      await page.setViewportSize(size);
+      await openList(page);
+      await press(rows(page).nth(at).getByRole("button", { name: "Compare" }));
+      await expect(panel(page).locator(".compare-row").first()).toBeVisible();
+      await expectWithinWidth(page);
+      await shot(page, `${what}-${name}`);
+      if (what === "note") {
+        expect(await side(page, "The installation notes", "Yours").textContent(), "whole").toBe(LONG);
+        await expect(side(page, "The installation notes", "Saved")).toHaveText(["left empty"]);
+        await panel(page).evaluate((element) => element.parentElement.scrollTo(0, 1e6));
+        await shot(page, `${what}-${name}-end`);
+      } else if (what === "zone") {
+        // Only the colleague redrew it: measures under Saved alone.
+        await expect(other(page).getByRole("group", { name: "The outline" })).toContainText("100 points");
+        await expect(panel(page).locator(".compare-sketch")).toHaveCount(0);
+      } else {
+        if (what === "outline") await expect(value(page, "The outline")).toContainText("apart from the saved one.");
+        const sketch = panel(page).locator(".compare-sketch");
+        await sketch.scrollIntoViewIfNeeded();
+        await expect(sketch.locator("figcaption")).toContainText("Saved: full line");
+        await expect(sketch.locator("figcaption")).toContainText("Yours: broken line");
+        await shot(page, `${what}-${name}-sketch`);
+      }
+      await page.keyboard.press("Escape");
+      await press(page.locator(".project-save-state .save-list-close"));
+    }
+    await page.setViewportSize(sizes[1280]);
+  }
+  expect(await sentBy(page, held)).toBe(sent);
+  await colleague.dispose();
+});

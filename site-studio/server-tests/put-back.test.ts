@@ -469,7 +469,7 @@ describe("Put back", () => {
     await settled();
     remove(page, "analysis", of.floor, of.floor);
     await settled();
-    expect(page.rows().map(({ item, state }) => [item, state])).toEqual([["analysis", "unsaved"]]);
+    expect(page.rows().map(({ item, state }) => [item, state])).toEqual([["analysis", "conflict"]]);
     expect(page.edits().map(({ item, action, version, sent }) => [item, action, version, sent])).toEqual([["analysis", "delete", null, [{ area: null, targetHeight: 1 }]]]);
   });
 

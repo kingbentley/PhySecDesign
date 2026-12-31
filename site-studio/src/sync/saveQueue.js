@@ -123,7 +123,7 @@
 import { whatBecame } from './arrived.js';
 import { judge, latestOf } from './intake.js';
 import { ITEM_KINDS, isOnlyOne, itemsIn } from './itemKinds.js';
-import { SAVING, UNSAVED, itemKey } from './saveState.js';
+import { CONFLICT, SAVING, UNSAVED, itemKey } from './saveState.js';
 import { MAY_BE, REASONS, refusalReason, stopReason, waitingFor } from './unsavedReasons.js';
 import { createWait, waitAfter } from './waits.js';
 import { sameValue } from './sameValue.js';
@@ -352,11 +352,13 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
 
   /**
    * How an item stands: null when the page shows what the store holds, SAVING while its edit is on its way or waits its
-   * turn, and UNSAVED for everything else, whatever the reason, so that nothing unforeseen passes for saved.
+   * turn, CONFLICT while someone else's change or deletion keeps it from being saved (version 6 story 2.5, E05-REQ-08),
+   * and UNSAVED for everything else, whatever the reason, so that nothing unforeseen passes for saved. A page that failed
+   * compares nothing: what it could not show may be what a comparison would have to show.
    */
   function stateOf(key, entry) {
     // First: a request sent again does not make the item look as if all were well.
-    if (entry.stuck) return UNSAVED;
+    if (entry.stuck) return !isBroken && !entry.asked && OUTDATED.includes(entry.stuck) ? CONFLICT : UNSAVED;
     if (entry === onItsWay) return SAVING;
     const change = changeOf(entry);
     if (!change) return entry.kept ? UNSAVED : null;
@@ -444,6 +446,17 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     return back;
   }
 
+  /**
+   * The saved version of an item in conflict, as `theirs` has one, or undefined while the page knows only that there is
+   * another. A deletion that waits for an edit begun, as one of an item whose own deletion was taken back does, has been
+   * heard of too.
+   */
+  function saidOf(key, { theirs }) {
+    const news = newsKept.get(key);
+    return news?.saved === null && theirs?.values !== null ? { version: news.version, values: null, by: news.by, at: news.at } : theirs;
+  }
+  const seenOf = said => (said ? `${said.version} ${said.values === null} ${said.by?.accountId} ${said.at}` : '');
+
   const entryOf = (item, id) => entries.get(itemKey({ item, id }));
   /** What the page has, or last had, of a building or a floor. */
   const nameNow = entry => entry?.object ?? entry?.last;
@@ -529,7 +542,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       if (!state) { unsettled.delete(key); entry.isMarked = false; continue; }
       rows.push({
         item: entry.item, id: entry.id, floorId: entry.floorId, state,
-        ...(state === UNSAVED ? { reason: reasonOf(entry), ...markOf(entry) } : {}),
+        ...(state !== SAVING ? { reason: reasonOf(entry), ...markOf(entry) } : {}),
+        // Which saved version a comparison would show, so that the page draws it again when that is another.
+        ...(state === CONFLICT ? { seen: seenOf(saidOf(key, entry)) } : {}),
         ...(entry.object === null ? { deleted: ITEM_KINDS[entry.item].about(entry.last) } : {}),
         ...(ITEM_KINDS[entry.item].isRemovable && isUnsent(entry) ? { unsent: true } : {}),
         ...(ITEM_KINDS[entry.item].place && newestOf(entry) ? { saved: newestOf(entry).values.name } : {}),
@@ -1263,9 +1278,36 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     },
     /**
      * The newest that was heard of an item where that is another than the person's value was made on, `theirs` as the head of
-     * this file has it, or null. Read by no page yet: story 2.5 is to show it beside the person's value (deferred-work.md).
+     * this file has it, or null. The page reads it with the rest of a comparison (`comparing`).
      */
     theirs: item => entries.get(itemKey(item))?.theirs ?? null,
+    /**
+     * What a comparison of an item in conflict shows (version 6 story 2.5, E05-REQ-12; conflict.js), or null for one that
+     * is not in conflict. All of one moment: `base`, the values of the version that the edit was made on, or null where it
+     * was made on none; `mine`, the person's; `saved`, `{ version, values }` of the saved version, `values` null for a
+     * deletion, or null while the page knows only that there is another; `by` and `at` of that version where a check told
+     * them; `sent`, the values of each sending that may have been saved; `stuck`, why it is in conflict; and
+     * `isDeletedHere` for a deletion of the person's that was taken back.
+     */
+    comparing(item) {
+      const key = itemKey(item);
+      const entry = entries.get(key);
+      if (!entry || !unsettled.has(key) || stateOf(key, entry) !== CONFLICT) return null;
+      const { held, wanted, last, kept, stuck } = entry;
+      const said = saidOf(key, entry);
+      const isGone = GONE.includes(stuck) || said?.values === null;
+      // Copies: what the queue holds is not handed out.
+      return structuredClone({
+        stuck,
+        isDeletedHere: Boolean(kept),
+        base: held?.values ?? null,
+        mine: wanted ?? ITEM_KINDS[entry.item].values(last),
+        saved: isGone ? { values: null } : said ? { version: said.version, values: said.values } : null,
+        by: said?.by,
+        at: said?.at,
+        sent: [...unansweredOf(entry), ...additionsOf(entry)].filter(Boolean),
+      });
+    },
     /**
      * The person chooses to send what is marked (E03-REQ-13), each on the version it was made on. A deletion that was
      * refused for access has brought its item back: its line goes, and nothing is sent for it. One whose request has no

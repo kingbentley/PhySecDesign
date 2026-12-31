@@ -577,7 +577,7 @@ test("A floor renamed by a colleague before the save: their name stays in the st
   await renamedMeanwhile(playwright, origin, project, "Lobby");
   await submit(page, "Rename floor Ground floor", "Reception");
   await openList(page);
-  await expect(rows(page).locator(".save-reason")).toHaveText("not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.");
+  await expect(rows(page).locator(".save-reason")).toHaveText("not saved: someone else changed this.");
   await expect(floorNames(page)).toHaveText(["Reception"]);
   expect(await storedFloors(playwright, origin, project)).toEqual(["Lobby"]);
 });

@@ -23,6 +23,9 @@
 // - `isKept`: the page never deletes one, and one that the store has nothing of goes with no trace.
 // - `isRemovable`: the page may offer to remove one that the store has nothing of.
 // - `brings(change)`: an addition makes this item too, which has no addition of its own.
+// - `together`, for values that are only right together (version 6 story 2.5, E05-REQ-15): each group `{ names, called }`
+//   is one value to a comparison, taken whole from one side. `isPosition` marks a latitude and longitude, which the text
+//   of an unsaved edit writes as one value too (unsavedText.js).
 import { CAMERA_VALUES, CAPACITY_LIMITS, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
 import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
@@ -160,6 +163,8 @@ export const ITEM_KINDS = {
   },
   placement: {
     namedByFloor: true,
+    // An alignment sets them all for one file.
+    together: [{ names: ['filename', 'sourcePdf', 'lat', 'lng', 'width', 'height', 'rotation'], called: 'the drawing\u2019s file and place' }],
     // A floor has none until a drawing is first imported: a blank plan names no file.
     read: floor => (floor.plan?.filename ? [placementOf(floor.id, floor.plan)] : []),
     // The image stays while the placement names its file: another file's placement, taken in from the store, is shown as
@@ -202,6 +207,11 @@ export const ITEM_KINDS = {
   device: {
     list: 'devices',
     isRemovable: true,
+    together: [
+      { names: ['lat', 'lng'], called: 'the position', isPosition: true },
+      // The server refuses them if they do not fit.
+      { names: ['lens', 'sensorWidth', 'fov'], called: 'the lens, sensor width and field of view' },
+    ],
     // The label is the store's: it is shown, and is no value of the page's to save.
     shown: ({ id, values }) => {
       const own = Object.keys(values).filter(key => key !== 'label' && !DEVICE_TEXTS.includes(key) && !capacityValues(values.type).includes(key));
@@ -254,6 +264,7 @@ export const ITEM_KINDS = {
   },
   route: {
     list: 'routes',
+    together: [{ names: ['fromDeviceId', 'toDeviceId', 'via'], called: 'the devices and the path' }],
     shown: ({ id, values }) => ({ id, ...values, name: values.name.value }),
     values: ({ name = '', fromDeviceId, toDeviceId, via = [], cableType, slackPercent }) => ({ name, fromDeviceId, toDeviceId, via: places(via), cableType, slackPercent }),
     about: ({ name }) => ({ kind: 'Cable route', name }),

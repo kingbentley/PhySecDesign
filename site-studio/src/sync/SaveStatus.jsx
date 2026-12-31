@@ -3,7 +3,8 @@ import { X } from '@phosphor-icons/react';
 import SaveMark from './SaveMark.jsx';
 import { CopyButton, CopyRefused, useCopying } from './CopyText.jsx';
 import RowDetails from './RowDetails.jsx';
-import { UNSAVED } from './saveState.js';
+import { CONFLICT, SAVING } from './saveState.js';
+import CompareButton from './CompareButton.jsx';
 import { allText } from './unsavedText.js';
 
 const TEXT = {
@@ -38,7 +39,8 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, 
   const open = shown && isOpen;
   const rows = open ? list() : [];
   const copying = useCopying();
-  const unsaved = rows.filter(row => row.state === UNSAVED);
+  // Copy is of each that is not on its way.
+  const unsaved = rows.filter(row => row.state !== SAVING);
 
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
   // What was said of a copy goes with the list.
@@ -115,7 +117,10 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, 
             <span className="save-list-name"><strong id={`${id}-name-${place}`}>{name}</strong>{' '}<SaveMark state={state}/></span>{' '}
             <RowDetails kind={kind} place={where} typed={typed} reasons={reasons}/>
           </button>
-          {state === UNSAVED && <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
+          {state !== SAVING && <div className="save-list-actions">
+            <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>
+            {state === CONFLICT && <CompareButton of={listedRow.row} describedBy={`${id}-name-${place}`}/>}
+          </div>}
         </li>;
       })}</ul>}
     </section>}

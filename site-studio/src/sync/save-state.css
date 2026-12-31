@@ -3,6 +3,7 @@
 .save-state-saved svg{color:var(--color-accent)}
 .save-state-saving{border-color:var(--color-accent-border-soft);background:var(--color-accent-soft);color:var(--color-accent-text)}
 .save-state-unsaved{border-color:var(--color-warning);background:var(--color-warning-soft);color:var(--color-warning-text)}
+.save-state-conflict{border-color:var(--color-conflict);background:var(--color-conflict-soft);color:var(--color-conflict-text)}
 /* On a row beside the map, under the item's name. */
 .barrier-sidebar-list:has(.save-row){grid-template-columns:minmax(0,1fr)}
 .barrier-sidebar-list>button:has(.save-row){flex-wrap:wrap}
@@ -57,7 +58,13 @@
 .save-list-name strong{min-width:0;font-weight:650}
 .save-list-place{color:var(--color-text-muted);font-size:var(--text-xs)}
 .save-reason{color:var(--color-warning-text)}
-/* A row's Copy stands beside it, and "Copy all" above the rows. */
+/* A row's Copy and Compare stand beside it, and "Copy all" above the rows. */
+.save-list-actions{display:flex;flex-direction:column;align-items:stretch;gap:6px;flex:none}
+.save-list-actions .copy-text{align-items:stretch}
+/* Also under an item's reason, in the Capacity window and in the list of floors. */
+.compare-open{justify-content:center;min-height:var(--target-desktop);padding:0 10px;font-size:var(--text-sm)}
+.inspector .compare-open,.capacity-panel .compare-open,.floor-manager .compare-open{justify-self:start;width:fit-content;margin-top:8px}
+.floor-manager .compare-open{margin:4px 0 6px 20px}
 .copy-text{display:flex;flex-direction:column;align-items:flex-end;flex:none}
 .save-list>.copy-text{margin-bottom:8px}
 .copy-text-button{justify-content:center;min-height:var(--target-desktop);padding:0 10px}
@@ -90,7 +97,7 @@
  .save-status,.save-list-close{min-height:var(--target-field)}
  .save-list-close{width:var(--target-field)}
  .save-list-item{padding:12px}
- .copy-text-button,.save-again{min-height:var(--target-field);min-width:var(--target-field)}
+ .copy-text-button,.save-again,.compare-open{min-height:var(--target-field);min-width:var(--target-field)}
 }
 /* A label that is not final is longer: it is shown whole, with the badge and the mark beside it. */
 .device-inspector-header .title-row { flex-wrap: wrap; }

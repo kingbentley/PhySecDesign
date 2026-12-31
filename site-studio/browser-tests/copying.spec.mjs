@@ -21,9 +21,9 @@ test.use({ actionTimeout: 20_000 });
 
 const GROUND = "Building A · Ground floor";
 const REFUSED = "not saved: the server did not accept the height.";
-const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
+const CHANGED = "not saved: someone else changed this.";
 // The colleague is named once a check has said who it was (version 6 story 2.4, E04-REQ-34).
-const CHANGED_BY_SECOND = `not saved: ${SECOND.name} changed this. Reload the page to see the latest. Reloading loses your edit.`;
+const CHANGED_BY_SECOND = `not saved: ${SECOND.name} changed this.`;
 const UNANSWERED = "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.";
 const ACCESS = "not saved: access changed";
 const NOT_ALLOWED = "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it.";
@@ -100,15 +100,15 @@ test("A wall and a note refused, a wall changed by someone else, one without an 
 
   await chooseWall(page, "South");
   await setHeight(page, "5");
-  await expect(status(page)).toHaveText("Unsaved 2");
+  await expect(status(page)).toHaveText("Conflict 1");
   await chooseNote(page, "Site visit");
   await field(inspector(page), "Survey title").fill("Second visit");
   await field(inspector(page), "Installation notes").fill(LONG);
   await refused(changes, "title", () => pressIn(inspector(page), "Save survey note"));
-  await expect(status(page)).toHaveText("Unsaved 3");
+  await expect(status(page)).toHaveText("Conflict 1");
   await chooseWall(page, "East");
   await dropped(changes, () => setHeight(page, "6"));
-  await expect(status(page)).toHaveText("Unsaved 4");
+  await expect(status(page)).toHaveText("Conflict 1");
   await chooseWall(page, "West");
   const save = await heldBack(changes, () => setHeight(page, "7"));
 
@@ -155,7 +155,7 @@ test("One edit refused for its value, one as someone else changed the wall, then
   await refused(changes, "height", () => setHeight(page, "4"));
   await chooseWall(page, "South");
   await setHeight(page, "5");
-  await expect(status(page)).toHaveText("Unsaved 2");
+  await expect(status(page)).toHaveText("Conflict 1");
   // From here a check gives the refused edit its colleague's name (E04-REQ-34): while the person is still an Editor, as a
   // Viewer is not told it (story 2.27).
   await checksThrough();

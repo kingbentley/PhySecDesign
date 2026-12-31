@@ -11,7 +11,7 @@ export const REASONS = {
   unansweredAgain: 'The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.',
   updating: 'Site Survey Design is updating. This is sent again by itself.',
   data: 'The server cannot open this project’s data yet. This is sent again by itself.',
-  changed: 'not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.',
+  changed: 'not saved: someone else changed this.',
   deleted: 'not saved: someone else deleted this.',
   access: 'not saved: access changed',
   otherAccount: 'not saved: another account is signed in in this browser',
@@ -25,7 +25,7 @@ export const REASONS = {
   mayBeNoMember: 'This may have been saved. Ask someone who can open the project to check.',
   mayBeReload: 'This may have been saved. Reload the page to check.',
   // What a reading of the project found.
-  changedSince: 'This may have been saved, and was changed since. Reload the page to see the latest.',
+  changedSince: 'This may have been saved, and was changed since.',
   deletedSince: 'This may have been saved, and was deleted since.',
   used: 'This was saved, and has been deleted since.',
   /** The page could not make the request, or the queue failed: nothing was sent. */

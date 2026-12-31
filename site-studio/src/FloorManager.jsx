@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Buildings, CaretDown, CaretRight, FileImage, Plus, PencilSimple, Trash, Check, WarningCircle, Stack } from '@phosphor-icons/react';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
+import CompareButton from './sync/CompareButton.jsx';
+import { CONFLICT } from './sync/saveState.js';
 import './floors.css';
 
 const cleanName = (value) => String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -86,7 +88,13 @@ export default function FloorManager({
     if (reveal.form) openFor(reveal.form);
   }, [reveal]);
 
-  function startEditor(kind, id, name = '', buildingId) {
+  /** `from` is where the focus returns to from a comparison. */
+  function startEditor(kind, id, name = '', buildingId, from) {
+    // A name in conflict is compared, not typed over (version 6 story 2.5, E05-REQ-11).
+    if ((kind === 'building' || kind === 'floor') && names?.stateOf(kind, id) === CONFLICT) {
+      names.compare(kind, id, from);
+      return false;
+    }
     names?.formOpened();
     // `seen` is the item's name as the form has shown it.
     setEditor({ kind, id, buildingId, name, seen: name });
@@ -94,6 +102,7 @@ export default function FloorManager({
     setError('');
     setRemoving(null);
     if (buildingId) setCollapsed((state) => ({ ...state, [buildingId]: false }));
+    return true;
   }
 
   /** Opens the form of the building or floor `id`, as chosen in the list of unsaved edits, with the focus in its field. */
@@ -101,8 +110,8 @@ export default function FloorManager({
     const found = (item === 'floor' ? floors : buildings).find((one) => one.id === id);
     if (locked || !mayEdit || !found) return;
     setManaging(true);
-    startEditor(item, id, found.name, item === 'floor' ? found.buildingId : undefined);
-    toFocus.current = true;
+    // Chosen in the list, which closed with the focus on the save status.
+    toFocus.current = startEditor(item, id, found.name, item === 'floor' ? found.buildingId : undefined, document.activeElement);
   }
   // A form that was open already keeps its field, which does not take the focus again by itself.
   const toFocus = useRef(false);
@@ -223,9 +232,10 @@ export default function FloorManager({
             <button className="floor-building-toggle" aria-expanded={!isCollapsed} disabled={locked} onClick={() => setCollapsed((state) => ({ ...state, [building.id]: !isCollapsed }))} title={building.name}>
               {isCollapsed ? <CaretRight size={12} weight="bold" /> : <CaretDown size={12} weight="bold" />}<Buildings size={16} /><span>{building.name}</span>{buildingState && <SaveMark state={buildingState} />}<small>{buildingFloors.length}</small>
             </button>
-            {managing && <button className="floor-icon-button" aria-label={`Rename ${building.name}`} title="Rename building" data-focus={`rename ${building.id}`} disabled={locked} onClick={() => startEditor('building', building.id, building.name)}><PencilSimple size={14} /></button>}
+            {managing && <button className="floor-icon-button" aria-label={`Rename ${building.name}`} title="Rename building" data-focus={`rename ${building.id}`} disabled={locked} onClick={event => startEditor('building', building.id, building.name, undefined, event.currentTarget)}><PencilSimple size={14} /></button>}
             {managing && removeButton('building', building)}
           </div>
+          {buildingState === CONFLICT && <CompareButton of={{ item: 'building', id: building.id }}/>}
           {editor?.kind === 'building' && editor.id === building.id && editorForm('Building name', 'e.g. Building A')}
           {!isCollapsed && <div className="floor-list">
             {buildingFloors.map((floor) => {
@@ -247,8 +257,9 @@ export default function FloorManager({
                     {hasDrawing ? <FileImage size={17} /> : <Stack size={17} />}
                     <span className="floor-row-copy"><strong>{floor.name}</strong><small><span className={hasDrawing ? 'floor-drawing-present' : 'floor-drawing-missing'}>{drawing}</span><span className="floor-meta-dot">·</span>{plural(deviceCount, 'device')}</small>{state && <SaveMark state={state} />}</span>
                   </button>
-                  {managing && <div className="floor-row-actions">{(!names || names.canRename(floor.id)) && <button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" data-focus={`rename ${floor.id}`} disabled={locked} onClick={() => startEditor('floor', floor.id, floor.name, building.id)}><PencilSimple size={13} /></button>}{removeButton('floor', floor)}{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
+                  {managing && <div className="floor-row-actions">{(!names || names.canRename(floor.id)) && <button className="floor-icon-button" aria-label={`Rename floor ${floor.name}`} title="Rename floor" data-focus={`rename ${floor.id}`} disabled={locked} onClick={event => startEditor('floor', floor.id, floor.name, building.id, event.currentTarget)}><PencilSimple size={13} /></button>}{removeButton('floor', floor)}{onRemoveFloor && <button className="floor-icon-button floor-remove-button" aria-label={`Remove floor ${floor.name}`} title={floors.length <= 1 ? 'Keep at least one floor in the project' : 'Remove floor'} disabled={locked || floors.length <= 1} onClick={() => { setRemoving(floor.id); closeEditor(); }}><Trash size={13} /></button>}</div>}
                 </div>
+                {state === CONFLICT && <CompareButton of={{ item: 'floor', id: floor.id }}/>}
                 {isWaiting && <p id={waitingId} className="floor-waiting-line">Can be opened once it is saved.</p>}
                 {missing && <p className="drawing-line">{missing}</p>}
                 {editor?.kind === 'floor' && editor.id === floor.id && editorForm('Floor name', 'e.g. Ground floor')}

@@ -11,12 +11,16 @@ import { REASONS } from './unsavedReasons.js';
 export const SAVED = 'saved';
 export const SAVING = 'saving';
 export const UNSAVED = 'unsaved';
+/** Not saved because someone else changed or deleted the item since the edit was made (version 6 story 2.5). */
+export const CONFLICT = 'conflict';
+/** Of the rows of one item, and of the project's status: the first of these that any has. */
+const ORDER = [CONFLICT, UNSAVED, SAVING];
 
 /** What an item is known by: its kind too, as two kinds may be named by one floor's identifier. */
 export const itemKey = ({ item, id }) => `${item} ${id}`;
 
 /**
- * The items not saved, one row for each by its key: Unsaved when any of its rows is, with `reasons`, each line once,
+ * The items not saved, one row for each by its key: Conflict when any of its rows is, else Unsaved when any is, with `reasons`, each line once,
  * `typed`, every text kept, and `marked` and `again` when any of its rows has them.
  */
 export function notSaved(...lists) {
@@ -25,7 +29,7 @@ export function notSaved(...lists) {
     const before = rows.get(itemKey(row)) ?? { ...row, reasons: [], typed: [] };
     rows.set(itemKey(row), {
       ...before,
-      state: before.state === UNSAVED ? UNSAVED : row.state,
+      state: ORDER.find(state => state === before.state || state === row.state),
       reasons: reason && !before.reasons.includes(reason) ? [...before.reasons, reason] : before.reasons,
       typed: typed ? [...before.typed, typed] : before.typed,
       ...(marked ? { marked: true } : {}),
@@ -38,9 +42,9 @@ export function notSaved(...lists) {
 /** The reasons but for a field in use, which says it itself: to show where the item is edited, and to be told. */
 export const standingReasons = (row) => row?.reasons.filter(reason => reason !== REASONS.typing) ?? [];
 
-/** The one status of the project, `{ state, count }`: Unsaved before Saving before Saved, with the number of such items. */
+/** The one status of the project, `{ state, count }`: Conflict before Unsaved before Saving before Saved, with the number of such items. */
 export function projectState(rows) {
-  for (const state of [UNSAVED, SAVING]) {
+  for (const state of ORDER) {
     const count = [...rows.values()].filter(row => row.state === state).length;
     if (count) return { state, count };
   }
