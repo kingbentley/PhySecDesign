@@ -107,9 +107,10 @@ describe("whose records", () => {
 
   test("records without a name need the word unknown; an empty volume is a new installation", () => {
     assert.deepEqual(decide("", { record: null, hasRecords: false }), { action: "create" });
-    assert.deepEqual(decide("", { record: null, hasRecords: true }), { action: "refuse", reason: "records_without_name" });
-    assert.deepEqual(decide("a.example", { record: null, hasRecords: true }), { action: "refuse", reason: "records_without_name" });
-    assert.deepEqual(decide("unknown", { record: null, hasRecords: true }), { action: "adopt" });
+    assert.deepEqual(decide("", { record: null, hasRecords: true, inFolder: true }), { action: "refuse", reason: "records_without_name" });
+    assert.deepEqual(decide("a.example", { record: null, hasRecords: true, inFolder: true }), { action: "refuse", reason: "records_without_name" });
+    assert.deepEqual(decide("unknown", { record: null, hasRecords: true, inFolder: true }), { action: "adopt" });
+    for (const before of ["", "unknown"]) assert.deepEqual(decide(before, { record: null, hasRecords: true, inFolder: false }), { action: "refuse", reason: "records_outside_folder" });
   });
 
   test("a record that is not one host name is refused, never taken for none", () => {
@@ -168,7 +169,7 @@ describe("whose records", () => {
     for (const name of ["lock", "installation.json.new", "probe.tmp"]) writeFileSync(path.join(volume, name), "x");
     mkdirSync(path.join(volume, "lost+found"));
     mkdirSync(path.join(volume, "do"));
-    assert.deepEqual(readVolume(volume), { record: null, hasRecords: false });
+    assert.deepEqual(readVolume(volume), { record: null, hasRecords: false, inFolder: false });
     mkdirSync(path.join(volume, "do", "site-studio-installation"));
     assert.equal(readVolume(volume).hasRecords, true);
     const other = folder(t);
@@ -392,10 +393,46 @@ describe("before the runtime starts", { skip: noFlock }, () => {
     writeFileSync(path.join(paths.records, "do", "x"), "");
     await again();
     assert.deepEqual(said, []);
-    rmSync(path.join(paths.records, "do", "x"));
     noteSetUp(paths.records, "a.example");
     assert.equal((await again()).setUpCompleted, true);
     assert.deepEqual(said, []);
+  });
+
+  test("records that lie beside do/ are never adopted, and nothing on the volume changes", async (t) => {
+    for (const [makeFolder, env] of [
+      [false, { SITE_HOST: "a.example" }],
+      [false, { SITE_HOST: "a.example", SITE_HOST_BEFORE: "unknown" }],
+      [true, { SITE_HOST: "a.example", SITE_HOST_BEFORE: "unknown" }],
+    ]) {
+      // A start of its own each time: here a refused one keeps its lock until the test's process ends.
+      const { paths, start } = place(t);
+      mkdirSync(path.join(paths.records, "site-studio-installation"));
+      writeFileSync(path.join(paths.records, "site-studio-installation", "records.sqlite"), "the records");
+      writeFileSync(path.join(paths.records, "lock"), "");
+      if (makeFolder) mkdirSync(path.join(paths.records, "do"));
+      const before = snapshot(paths.records);
+      await assert.rejects(start(env), refused(LINES.records.records_outside_folder()));
+      assert.deepEqual(snapshot(paths.records), before);
+    }
+    assert.match(LINES.records.records_outside_folder(), /do\/.*move it into do\/ while no server runs.*new volume/);
+  });
+
+  test("set-up was completed and do/ is empty or gone: refused before the runtime, with nothing made", async (t) => {
+    for (const [makeFolder, env] of [
+      [false, { SITE_HOST: "a.example" }],
+      [true, { SITE_HOST: "a.example" }],
+      [false, { SITE_HOST: "b.example", SITE_HOST_BEFORE: "a.example" }],
+    ]) {
+      const { paths, said, start } = place(t);
+      writeFileSync(path.join(paths.records, "installation.json"), '{"host":"a.example","setUp":true}\n');
+      writeFileSync(path.join(paths.records, "lock"), "");
+      if (makeFolder) mkdirSync(path.join(paths.records, "do"));
+      const before = snapshot(paths.records);
+      await assert.rejects(start(env), refused(LINES.records_missing));
+      assert.deepEqual(snapshot(paths.records), before);
+      assert.deepEqual(said, []);
+    }
+    assert.match(LINES.records_missing, /copy the volume as it is.*opening damaged records can change them/);
   });
 
   test("a records volume that cannot be used is refused with the error's code alone", async (t) => {
@@ -759,6 +796,22 @@ describe("the start with a stand-in for the runtime", () => {
     assert.ok(asks >= 3 && asks <= 10, `asked ${asks} times`);
   });
 
+  test("while set-up is open, only the word closed is noted", async (t) => {
+    let answer = OPEN;
+    let asks = 0;
+    const run = driven(t, () => ((asks += 1), answer));
+    await run.until("decided");
+    for (const other of [null, { status: 500, body: { state: "closed" } }, { body: { state: "closed", more: true } }]) {
+      answer = other;
+      const from = asks;
+      for (let tries = 0; tries < 500 && asks < from + 3; tries += 1) await new Promise((next) => setTimeout(next, 10));
+      assert.ok(asks >= from + 3, "it asks on");
+      assert.ok(!run.log.includes("noted"), JSON.stringify(other));
+    }
+    run.supervisor.stop();
+    assert.equal(await run.ended(), 0);
+  });
+
   test("the runtime with the code never answers: exit 1, nothing printed", async (t) => {
     const run = driven(t, (number) => (number === 1 ? OPEN : null));
     assert.equal(await run.ended(), 1);
@@ -898,6 +951,8 @@ describe("a whole start", { skip: noFlock }, () => {
     assert.equal(await first.exitCode(), 0);
     assert.equal(existsSync(at.paths.decided), false, "the mark is removed at the stop");
 
+    // Something is left in do/, so that only the runtime can tell.
+    writeFileSync(path.join(at.paths.records, "do", "left"), "");
     const lost = whole(t, { paths: at.paths }, () => OPEN);
     assert.equal(await lost.exitCode(), 1);
     assert.deepEqual(lost.said, [LINES.records_missing]);
@@ -935,4 +990,62 @@ test("the last line is not lost at the exit, though the output is full", { skip:
   for await (const chunk of child.stdout) text += chunk;
   assert.equal(await status, 1);
   assert.ok(text.endsWith(`${LINES.setting("SITE_HOST", readSettings({}).problem)}\n`), `the last line is missing; ${text.length} characters came`);
+});
+
+/**
+ * The start with the pauses of the image and a clock that the test moves. `answer()` and `note()` are called in
+ * place; `times` holds the clock's time of each call.
+ */
+async function clocked(t, { answer, note = () => {} }, milliseconds) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0;
+  const times = { asks: [], notes: [] };
+  const supervisor = supervise({
+    startRuntime: () => {
+      let end;
+      const exited = new Promise((resolve) => (end = resolve));
+      return { exited, stop: () => end({ clean: true }), kill: () => end({ clean: false }) };
+    },
+    askState: async () => (times.asks.push(now), answer()),
+    makeCode: () => "",
+    printCode: () => {},
+    say: () => {},
+    decided: () => {},
+    undecide: () => {},
+    noteSetUp: () => (times.notes.push(now), note()),
+  });
+  supervisor.begin();
+  const settle = () => new Promise((next) => setImmediate(next));
+  await settle();
+  // Every pause is a whole number of these steps.
+  for (; now < milliseconds; await settle()) {
+    now += 50;
+    t.mock.timers.tick(50);
+  }
+  supervisor.stop();
+  return times;
+}
+
+const gaps = (times) => times.slice(1).map((time, index) => time - times[index]);
+
+describe("the pauses, on a clock of the test's own", () => {
+  test("a route without an answer: the pause doubles from 50 ms and stays at 2 seconds", async (t) => {
+    const { asks } = await clocked(t, { answer: () => null }, 12_000);
+    assert.deepEqual(gaps(asks), [50, 100, 200, 400, 800, 1600, 2000, 2000, 2000, 2000]);
+  });
+
+  test("while set-up is open it asks every 5 seconds", async (t) => {
+    const { asks, notes } = await clocked(t, { answer: () => "open" }, 26_000);
+    // The first two are the two runtimes' first answers.
+    assert.deepEqual(gaps(asks.slice(1)), [5000, 5000, 5000, 5000, 5000]);
+    assert.deepEqual(notes, []);
+  });
+
+  test("a note that fails is tried again every 5 seconds", async (t) => {
+    const full = () => {
+      throw Object.assign(new Error("full"), { code: "ENOSPC" });
+    };
+    const { notes } = await clocked(t, { answer: () => "closed", note: full }, 26_000);
+    assert.deepEqual(gaps(notes), [5000, 5000, 5000, 5000, 5000]);
+  });
 });

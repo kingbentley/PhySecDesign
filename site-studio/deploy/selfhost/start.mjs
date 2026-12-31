@@ -3,7 +3,8 @@
 // prints a set-up code (decisions D-1, D-5). The rules are in start/: prepare.mjs for what comes before the
 // runtime, machine.mjs for what comes after, run.mjs for the two together.
 //
-// Exit code: 0 after a stop that was asked for, 1 for every refusal and failure.
+// Exit code: 0 after a stop that was asked for, 1 for every refusal and failure. A stop in the first moments,
+// before the handlers below, ends with 143 under an init process.
 //
 // Secrets: the set-up code goes to the runtime in its environment and to this container's output, nowhere
 // else; the deployment key goes to the runtime in its environment alone. No argument, file or error holds
@@ -13,8 +14,9 @@ import { run } from "./start/run.mjs";
 
 const say = (line) => process.stdout.write(`${line}\n`);
 
-// The handlers come first, so that a stop during the checks is not lost. One that comes before Node has run
-// this far is: the container needs an init process before it (docker run --init).
+// The handlers come first, so that a stop during the checks is not lost. Before Node has run this far there
+// is none: under an init process (docker run --init) the signal then ends Node, and the container with 143;
+// without one the stop is lost.
 let started = null;
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => started?.stop());
 // The files and the socket made from here on are this user's alone.

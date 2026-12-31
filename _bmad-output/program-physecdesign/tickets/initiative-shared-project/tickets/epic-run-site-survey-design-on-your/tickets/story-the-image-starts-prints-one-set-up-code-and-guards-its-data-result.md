@@ -3,7 +3,7 @@ title: "The image starts, prints one set-up code and guards its data"
 ticket: 1
 status: built
 interactive: false
-review: "medium by the builder, then a separate review; its findings fixed, the fixes not yet reviewed again"
+review: "medium by the builder, a separate review, and a second review of its fixes; all findings fixed"
 baseline_revision: "f500fed9a3579557a7105f4b46b97c4e398130cd"
 ---
 
@@ -21,7 +21,7 @@ Paths are under `site-studio/`. The application has its image. On an empty volum
 | `deploy/setup-code.mjs`, `bundle-check.mjs`, `deployment-key.mjs` | Taken out of the deploy command, used by both |
 | `deploy/selfhost/config.capnp` | The `SETUP_CODE` line. The three smoke checks and `deploy/acceptance/smtp.mjs` no longer add their own |
 | `server-tests/selfhost-image.mjs` (`npm run smoke:selfhost-image`) | The image check, group `start` |
-| `tests/selfhost-start.test.mjs` | 70 unit tests of the rules |
+| `tests/selfhost-start.test.mjs` | 76 unit tests of the rules |
 | `.github/workflows/selfhost-image.yml`, `test.yml` | The check on `ubuntu-latest` and `ubuntu-24.04-arm`, where the browser tests run; also by hand |
 | `src/admin/setupClient.js`, `shared/refusal.ts`, `server/env.ts` | The words of D-10 |
 
@@ -120,4 +120,19 @@ A separate reviewer confirmed each finding with Docker. Rulings: Claude, accepte
 | T4: wording promised an order | Wording corrected; the order is the unit test's | |
 | CI comment on 15 of 20 jobs | Now 17 | |
 
-Runs after the fixes: `npm run typecheck` pass; `npm test` 2,321 pass; `npm run build`; `npm run smoke:selfhost` pass; the image check, group `start`, pass on amd64 (169 s) and emulated arm64 (332 s), with a finished bundle. The server and browser suites were not run: no file they read changed. The epic's requirements are unchanged: no promise changed. The fixes change how the start keeps state and have not had a second review.
+Runs after the fixes: `npm run typecheck` pass; `npm test` 2,321 pass; `npm run build`; `npm run smoke:selfhost` pass; the image check, group `start`, pass on amd64 (169 s) and emulated arm64 (332 s), with a finished bundle. The server and browser suites were not run: no file they read changed. The epic's requirements are unchanged: no promise changed.
+
+## Second review, of the fixes
+
+It found the fixes sound, with six things left. Each new test was seen to fail with its fix taken out.
+
+| Finding | What became of it | Test that fails without it |
+| --- | --- | --- |
+| G1 medium: data at the volume's root, then `unknown` adopted an empty `do/` and printed a code | Refused unless `do/` holds something; nothing changed; the line names `do/` | U "records that lie beside do/ are never adopted" |
+| G2 low: no test that only `closed` is noted while waiting | Test added | U "while set-up is open, only the word closed is noted" |
+| G3 low: the pauses and the 2-second limit untested | Tests on a clock of the test's own | U "a route without an answer", "it asks every 5 seconds", "a note that fails is tried again every 5 seconds" |
+| G4 low: the runtime made new databases before the refusal | With the note and an empty or missing `do/`, refused before the runtime; the line says to copy the volume first | U "set-up was completed and do/ is empty or gone" |
+| G5 low: README told to empty the storage folder | It says that with the image a new volume is needed | none, words |
+| G6 low: comment on a stop in the first moments | `start.mjs` says 143 under an init process | none, words |
+
+Runs after these: `npm run typecheck` pass; `npm test` 2,327 pass; the image check, group `start`, pass on amd64. Arm64 and the smoke test were not run again.

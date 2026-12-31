@@ -36,10 +36,11 @@ export function parseRecord(text) {
 }
 
 /**
- * What to do with the volume. `found` is `{ record, hasRecords }`: the record file's text or null when there is
- * no file, and whether the volume holds anything that could be records.
+ * What to do with the volume. `found` is `{ record, hasRecords, inFolder }`: the record file's text or null when
+ * there is no file, whether the volume holds anything that could be records, and whether the records folder
+ * holds something.
  */
-export function decideRecords({ host, before }, { record, hasRecords }) {
+export function decideRecords({ host, before }, { record, hasRecords, inFolder }) {
   if (record !== null) {
     const remembered = parseRecord(record);
     if (remembered === null) return { action: "refuse", reason: "record_unreadable" };
@@ -49,6 +50,8 @@ export function decideRecords({ host, before }, { record, hasRecords }) {
     return { action: "refuse", reason: "other_installation", remembered: remembered.host };
   }
   if (!hasRecords) return { action: "create" };
+  // Records that lie beside the folder are not the ones the runtime would open: adopting would make new ones.
+  if (!inFolder) return { action: "refuse", reason: "records_outside_folder" };
   if (before === BEFORE_UNKNOWN) return { action: "adopt" };
   return { action: "refuse", reason: "records_without_name" };
 }
@@ -64,8 +67,8 @@ export function readVolume(volume) {
     record = stats.isFile() && stats.size <= RECORD_MAX ? readFileSync(file, "utf8") : "";
   }
   let hasRecords = names.some((name) => !OURS.has(name));
-  if (names.includes(RECORDS_FOLDER) && readdirSync(path.join(volume, RECORDS_FOLDER)).length > 0) hasRecords = true;
-  return { record, hasRecords };
+  const inFolder = names.includes(RECORDS_FOLDER) && readdirSync(path.join(volume, RECORDS_FOLDER)).length > 0;
+  return { record, hasRecords: hasRecords || inFolder, inFolder };
 }
 
 /** Writes a new file. What had the name before, a link too, is removed and never written through. */

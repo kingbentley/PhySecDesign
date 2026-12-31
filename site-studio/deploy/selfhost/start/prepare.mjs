@@ -94,14 +94,16 @@ export async function prepare({ env, paths, say }) {
   const found = onVolume("records volume", () => readVolume(paths.records));
   const decision = decideRecords(settings, found);
   if (decision.action === "refuse") refuse(LINES.records[decision.reason](settings.host, decision.remembered));
-  const empty = decision.action === "keep" && !decision.setUp && onVolume("records volume", () => recordsAreEmpty(paths.records));
+  const empty = onVolume("records volume", () => recordsAreEmpty(paths.records));
+  // Set up, and nothing left: refused before a runtime could make new, empty databases.
+  if (decision.setUp && empty) refuse(LINES.records_missing);
   onVolume("records volume", () => writeVolume(paths.records, settings.host, decision));
   folder ??= lockRecordsFolder(recordsFolder);
   if (decision.action === "create") say(LINES.newInstallation(settings.host));
   if (decision.action === "rename") say(LINES.renamed(decision.from, settings.host));
   if (decision.action === "adopt") say(LINES.adopted(settings.host));
   if (settings.before && (decision.action === "keep" || decision.action === "create")) say(LINES.beforeNotNeeded);
-  if (empty) say(LINES.emptyRecords(settings.host));
+  if (empty && decision.action === "keep") say(LINES.emptyRecords(settings.host));
   if (!settings.deploymentKey) say(LINES.noKey);
 
   // The socket's folder has a lock of its own, so that two installations given one by mistake never answer

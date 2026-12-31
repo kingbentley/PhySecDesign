@@ -30,6 +30,8 @@ export const LINES = Object.freeze({
       `${NOT_STARTED} These records belong to ${remembered}, and SITE_HOST is ${host}. Nothing was changed. If this is another installation, give it its own records volume. If the host name really changed, set SITE_HOST_BEFORE=${remembered}.`,
     records_without_name: () =>
       `${NOT_STARTED} The records volume holds data but no installation.json, so whose records these are is not known. Nothing was changed. If they are this installation's, set SITE_HOST_BEFORE=${BEFORE_UNKNOWN}.`,
+    records_outside_folder: () =>
+      `${NOT_STARTED} The records volume holds data but no installation.json, and nothing in its folder do/, where the records belong. Nothing was changed. If this data is this installation's records, move it into do/ while no server runs; otherwise give this installation a new volume.`,
   },
   newInstallation: (host) => `New installation for ${host}. Its records are empty.`,
   renamed: (from, host) => `The records of ${from} now belong to ${host}. Now remove SITE_HOST_BEFORE.`,
@@ -37,7 +39,7 @@ export const LINES = Object.freeze({
   beforeNotNeeded: "SITE_HOST_BEFORE is set and not needed. Remove it: left set, it would let records be taken over later without a question.",
   emptyRecords: (host) => `The records of ${host} are empty.`,
   records_missing:
-    "The server did not start. Set-up was completed on this installation, and now the records say that there is no administrator: records are missing from the volume. No set-up code was made and nothing was given out. Restore the volume with all its files, the -wal ones too, copied while the server is stopped, or begin with a new volume.",
+    "The server did not start. Set-up was completed on this installation, and now the records say that there is no administrator: records are missing from the volume. No set-up code was made and nothing was given out. Before anything else, copy the volume as it is: opening damaged records can change them. Then restore the volume with all its files, the -wal ones too, copied while the server is stopped, or begin with a new volume.",
   note_failed: (code) =>
     `Set-up is complete, but that could not be written to installation.json on the records volume (${code}). The server goes on and tries again.`,
   volume: (what, code) => `${NOT_STARTED} The ${what} cannot be used (${code}). Check that it is mounted, that user 65532 can read and write it, and that the disk is not full.`,
