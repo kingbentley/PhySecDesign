@@ -54,7 +54,12 @@ https://{$SITE_HOST} {
 			header_up -X-Forwarded-Host
 			header_up -CF-Connecting-IP
 			header_up -Forwarded
+			# The application is asked first, and a body is sent only when it reads it. It refuses a body over its
+			# limit without reading it; sent all the same, the write fails and its refusal was at times replaced by
+			# the 503 below.
+			header_up Expect 100-continue
 			transport http {
+				expect_continue_timeout 30s
 				# Above the 60 seconds that an email may take (D-8, 5).
 				response_header_timeout 120s
 				# The answers are passed on as the application gives them.

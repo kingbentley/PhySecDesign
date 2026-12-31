@@ -471,7 +471,7 @@ describe("the delivered Caddyfile", () => {
   });
 
   test("sets the forwarded headers anew and drops the ones it does not set", () => {
-    for (const line of ["header_up Host {$PUBLIC_AUTHORITY}", "header_up X-Forwarded-For {remote_host}", "header_up X-Forwarded-Proto https", "header_up -X-Forwarded-Host", "header_up -CF-Connecting-IP", "header_up -Forwarded"]) {
+    for (const line of ["header_up Host {$PUBLIC_AUTHORITY}", "header_up X-Forwarded-For {remote_host}", "header_up X-Forwarded-Proto https", "header_up -X-Forwarded-Host", "header_up -CF-Connecting-IP", "header_up -Forwarded", "header_up Expect 100-continue", "expect_continue_timeout 30s"]) {
       assert.ok(text.includes(line), line);
     }
     assert.doesNotMatch(text, /trusted_proxies|header_up \+/);

@@ -48,7 +48,7 @@ function send(web, options) {
 }
 
 export async function checkHttps(kit) {
-  const { RUN, check, passed, sleep, docker, hidden, secrets, containers, volumes, images, temporaryFolder, site, root, PLATFORM, BUNDLE_FOLDER, PATIENCE, CODE_LINE, ADMIN } = kit;
+  const { RUN, check, passed, sleep, docker, hidden, secrets, containers, volumes, images, temporaryFolder, site, PLATFORM, BUNDLE_FOLDER, PATIENCE, CODE_LINE, ADMIN } = kit;
   const selfhost = path.join(site, "deploy", "selfhost");
   const APP = `${RUN}:https-app`;
   const WEB = `${RUN}:https-web`;
@@ -266,13 +266,13 @@ export async function checkHttps(kit) {
 
   try {
     // -----------------------------------------------------------------------------------------------------
-    // The images, built as an operator builds them: by the Compose file.
+    // The images, built as an operator builds them: by the Compose file, with its own build context.
 
     images.add(APP);
     images.add(WEB);
     const builder = path.join(temporaryFolder(), "build.yml");
     const bundle = BUNDLE_FOLDER ? `      additional_contexts:\n        bundle: ${BUNDLE_FOLDER}\n` : "";
-    writeFileSync(builder, `services:\n  app:\n    image: ${APP}\n    build:\n      context: ${root}\n${bundle}  web:\n    image: ${WEB}\n    build:\n      context: ${root}\n`);
+    writeFileSync(builder, `services:\n  app:\n    image: ${APP}\n${bundle ? `    build:\n${bundle}` : ""}  web:\n    image: ${WEB}\n`);
     docker(["compose", "--project-directory", selfhost, "--file", path.join(selfhost, "docker-compose.yml"), "--file", builder, "build"], { env: { SITE_HOST: HOST_A, DOCKER_BUILDKIT: "1", ...env } });
     const [web] = JSON.parse(docker(["image", "inspect", WEB]).stdout);
     check(web.Config.User === "65532:65532" && !web.Config.ExposedPorts, `The web server's image runs as "${web.Config.User}" or names a port.`);
@@ -365,6 +365,8 @@ export async function checkHttps(kit) {
     const b = await installation(HOST_B, "127.0.0.1");
     for (const at of [a, b]) {
       compose(at, ["up", "--detach", "--no-build"]);
+      const running = docker(["ps", "--all", "--format", "{{.Names}}"]).stdout.split("\n");
+      check(running.includes(containerOf(at, "app")) && running.includes(containerOf(at, "web")), `The containers of ${at.host} are not named after its host name: the Compose file does not make the project of it.`);
       await healthy(containerOf(at, "app"));
       await healthy(containerOf(at, "web"));
     }
@@ -382,12 +384,11 @@ export async function checkHttps(kit) {
       const listening = (name) =>
         docker(["exec", containerOf(at, name), "node", "-e", `const fs = require("fs"); const out = [];
           for (const list of ["tcp", "tcp6", "udp", "udp6"]) { let lines; try { lines = fs.readFileSync("/proc/net/" + list, "utf8").trim().split("\\n").slice(1); } catch { continue; }
-            for (const line of lines) { const [, local, , state] = line.trim().split(/\\s+/); if (list.startsWith("udp") || state === "0A") out.push(list.slice(0, 3) + " " + (/^(0100007F|00000000000000000000000001000000):/.test(local) ? "loopback " : "") + parseInt(local.split(":")[1], 16)); } }
+            for (const line of lines) { const [, local, , state] = line.trim().split(/\\s+/); if (local.startsWith("0B00007F:")) continue; if (list.startsWith("udp") || state === "0A") out.push(list.slice(0, 3) + " " + (/^(0100007F|00000000000000000000000001000000):/.test(local) ? "loopback " : "") + parseInt(local.split(":")[1], 16)); } }
           process.stdout.write(out.filter((one) => !one.startsWith("udp loopback")).sort().join(", "));`]).stdout;
-      // Docker's own name server listens in every container of a network, on 127.0.0.11.
-      const own = (text) => text.split(", ").filter((one) => one && !/^(tcp|udp) (3\d{4}|4\d{4}|5\d{4}|6\d{4})$/.test(one)).join(", ");
-      check(own(listening("app")) === "", `The application listens on a network: ${listening("app")}.`);
-      check(own(listening("web")) === "tcp 8080, tcp 8443, tcp loopback 8081", `The web server listens on: ${listening("web")}.`);
+      // Docker's own name server, on 127.0.0.11 in every container of a network, is left out above.
+      check(listening("app") === "", `The application listens on a network: ${listening("app")}.`);
+      check(listening("web") === "tcp 8080, tcp 8443, tcp loopback 8081", `The web server listens on: ${listening("web")}.`);
       for (const container of [app, webServer]) {
         const { HostConfig: host, Config: config } = container;
         check(host.ReadonlyRootfs && host.Init && String(host.CapDrop) === "ALL" && !host.CapAdd && String(host.SecurityOpt).includes("no-new-privileges") && !host.Privileged, `${container.Name} has more rights than it needs.`);
@@ -448,6 +449,20 @@ export async function checkHttps(kit) {
     check((await api(a, "/api/v1/session/sign-out", { cookie: second, body: {} })).status === 200, "Signing out failed.");
     check((await api(a, "/api/v1/account", { cookie: second })).status === 401, "A signed-out cookie still works.");
     passed("over HTTPS with the test authority: the page, set-up with the https address and its port, sign-in, a project, sign-out");
+
+    // A body over the application's limit: its own refusal, and never the web server's "not available". The
+    // fault this finds came in some tries only, so there are many, of two sizes.
+    const answers = {};
+    for (const [size, tries] of [[1024 * 1024 + 10, 60], [20 * 1024 * 1024, 20]]) {
+      const large = "a".repeat(size);
+      for (let at = 0; at < tries; at += 1) {
+        const reply = await requestAt(a, { ...apiOptions(a, "/api/v1/session/sign-in", { body: {} }), body: large });
+        const answer = `${reply.status} ${reply.error ?? ""}`.trim();
+        answers[answer] = (answers[answer] ?? 0) + 1;
+      }
+    }
+    check(JSON.stringify(answers) === '{"400":80}', `Bodies over the limit were answered ${JSON.stringify(answers)}, not 400 by the application each time.`);
+    passed("a body over the application's limit gets the application's refusal through the web server");
 
     // -----------------------------------------------------------------------------------------------------
     // Another name
@@ -617,11 +632,16 @@ export async function checkHttps(kit) {
     const canV6 = docker(["network", "create", "--ipv6", v6probe], { mayFail: true }).status === 0;
     if (canV6) docker(["network", "rm", v6probe]);
     if (canV6 && outside) {
+      // A container without a network has IPv6 switched off on its interfaces.
+      const pid = String(inspect(outside).State.Pid);
       const steps = [
+        ["nsenter", ["-t", pid, "-n", "sysctl", "-q", "-w", `net.ipv6.conf.${link}c.disable_ipv6=0`]],
         ["ip", ["-6", "addr", "add", `${inside6.host}/64`, "dev", `${link}h`, "nodad"]],
-        ["nsenter", ["-t", String(inspect(outside).State.Pid), "-n", "ip", "-6", "addr", "add", `${inside6.client}/64`, "dev", `${link}c`, "nodad"]],
+        ["nsenter", ["-t", pid, "-n", "ip", "-6", "addr", "add", `${inside6.client}/64`, "dev", `${link}c`, "nodad"]],
       ];
       for (const [command, args] of steps) check(root_(command, args).status === 0, `${command} ${args.join(" ")} failed.`);
+      // Taken down first, without its volumes, so that the network is made anew with IPv6.
+      compose(a, ["down"]);
       a.files.push("docker-compose.ipv6.yml");
       compose(a, ["up", "--detach", "--no-build"]);
       await healthy(containerOf(a, "web"));
@@ -651,13 +671,13 @@ export async function checkHttps(kit) {
     passed("while the application does not answer, the web server says so with 503 and Retry-After");
 
     const log = logs(containerOf(a, "web"));
-    for (const label of probes) {
-      check(log.includes(`/${label}"`) && log.includes(`/api/v1/${label}"`) && log.includes(`/other-${label}"`), `The requests of ${label} are not in the web server's log, so its silence proves nothing.`);
-    }
     for (const [what, secret] of [...marks.map((mark) => ["a token", mark]), ["the set-up code", code], ["the password", ADMIN.password], ["a session cookie", cookie.split("=")[1]], ["the deployment key", a.settings.DEPLOYMENT_KEY]]) {
       check(!log.includes(secret), `The web server's output holds ${what}.`);
     }
     check(!log.includes("?token") && !log.includes("Authorization") && !log.includes("Set-Cookie"), "The web server's log holds a query string or a header.");
+    for (const label of probes) {
+      check(log.includes(`/${label}"`) && log.includes(`/api/v1/${label}"`) && log.includes(`/other-${label}"`), `The requests of ${label} are not in the web server's log, so its silence proves nothing.`);
+    }
     check(log.includes("502") || log.includes("503"), "The log does not name the requests the application did not answer.");
     passed("the web server's log has every request and no query string, header, cookie, token or code");
 

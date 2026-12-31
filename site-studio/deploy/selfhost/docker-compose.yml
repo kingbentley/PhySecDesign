@@ -3,7 +3,9 @@
 #   docker compose up -d
 # Each host name is a Compose project of its own, with containers, networks and volumes of its own, in whatever
 # folder these files stand (D-5). Dots are taken out of the project's name, so two names that differ only in
-# their dots would share a project: the second is then refused by the first one's records.
+# their dots, such as ab.example.test and a.bexample.test, would share a
+# project: starting the second replaces the first one's containers. Its application then refuses the first
+# one's records, which stay as they are, and the first is down until it is started again.
 name: site-survey-${SITE_HOST:?SITE_HOST is not set. Set it in the file .env beside docker-compose.yml to the DNS name people will use, such as survey.example.com}
 
 x-both: &both

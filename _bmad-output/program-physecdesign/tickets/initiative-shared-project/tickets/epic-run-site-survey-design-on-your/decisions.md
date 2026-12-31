@@ -43,6 +43,14 @@ Added after the separate review of part 1 (2026-12-31; Claude, accepted on the p
 9. **Shown, and not shown.** Shown with a private authority (`smallstep/step-ca`) and certificates of two minutes: obtaining, trust by its root, renewal while running, keeping. Not shown without a public server and name: Let's Encrypt's own service, limits and validation from outside; DNS; a router or firewall in between; the renewal of a 90-day certificate at its real time; a browser's trust in the public root. Version 6 story 9.1's walk on a real server is the place for these.
 10. In the test the authority reaches the web server through the ports published on the host, as Let's Encrypt would. Where 80 and 443 are taken on the machine, the authority's own flags for other ports are used (they need its `--insecure`; measured), and the run says so.
 
+Added by the build of part 2 (2026-12-31; Claude, accepted on the product owner's instruction):
+
+11. **The files are looked at every 30 seconds,** not each minute. A new pair that passes is taken at the first look that finds it; one that fails is named at the second look that finds the same files, so that a renewal half written makes no line, and the line still comes within about a minute.
+12. **A renewal that does not hold now is kept out:** a pair not yet valid, and an expired one while the one in use has not expired, leave the one in use with a line. A pair not yet valid is taken once its time has come. At a start both are served with a line, as an expired one is (item 3).
+13. **Also refused:** a certificate that is not first in its file, a key with a passphrase, a key that is not RSA, ECDSA on P-256, P-384 or P-521, or Ed25519, and a link that leads out of the folder. Caddy checks each pair too (`caddy validate`) before it is given it.
+14. **Part 2 has `files` alone:** with `CERTIFICATES` unset or `automatic` the web server refuses and says so. Part 3 takes that away.
+15. **The web server's health** is asked on a port of its own (8081, on 127.0.0.1 alone, not logged), so that its log does not fill with the health check's lines.
+
 ## D-3 The client's address
 
 1. **A Unix socket between the containers.** The runtime listens on `app.sock` in a volume that both containers mount, and on no network address. `TRUSTED_PROXIES` in `config.capnp` becomes `unix`. A connection counts as `unix` only when the runtime gives a peer process for it (`request.cf.clientUid`, measured) and no address. The file belongs to the user both containers run as, and nobody else can open it, but root and those who may use Docker.
@@ -62,6 +70,13 @@ Added after the separate review of part 1 (2026-12-31; Claude, accepted on the p
 5. **IPv6** is off as delivered: the ports are published on IPv4 only. Docker otherwise takes IPv6 clients in through its helper program, and all of them would be seen at one address and share one sign-in limit. `docker-compose.ipv6.yml` turns it on, with an IPv6 network, so that each keeps its address. It cannot be the default: on a machine without IPv6 the network cannot be made (measured here). Hence IPv6 is shown in continuous integration, or not at all if its machine cannot; the result file says which. The manual says: no AAAA record unless it is on.
 6. **Docker in rootless mode** can hide clients' addresses. The README says that it is not supported.
 7. Version 6 story 2.22 (an operator's own proxy) adds a network listener and that proxy's address to the same list. `unix` stays valid beside it. The runtime believes `X-Forwarded-Proto` on the Unix socket only (its option `forwardedProtoHeader`); on a network address it could not tell who sent it, so 2.22 must check that in the server.
+
+Added by the build of part 2 (2026-12-31; Claude, accepted on the product owner's instruction):
+
+8. **The socket's options are in a file of their own.** The image serves `image.capnp`, which takes `config.capnp`'s services (now a list of their own there) and names the Unix socket with `forwardedProtoHeader`. Reason: the start names the socket with `--socket-addr`, which keeps the options of the socket in the file, so the option in `config.capnp` would also hold for a start by hand on a network port, and anyone could then send the header. Measured both ways. Part 4's private mail server has to reach `config.capnp`'s services through this file.
+9. **What makes a peer `unix`:** no `clientIp` at all and a `clientUid`. `clientPid` is not asked for: the runtime leaves it out for a process it cannot see, as one in another container.
+10. **The web server mounts the socket volume read-only:** it connects, and can neither remove nor replace the socket. Its image makes the folder with the same owner and mode, as either container may mount the new volume first.
+11. **The application is asked before a body is sent:** the web server sends `Expect: 100-continue` to it and waits up to 30 seconds. Measured: the runtime sends `100 Continue` when the application reads the body and answers at once when it refuses without reading. Without this, a body over the application's limit of 1 MiB was in about half of the tries answered 503 "not available" in place of the application's refusal, as writing the body failed. With it: the refusal in every try, up to 200 MiB, and no added wait.
 
 ## D-4 The public address
 
@@ -178,6 +193,7 @@ The server's own line for "too many" (`shared/refusal.ts`) changes in the same w
 6. A renewed certificate file is noticed within a minute, not at once.
 7. Let's Encrypt itself was not used (D-2, 9).
 8. Set-up completed less than about 5 seconds before the server stops, or is ended by force, may not be noted; the next start that hears `closed` notes it. Records lost in between are not recognised (D-1, 10). Neither are records lost together with `installation.json` and then adopted with `unknown`.
+9. Two host names that differ only in where their dots stand (`ab.example.test` and `a.bexample.test`) make one Compose project: starting the second replaces the first one's containers. Its application refuses the first one's records (D-5, 2), which stay as they are; the first is down until it is started again.
 
 ## Experiments of 2026-12-31
 

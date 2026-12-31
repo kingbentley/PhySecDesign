@@ -65,12 +65,14 @@
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: Self-hosted, behind a web server that terminates TLS, the Worker may see `http://` and an internal host while the set-up page sends `Origin: https://<public address>`, so the origin rule (standing rule 13) would refuse every set-up and the recorded public address would be wrong.
   evidence: Unverified (maybe-false, medium if true). The set-up route compares `Origin` with the request URL's origin and records that origin (CA-57). Settle in stories 2.21/2.22: either the web server forwards the public host and scheme so the Worker's request URL is the public one, or the Worker takes them from a configured proxy only.
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): closed for the bundled web server: it sends the host name, the port and the scheme from its own settings, and set-up records the https address with its port (tested by `npm run smoke:selfhost-image -- https`). Stays open for an operator's own proxy (2.22).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: Self-hosted, a client can send its own `CF-Connecting-IP` header, and rotating it gives a fresh per-address wrong-code count for each value.
   evidence: Real if the bundled web server passes the header through. On Cloudflare the header is set by Cloudflare. The installation-wide cap of 100 per hour still holds, and self-hosted set-up is refused until story 2.21 issues a code. Stories 2.21/2.22 must make the web server set or strip the header (or add the configured-proxy rule).
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 34): deferred again to stories 2.21 and 2.22, owner unchanged. Story 1.6 adds a second place the address is shown: My account's session list (in canonical form). Until 2.21 and 2.22 make the web server set or strip the header, a self-hosted client can choose the address its session lists; the limit is recorded in story 1.6's D-4.
   update (2026-12-25, checked in the code by the session of SCRUM-286, SCRUM-309, SCRUM-321 and SCRUM-322; Claude, accepted on the product owner's instruction): overtaken by story 1.19 (D-11): self-hosted, the address is the connection's own, or a listed proxy's word, and the header is not read; only a configuration whose `TRUSTED_PROXIES` line was deleted still believes it, and logs `trusted_proxies_missing` (`clientAddress` in `site-studio/server/api/clientAddress.ts`; `server-tests/client-address.test.ts`; `npm run smoke:selfhost-address`). Status: closed (2026-12-25).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): the bundled web server drops the header too.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-routes-retry-and-deploy-command-plan.md`
   summary: The deploy command's own wiring (Wrangler's output file, `wrangler secret put SETUP_CODE --name <worker>` with the code on standard input, the `--url` option) runs in no automated test.
@@ -190,6 +192,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 2 (`0651db5`): a failure without a readable client address is grouped under `unknown`, its Who reads "Network address not known", and D-4's installation cap bounds a client that changes its header; tested by `server-tests/activity-signin.test.ts` "Unknown network address (I13)". Story 1.14's part is closed; stories 2.21, 2.22, 1.17 and 1.19 keep theirs, so the entry stays open.
   update (2026-12-19, story 1.19 spec, frozen; D-11, the product owner's): story 1.19's part is taken by its build 1: self-hosted, the address comes from the connection, and from `X-Forwarded-For` only behind a proxy listed in `TRUSTED_PROXIES`; `CF-Connecting-IP` is no longer believed there. Stories 2.21 and 2.22 fill the list. The entry stays open for them.
   update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): story 1.19's part is closed: self-hosted, the address comes from the connection, or from `X-Forwarded-For` behind a proxy listed in `TRUSTED_PROXIES` (D-11, build 1). The list is empty as delivered: stories 2.21 and 2.22 stay the owners.
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): taken for the bundled web server: a client from outside is counted and shown at its own address (tested by the image check, group `https`; IPv6 only where the machine has it). Stays open for story 2.22.
 
 - source_spec: `_bmad-output/program-physecdesign/archive-v6/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-3, CAP-10, D-1)
   summary: Installations on one host name with different ports are not cookie-isolated (E-3): browsers send every cookie for the host to every port, so one installation (or any service on another port) receives, and can set, another's `__Host-` session cookie, a login CSRF that the origin rule does not see. D-1's identifier separates cookie names only. Proposal: state in CAP-3 and CAP-10 that isolation needs separate host names, rename the two-port test to what it proves, and put the rule in the self-hosting notes.
@@ -302,6 +305,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   summary: The public address set-up records comes from the request's own URL, so a Worker that sees `http://` while the browser used `https://` records an `http://` address, and every invitation link built on it starts with `http://`.
   evidence: Seen in the browser tests: under `wrangler dev --local-protocol https` the recorded address is the server's `http://` origin, so the invite link is `http://127.0.0.1:…/invite#…` (spec 3's Build notes). A self-hosted installation behind a proxy that ends TLS could record `http://` the same way. Kevin agreed on 2026-11-21 that this is a follow-up in the server (`setupStore.createFirstAdministrator` records the address; spec 2 builds the link from it), not part of spec 3. Settle it where self-hosting's public address is configured (the story that lets the administrator set or confirm the public address, or self-hosting's proxy guidance), with a test that set-up behind an HTTPS proxy records an `https://` address.
   update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I3): taken in part by spec 2, D-4 ruled (a) by Kevin, 2026-12-10: an administrator can correct the public address in Settings, and a new address must be `https:` except on a loopback host (a stored `http:` address can be kept unchanged and is marked); set-up behind an HTTPS proxy recording `https://` stays with stories 2.21 and 2.22 (story 1.15's limit 14).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): closed for the bundled web server, with the test it asks for (the image check, group `https`). Stays open for an operator's own proxy (2.22).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-deploy-command-deployment-key-plan.md` (review finding 10)
   summary: Two deploys of one Worker at once can each find no deployment key, each generate one, and the second `wrangler secret put` silently replaces the first, so the operator of the first run keeps a key that never matches. Story 1.5 only tells the operator to run one deploy at a time.
@@ -1595,6 +1599,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The limit of 10 "Forgot password" requests an hour from one network address relies on a trustworthy client address, as the sign-in limit does (the entry at row 181 of this file): an unknown address has no address limit, and self-hosted a visitor can choose the address they are counted under.
   owner: stories 2.21 and 2.22.
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): taken for the bundled web server (the client's own address reaches the server). Stays open for story 2.22.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-optional-email-and-forgotten/decisions.md` (D-20; SPEC.md, Access and restore)
   summary: A revision restore leaves the email settings, waiting messages, counts and reset links unchanged (standing rule 9). No revision restore exists yet; story 4.2 tests it.
@@ -1757,6 +1762,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The image must let an operator fill in story 1.18's commented network block of `config.capnp` (one address, one certificate file) without rebuilding it, and set `HOST_KIND`. A bundled web server must wait at least 60 seconds for a reply. Only if SMTP is offered.
   owner: story 2.21.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-15, D-16 the product owner's).
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): the waiting is done: the bundled web server waits 120 seconds. The network block and its certificate file are story 2.21 part 4's.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-experiment-r13-email-by-smtp/decisions.md` (D-20)
   summary: `server-tests/selfhost-email.mjs` (story 1.18, build 5) becomes one of the self-hosted suite's named cases.
@@ -1859,6 +1865,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: stories 2.21 and 2.22.
   Status: open, deferred (2026-12-19; D-11 and D-12 the product owner's).
   update (2026-12-23, story 1.19 done, pull request 39 merged; Claude, accepted on the product owner's instruction): as built, `TRUSTED_PROXIES` is in `deploy/selfhost/config.capnp`, empty. Without the line the server believes `CF-Connecting-IP`, and logs `trusted_proxies_missing` once.
+  update (2026-12-31, story 2.21 part 2; Claude, accepted on the product owner's instruction): done for the bundled web server: the delivered list is `unix`, the Unix socket that only it and the application mount, and the web server's log holds no query string. Stays open for story 2.22.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-personal-access-tokens/decisions.md` (D-15)
   summary: Permanently deleting a project also deletes its rows in `access_token_projects`. A chosen list that becomes empty means no project, never all.
@@ -2545,4 +2552,14 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
   summary: Chapter 3 of the manual (`docs/user-manual/03-first-set-up.md`) quotes the set-up page's words from before story 2.21 part 1.
   owner: story 2.21 part 4 (E21-REQ-56).
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: An operator's own proxy needs a listener on a network, its address beside `unix` in `TRUSTED_PROXIES`, `X-Forwarded-Proto` checked in the server (the runtime believes it on whatever socket has the option, so it cannot be turned on for a network socket), and a Compose file without `web`.
+  owner: story 2.22.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The self-hosted smoke suite can start both images with the helpers of `server-tests/selfhost-image.mjs` and `selfhost-https.mjs` (an installation from the delivered Compose files, a test authority, a client from outside).
+  owner: story 2.24.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
