@@ -38,9 +38,12 @@ COPY --chmod=0755 site-studio/deploy/selfhost/start/*.mjs /app/deploy/selfhost/s
 # A new named volume takes its owner and mode from these folders.
 RUN node /app/deploy/selfhost/check-bundle.mjs \
  && mkdir -p /var/lib/site-studio /run/site-studio \
- && chown node:node /var/lib/site-studio /run/site-studio \
+ && chown 65532:65532 /var/lib/site-studio /run/site-studio \
  && chmod 0700 /var/lib/site-studio /run/site-studio
 WORKDIR /app
-USER node
+# Not root, and a number no person's account has: a user of the server with the same number as this one reads the
+# container's environment and volumes without any right to use Docker (1000, the image's `node`, is the first
+# account of most Linux servers).
+USER 65532:65532
 HEALTHCHECK --interval=5s --timeout=10s --start-period=150s CMD ["node", "/app/deploy/selfhost/health.mjs"]
 ENTRYPOINT ["node", "/app/deploy/selfhost/start.mjs"]

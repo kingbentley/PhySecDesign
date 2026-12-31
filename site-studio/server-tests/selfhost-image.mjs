@@ -172,6 +172,15 @@ function turnOnTwoStep(name) {
   check(confirmed.status === 200, `Confirming two-step verification answered ${refusal(confirmed)}.`);
 }
 
+/** The names and values the runtime's process was started with. */
+const runtimeEnvironment = (name) =>
+  inside(
+    name,
+    `const fs = require("fs");
+     for (const p of fs.readdirSync("/proc")) { try { if (fs.readFileSync("/proc/" + p + "/cmdline", "utf8").split("\\0").includes("/app/bin/workerd")) return fs.readFileSync("/proc/" + p + "/environ", "utf8"); } catch {} }
+     return "SETUP_CODE=(no runtime)";`,
+  );
+
 /** Every file on a volume with its size, mode, owner and hash, read as root in a container of its own. */
 function volumeState(name) {
   const script = `
@@ -226,9 +235,10 @@ const APP_FILES = [/^bin\/workerd$/, /^dist\/client\/./, /^dist\/worker\/index\.
 
 function checkImage(mark) {
   const [image] = JSON.parse(docker(["image", "inspect", IMAGE]).stdout);
-  check(image.Config.User === "node", `The image's user is "${image.Config.User}", not node.`);
+  check(image.Config.User === "65532:65532", `The image's user is "${image.Config.User}", not 65532:65532.`);
   check(!image.Config.ExposedPorts, "The image names a port.");
-  const oneOff = (script) => docker(["run", "--rm", ...PLATFORM, "--network", "none", "--entrypoint", "node", IMAGE, "-e", script]).stdout;
+  // As root, so that the list below holds every file, whatever its mode.
+  const oneOff = (script) => docker(["run", "--rm", ...PLATFORM, "--network", "none", "--user", "0", "--entrypoint", "node", IMAGE, "-e", script]).stdout;
 
   const wanted = JSON.parse(readFileSync(path.join(site, "package-lock.json"), "utf8")).packages["node_modules/workerd"].version;
   const date = wanted.split(".")[1];
@@ -237,7 +247,7 @@ function checkImage(mark) {
   const arch = oneOff("process.stdout.write(process.arch)");
   const platform = process.env.SELFHOST_PLATFORM?.split("/")[1] ?? { x64: "amd64", arm64: "arm64" }[process.arch];
   check({ x64: "amd64", arm64: "arm64" }[arch] === platform && image.Architecture === platform, `The image runs as ${arch} and is marked ${image.Architecture}, not ${platform}.`);
-  passed(`the image for ${platform} holds workerd ${wanted} and runs as user node`);
+  passed(`the image for ${platform} holds workerd ${wanted} and runs as user 65532`);
 
   const files = JSON.parse(oneOff(`const fs = require("fs"); process.stdout.write(JSON.stringify(fs.readdirSync("/app", { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory()).map((e) => require("path").relative("/app", require("path").join(e.parentPath, e.name)))))`));
   const extra = files.filter((file) => !APP_FILES.some((pattern) => pattern.test(file)));
@@ -323,11 +333,11 @@ async function checkCode() {
      return { uid: /^Uid:\\s+(\\d+)/m.exec(status)[1], capabilities: /^CapEff:\\s+(\\w+)/m.exec(status)[1], open, write,
        modes: ["/var/lib/site-studio", "/var/lib/site-studio/installation.json", "/run/site-studio/app.sock"].map((f) => fs.statSync(f).mode & 0o077) };`,
   );
-  check(process_.uid === "1000" && /^0+$/.test(process_.capabilities), `The start runs as user ${process_.uid} with capabilities ${process_.capabilities}.`);
+  check(process_.uid === "65532" && /^0+$/.test(process_.capabilities), `The start runs as user ${process_.uid} with capabilities ${process_.capabilities}.`);
   check(process_.write === "EROFS", `Writing beside the app answered ${process_.write}, not EROFS.`);
   check(process_.modes.every((mode) => mode === 0), "The records or the socket are open to another user.");
   check(process_.open.includes("/var/lib/site-studio/lock"), "The runtime does not hold the records lock.");
-  passed("user 1000, no capability, a read-only system, and the runtime holds the lock too");
+  passed("user 65532, no capability, a read-only system, and the runtime holds the lock too");
 
   // Each kind of start before set-up prints a new code.
   const codes = [first];
@@ -374,6 +384,7 @@ async function checkCode() {
     check(codesIn(printed).length === 0, `After set-up, ${how} printed a code.`);
     check(printed.includes("An administrator exists, so there is no set-up code."), `After ${how} the start did not say why there is no code.`);
     check(refusal(setUp(app, OUTSIDE_CODE)) === "409 setup_closed", "The outside SETUP_CODE was taken after set-up.");
+    check(!runtimeEnvironment(app).includes("SETUP_CODE="), `After ${how} the runtime was given a SETUP_CODE.`);
   }
   passed("once an administrator exists, no start makes a code");
 
@@ -500,7 +511,7 @@ async function checkRefusals() {
   // already holds a file.
   const unreadable = volume("records-unreadable");
   onVolume(unreadable, `const fs = require("fs"); fs.writeFileSync("/v/kept", "x"); fs.chmodSync("/v", 0o700);`);
-  const full = volume("records-full", ["--driver", "local", "--opt", "type=tmpfs", "--opt", "device=tmpfs", "--opt", "o=size=512k,uid=1000,gid=1000,mode=0700"]);
+  const full = volume("records-full", ["--driver", "local", "--opt", "type=tmpfs", "--opt", "device=tmpfs", "--opt", "o=size=512k,uid=65532,gid=65532,mode=0700"]);
   const used = volume("records-used");
   const usedSocket = volume("socket-used");
   const first = startApp({ records: used, socket: usedSocket, env });

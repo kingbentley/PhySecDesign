@@ -27,7 +27,7 @@ export const LINES = Object.freeze({
   newInstallation: (host) => `New installation for ${host}. Its records are empty.`,
   renamed: (from, host) => `The records of ${from} now belong to ${host}.`,
   adopted: (host) => `The records without a host name now belong to ${host}.`,
-  volume: (what, code) => `${NOT_STARTED} The ${what} cannot be used (${code}). Check that it is mounted, that user 1000 can read and write it, and that the disk is not full.`,
+  volume: (what, code) => `${NOT_STARTED} The ${what} cannot be used (${code}). Check that it is mounted, that user 65532 can read and write it, and that the disk is not full.`,
   closed: "An administrator exists, so there is no set-up code.",
   code: (code, host, time) =>
     [`Set-up code: ${code}`, `Printed at ${time}. Open https://${host} and enter this code to create the first administrator.`, "Each start prints a new code. Only the last one printed works."].join("\n"),

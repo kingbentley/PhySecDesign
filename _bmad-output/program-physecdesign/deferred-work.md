@@ -129,6 +129,7 @@
   Update (2026-11-20, second workstation run): WebKit resolved locally: `webkit-iphone` 17/17 (and `chromium` 17/17) on Kevin's workstation at `aaa0ab8`. Only the CI `browser` job (criterion 28) remains unrun.
   update (2026-11-20, Kevin's decision D-11, story 1.2): criterion 28 accepted by Kevin on the local pass for story 1.2's definition of done. Kept as future work: the first CI run of the `browser` job.
 - The set-up page and its refusal wording assume a Cloudflare deployment ("Shown once at the end of the Cloudflare deployment", "deploy again to get a fresh set-up code"), which is wrong for a self-hosted installation; reword in stories 2.21/2.22 with the self-hosted set-up code.
+  update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): done for both hosts: the page and its refusals say "deployed or started" and name no host. Story 2.21 part 4 has the manual, whose chapter 3 still quotes the earlier words. Status: closed for the app.
 - The code review re-found four items already recorded above (self-hosted origin and public address behind a TLS proxy; a spoofable `CF-Connecting-IP` self-hosted; the deploy command's untested `main()` wiring; tables created before the data-format guard); they stay as recorded.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-set-up-a-new-installation/tickets/story-code-review-fixes-plan.md`
@@ -343,6 +344,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   summary: The self-hosted run instructions in `site-studio/README.md` do not say that `DEPLOYMENT_KEY` must be set in workerd's environment, so an installation started from them reports two-step verification `no_key` and refuses turning it on `deployment_key_missing`.
   evidence: Story 1.5 spec 5 review, verification-gap layer (other finding): spec 5 added the `fromEnvironment` binding and a line in `config.capnp`'s own run instructions, but the README is outside spec 5's three files. Story 2.21 (the Docker set-up and its instructions) or story 2.23 (the key file that replaces the variable) is the place to document how the key is supplied.
   update (2026-11-23, story 1.5 leftover notes, orchestrator's recommendation acted on at Kevin's instruction): taken for the README. `site-studio/README.md`, under the self-hosted run command in **Server build and hosts**, now says `DEPLOYMENT_KEY` must be set before `workerd` starts, that without it two-step verification cannot be turned on, that changing it makes authenticator codes fail (recovery codes still sign in) until the original is restored, and that story 2.23 replaces it with a key file. Remains: stories 2.21 and 2.23 document how the Docker set-up supplies the key and how an installation moves from the variable to the key file without changing it. Status: open, addressed to stories 2.21 and 2.23.
+  update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): taken in part by part 1: the image takes `DEPLOYMENT_KEY` as a setting, says how to make one when it is missing, refuses one of a wrong form and says when it is not the records' own. Remains: the manual (story 2.21 part 4) and the move to the key file (story 2.23).
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-accounts/tickets/epic-two-step-verification/tickets/story-deploy-command-deployment-key-plan.md`
   summary: No operator documentation (`site-studio/README.md` or a deploy guide) describes the deploy command's deployment key: SITE_SURVEY_DEPLOYMENT_KEY, the key printed once on a first deploy, the one-deploy-at-a-time rule, the minute-long check of a restored key, and recovery after a failed put or a mismatch (including the manual `wrangler secret delete DEPLOYMENT_KEY --name <worker>`).
   evidence: Story 1.5 spec 6 review round 1, blind-hunter finding 11 (Review Triage Log row 16): the command's own lines are the only guidance; the README is outside spec 6's two files. Spec 9 (the Cloudflare acceptance run) or the story that writes the operator's deploy guide is the place for it.
@@ -1241,6 +1243,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: medium. Found by the seed guard's review (2026-12-10, a reviewer on opus at medium effort, by reading Wrangler 4.164.0, vite.config.mjs and the deploy script). The guard lives in the deploy command only; nothing else checks dist/. Options for later: warn after a seeded deploy that dist/ holds a seed build, a lock on the checkout, or a check in the self-hosted start-up.
   owner: story 9.2 (signed release bundles built in CI: check that a release bundle holds no seed route). A hand `wrangler deploy` of a seeded `dist/` stays a limit that matters only after the proof of concept. Added 2026-12-10 by story 1.14's whole-story review #7 (Claude, accepted on Kevin's instruction).
   update (2026-12-10, pull request 26 review round 1, the reviewer's major finding on `SPEC.md:68`; ruling Kevin's): the self-hosted path was confirmed. No fix was made: the repository has no self-hosted start or packaging step to add the bundle check to (`deploy/selfhost/config.capnp` documents a hand `npx workerd serve`; `npm run smoke:selfhost` is a test; no container image exists). Story 2.21 (Run Site Survey Design on your own server over HTTPS) builds that start: its entrypoint must refuse to start when `dist/worker/index.js` holds `/api/v1/acceptance/`, as `scripts/deploy-cloudflare.mjs` does, with a test. Story 9.2 keeps the release-bundle check.
+  update (2026-12-31, story 2.21 part 1; Claude, accepted on the product owner's instruction): the self-hosted path is taken: the image's build and its start refuse such a bundle and one that cannot be read, with tests (`tests/selfhost-start.test.mjs`, `npm run smoke:selfhost-image`). A hand `npx workerd serve` checks nothing. Remains: the release bundles (story 9.2).
   Status: open, deferred (2026-12-10; story 1.14 seed guard).
 
 ## Deferred from: story 1.14 whole-story review (2026-12-10)
@@ -2515,4 +2518,31 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: An edit refused because the floor is full does not always go by itself once room is made. Where a colleague's item was added and deleted again before the page heard of it, the page is told only of the deletion of an item it does not know, and `judge` (`site-studio/src/sync/intake.js`) ignores it. The edit stays listed as not saved, and changing it sends it again; nothing is lost. Before story 2.27 this happened within one answer only.
   evidence: The review ran both: told of the addition and then the deletion, the wall was sent twice; told of the deletion alone, once. The deletion does not carry its floor, so the repair is more than a line.
   owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.21, part 1 (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Self-hosted, a start without a deployment key, or with another than the records', says so in one line and goes on; 2.23 decides about refusing. The words about the deployment key that say "deploy it again" (`shared/refusal.ts`, `deployment_key_mismatch`) are right on Cloudflare only.
+  owner: story 2.23.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The records volume holds `installation.json`, `lock` and the folder `do/`. A volume with less than 1 MiB free refuses a start. Folders added beside `do/` must be among the names the start knows as its own (`deploy/selfhost/start/records.mjs`), or a volume without `installation.json` counts as holding records. Not shown: a disk that fills while the server runs, and the lock on a network disk (NFS), where `flock` may not hold between machines.
+  owner: stories 2.25 and 2.26.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The release packs the bundle it tested by `--build-context bundle=<folder>` (`bin/workerd`, `dist/client`, `dist/worker/index.js`; the start does not check that `workerd` is of the lock file's version, the image check does). The images do not yet hold the licence texts (story 2.21 part 4), and the pinned base images need newer digests over time.
+  owner: story 9.2.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: The start takes only `open` or `closed` from the set-up state route, so an installation whose update is recorded (answering `updating`) would not start; the start has to tell that from a failure. The restart policy of story 2.21 (D-7) has to go when the updater takes over, and the updater needs its own way to an application with no network port.
+  owner: stories 9.3 and 9.7.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/decisions.md`
+  summary: Chapter 3 of the manual (`docs/user-manual/03-first-set-up.md`) quotes the set-up page's words from before story 2.21 part 1.
+  owner: story 2.21 part 4 (E21-REQ-56).
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
