@@ -677,7 +677,7 @@ Row 1 was entered on 2026-12-30 with the fixes of the separate review of the fir
 
 ## Story 2.27: Tell only Editors who made a change, and nobody what it was before
 
-Entered on 2026-12-31 with the refinement, before the build.
+Entered on 2026-12-31 with the refinement, before the build; the fifth with the build.
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
@@ -685,6 +685,7 @@ Entered on 2026-12-31 with the refinement, before the build.
 | 2 | A name already on the page stays when an Editor becomes a Viewer | It was told to an Editor. It goes when its line ends, by the rules of story 2.4. | E27-REQ-11 | `tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
 | 3 | A page more than 100 operations behind shows nothing of them until the last part has come | The parts belong together, as an item may stand on a floor that comes later. An own save without an answer that a colleague changed since is then listed as one that may have been saved, as today within one part. | E27-REQ-17 | `tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
 | 4 | A page still open from the build before can miss changes until it is reloaded | A Viewer's says that others' changes cannot be loaded. An Editor's that is more than 100 operations behind just then can lack an item without saying so. It happens once, at the update. | E27-REQ-12, 17 | `tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
+| 5 | A list on a page that has caught up can be in another order than at a new opening | A check no longer tells of an item's addition once the item was changed since, so the page adds it to its list where it first hears of it, after items added later. Every item and value is the same; a reload puts them in order. Found in the build's extra check. Keeping the order would need the check to send each item's place in its list. | E27-REQ-12, INV-3 | `tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/tickets/story-only-editors-are-told-who-made-a-change-and-a-check-tells-only-the-present-result.md` | Claude, accepted on the product owner's instruction, 2026-12-31 | None | Not tracked | high |
 
 ## Story 12.2: Common passwords are refused
 
