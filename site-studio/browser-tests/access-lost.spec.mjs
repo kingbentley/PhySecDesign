@@ -848,6 +848,8 @@ test("A deactivated person's list is shown, then another tab signs out: it goes 
 
 test("Deactivated with a wall that someone else changed among the edits: the dialog names no other cause than the change, asks for no reload and no sign-in (E03-REQ-18; INV-5)", async ({ page, playwright }, testInfo) => {
   const { origin, member, changes, other } = await withWalls(page, playwright, testInfo, "stale", [{ name: "North" }, { name: "South" }]);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await chooseWall(page, "South");
   const first = await heldBack(changes, () => setHeight(page, "5"));
   await other("South", { action: "change", values: { height: 9 } });

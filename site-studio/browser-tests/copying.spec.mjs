@@ -84,6 +84,8 @@ test("A wall and a note refused, a wall changed by someone else, one without an 
   await expect(status(page)).toHaveText("Saved");
   const clip = await clipboard(page, testInfo);
   await heldRepeats(page);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await other("South", { action: "change", values: { height: 9 } });
 
   await chooseWall(page, "North");
@@ -146,12 +148,16 @@ test("A wall and a note refused, a wall changed by someone else, one without an 
 test("One edit refused for its value, one as someone else changed the wall, then the role lost with a third unsaved: three reasons side by side with a Copy each, and Copy and Copy all stay for a Viewer, who sends nothing by them (E03-REQ-19, 14, 15)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes, other } = await withWalls(page, playwright, testInfo, "reasons", [{ name: "North" }, { name: "South" }, { name: "East" }]);
   const clip = await clipboard(page, testInfo);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  const checksThrough = await withoutChecks(page);
   await other("South", { action: "change", values: { height: 9 } });
   await chooseWall(page, "North");
   await refused(changes, "height", () => setHeight(page, "4"));
   await chooseWall(page, "South");
   await setHeight(page, "5");
   await expect(status(page)).toHaveText("Unsaved 2");
+  // From here a check gives the refused edit its colleague's name (E04-REQ-34).
+  await checksThrough();
   await chooseWall(page, "East");
   const go = await heldBack(changes, () => setHeight(page, "6"));
   await setRole(playwright, origin, project, member, "viewer");

@@ -227,6 +227,8 @@ test("The wall is changed after the project is opened and before Put back is pre
   const of = await opened(page, playwright, testInfo, "later");
   await keep(page, of, [wallEdit(of, "North", 4)]);
   await show(page);
+  // A check would tell the page of the change, and "Put back" would judge by it (version 6 story 2.4, E04-REQ-38).
+  await withoutChecks(page);
   await of.other("North", { action: "change", values: { height: 7 } });
   await putBack(page).click();
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -448,6 +450,8 @@ test("An edit kept while the project is being read is of a page older than it: a
     await held;
     await route.fulfill({ response });
   });
+  // A check after the reading would make the page as new as the edit (version 6 story 2.4, E04-REQ-38).
+  await withoutChecks(page);
   await page.reload();
   await isAsked;
   const zone = edit(of, "zone", crypto.randomUUID(), "Yard", { action: "delete", version: 1 });

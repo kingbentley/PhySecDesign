@@ -5,8 +5,7 @@ import { SECOND, buildings, person, setUpSecondServer, showBuildings, signInThro
 import { POINT, SOON, camera, colleague, openProperties, opened, placement, wall } from "./news-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, chooseWall, handle, heightShown, heldBack, holdTimers, open, openList, openedBy, rows, sentBy, setRole, status, store, walls,
-} from "./wall-helpers.mjs";
+  answered, changesOf, chooseWall, handle, heightShown, heldBack, holdTimers, open, openList, openedBy, rows, sentBy, setRole, status, store, walls, withoutChecks } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
 // What a colleague saves is on an open page a few seconds later, and never replaces what the person has not saved (version 6
@@ -678,6 +677,8 @@ test("A wall put back by a refused removal and not yet drawn, as a new wall is s
   await expect(walls(page)).toHaveText(["North"]);
   await pressTool(page, "Wall");
   await clickMap(page, [0.3, 0.3], [0.6, 0.35]);
+  // A check would take the colleague's change in and draw the page in one step, while drawing is held: none is answered.
+  await withoutChecks(page);
   await other.change("obstruction", ids.south, { height: 7 });
   await page.evaluate(() => window.holdDrawing(true));
   const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/change");

@@ -183,6 +183,8 @@ test("Refused: the value stays with its reason, on the wall and in the list, and
 
 test("Someone else changed one wall and deleted another: the reason on each, the person's last value kept, theirs in the store, nothing more sent; deleting then brings the first back and takes the second away (E01-REQ-57, 58, 27; INV-3, INV-4)", async ({ page, playwright }, testInfo) => {
   const { changes, byName, other } = await withWalls(page, playwright, testInfo, "others", [{ name: "North" }, { name: "South" }]);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await other("North", { action: "change", values: { height: 9 } });
   await other("South", { action: "delete" });
   await holdTimers(page, 4500);
@@ -215,6 +217,8 @@ test("Someone else changed one wall and deleted another: the reason on each, the
 
 test("A deletion the store refuses, as someone else changed the wall: it is back on the map and in its list, with the reason; one that they deleted stays gone, and Saved (E01-REQ-27, 54)", async ({ page, playwright }, testInfo) => {
   const { changes, byName, other } = await withWalls(page, playwright, testInfo, "deletions", [{ name: "North" }, { name: "South" }, { name: "East" }]);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await other("South", { action: "change", values: { height: 9 } });
   await other("East", { action: "delete" });
   await holdTimers(page, 4500);
@@ -238,6 +242,8 @@ test("A deletion the store refuses, as someone else changed the wall: it is back
 
 test("Two deletions refused one after the other: the message names both while it is up (E01-REQ-27)", async ({ page, playwright }, testInfo) => {
   const { changes, other } = await withWalls(page, playwright, testInfo, "twoback", [{ name: "North" }, { name: "South" }]);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   for (const name of ["North", "South"]) await other(name, { action: "change", values: { height: 9 } });
   await holdTimers(page, 4500);
   await chooseWall(page, "North");

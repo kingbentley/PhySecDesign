@@ -158,6 +158,8 @@ test("For everyone: what one member adds and renames, another sees after a reloa
       await signInThroughApi(context, origin, member);
       const page = await context.newPage();
       await openProject(page, origin, project);
+      // What another saved comes by a reload alone in this test, and by no check (version 6 story 2.4).
+      await withoutChecks(page);
       pages.push(page);
     }
     const [one, two] = pages;
@@ -315,6 +317,8 @@ for (const viewport of WIDTHS) {
     const { origin, project, changes } = await freshProject(page, playwright, testInfo, `Taken ${viewport.width}`);
     // The names here are ones that the page has not heard of: a check would show it the colleague's floors.
     await withoutNews(page);
+    // A check would bring the colleague's item to the page (version 6 story 2.4).
+    await withoutChecks(page);
     await colleagueAdds(playwright, origin, project, "Level 3");
     changes.hold = true;
     await submit(page, "Add floor", "Level 3");
@@ -330,6 +334,8 @@ for (const viewport of WIDTHS) {
     await submit(page, "Rename floor Ground floor", "Level 3");
     await expectNotSaved(page, "Level 3", "A floor in this building already uses this name.");
     await button(page, "Cancel").click();
+    // A check would bring the colleague's item to the page (version 6 story 2.4).
+    await withoutChecks(page);
     await colleagueAdds(playwright, origin, project, "Attic");
     await submit(page, "Rename floor Ground floor", "Attic");
     await expect(status(page)).toHaveText("Unsaved 2");
@@ -382,6 +388,8 @@ for (const viewport of WIDTHS) {
 
 test("A refused new floor can be removed: it goes from the page and the count, nothing is sent, and the focus goes to Add floor (E03-REQ-47, 51)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Removed");
+  // A check would bring the colleague's item to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await colleagueAdds(playwright, origin, project, "Level 3");
   await submit(page, "Add floor", "Level 3");
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -406,6 +414,8 @@ test("A refused new floor can be removed: it goes from the page and the count, n
 
 test("An added floor corrected is announced by its last name, two added one after the other are each announced, and Enter twice makes one floor (E03-REQ-41, 50)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Announced");
+  // A check would bring the colleague's item to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await colleagueAdds(playwright, origin, project, "Level 3");
   await submit(page, "Add floor", "Level 3");
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -437,6 +447,8 @@ test("An added floor corrected is announced by its last name, two added one afte
   expect((await storedFloors(playwright, origin, project)).filter((name) => name === "C1")).toEqual(["C1"]);
 
   // Removing a refused floor while the form of a new floor in its building is open leaves the focus in that form.
+  // A check would bring the colleague's item to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await colleagueAdds(playwright, origin, project, "Roof");
   await field(page).fill("Roof");
   await field(page).press("Enter");
@@ -467,6 +479,8 @@ test("A held Enter does nothing more than one press: on a rename button the form
   await expect(button(page, "Add floor")).toBeFocused();
   await expect(status(page)).toHaveText("Saved");
   await expect(field(page)).toHaveCount(0);
+  // A check would bring the colleague's item to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await colleagueAdds(playwright, origin, project, "Level 3");
   await submit(page, "Add floor", "Level 3");
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -481,6 +495,8 @@ test("A held Enter does nothing more than one press: on a rename button the form
 
 test("A reload with one name Saving and one Unsaved asks first, and staying keeps both (INV-2)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Reload asks");
+  // A check would bring the colleague's item to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await colleagueAdds(playwright, origin, project, "Level 3");
   await submit(page, "Add floor", "Level 3");
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -531,6 +547,8 @@ test("Lost reply to a new floor, and a second name while it has no answer: sent 
   const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Lost reply");
   // Answered here, before what records the page's requests.
   const lost = [];
+  // A check would show the floor as made before the request is sent again (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   await loseNext(page, lost);
   const repeats = await heldRepeats(page);
   await submit(page, "Add floor", "Level 2");
@@ -554,6 +572,8 @@ test("Lost reply to a new floor, and a second name while it has no answer: sent 
 
 test("A floor renamed by a colleague before the save: their name stays in the store and the list says so (E03-REQ-42, INV-3)", async ({ page, playwright }, testInfo) => {
   const { origin, project } = await freshProject(page, playwright, testInfo, "Overtaken");
+  // A check would bring the colleague's name to the page before the save (version 6 story 2.4).
+  await withoutChecks(page);
   await renamedMeanwhile(playwright, origin, project, "Lobby");
   await submit(page, "Rename floor Ground floor", "Reception");
   await openList(page);
@@ -565,6 +585,8 @@ test("A floor renamed by a colleague before the save: their name stays in the st
 test("An addition found renamed by a colleague while its form is open: their name is shown, the first Save is refused in the form and the second replaces it (E03-REQ-42, INV-3)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await freshProject(page, playwright, testInfo, "Found renamed");
   // The reply to the addition is lost, and the same request again is answered that it is too old: the project is read.
+  // A check would show the floor as made, and the colleague's name, before the reading (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   let tries = 0;
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -631,6 +653,8 @@ test("A row chosen while a wall is being drawn opens the form and the drawing go
   const member = await person(playwright, origin, { email: emailFor("chosen", testInfo), name: "Chosen member", projects: [{ projectId: project.id, role: "editor" }] });
   await signInThroughApi(page.context(), origin, member);
   await openProject(page, origin, project);
+  // A check would bring the colleague's item to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await colleagueAdds(playwright, origin, project, "Level 3");
   await submit(page, "Add floor", "Level 3");
   await expect(status(page)).toHaveText("Unsaved 1");

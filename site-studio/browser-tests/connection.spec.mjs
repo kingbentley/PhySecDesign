@@ -52,6 +52,8 @@ for (const [width, size] of Object.entries(WIDTHS)) {
       new MutationObserver((records) => { window.told += records.reduce((sum, { addedNodes }) => sum + addedNodes.length, 0); })
         .observe(document.querySelector(".connection-line"), { childList: true, subtree: true });
     });
+    // Just after a check: the reply of one that is out as the network goes would take the banner away for a moment.
+    await page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/news");
     await context.setOffline(true);
     await expect(banner(page)).toHaveText(TEXT);
     await setHeight(page, "4");

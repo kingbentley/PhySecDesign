@@ -547,6 +547,8 @@ test("A save refused as signed out while the other tab's sign-out is still being
   const replaced = await watchForReplaced(page);
   const reads = [];
   await page.route((url) => new URL(url).pathname === "/api/v1/session", (route) => { reads.push(route); });
+  // A check told 401 would have the session read too, and the reads are counted here (version 6 story 2.4).
+  await withoutChecks(page);
   await signOutElsewhere(context, origin);
   // The message's read, then the one the refused save brings, which answers first.
   await expect.poll(() => reads.length).toBe(1);

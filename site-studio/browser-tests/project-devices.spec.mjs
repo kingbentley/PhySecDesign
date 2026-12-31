@@ -118,6 +118,8 @@ test("A number is marked as provisional until the server answers, gives way to a
   await expect(heading(page)).toHaveText("C-02 · provisional");
   expect(await markers(page).last().getAttribute("title")).toMatch(/^C-02 · provisional — /);
   // Another member places one meanwhile: it is C-01, as nothing of this page has reached the server.
+  // A check would bring the other member's camera to the page (version 6 story 2.4).
+  await withoutChecks(page);
   await store(playwright, origin, project, addCamera());
   await expect.poll(() => changes.held.length).toBe(1);
   await changes.held[0]();
@@ -418,6 +420,8 @@ test("The map opens at a floor's devices, also when floors are switched, and a d
   await choose(page, "C-01");
   // The project's items are listed floor by floor, in the order of the floors' identifiers.
   const first = ({ values }) => values.label === "C-01";
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await store(playwright, origin, project, ({ items }) => { const { id, version } = items.find(first); return { action: "change", item: "device", id, version, values: { bearing: 10 } }; });
   await field(inspector(page), "Aim / bearing").fill("90");
   await field(inspector(page), "Aim / bearing").blur();
@@ -570,6 +574,8 @@ test("A new camera held on the map as the project is read for it, and changed by
   const repeats = await heldRepeats(page);
   const garbled = { status: 200, contentType: "application/json", body: '"saved"' };
   changes.hold = true;
+  // A check would show the camera as made, and the colleague's name, before the reading (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   await place(page, [0.4, 0.45]);
   await expect.poll(() => changes.held.length).toBe(1);
   // The server makes it, and its reply is lost.
@@ -606,6 +612,8 @@ test("On Google Maps a drag that a redrawn map ends without saying so holds no c
   const repeats = await heldRepeats(page);
   const garbled = { status: 200, contentType: "application/json", body: '"saved"' };
   changes.hold = true;
+  // A check would show the camera as made before the reading (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   await place(page, [0.4, 0.45]);
   await expect.poll(() => changes.held.length).toBe(1);
   await changes.held[0](async (route) => { await route.fetch(); await route.abort(); });

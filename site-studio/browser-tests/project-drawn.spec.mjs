@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { openWithoutServer, person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, heldRepeats, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store,
+  answered, changesOf, heldRepeats, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store, withoutChecks,
 } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, inspector, map, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
@@ -229,6 +229,8 @@ test("Unsaved analysis settings, a route, a zone and a note are chosen in the li
   await answered(page, () => drawArea(page));
 
   // Someone else changes the zone first.
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await store(playwright, origin, project, ({ items }) => { const { id, version } = items.find(({ item }) => item === "zone"); return { action: "change", item: "zone", id, version, values: { name: "Theirs" } }; });
   await press(zoneRow(page));
   await openProperties(page);
@@ -421,6 +423,8 @@ for (const isTyped of [false, true]) test(isTyped
   const repeats = await heldRepeats(page);
   const unreadable = { status: 200, contentType: "application/json", body: "\"saved\"" };
   changes.hold = true;
+  // A check would show the note as made before the request is sent again (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   await pinNote(page, "Mine", [0.5, 0.4]);
   await expect.poll(() => changes.held.length).toBe(1);
   if (isTyped) {

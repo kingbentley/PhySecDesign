@@ -5,7 +5,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { person, setUpSecondServer, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  answered, changesOf, expectAccessible, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store,
+  answered, changesOf, expectAccessible, holdTimers, list, markOf, open, openList, openedBy, rows, sentBy, status, store, withoutChecks,
 } from "./wall-helpers.mjs";
 import { centreOf, clearMap, clickMap, drag, field, inspector, map, mapStill, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
@@ -446,6 +446,8 @@ test("Two Editors import a floor's first drawing: the one refused reads the whol
     await signInThroughApi(context, origin, second);
     const other = await context.newPage();
     await open(other, origin, project);
+    // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+    await withoutChecks(other);
     await answered(page, () => importFile(page, png("Ground.png", 300, 200)));
     await expect(status(page)).toHaveText("Saved");
     await importFile(other, png("Mine.png", 300, 200));

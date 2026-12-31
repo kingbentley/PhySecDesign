@@ -151,6 +151,8 @@ test("A floor added, its answer held back and then lost: Saving, then Unsaved an
   const repeats = await heldRepeats(page);
   const answer = await heldBack(changes, () => addFloor(page, "Roof"));
   await expect(status(page)).toHaveText("Saving 1");
+  // A check would show that the floor was made, before the request is sent again (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   await answer(MADE);
   await openList(page);
   await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.again]]);
@@ -204,11 +206,12 @@ for (const what of ["ends", "asks for two-step set-up"]) {
   test(`The session ${what} with two edits unsaved, one without an answer: each says what holds it up, and both are sent and saved once the person has completed the dialog, though the project cannot be read then (E01-REQ-30, 52; INV-2, INV-4)`, async ({ page, playwright }, testInfo) => {
     const { origin, project, member, changes, byName } = await withWalls(page, playwright, testInfo, `session${what === "ends" ? "ends" : "setup"}`, [{ name: "North" }, { name: "South" }]);
     const repeats = await heldRepeats(page);
+    // A check would tell the page first (version 6 story 2.4): it would find North saved before the request is sent again,
+    // or its dialog would come before the second edit. None is answered from before the reply is lost.
+    await withoutChecks(page);
     await loseHeight(page, changes, "North", "4");
     await chooseWall(page, "South");
     await openList(page);
-    // A check would tell the page first (version 6 story 2.4), and its dialog would come before the second edit.
-    const checksThrough = await withoutChecks(page);
     if (what === "ends") await page.context().clearCookies();
     else await requireTwoStep(playwright, origin, member.email);
     await setHeight(page, "5");
@@ -216,7 +219,6 @@ for (const what of ["ends", "asks for two-step set-up"]) {
       ? [page.getByRole("dialog", { name: "Your session has ended" }), LINE.signedOut, LINE.notSignedIn]
       : [setupDialog(page), LINE.twoStep, LINE.notSetUp];
     await expect(dialog).toBeVisible();
-    await checksThrough();
     await expect(status(page)).toHaveText("Unsaved 2");
     await expect(reasonsBehind(page)).toHaveText([open, waiting]);
     await repeats.run();
@@ -235,6 +237,8 @@ for (const what of ["ends", "asks for two-step set-up"]) {
 test("The session ends as a save without an answer is sent again: it is said to be possibly saved and checked after signing in, and then it is Saved, changed once (E01-REQ-52, INV-2)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "sessionlost", [{ name: "North" }]);
   const repeats = await heldRepeats(page);
+  // A check would find North saved, or the session ended, before the request is sent again (version 6 story 2.4).
+  await withoutChecks(page);
   await loseHeight(page, changes, "North", "4");
   await openList(page);
   await page.context().clearCookies();
@@ -297,6 +301,8 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
 test("Another account is signed in in the browser when the project is read for an edit too old to send again: the reading settles nothing, nothing is sent for that account, and the page goes for it with the edit kept as one that may have been saved (E01-REQ-53, 61; version 6 story 2.3, E03-REQ-22, 24)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await withWalls(page, playwright, testInfo, "otheraccount", [{ name: "North" }]);
   const repeats = await heldRepeats(page);
+  // A check would find North saved, or the other account, before the request is sent again (version 6 story 2.4).
+  await withoutChecks(page);
   await loseHeight(page, changes, "North", "4");
   const late = await heldBack(changes, () => repeats.run());
   // The administrator, who has no part in this page: its store would read as "not made" or "made" all the same.
@@ -314,6 +320,8 @@ test("Another account is signed in in the browser when the project is read for a
 test("Too old to be sent again: a wall that was added and that someone else changed since is shown with their value, and Saved; one that was not made is sent as a new request (E01-REQ-53)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes, byName } = await withWalls(page, playwright, testInfo, "tooold", []);
   const repeats = await heldRepeats(page);
+  // A check would show that each was made or not, before the request is sent again (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   const lose = await heldBack(changes, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
   await lose(MADE);
   await expect(status(page)).toHaveText("Unsaved 1");
