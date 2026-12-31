@@ -61,25 +61,38 @@ export function projectReplyFor({ id, name }, accountId) {
 }
 
 /**
+ * A route handler that asks the server before it answers. A request can still be with it when its test ends (the page
+ * asks every 3 seconds, or has just been loaded again), and closing the test's context then breaks what it asked: the
+ * handler ends without a word. While the context is open, what it throws fails the test.
+ */
+export const untilClosed = (page, handler) => async (route) => {
+  try {
+    await handler(route);
+  } catch (error) {
+    if (!page.context().isClosed()) throw error;
+  }
+};
+
+/**
  * Answers the project's record read (`GET /api/v1/project`) with `project` (`{ id, name }`,
  * PROTOTYPE_PROJECT unless given), so its address opens the prototype; and its checks (`GET /api/v1/project/news`), so
  * that the page stays as it was opened.
  */
 export async function answerPrototypeProject(page, project = PROTOTYPE_PROJECT) {
   await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => answerRecord(page, route, project));
-  await page.route((url) => new URL(url).pathname === "/api/v1/project/news", async (route) => route.fulfill({
+  await page.route((url) => new URL(url).pathname === "/api/v1/project/news", untilClosed(page, async (route) => route.fulfill({
     status: 200, contentType: "application/json",
     body: JSON.stringify({ accountId: await accountOf(page, route), role: "editor", serverTime: new Date().toISOString(), sequence: 0, isMore: false, operations: [] }),
-  }));
+  })));
 }
 
 /** The account that the browser is signed in as: a reading and a check name it. */
 const accountOf = async (page, route) => (await (await page.request.get(new URL("/api/v1/session", route.request().url()).href, { headers: APP })).json()).accountId;
 
 /** Answers one request for the record of `project`. */
-export const answerRecord = async (page, route, project = PROTOTYPE_PROJECT) => route.fulfill({
+export const answerRecord = (page, route, project = PROTOTYPE_PROJECT) => untilClosed(page, async () => route.fulfill({
   status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(project, await accountOf(page, route))),
-});
+}))(route);
 
 // Story 1.7, spec 4: the project page and the browser's project data (D-4, D-8, D-10, D-11).
 

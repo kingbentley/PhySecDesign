@@ -2,7 +2,7 @@
 // what the store holds. Kept out of any *.spec.mjs file, which Playwright would register as tests.
 import { expect } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, person, secondServerProjects, signInThroughApi } from "./project-test-helpers.mjs";
+import { SECOND, person, secondServerProjects, signInThroughApi, untilClosed } from "./project-test-helpers.mjs";
 import { emailFor } from "./two-step-helpers.mjs";
 import { clickMap, field, inspector, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
@@ -263,10 +263,10 @@ export async function withoutChecks(page) {
  * From here the page's checks are answered as the server answers them, but that nothing has changed (version 6 story 2.4):
  * the page hears of its role and goes on as after a check, and learns nothing of what was saved.
  */
-export const withoutNews = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", async (route) => {
+export const withoutNews = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", untilClosed(page, async (route) => {
   const reply = await route.fetch();
   await route.fulfill(reply.ok() ? { response: reply, json: { ...(await reply.json()), operations: [] } } : { response: reply });
-});
+}));
 
 /**
  * Moves the page's stopped clock in small steps until it sends its next check, and waits for that one's end: a longer step
