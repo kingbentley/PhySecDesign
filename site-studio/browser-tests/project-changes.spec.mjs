@@ -6,7 +6,7 @@ import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } f
 import { logOf } from "./change-log.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { refusalFor } from "./answer-in-turn.mjs";
-import { changesOf, drawWall, heldRepeats, list, openList, rows, sentBy, setRole, status, store, told, withoutNews } from "./wall-helpers.mjs";
+import { changesOf, drawWall, heldRepeats, list, openList, rows, sentBy, setRole, status, store, told, withoutNews, withoutChecks } from "./wall-helpers.mjs";
 import { centreOf, drag, field as labelled, fillHidden, inspector, readAgain } from "./workspace-helpers.mjs";
 
 // Buildings and floors saved for everyone (Story 2.1, story 3; E01-REQ-13, 14, 23, 29 to 31, 35), their names saved like
@@ -597,10 +597,13 @@ test("Session ended: the name stays listed, and after signing in again it is sav
   const member = await person(playwright, origin, { email: emailFor("ended", testInfo), name: "Ended member", projects: [{ projectId: project.id, role: "editor" }] });
   await signInThroughApi(page.context(), origin, member);
   await openProject(page, origin, project);
+  // A check would tell the page first (version 6 story 2.4), and its dialog would lie over the form.
+  const checksThrough = await withoutChecks(page);
   await page.context().clearCookies();
   await submit(page, "Add floor", "Level 2");
   const dialog = page.getByRole("dialog", { name: "Your session has ended" });
   await expect(dialog).toBeVisible();
+  await checksThrough();
   await dialog.getByLabel("Email").fill(member.email);
   await dialog.getByLabel("Password").fill(member.password);
   await dialog.getByRole("button", { name: "Sign in" }).click();

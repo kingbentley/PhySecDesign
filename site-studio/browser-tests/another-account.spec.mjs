@@ -6,7 +6,7 @@ import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode, emailFor } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, changesOf, chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, open, setHeight, signInAgain, status, store, walls, withWalls as withWallsFor,
+  CHANGE_PATH, changesOf, chooseWall, deactivate, drawWall, expectAccessible, heightShown, heldBack, heldRepeats, holdTimers, open, setHeight, signInAgain, status, store, walls, withWalls as withWallsFor, withoutChecks,
 } from "./wall-helpers.mjs";
 import { field, fillHidden, inspector, pressIn } from "./workspace-helpers.mjs";
 
@@ -208,8 +208,11 @@ const WAYS = {
     await page.getByRole("button", { name: "My account" }).click();
     const profile = page.getByTestId("account-profile");
     await profile.getByLabel("Name", { exact: true }).fill("Another Renamed");
+    // A check would tell the page first (version 6 story 2.4), and the page would go before the name is saved.
+    const checksThrough = await withoutChecks(page);
     await signInThroughApi(context, origin, other);
     await profile.getByRole("button", { name: "Save name" }).click();
+    await checksThrough();
   },
   "another tab signs in on the sign-in page and says so": async ({ context, origin, other }) => {
     await context.clearCookies();

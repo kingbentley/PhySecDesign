@@ -300,6 +300,8 @@ for (const [what, role] of [["made a Viewer", "viewer"], ["removed from the proj
     await chooseWall(page, "East");
     await openList(page);
     await heightShown(page).fill("0");
+    // A check would tell the page first (version 6 story 2.4), and the refused edit would not be told as it is here.
+    await withoutChecks(page);
     await setRole(playwright, origin, project, member, role);
     await holdTimers(page, 4500);
     await go();
@@ -363,6 +365,8 @@ test("The role goes while a height alone is half typed: that is told too, once",
   await expect(status(page)).toHaveText("Unsaved 1");
   await expect(told(page)).toHaveText("");
   const said = await toldFromNow(page);
+  // A check would tell the page first (version 6 story 2.4), and the typed value would be told otherwise.
+  await withoutChecks(page);
   await setRole(playwright, origin, project, member, "viewer");
   await readAgain(page, member);
   await expect(page.locator(".view-only-mark")).toBeVisible();

@@ -186,6 +186,8 @@ test("A floor without an answer that was not made, as the person becomes a Viewe
     window.said = [];
     new MutationObserver((records) => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.textContent && node.parentElement?.closest("[role=status]")) window.said.push(node.textContent); }).observe(document.body, { childList: true, subtree: true });
   });
+  // A check would tell the page first (version 6 story 2.4), and the floor would be listed otherwise.
+  await withoutChecks(page);
   await setRole(playwright, origin, project, member, "viewer");
   await readAgain(page, member);
   await expect(viewOnly(page)).toBeVisible();
@@ -205,6 +207,8 @@ for (const what of ["ends", "asks for two-step set-up"]) {
     await loseHeight(page, changes, "North", "4");
     await chooseWall(page, "South");
     await openList(page);
+    // A check would tell the page first (version 6 story 2.4), and its dialog would come before the second edit.
+    const checksThrough = await withoutChecks(page);
     if (what === "ends") await page.context().clearCookies();
     else await requireTwoStep(playwright, origin, member.email);
     await setHeight(page, "5");
@@ -212,6 +216,7 @@ for (const what of ["ends", "asks for two-step set-up"]) {
       ? [page.getByRole("dialog", { name: "Your session has ended" }), LINE.signedOut, LINE.notSignedIn]
       : [setupDialog(page), LINE.twoStep, LINE.notSetUp];
     await expect(dialog).toBeVisible();
+    await checksThrough();
     await expect(status(page)).toHaveText("Unsaved 2");
     await expect(reasonsBehind(page)).toHaveText([open, waiting]);
     await repeats.run();

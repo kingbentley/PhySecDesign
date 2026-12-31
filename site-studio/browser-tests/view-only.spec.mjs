@@ -6,7 +6,7 @@ import {
   SECOND, openWithoutServer, person, secondServerProjects, setUpSecondServer, showBuildings, signInThroughApi, stayLocal,
 } from "./project-test-helpers.mjs";
 import { completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
-import { heldRepeats, openList, rows, status, statusButton, told, withoutNews } from "./wall-helpers.mjs";
+import { heldRepeats, openList, rows, status, statusButton, told, withoutChecks } from "./wall-helpers.mjs";
 import { addSecondFloor, buildings, chooseDevice, chooseFloor, closeWindow, drawDesign, drawingFile, nav, openWindow, visitAll, visitEditing } from "./design-walk.mjs";
 import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, fillHidden, inspector, map, press, pressIn, pressTool, readAgain, sidebar, mapStill } from "./workspace-helpers.mjs";
 
@@ -428,6 +428,8 @@ test("Refused save: a Viewer's save from a page still open as an Editor's is ref
   await list.getByRole("button", { name: "Manage" }).click();
   await list.getByRole("button", { name: "Add floor" }).click();
   await list.getByRole("textbox").fill("Level 2");
+  // A check would tell the page first (version 6 story 2.4), and the form would be gone before the save.
+  await withoutChecks(page);
   await setRole(playwright, origin, project, member, "viewer");
   const answered = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/change");
   await list.getByRole("textbox").press("Enter");
@@ -453,8 +455,9 @@ test("Refused save: a Viewer's save from a page still open as an Editor's is ref
 
 test("Lost reply, then a Viewer: a name that had been saved is found and shown as saved, and one not known to be saved says so until the project can be read (E01-REQ-23, 27; E03-REQ-11)", async ({ page, playwright }, testInfo) => {
   const { becomeViewer, becomeEditor } = await openAs(page, playwright, testInfo, "lost", "editor");
-  // A check would show that a name was saved, before the reading that the test is about (version 6 story 2.4, E04-REQ-20).
-  await withoutNews(page);
+  // A check would show that a name was saved, before the reading that the test is about (version 6 story 2.4, E04-REQ-20),
+  // and would tell the role first.
+  await withoutChecks(page);
   await showBuildings(page);
   const list = buildings(page);
   const addAndLose = async (name, isMade) => {

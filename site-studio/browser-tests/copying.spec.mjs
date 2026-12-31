@@ -6,7 +6,7 @@ import { setUpSecondServer, showBuildings, stayLocal, buildings } from "./projec
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, chooseWall, close, expectAccessible, heading, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, status, statusButton, store, withWalls as withWallsFor,
+  CHANGE_PATH, chooseWall, close, expectAccessible, heading, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, status, statusButton, store, withWalls as withWallsFor, withoutChecks,
 } from "./wall-helpers.mjs";
 import { field, inspector, press, pressIn, sidebar } from "./workspace-helpers.mjs";
 import { SECOND } from "./project-test-helpers.mjs";
@@ -435,6 +435,8 @@ test("A deletion without an answer says deleted, one the role's loss took back s
   // The role goes, and a deletion that was never made is taken back.
   await statusButton(page).click();
   await chooseWall(page, "South");
+  // A check would tell the page first (version 6 story 2.4), and the wall could no longer be removed.
+  await withoutChecks(page);
   await setRole(playwright, origin, project, member, "viewer");
   await pressIn(inspector(page), "Remove wall");
   await expect(page.locator(".view-only-mark")).toBeVisible();

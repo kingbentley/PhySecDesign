@@ -108,6 +108,11 @@ Walked on 2026-12-31 by the orchestrator on the built app at 5fb5283, served loc
 
 No fault found. Not walked by hand: a changed or deleted item of every kind (a wall, an obstruction, a zone, a camera and a drawing were), drawing and aligning while the same item changes, a page hidden, a deactivated account, WebKit, a real phone, a screen reader, Google's map.
 
+Two further measurements by the orchestrator on 2026-12-31, on the built app at 5fb5283 (Chromium, 1280 wide, two people through the interface), after an outside test run by CodeRabbit left both inconclusive for reasons of its own probes. No code change follows from them.
+
+1. E04-REQ-15, 42: 10 walls removed, each after a random wait of up to 3 seconds: each gone on the other page 214 to 2,594 ms after the save's answer.
+2. E04-REQ-25: a height half typed (7.1) as a colleague saved 6: the text and the focus stayed and the line named the colleague; typed back to what it was and left, 6 was shown at once, with "Saved", nothing was sent by that page and the store was still at 6. A fixed test has the same: `others-while-editing`, "Given up with nothing edited ...".
+
 ## Not verified
 
 WebKit; a phone's size for the new browser test (it sets 1280 wide); a screen reader; a real phone; Google's map; the whole browser suite; self-hosted and Cloudflare runs, so the measured times are of one computer with no network between; duration and hibernation on Cloudflare.

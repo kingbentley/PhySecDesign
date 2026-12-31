@@ -7,7 +7,7 @@ import { expectSharedClasses } from "./shared-classes.mjs";
 import { inspector, pressIn } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimeouts, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls,
+  CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimeouts, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls, withoutChecks,
 } from "./wall-helpers.mjs";
 
 // Kept edits are put back and saved (version 6 story 2.3, story 7; E03-REQ-31 to 37, 40): "Put back" in the panel of a
@@ -315,9 +315,11 @@ test("The offer open, another account signs in in another tab, and Put back is p
   await elsewhere.goto(`${of.origin}/projects`);
   await elsewhere.getByRole("button", { name: /^Account:/ }).click();
   // The cookie alone changes: the first tab hears of nothing before the press.
+  const checksThrough = await withoutChecks(page);
   await context.clearCookies();
   await (await context.request.post(`${of.origin}/api/v1/session/sign-in`, { headers: { origin: of.origin, ...APP }, data: { email: other.email, password: other.password } })).body();
   await putBack(page).click();
+  await checksThrough();
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
   await expect(panel(page)).toHaveCount(0);
   await expect(notices(page)).toHaveCount(0);

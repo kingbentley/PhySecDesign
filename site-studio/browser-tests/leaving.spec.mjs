@@ -301,6 +301,8 @@ test("The page loads again by itself for another account with an edit unsaved: t
   await expect.poll(() => warns(page)).toBe(true);
   const asks = [];
   page.on("dialog", (dialog) => { asks.push(dialog.type()); dialog.accept(); });
+  // A check would tell the page first (version 6 story 2.4), and the page would load again before it is marked.
+  await withoutChecks(page);
   await signInThroughApi(page.context(), origin, other);
   await page.evaluate(() => { window.stayed = true; document.dispatchEvent(new Event("visibilitychange")); });
   await expect(page.getByTestId("account-name")).toHaveText("Leaving Other");
@@ -431,6 +433,8 @@ test("The name alone, with everything Saved: the warning is as it was (story 1.6
 test("Sign out in the session-ended dialog with an edit unsaved: the same warning (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
   await withWalls(page, playwright, testInfo, "endedout", [{ name: "North" }]);
   await chooseWall(page, "North");
+  // A check would tell the page first (version 6 story 2.4), and its dialog would come before the edit is made.
+  await withoutChecks(page);
   await page.context().clearCookies();
   await setHeight(page, "4");
   const dialog = endedDialog(page);
@@ -463,6 +467,8 @@ async function requireSetUp(playwright, origin, member) {
 
 test("Sign out in the dialog that asks for two-step set-up, with an edit unsaved: the same warning (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
   const { origin, member } = await withWalls(page, playwright, testInfo, "setupout", [{ name: "North" }]);
+  // A check would tell the page first (version 6 story 2.4), and its dialog would come before the edit is made.
+  await withoutChecks(page);
   await requireSetUp(playwright, origin, member);
   await chooseWall(page, "North");
   await setHeight(page, "4");
@@ -557,9 +563,12 @@ test("A save refused as signed out while the other tab's sign-out is still being
 test("Under the session-ended dialog with an edit unsaved, a sign-out in another tab leaves the page as it is (E03-REQ-05)", async ({ page, playwright, context }, testInfo) => {
   const { origin, member } = await withWalls(page, playwright, testInfo, "endedthen", [{ name: "North" }]);
   await chooseWall(page, "North");
+  // A check would tell the page first (version 6 story 2.4), and its dialog would come before the edit is made.
+  const checksThrough = await withoutChecks(page);
   await context.clearCookies();
   await setHeight(page, "4");
   await expect(endedDialog(page)).toBeVisible();
+  await checksThrough();
   const replaced = await watchForReplaced(page);
   await signInThroughApi(context, origin, member);
   const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");

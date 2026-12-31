@@ -4,7 +4,7 @@ import { SECOND, person, secondServerProjects, setUpSecondServer, signInThroughA
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  chooseWall, drawWall, expectAccessible, heldBack, holdTimers, open, originOf, setRole, signInAgain, status, store, withWalls,
+  chooseWall, drawWall, expectAccessible, heldBack, holdTimers, open, originOf, setRole, signInAgain, status, store, withWalls, withoutChecks,
 } from "./wall-helpers.mjs";
 import { field, fillHidden, inspector, pressIn } from "./workspace-helpers.mjs";
 
@@ -451,8 +451,11 @@ for (const press of ["Show them", "Discard"]) {
       await showThem(page).click();
       await panel(page).getByRole("button", { name: "Discard", exact: true }).click();
     }
+    // A check would tell the page first (version 6 story 2.4), and the page would go before the press.
+    const checksThrough = await withoutChecks(page);
     await signInThroughApi(context, origin, other);
     await (press === "Discard" ? panel(page).getByRole("button", { name: "Discard", exact: true }) : showThem(page)).click();
+    await checksThrough();
     await expectTheOthersPage(page, other);
     expect(await storageOf(page)).toHaveLength(1);
   });

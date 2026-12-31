@@ -6,7 +6,7 @@ import { buildings, openWithoutServer, person, setUpSecondServer, showBuildings,
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
   answered, changesOf, expectAccessible, heading, heldRepeats, holdTimers, markOf, open, openList, openedBy, rows,
-  sentBy, setRole, status, stopClock, store, told,
+  sentBy, setRole, status, stopClock, store, told, withoutChecks,
 } from "./wall-helpers.mjs";
 import { GOOGLE_STAND_IN, centreOf, clearMap, clickMap, drag, field, freePlace, inspector, map, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
@@ -370,6 +370,8 @@ test.describe("by a finger", () => {
     const marker = markers(page).first();
     await expect(marker).toBeVisible();
     await mapStill(page);
+    // A check would tell the page first (version 6 story 2.4), and its dialog would lie over the camera.
+    const checksThrough = await withoutChecks(page);
     await context.clearCookies();
     const [x, y] = await centreOf(marker);
     const cdp = await context.newCDPSession(page);
@@ -379,6 +381,7 @@ test.describe("by a finger", () => {
     await touch("touchEnd");
     const dialog = page.getByRole("dialog", { name: "Your session has ended" });
     await expect(dialog).toBeVisible();
+    await checksThrough();
     await dialog.getByLabel("Email").fill(member.email);
     await dialog.getByLabel("Password").fill(member.password);
     await dialog.getByRole("button", { name: "Sign in" }).click();

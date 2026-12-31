@@ -402,6 +402,8 @@ test("Names unsaved, and another member signs in in the dialog: nothing of them 
   const other = await person(playwright, origin, { email: `other-names-${testInfo.project.name}@example.test`, name: "Other names", projects: [{ projectId: project.id, role: "editor" }] });
   const log = logOf(project.id);
   const before = log().length;
+  // A check would tell the page first (version 6 story 2.4), and its dialog would lie over the form.
+  const checksThrough = await withoutChecks(page);
   await page.context().clearCookies();
   await showBuildings(page);
   await buildings(page).getByRole("button", { name: "Manage" }).click();
@@ -409,6 +411,7 @@ test("Names unsaved, and another member signs in in the dialog: nothing of them 
   await buildings(page).getByRole("textbox").fill("Basement");
   await buildings(page).getByRole("textbox").press("Enter");
   await expect(dialogOf(page)).toBeVisible();
+  await checksThrough();
   await dialogOf(page).getByLabel("Email").fill(other.email);
   await dialogOf(page).getByLabel("Password").fill(other.password);
   await dialogOf(page).getByRole("button", { name: "Sign in" }).click();
@@ -494,6 +497,8 @@ test("A session that only expired, with an edit unsaved, the person made a Viewe
   await setRole(playwright, origin, project, member, "viewer");
   await go();
   await expect(page.locator(".view-only-mark")).toBeVisible();
+  // A check would tell the page first (version 6 story 2.4), and the page would not read the project.
+  await withoutChecks(page);
   await context.clearCookies();
   const reading = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH && response.status() === 401);
   await shownAgain(page);
@@ -512,6 +517,8 @@ test("A session that only expired, still an Editor, with a change on its way: th
   const before = log().length;
   await chooseWall(page, "North");
   const go = await heldBack(changes, () => setHeight(page, "4"));
+  // A check would tell the page first (version 6 story 2.4), and the page would not read the project.
+  await withoutChecks(page);
   await context.clearCookies();
   const reading = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH && response.status() === 401);
   await go();
