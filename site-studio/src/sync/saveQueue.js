@@ -1098,7 +1098,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     judgeNews() {
       if (isOpen) judgeSoon();
     },
-    /** What a check said of an item whose edit is kept from it, `{ version, values, by, at }`, or null. */
+    /**
+     * What a check said of an item whose edit is kept from it, `{ version, values, by, at }`, or null. Read by no page yet:
+     * story 2.5 is to show it beside the person's value (deferred-work.md).
+     */
     theirs: item => entries.get(itemKey(item))?.theirs ?? null,
     /**
      * The person chooses to send what is marked (E03-REQ-13), each on the version it was made on. A deletion that was

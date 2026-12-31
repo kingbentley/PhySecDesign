@@ -90,7 +90,7 @@ function SavedBearingSlider({ of, id, value, onCommit, onAim }) {
   useEffect(() => { aim.current?.(null); return () => aim.current?.(null); }, [value]);
   const released = () => { if (onPointerUp()) aim.current?.(null); };
   return <input id={id} {...bearingSlider} value={text} onChange={event => { aim.current?.(Number(event.target.value)); onChange(event); }}
-    onBlur={event => { onBlur(event); aim.current?.(null); }} onKeyDown={event => { onKeyDown(event); if (event.key === 'Enter') aim.current?.(null); }} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/>;
+    onBlur={event => { onBlur(event); aim.current?.(null); }} onKeyDown={event => { onKeyDown(event); if (event.key === 'Enter') aim.current?.(null); }} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released} onLostPointerCapture={released}/>;
 }
 
 /** Geometry controls only; model, mounting type, status and notes belong to the parent inspector. */

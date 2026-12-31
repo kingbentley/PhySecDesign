@@ -288,6 +288,65 @@ test("A camera's bearing held by its slider, and the drawing dragged by its hand
   await other.dispose();
 });
 
+test("A slider pressed and not yet moved is in use: a colleague's value waits, what it is moved to is listed and not sent, and let go unmoved theirs is shown at once; a drawing's opacity alike (E04-REQ-24, 25, 29; INV-1, INV-2)", async ({ page, playwright }, testInfo) => {
+  const { other, ids, changes } = await opened(page, playwright, testInfo, "grasp");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await answered(page, () => page.locator('input[type="file"][accept*="pdf"]').setInputFiles(png("Ground.png", 300, 200)));
+  const sent = await sentBy(page, changes);
+  await clearMap(page);
+  await mapStill(page);
+  const slider = inspector(page).locator(".coverage-bearing-slider");
+  /** Presses the thumb of a slider that stands in the middle, so that nothing moves, whatever width a browser gives it. */
+  async function grasp(control) {
+    await control.scrollIntoViewIfNeeded();
+    const [value, box] = [await control.inputValue(), await control.boundingBox()];
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await expect(control, "pressed, not moved").toHaveValue(value);
+    return { x, y, value };
+  }
+
+  await chooseCamera(page, 1);
+  await grasp(slider);
+  await other.change("device", ids.c2, { bearing: 30 });
+  await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
+  await expect(slider).toHaveValue("180");
+  // No check brings it again: it is the release that shows it.
+  const checksAgain = await withoutChecks(page);
+  await page.mouse.up();
+  await expect(slider).toHaveValue("30");
+  await checksAgain();
+
+  await chooseCamera(page, 0);
+  const bearing = await grasp(slider);
+  await other.change("device", ids.c1, { bearing: 20 });
+  await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
+  await expect(slider).toHaveValue("180");
+  await page.mouse.move(bearing.x + 6, bearing.y, { steps: 2 });
+  const moved = await slider.inputValue();
+  expect(moved).not.toBe("180");
+  await page.mouse.up();
+  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(slider).toHaveValue(moved);
+
+  await press(sidebar(page).locator(".plan-row button").first());
+  const opacity = page.locator("#opacity");
+  await other.change("placement", ids.floor, { opacity: 0.5 });
+  await expect(opacity).toHaveValue("50", SOON);
+  const fade = await grasp(opacity);
+  await other.change("placement", ids.floor, { opacity: 0.2 });
+  await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
+  await expect(opacity).toHaveValue(fade.value);
+  await page.mouse.move(fade.x + 8, fade.y, { steps: 2 });
+  await page.mouse.up();
+  await expect(status(page)).toHaveText("Unsaved 2");
+  expect(await sentBy(page, changes), "nothing is sent").toBe(sent);
+  const held = await other.read();
+  expect([held.items.find((item) => item.id === ids.c1).values.bearing, held.items.find((item) => item.item === "placement").values.opacity]).toEqual([20, 0.2]);
+  await other.dispose();
+});
+
 test("The drawing: Undo last alignment goes when a colleague moves it and stays otherwise; an alignment begun is told of it, and cancelled, shows theirs (E04-REQ-29, 30, 37; INV-2)", async ({ page, playwright }, testInfo) => {
   const { other, ids } = await opened(page, playwright, testInfo, "undo");
   await page.setViewportSize({ width: 1280, height: 800 });

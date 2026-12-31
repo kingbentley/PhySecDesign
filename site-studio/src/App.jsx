@@ -138,7 +138,7 @@ function SavedOpacitySlider({of,value,exact,onCommit,onFade}) {
   const fade=useRef(onFade);fade.current=onFade;
   useEffect(()=>{fade.current(null);return()=>fade.current(null)},[value]);
   const released=()=>{if(onPointerUp())fade.current(null)};
-  return <><label htmlFor="opacity">Opacity<strong>{text}%</strong></label><input id="opacity" type="range" min="0" max="100" value={text} onChange={event=>{fade.current(Number(event.target.value));onChange(event)}} onBlur={event=>{onBlur(event);fade.current(null)}} onKeyDown={event=>{onKeyDown(event);if(event.key==='Enter')fade.current(null)}} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/></>;
+  return <><label htmlFor="opacity">Opacity<strong>{text}%</strong></label><input id="opacity" type="range" min="0" max="100" value={text} onChange={event=>{fade.current(Number(event.target.value));onChange(event)}} onBlur={event=>{onBlur(event);fade.current(null)}} onKeyDown={event=>{onKeyDown(event);if(event.key==='Enter')fade.current(null)}} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released} onLostPointerCapture={released}/></>;
 }
 /** Whether the element is on the screen: not in a panel that is closed, scrolled away or covered. */
 function isSeen(element){
@@ -1029,13 +1029,13 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
-  // What a check says others have changed goes into the queue, a whole answer in one step (version 6 story 2.4, story 2).
   // As of when the page knows the project: its reading, and then each check that it took in whole, one that brought
   // nothing too (version 6 story 2.4, E04-REQ-38). An edit kept since may be of what it does not have. Those who hear of
   // news are told after each such check.
   const readAt=useRef(shared?.readAt??Date.now());
   const newsHeard=useRef(new Set());
   const onNewsTaken=useCallback(listener=>{newsHeard.current.add(listener);return()=>newsHeard.current.delete(listener)},[]);
+  // What a check says others have changed goes into the queue, a whole answer in one step (version 6 story 2.4, story 2).
   useEffect(()=>queue?onNews?.((operations,askedAt)=>{
     const taken=queue.takeNews(operations);
     if(taken&&askedAt)readAt.current=askedAt;

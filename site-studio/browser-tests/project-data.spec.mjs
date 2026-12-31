@@ -338,6 +338,9 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
   expect((await nameSaved).status()).toBe(200);
   await expect(page.locator(".project-save-state .save-state")).toHaveText("Saved");
   await page.evaluate(() => { window.__tabOne = true; });
+  // Tab 1 is to hear nothing of tab 2 until its visibility read: a check would learn of the other account first, and
+  // tab 1 would load again for it (version 6 story 2.4).
+  const checksAgain = await withoutChecks(page);
   const tab2 = await context.newPage();
   await tab2.goto(`${edited.second.origin}/projects/${edited.project.id}`);
   await expect(prototype(tab2)).toHaveText("Site Survey Design");
@@ -361,6 +364,7 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
   });
   const dialog = page.getByRole("dialog", { name: "Your session has ended" });
   await expect(dialog).toBeVisible();
+  await checksAgain();
   return { ...edited, otherId, dialog };
 }
 

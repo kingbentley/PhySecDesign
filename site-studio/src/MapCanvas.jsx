@@ -402,7 +402,7 @@ function makeLeaflet(host, current, viewport) {
         taken(handle, selected && props.tool === 'select' && route.id, `route ${route.id} ${index}`);
         if (selected && props.tool === 'select') {
           handle.on('click', L.DomEvent.stopPropagation);
-            handle.on('drag', () => {
+          handle.on('drag', () => {
             const via = route.via.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
             const nextPath = unwrappedRoutePoints(routePoints({ ...route, via }, props.devices));
             line.setLatLngs(nextPath); halo.setLatLngs(nextPath);

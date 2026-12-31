@@ -30,6 +30,8 @@ export const TypedValues = createContext(null);
  */
 export function createTypedValues({ mayEdit, onRows }) {
   const fields = new Map();
+  /** The sliders that a pointer holds, each with its item: in use also before they are moved (E04-REQ-24). */
+  const grasped = new Map();
   /** How often what another saved of an item was taken in, by item. */
   const heard = new Map();
   /** While a control that takes an item away is pressed: what came due meanwhile, by field. */
@@ -114,7 +116,14 @@ export function createTypedValues({ mayEdit, onRows }) {
     texts: ({ item, id }) => [...fields.values()].filter(({ of }) => of.item === item && of.id === id)
       .map(({ typed, read }) => typed ?? read()).filter(({ text }) => text !== null),
     /** Whether a field holds a typed value of the item. */
-    holds: ({ item, id }) => [...fields.values()].some(({ of }) => of.item === item && of.id === id),
+    holds: ({ item, id }) => [...[...fields.values()].map(({ of }) => of), ...grasped.values()].some(of => of.item === item && of.id === id),
+    grasp(field, of) {
+      grasped.set(field, of);
+    },
+    /** Told as a row that ends is, so that the page judges at once what waited for the slider. */
+    letGoOf(field) {
+      if (grasped.delete(field)) tell();
+    },
     drop(field) {
       if (fields.delete(field)) tell();
     },
@@ -268,6 +277,7 @@ export function useTypedValue({ of, name, value, exact = value, show = String, r
   });
   // An effect of its own kind on purpose: when it runs, the page knows already whether the person may still edit.
   useEffect(() => () => {
+    typed?.letGoOf(field.current);
     stopWaiting();
     const text = pending.current;
     if (text === null) return;
@@ -298,6 +308,7 @@ export function useTypedValue({ of, name, value, exact = value, show = String, r
     },
     onBlur(event) {
       held.current = false;
+      typed.letGoOf(field.current);
       stopWaiting();
       if (!typed.mayEdit()) return;
       const finish = () => {
@@ -331,12 +342,14 @@ export function useTypedValue({ of, name, value, exact = value, show = String, r
       // Another button than the first drags nothing, and its release may not come.
       if (event?.button > 0) return;
       held.current = true;
+      typed.grasp(field.current, of);
       clearTimeout(timer.current);
     },
     /** Answers whether it let go of the field. Which button is released says nothing: with two held, one release is heard. */
     onPointerUp() {
       if (!held.current) return false;
       held.current = false;
+      typed.letGoOf(field.current);
       if (pending.current !== null) commit(leave(pending.current, isPassedOn()));
       setDraft(null);
       sent.current = null;

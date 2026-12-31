@@ -43,7 +43,7 @@ Paths are under `site-studio/`. "Put back" judges by what the page has heard fro
 
 The other page made 29 checks in the 87 seconds of the trials, and 19 in 60 seconds left alone (about 1,140 an hour). The script was temporary and is not committed. Rows of a check, by the store's own count (`project-news.test.ts`, "what a check costs in rows"): installation 9, room 5 with nothing new and 4 with one operation, none written; two requests to Durable Objects.
 
-Cost: `cloudflare-limits.md`, "The checks for changes". Five people, expected: 0.15 US dollars a month beyond the plan; two: nothing. The worst case, objects awake all the while, stays at that only while the installation's object is awake less than about 11.3 hours a day; above that, 12.65. By reading the code nothing keeps an object from hibernating between checks. Nothing was run on Cloudflare.
+Cost, an estimate: `cloudflare-limits.md`, "The checks for changes". It counts the 3-second cadence, about 1,200 checks an hour; checks sent at once (a page back in view, an answer with more parts) come on top. Five people, expected: 0.15 US dollars a month beyond the plan; two: nothing. The worst case, objects awake all the while, stays at that only while the installation's object is awake less than about 11.3 hours a day; above that, 12.65. By reading the code nothing keeps an object from hibernating between checks. Nothing was run on Cloudflare.
 
 ## Rulings (Claude, accepted on the product owner's instruction, 2026-12-31)
 
@@ -69,9 +69,44 @@ Cost: `cloudflare-limits.md`, "The checks for changes". Five people, expected: 0
 | The reasons not worked out again | browser |
 | An update, a deletion, a drop, a second or replacing writer, the table named elsewhere, a store emptied | the sweep's own cases |
 
+## Review of the whole story, and its fixes (2026-12-31)
+
+A fresh agent reviewed 2897320..5fb5283: 0 high, 1 medium, 6 low. CodeRabbit's two points on 5fb5283 are fixed in the same round. The fixes had no further separate review, as no agent could be started: the author read the diff against `REVIEW.md`.
+
+| Finding | What became of it | The test that fails without it |
+| --- | --- | --- |
+| M1, a slider pressed and not moved was not in use | Fixed (`sync/typedValues.js`): in use from press to release, also on `pointercancel`, a lost pointer capture and when the field goes; what waited is judged at the release. Both sliders | `others-while-editing`, "A slider pressed and not yet moved ...": fails with the grasp taken out, with no judging at the release, and with the drawing's opacity alone left out |
+| L1, the manual on a sign-out | Chapters 7 and 9 say that the sign-in page may appear where nothing was unsaved; PDF rebuilt, pages 51 and 71 looked at. The sentence on a held slider is true since M1 | None (text) |
+| L2, an offer after an empty check | Test added | `put-back`, "An edit kept after the last check ...": fails with the panel's subscription taken out |
+| L3, tests on a slow machine | `SOON` in `put-back`; `centreOf` asks again until there is a box, for 10 s; the wait added for the finger test is out | The tests themselves; no fault was put in |
+| L4, `README.md` on a full floor | Corrected | None (text) |
+| L5, the whole history can be read | The route stays. Ruling in the epic's Notes; notes for stories 2.10 and 2.16 in `deferred-work.md` | None (ruling) |
+| L6, leftovers | `queue.theirs` stays and says why (`deferred-work.md` names it for story 2.5); the comment in `App.jsx` and the indent in `MapCanvas.jsx` put right | None |
+| CodeRabbit, 1,200 checks an hour called the most | Said to be the cadence, with the two causes of more; the month is called an estimate | None (text) |
+| CodeRabbit, the sweep missed the table's own name | The statement rules see the literal name too | The sweep's planted deletion that names `change_log` |
+
+Ruling (Claude, accepted on the product owner's instruction, 2026-12-31): the grasp ends by no `contextmenu` or window `blur`, as a finger held still may raise the first while it still holds; where a release is never told, the next press of the slider, or choosing another item, ends it.
+
 ## Walkthrough
 
-To be done by the orchestrator.
+Walked on 2026-12-31 by the orchestrator on the built app at 5fb5283, served locally (`serve.mjs`), Chromium driven by scripts step by step with the pages looked at; a separate browser for each person, all through the interface but for role changes and an administrator's sign-out, which went through the API.
+
+| # | Width | What was done | What was seen |
+| --- | --- | --- | --- |
+| 1 | 1280, two Editors | A wall, a camera, a zone, an obstruction, a survey note, a reader, a cable route, a building added; a wall's height changed; a wall removed; a floor renamed | On the other page without a reload, each within 3.0 s of "Saved" (slowest 2.9 s) |
+| 2 | 1280 | Ann types a height, Ben saves another | "Ben Walker changed this while you were working on it. Your input is kept. If you save it, it stays on this page as not saved."; focus and text stay; after Enter "Unsaved 1", "not saved: Ben Walker changed this. ..." with Copy; the store keeps Ben's |
+| 3 | 1280 | Ann has an obstruction selected, Ben changes its height | Value shown after 2.4 s, "Last changed by Ben Walker, ‹time›." |
+| 4 | 1280 | Ann holds a dragged camera, Ben moves it | Short message with the name; the marker stays under the pointer; let go: listed, with the name |
+| 5 | 1280 | Ann types a zone's name, Ben removes the zone | "Ben Walker deleted this while you were working on it. ..."; then listed as deleted, with Copy |
+| 6 | 1280 | Ann has an obstruction selected, Ben removes it | The floor's properties with "Obstruction 1 was deleted by Ben Walker." |
+| 7 | 1280 | Offline and back | "Not connected. ..." at once; gone at once |
+| 8 | 1280 | Made a Viewer, sees a colleague's move, made an Editor again, removed | 2.2 s, 2.6 s, 2.6 s, 2.6 s; "You no longer have access to this project. What you see here is not kept up to date." |
+| 9 | 375, touch | A new wall appears; the conflict of row 2; the list | 2.6 s; text fits, nothing wider than the screen |
+| 10 | 375 | Signed out by an administrator with a name typed; signed in again | "Your session has ended" after 0.8 s, naming the unsaved edit; saved after signing in, and on the other page |
+| 11 | 1280 | Two edits made offline, session ended, another member signs in on that page, the first returns, a colleague changes one of the two, "Put back" | The other member is shown nothing of the first one's; one edit saved; the other stays with its reason, the colleague's value in the store |
+| 12 | 1280 | A drawing imported and aligned; moved from the person's own second window | "Undo last alignment" goes; "Last changed by you, in another window, ‹time›." |
+
+No fault found. Not walked by hand: a changed or deleted item of every kind (a wall, an obstruction, a zone, a camera and a drawing were), drawing and aligning while the same item changes, a page hidden, a deactivated account, WebKit, a real phone, a screen reader, Google's map.
 
 ## Not verified
 

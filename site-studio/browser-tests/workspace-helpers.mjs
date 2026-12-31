@@ -78,7 +78,12 @@ export async function drag(page, [x, y], [dx, dy]) {
   await page.waitForTimeout(100);
   await page.mouse.up();
 }
-export const centreOf = async (locator) => { const box = await locator.boundingBox(); return [box.x + box.width / 2, box.y + box.height / 2]; };
+/** The middle of the element. The map draws its markers anew, and one measured just as it is replaced has no box: it is asked again. */
+export async function centreOf(locator) {
+  let box;
+  await expect.poll(async () => Boolean((box = await locator.boundingBox())), { message: "there is a box to press", timeout: 10_000 }).toBe(true);
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
 
 async function setVisibility(page, state) {
   await page.evaluate((value) => {

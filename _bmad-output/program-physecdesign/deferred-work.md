@@ -2464,3 +2464,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: An addition refused because its floor is full is sent again when a check, or a refused change of the page's own, tells of a deletion, but not in two rare cases, each of which leaves it listed with that reason until the person changes it or reloads: the check tells of the deletion before the refusal has come; or the item was added and deleted again before the page heard of it. (A third, that only a reading of the project finds it, was closed on 2026-12-31 by story 2.4, story 3.) News of a deletion that waits for an item in use makes room on the page only when it is taken in.
   owner: version 6 story 2.5 (its refinement).
   Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.4, the review of the whole story (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
+  summary: Deleting a device does not remove it from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for its earlier values and who made them (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and whoever needs values gone for good needs a rule of its own.
+  owner: version 6 story 2.10.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
+  summary: Deleting a survey note does not remove its text from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for it (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and a note may hold what someone later wants gone, so its refinement should weigh that.
+  owner: version 6 story 2.16.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).

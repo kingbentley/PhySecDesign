@@ -32,7 +32,10 @@ function findings(files) {
     if (name !== LOG_FILE && /change_log|CHANGE_LOG_TABLE/.test(text)) found.push(`${name} names the table`);
     if (/\bdeleteAll\s*\(/.test(text)) found.push(`${name} empties a whole store`);
   }
-  const statements = literals(files.find(([name]) => name === LOG_FILE)[1]).filter((one) => one.includes(TABLE) && one !== `${TABLE}_at`);
+  // A statement may name the table itself and not by the constant: it is judged the same. The name alone is the constant's.
+  const statements = literals(files.find(([name]) => name === LOG_FILE)[1])
+    .map((one) => (one === "change_log" ? one : one.replace(/\bchange_log\b/gi, TABLE)))
+    .filter((one) => one.includes(TABLE) && one !== `${TABLE}_at`);
   const allowed = [`CREATE TABLE IF NOT EXISTS ${TABLE} (`, `CREATE INDEX IF NOT EXISTS ${TABLE}_at ON ${TABLE} (at)`, `INSERT INTO ${TABLE} (`, "SELECT "];
   for (const statement of statements) {
     if (!allowed.some((start) => statement.startsWith(start))) found.push(`a statement that is not allowed: ${statement.slice(0, 40)}`);
@@ -56,6 +59,7 @@ describe("the change log is only added to (E04-REQ-40)", () => {
   for (const [what, files] of [
     ["an update", planted(`UPDATE ${TABLE} SET account_name = 'x' WHERE id = 1`)],
     ["a deletion", planted(`DELETE FROM ${TABLE} WHERE id = 1`)],
+    ["a deletion that names the table itself", planted("DELETE FROM change_log WHERE id = 1")],
     ["a removal of the table", planted(`DROP TABLE ${TABLE}`)],
     ["a second writer", planted(`INSERT INTO ${TABLE} (at) VALUES (1)`)],
     ["a writer that replaces", withLog((text) => text.replace("INSERT INTO", "INSERT OR REPLACE INTO"))],

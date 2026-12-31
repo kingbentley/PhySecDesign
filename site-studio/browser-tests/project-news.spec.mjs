@@ -347,14 +347,15 @@ test("A stale reading that says Viewer, taken after a check that said Editor: th
   await page.clock.resume();
   await pressTool(page, "Wall");
   await clickMap(page, [0.35, 0.5], [0.55, 0.6]);
-  const drawing = inspector(page).getByRole("button", { name: "Save wall" });
-  await expect(drawing).toBeVisible();
+  // A phone closes the properties for the map's clicks: the button is there, hidden.
+  const drawing = inspector(page).getByRole("button", { name: "Save wall", includeHidden: true });
+  await expect(drawing).toBeAttached();
   const read = page.waitForResponse((response) => new URL(response.url()).pathname === PROJECT_PATH);
   release();
   await (await read).finished();
   await sentBy(page, { sent: [] });
   await expect(viewOnly(page)).toHaveCount(0);
-  await expect(drawing).toBeVisible();
+  await expect(drawing).toBeAttached();
 });
 
 test("A check that is out as a save is refused for access is asked anew: what it was answered before is not taken (E04-REQ-09)", async ({ page, playwright }, testInfo) => {

@@ -67,7 +67,7 @@ An open page hears of a change of your access within a few seconds, without a re
 - If you are made a **Viewer**, the page shows **View only** and says "You can no longer edit this project." Others' changes still appear.
 - If you are removed from the project, the page also stays, as **View only**, and says "You no longer have access to this project. What you see here is not kept up to date." It asks again every 30 seconds, and goes on as before if you are given access again.
 - If you are made an **Editor**, you can edit from then on.
-- If you are signed out, for example in another tab or by an administrator, the window "Your session has ended" appears.
+- If you are signed out, for example in another tab or by an administrator, the window "Your session has ended" appears. Where nothing on the page was unsaved, you may see the sign-in page instead.
 
 If something was not saved when your access went, the list marks those items "not saved: access changed". They stay on this page for you to copy. They are not sent by themselves, even if you may edit again, unless you change such an item again. Where the installation gave no answer, the list says that the edit may have been saved.
 

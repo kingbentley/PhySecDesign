@@ -18,7 +18,7 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | "Site Survey Design is busy. Try again in a moment." or "Site Survey Design is busy. Try again shortly." | Many people are signing in at once. | Wait a few seconds. |
 | "Site Survey Design is updating. Try again in a moment." or "Site Survey Design is updating, try again shortly." | A new version is being put in place. | Wait a minute. |
 | "Something went wrong on the server. Try again." | An unexpected fault. | Try again. If it stays, tell an administrator what you were doing and when. |
-| "Your session has ended" | You were signed out, by time, by an administrator or in another tab. | Sign in again on the same page, with the same account. |
+| "Your session has ended" | You were signed out, by time, by an administrator or in another tab. | Sign in again on the same page, with the same account. Where nothing was unsaved, you may see the sign-in page instead of this window. |
 | "Not saved: access changed" or "Your access does not allow this, or it has changed. Nothing was changed." | An administrator changed what you may do. | Ask an administrator. In a project, keep the page open and copy what is not saved: see [If your access changes](07-designing.md#if-your-access-changes). |
 | "Not saved: there was no answer from the server. …" | The change may or may not have been made. | Look at the page again before you repeat it. |
 | "Not saved: these settings were changed by someone else since you opened them." | Another administrator saved first. | Select **Reload**, check, and make your change again. |
