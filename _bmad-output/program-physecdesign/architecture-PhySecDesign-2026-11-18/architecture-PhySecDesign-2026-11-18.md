@@ -190,9 +190,13 @@ Every 3 seconds while the page is visible, and on regaining focus. Incoming chan
 
 2026-12-30: the check asks by the number of the last change-log entry that the page has, and is answered the operations after it.
 
+2026-12-31, the product owner's decision: it answers only what is still so: each item as it is now, and of a deleted one that it was deleted. The page takes the parts of a long answer in together.
+
 ### AD-7 — The change log is history, feed and basis for undo (confirmed)
 
 Undo is a new operation restoring the before-values of one of the same user's own operations in the same session, accepted only if nothing affected has changed since.
+
+2026-12-31, the product owner's decision: nobody gets an earlier or a deleted value through the check. Who may see the history is settled with the screen that shows it.
 
 ### AD-8 — Fixed records are immutable snapshots (confirmed)
 
@@ -248,6 +252,8 @@ Set aside: rendering on the server. Cloudflare's browser service can produce PDF
 3. Decide: an administrator may do anything; an Editor may read and change their project, including archiving it and downloading its portable backup; a Viewer may read, search, download existing packages and files and export schedules and estimates, and may create nothing, with one exception: a Viewer who is the approval assignee for a fixed revision may comment and decide on it (FR-23, FR-68); a reviewer link may read one fixed revision, comment and decide (FR-24). Only administrators change a project's members.
 4. Pass the decision and the actor to the project room. The project room trusts only this gate.
 
+Who made a change is told only to an Editor of the project, signed in, and to the person who made it, signed in; the project room withholds it from everyone else in what it answers (2026-12-31, the product owner's decision).
+
 Removing a member or deactivating an account takes effect on the next request (FR-68).
 
 **Rules the store enforces.** The last administrator cannot be demoted or deactivated. When two-step verification is required, an account without it can do nothing but set it up. An approval assignment whose account is deactivated or removed is marked unavailable. Ending a session never discards input pending in an open page. Unsaved edits of an account whose page another account takes over are kept in the browser, for that account alone, for 7 days (added 2026-12-28, story 2.3).
@@ -299,7 +305,7 @@ PRD amendment 1.3 (FR-73 to FR-77) lets AI agents act for a person. The design k
   The gate decides from the class and the caller kind. A route that declares no class is refused.
 - **Access tokens.**
   - **Format and storage.** A token is a long random value with the prefix `ssat_`, sent as `Authorization: Bearer`. The installation object stores its hash with its owner, name, kind (read-only, or read-and-draft), optional project list, expiry and last use.
-  - **What a token may do.** A token never exceeds its owner's current role and membership, which the gate looks up on every request as for a session. A read-only token may use read routes only. A read-and-draft token may also use draft-change routes. Person-only and administrator-only routes are refused to every token with the reason "needs a person".
+  - **What a token may do.** A token never exceeds its owner's current role and membership, which the gate looks up on every request as for a session. A read-only token may use read routes only. A read-and-draft token may also use draft-change routes. Person-only and administrator-only routes are refused to every token with the reason "needs a person". A token is not told who made a change (2026-12-31, the product owner's decision).
   - **Lifetime.** 90 days by default and at most 1 year, which an administrator may lower.
   - **Rate limit.** Each token is limited in request rate, counted in the installation object's memory. A per-address check in the Worker's own memory may run first as an extra guard and is not relied on as the limit (AD-12 refinements, CA-43).
   - **Installation switch.** Agent access is off in a new installation until an administrator turns it on, and turning it off refuses every token.
@@ -308,7 +314,7 @@ PRD amendment 1.3 (FR-73 to FR-77) lets AI agents act for a person. The design k
 - **MCP endpoint.**
   - **Transport.** `/mcp` speaks MCP's Streamable HTTP transport without server-held session state, on the same Worker. Each tool call is one or more ordinary API calls made with the caller's token.
   - **Tools.** The tools are generated from the route declarations, and person-only and administrator-only routes are left out.
-  - **Text from outside.** Text that came from reviewer links or imported files is returned inside a field marked as entered text, so that an agent can treat it as data.
+  - **Text from outside.** Text that came from reviewer links or imported files is returned inside a field marked as entered text, so that an agent can treat it as data. The kind of source is sent to everyone who is sent the text; who entered it is told only to a signed-in Editor (2026-12-31, the product owner's decision).
 - **During an update.** An agent receives HTTP 503 with a retry time instead of the browser's "updating, try again shortly" (AD-20).
 - **Calculations for agents (FR-77).** The coverage calculation and the spreadsheet parser live in `shared/` and run unchanged on the server when an agent asks; the browser path of AD-9 and AD-10 is unchanged. If experiment R17 shows a calculation can exceed the per-request processing limit at acceptance size, it runs as a resumable job (the AD-13 pattern) and the agent fetches its result. PDF packages stay generated in a browser (AD-11).
 - **Both hosts and private networks.** The agent interface uses only what AD-16 lists:

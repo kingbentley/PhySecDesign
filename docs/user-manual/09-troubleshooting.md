@@ -48,8 +48,8 @@ Select **Unsaved** at the top of the page. The list says why. Copy what you want
 
 | The list says | What to do |
 | --- | --- |
-| "… *name* changed this. Reload the page to see the latest. Reloading loses your edit." ("someone else" until the page has heard who) | Copy your values, reload, and make the change again. |
-| "… *name* deleted this." or "… someone else deleted this." | The item is gone. Copy your values, and add it again if it is still wanted. |
+| "… *name* changed this. Reload the page to see the latest. Reloading loses your edit." ("someone else" to a Viewer, and until the page has heard who) | Copy your values, reload, and make the change again. |
+| "… *name* deleted this." or "… someone else deleted this." (to a Viewer, always "someone else") | The item is gone. Copy your values, and add it again if it is still wanted. |
 | "… you were signed out …" | Sign in again with the same account. It is then sent. |
 | "… set up two-step verification first …" | Set it up. It is then sent. |
 | "… this could not be sent …" | It goes with your next edit on the page. |

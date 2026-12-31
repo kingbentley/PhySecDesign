@@ -388,7 +388,7 @@ The same shell, with survey filters. An imported record's sheet shows each value
 - **Connection lost.** A persistent banner: "Not connected. Your entries are kept on this page until you are back online. Keep this page open." Each unsaved entry shows Unsaved. On reconnection the app checks current state before retrying, and never duplicates an entry that had already been saved (FR-21).
 - **Conflict.** The affected item opens a comparison: the saved value, who saved it and when, beside the user's pending value, field by field. For each field the user keeps the saved value or reapplies their own, then saves again. Nothing is merged silently. The same pattern is used on desktop in a side panel (FR-42).
 - **Additions never conflict.** Two people adding notes, photos or attempts to one device both succeed; the sheet simply shows both.
-- **Incoming changes** to a form the user is filling in are held and announced ("This device was updated by Sam — review"), not applied under their hands.
+- **Incoming changes** to a form the user is filling in are held and announced ("This device was updated by Sam — review"), not applied under their hands. A Viewer reads "someone else" in place of the name (2026-12-31, the product owner's decision).
 
 ### 8.6 Tablet
 
@@ -518,7 +518,7 @@ PRD amendment 1.2 replaced edit links with accounts and added self-hosting, admi
 | Place | Change |
 | --- | --- |
 | Project frame (S-01) | The unverified display name is replaced by an account menu: the user's name, their role in this project, My account, and Sign out. Administrators also see Administration. Share becomes "Members and reviewer links". |
-| Every record of who did something | Shows the account's name. Only a reviewer-link name carries the label "name not verified". |
+| Every record of who did something | Shows the account's name. Only a reviewer-link name carries the label "name not verified". For changes to the project, a Viewer reads "someone else" in place of the name (2026-12-31, the product owner's decision). |
 | Viewer in a project | Editing controls are removed, not greyed out, and a persistent "View only" chip sits in the frame. The device sheet shows results and evidence without the recording controls. A Viewer can search, download packages and files that already exist, and export schedules and estimates; Create package and Download backup are absent. A Viewer who is the assigned reviewer of a fixed revision sees the comment and decision controls on that revision only. |
 | Approval assignments (S-22, S-23) | An assignee is chosen from the project's members and administrators, or entered as a named person who will get a reviewer link. If an assigned account is deactivated or removed, the assignment shows "Unavailable" with Reassign and Continue without approval. |
 | Archive and portable backup | Editors and administrators see Archive, Un-archive and Download backup on Records (S-20). Importing a backup is offered wherever Create project is. |
@@ -638,6 +638,7 @@ PRD amendment 1.3 lets AI agents act for a person through an API and an MCP endp
 ### 18.4 Showing agent actions (FR-74, FR-75)
 
 - Wherever an actor is shown (History in S-04, S-20 records, review and field records, packages, S-36 Activity), an agent's action reads as the owner's name followed by "via agent" and the token's name, with a small agent mark.
+- For changes to the project, a Viewer reads "someone else" in place of the name (2026-12-31, the product owner's decision).
 - Activity (S-36) gains an "Agent actions" filter.
 - An item an agent placed or changed is not marked verified, installed or tested by that change; the existing status language already shows those states only when a person records them.
 

@@ -96,6 +96,8 @@ The page does not take out of your hands what you are working on: a field you ar
 - "*name* changed this while you were working on it. Your input is kept. If you save it, it stays on this page as not saved."
 - "*name* deleted this while you were working on it. Your input is kept on this page and cannot be saved."
 
+For a Viewer, "Someone else" stands in the place of *name*: see [Who changed it](#who-changed-it).
+
 If you give up without changing anything, their change appears. In the **Capacity** window the same line stands beside the retention or the device in question. Where the line is not on your screen, as on a phone with **Properties** closed, it appears as a short message at the top.
 
 ### Who changed it
@@ -103,11 +105,13 @@ If you give up without changing anything, their change appears. In the **Capacit
 - When someone changes the item you have selected, a line under its heading says "Last changed by *name*, *time*." It stays until you choose another item or edit this one.
 - When someone deletes the item you have selected, the floor's properties are shown, with "*item* was deleted by *name*."
 
-*name* is the person's name. For an agent it is the name of its access token, followed by ", an agent of" and its owner's name. A change from your own other tab or device is by "you, in another window".
+Names are for the project's **Editors**, administrators included. For them *name* is the person's name, and for an agent the name of its access token, followed by ", an agent of" and its owner's name. A **Viewer** reads "someone else" instead, for example "Last changed by someone else, 31 December 2026, 10:42." For both, a change from your own other tab or device is by "you, in another window".
+
+When your role changes, a line already on the page stays as it is. The next change is named by your role at that time.
 
 ### When you both changed the same item
 
-If someone else changes or deletes an item while you have an edit of it that is not saved, nothing is merged and nothing of theirs is written over, even where you changed different things, such as its name and its position. Your value stays on your page, marked **Unsaved**, theirs stays in the project, and the list of what is not saved says "not saved: *name* changed this. Reload the page to see the latest. Reloading loses your edit." or "not saved: *name* deleted this." For a moment it may say "someone else", until the page has heard who it was. **Copy** your values first, then reload. If they saved just what you have, your edit counts as saved.
+If someone else changes or deletes an item while you have an edit of it that is not saved, nothing is merged and nothing of theirs is written over, even where you changed different things, such as its name and its position. Your value stays on your page, marked **Unsaved**, theirs stays in the project, and the list of what is not saved says "not saved: *name* changed this. Reload the page to see the latest. Reloading loses your edit." or "not saved: *name* deleted this." It says "someone else" for a moment, until the page has heard who it was, and to a Viewer it goes on saying so. **Copy** your values first, then reload. If they saved just what you have, your edit counts as saved.
 
 ### When the page is not up to date
 
