@@ -140,6 +140,69 @@ describe("when a check is sent (E04-REQ-01, 02, 03)", () => {
   });
 });
 
+// The parts of a long answer (version 6 story 2.27; E27-REQ-17, 18): each cell of the second table at the head of the module.
+describe("the parts of a long answer", () => {
+  const part = (operations, sequence, more = {}) => news({ operations, sequence, isMore: true, ...more });
+  const last = (operations, sequence, more = {}) => news({ operations, sequence, ...more });
+  /** What `take` heard: the operations, or null where it was given none, and the role. */
+  const heard = (p) => p.taken.map(({ operations, role }) => [operations ?? null, role]);
+
+  test("each part with more brings the role alone and the next is asked for at once from its number; the last brings all of them in order, once, and they are dropped", async () => {
+    const p = await asking({ since: 1 });
+    await p.answer(part(["a"], 2));
+    await p.answer(part([], 3, { role: "viewer" }));
+    await p.answer(last(["b"], 4));
+    assert.deepEqual(heard(p), [[null, "editor"], [null, "viewer"], [["a", "b"], "editor"]]);
+    assert.deepEqual(p.asked.map(({ since }) => since), [1, 2, 3]);
+    assert.equal("askedAt" in p.taken.at(-1), true);
+    await p.advance(3000);
+    await p.answer(last(["c"], 5));
+    assert.deepEqual(p.taken.at(-1).operations, ["c"]);
+  });
+
+  for (const [name, between] of [
+    ["no answer", async (p) => { await p.answer({ kind: "noAnswer" }); await p.advance(2000); }],
+    ["an answer the page cannot use", async (p) => { await p.answer({ kind: "unusable" }); await p.advance(2000); }],
+    ["hidden and shown", async (p) => { await p.silence({ hidden: true }); await p.silence({}); }],
+    ["covered and back", async (p) => { await p.silence({ barred: true }); await p.silence({}); }],
+    ["a role heard elsewhere", async (p) => { p.checks.again(); await p.advance(0); }],
+    ["the project is gone for a while", async (p) => { await p.answer({ kind: "notFound" }); await p.advance(30_000); }],
+    ["the session ends and is back", async (p) => { await p.answer({ kind: "signedOut" }); p.sessions[0].done(); await p.advance(3000); }],
+  ]) {
+    test(`${name} between two parts: the parts are kept, and the rest is asked from the number reached`, async () => {
+      const p = await asking({ since: 1 });
+      await p.answer(part(["a"], 2));
+      await between(p);
+      assert.equal(p.asked.at(-1).since, 2);
+      await p.answer(last(["b"], 3));
+      assert.deepEqual(p.taken.at(-1).operations, ["a", "b"]);
+    });
+  }
+
+  test("left between two parts: nothing is taken in, then or later", async () => {
+    const p = await asking();
+    await p.answer(part(["a"], 2));
+    p.checks.stop();
+    await p.answer(last(["b"], 3));
+    await p.advance(60_000);
+    assert.deepEqual(heard(p), [[null, "editor"]]);
+  });
+
+  for (const [name, fails] of [["answers false", () => false], ["throws", () => { throw new Error("cannot be taken"); }]]) {
+    test(`taking in ${name} once: the number stays at the part before, and all of them are taken in with the next good answer`, async () => {
+      const p = await asking({ since: 1 });
+      await p.answer(part(["a"], 2));
+      p.takes(fails);
+      await p.answer(last(["b"], 3));
+      p.takes(() => true);
+      await p.advance(3000);
+      assert.equal(p.asked.at(-1).since, 2);
+      await p.answer(last(["b", "c"], 4));
+      assert.deepEqual(p.taken.at(-1).operations, ["a", "b", "c"]);
+    });
+  }
+});
+
 describe("silent: hidden, or barred (E04-REQ-05)", () => {
   for (const [name, silent] of [["hidden", { hidden: true }], ["under a dialog, covered or signing out", { barred: true }]]) {
     test(`${name}: no check for a minute, whatever is heard; one at once when over`, async () => {
@@ -466,6 +529,8 @@ test("random runs: never two checks at once, never one while silent, one again w
     const random = (n) => { state = (state * 48271) % 2147483647; return Math.floor((state / 2147483647) * n); };
     const p = await started();
     let [hidden, barred, left, number] = [false, false, false, 0];
+    /** The operations of the parts read and not taken in, each by the step that answered it. */
+    let kept = [];
     const wrong = [];
     const open = (one) => !one.signal.aborted && !one.isAnswered;
     p.watch((one) => {
@@ -480,10 +545,18 @@ test("random runs: never two checks at once, never one while silent, one again w
       one.isAnswered = true;
       const before = p.taken.length;
       one.outcome = outcome;
-      if (isWanted && outcome.kind === "news" && outcome.accountId === OWN) number = outcome.sequence;
+      const isOwnNews = isWanted && outcome.kind === "news" && outcome.accountId === OWN;
+      const isPart = isOwnNews && outcome.isMore && outcome.sequence > number;
+      if (isOwnNews) { number = outcome.sequence; kept.push(...outcome.operations); }
       one.resolve(outcome);
       await flush();
       const took = p.taken.slice(before);
+      if (isOwnNews && isPart && took[0]?.operations !== undefined) wrong.push("operations of a part that more follow");
+      if (isOwnNews && !isPart) {
+        if (JSON.stringify(took[0]?.operations) !== JSON.stringify(kept)) wrong.push("not all the parts, once");
+        if (kept.length > 1) count("parts together");
+        kept = [];
+      }
       if (took.length && !isWanted) wrong.push("taken of an abandoned one");
       if (took.some((each) => each.accountId === "account-other")) wrong.push("taken of another account");
       if (isWanted && outcome.accountId === OWN && !took.length) wrong.push("own news not taken");
@@ -503,7 +576,7 @@ test("random runs: never two checks at once, never one while silent, one again w
           const whose = random(8) === 0 ? "account-other" : OWN;
           const next = number + random(3);
           const outcome = [
-            news({ accountId: whose, sequence: next, isMore: random(4) === 0 }), news({ accountId: whose, sequence: next }),
+            news({ accountId: whose, sequence: next, isMore: random(2) === 0, operations: [step] }), news({ accountId: whose, sequence: next, operations: [step] }),
             { kind: "noAnswer" }, { kind: "unusable" }, { kind: "unusable" }, { kind: "notFound" }, { kind: "signedOut" }, { kind: "deactivated", accountId: whose },
           ][seed % 5 === 0 && random(8) ? 3 : random(8)];
           await give(one, outcome);
@@ -543,7 +616,7 @@ test("random runs: never two checks at once, never one while silent, one again w
   }
   const least = {
     "shown or hidden": 2000, barred: 1000, unbarred: 1000, back: 2000, news: 800, "news of another": 100, noAnswer: 300, unusable: 600,
-    "reply begun": 500, notFound: 300, signedOut: 300, deactivated: 200, "deactivated of another": 20, late: 500, "session read": 500, left: 100, "goes on": 200, "line of four": 20, gone: 200,
+    "reply begun": 500, notFound: 300, signedOut: 300, deactivated: 200, "deactivated of another": 20, late: 500, "session read": 500, left: 100, "goes on": 200, "line of four": 20, gone: 200, "parts together": 30,
   };
   for (const [name, at] of Object.entries(least)) assert.ok((counts[name] ?? 0) >= at, `${name}: ${counts[name] ?? 0}, at least ${at}`);
   console.log(JSON.stringify(counts));

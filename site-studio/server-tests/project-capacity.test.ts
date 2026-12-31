@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 type Capacity = Extract<SavedItem, { item: "capacity" }>;
 const addCapacity = (projectId: string, retentionDays = 45) => ({ action: "add", item: "capacity", id: projectId, values: { retentionDays } }) as const satisfies ItemChange;
-const capacityOf = async (projectId: string) => (await read(world.viewer, projectId)).items.filter(({ item }) => item === "capacity") as Capacity[];
+const capacityOf = async (projectId: string) => (await read(world.admin, projectId)).items.filter(({ item }) => item === "capacity") as Capacity[];
 
 describe("the capacity settings (E01-REQ-42)", { timeout: 120_000 }, () => {
   it("are one item of the project at versions 1 and 2, on no floor, read by a second member also after a restart, with one log entry each and the project's last activity", async () => {
@@ -160,7 +160,7 @@ describe("one item of every kind (E01-REQ-05, 06)", { timeout: 120_000 }, () => 
 
     await evictDurableObject(roomOf(p.id));
     const log = await logOf(p.id);
-    const held = await read(viewer, p.id);
+    const held = await read(world.admin, p.id);
     expect([held.buildings.map(({ name }) => name.value), held.floors.map(({ name }) => name.value)]).toEqual([["North wing"], ["Lobby", "Level 1"]]);
     const texts = JSON.stringify(held.items);
     expect(held.items).toHaveLength(expected.length);

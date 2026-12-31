@@ -5,6 +5,7 @@ import { changeNumber, itemChanges, type ChangedItems, type ProjectNewsReply } f
 import { ObjectBase, OperationRefusal, type ObjectOp } from "../objects/ObjectBase";
 import { operationCaller, TokenOperations } from "../objects/tokenOperations";
 import { projectAdmission, type ProjectAdmission } from "./admission";
+import { asTold } from "./asTold";
 import { ChangeLog } from "./changeLog";
 import { ProjectItems, type ProjectContents } from "./projectItems";
 
@@ -14,8 +15,9 @@ import { ProjectItems, type ProjectContents } from "./projectItems";
 // (savedItems.ts), its change log (changeLog.ts), and the results of the operations of the last 24 hours
 // (../objects/tokenOperations.ts). Every operation is registered through `admittedOp`: its input carries the gate's
 // decision, passed in the same request (admission.ts), and the room fills itself before the operation
-// runs when this is its first admitted request, whichever operation that is. No operation restores or
-// replaces a work scope (standing rule 9).
+// runs when this is its first admitted request, whichever operation that is. What an operation answers, a refusal's
+// items too, is told to its caller as asTold.ts has it (story 2.27). No operation restores or replaces a work scope
+// (standing rule 9).
 
 /** `readProject`'s input: the gate's decision alone. */
 export const readProjectInput = z.object({ admission: projectAdmission }).strict();
@@ -62,12 +64,14 @@ export class ProjectRoom extends ObjectBase<Env> {
       this.admittedOp(readProjectInput, (): ProjectOpened => ({ ...this.items.read(), sequence: this.changeLog.latest(), lastChangeAt: this.changeLog.lastAt() })),
     );
 
-    // What was changed after a number of the log (version 6 story 2.4). It writes nothing but that first filling.
+    // What was changed after a number of the log (version 6 story 2.4), each item as it is now (story 2.27): the log and
+    // the items are read in one synchronous step. The number reached is that of the last operation looked at, also of one
+    // that nothing is left of. It writes nothing but that first filling.
     this.ops.set(
       "readNews",
       this.admittedOp(readNewsInput, ({ since }): NewsRead => {
         const { operations, isMore } = this.changeLog.after(since);
-        return { sequence: operations.at(-1)?.sequence ?? this.changeLog.latest(), isMore, operations: operations.map(ProjectItems.news) };
+        return { sequence: operations.at(-1)?.sequence ?? this.changeLog.latest(), isMore, operations: this.items.news(operations) };
       }),
     );
 
@@ -110,8 +114,15 @@ export class ProjectRoom extends ObjectBase<Env> {
         const parsed = schema.safeParse(raw);
         if (!parsed.success) throw new OperationRefusal("internal_error");
         if (!this.isRoomOf(parsed.data.admission.project.id)) throw new OperationRefusal("internal_error");
-        this.items.fillOnce(parsed.data.admission, Date.now());
-        return run(parsed.data);
+        const { admission } = parsed.data;
+        this.items.fillOnce(admission, Date.now());
+        try {
+          return asTold(run(parsed.data), admission);
+        } catch (error) {
+          // `item_changed` answers the items as they are now, their texts as for a reading.
+          if (!(error instanceof OperationRefusal) || !error.current) throw error;
+          throw new OperationRefusal(error.code, error.field, error.retryAfterSeconds, asTold(error.current, admission), error.wording);
+        }
       },
     };
   }

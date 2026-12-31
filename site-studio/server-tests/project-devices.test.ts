@@ -28,6 +28,7 @@ import {
   uuid,
   worldOf,
   type World,
+  withheld,
 } from "./project-change-helpers";
 import { post, type GateBrowser } from "./signin-helpers";
 import { tokenOf } from "./token-helpers";
@@ -310,10 +311,11 @@ describe("who, and the log (E01-REQ-14 to 18; INV-1, INV-3)", { timeout: 120_000
     const p = await opened(world, "Agent devices");
     const token = await tokenOf(editor, { name: "Survey agent" });
     const [added] = (await saved(agentChange(installed, token, p.id, [addDevice(p.floor.id, "camera", { notes: "Found\nit" })]))).items as Device[];
-    expect((await devicesOf(viewer, p.id))[0]!.values.notes).toEqual({ value: "Found\nit", source: "agent", ref: token.id });
+    expect((await devicesOf(world.admin, p.id))[0]!.values.notes).toEqual({ value: "Found\nit", source: "agent", ref: token.id });
     const [changed] = (await saved(change(editor, p.id, [changeItem(added!, { name: "Lobby" })]))).items as Device[];
     expect(changed!.values).toMatchObject({ label: "C-01", name: { value: "Lobby", ...byMember(editor) }, notes: { source: "agent" } });
-    expect((await logOf(p.id)).map(({ changes }) => changes)).toEqual([[{ item: "device", before: null, after: added }], [{ item: "device", before: added, after: changed }]]);
+    // The token's own reply, `added`, names no reference, which the log keeps (story 2.27).
+    expect(withheld((await logOf(p.id)).map(({ changes }) => changes))).toEqual(withheld([[{ item: "device", before: null, after: added }], [{ item: "device", before: added, after: changed }]]));
     expect(added!.values.label).toBe("C-01");
   });
 

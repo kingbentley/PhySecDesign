@@ -113,7 +113,11 @@ function written(item: SavedKindName, values: Values, from: Source, before: Valu
       if (text !== undefined) return [key, writtenRows(value as Values[], text, from, before[key] as Values[] | undefined)];
       const texts = nestedTexts(item, key);
       if (texts) return [key, writtenWithin(value as Values | null, texts, (inner) => sourceOf(`${key}.${inner}`, true), before[key] as Values | null | undefined)];
-      return [key, isText(item, key) ? { value, ...sourceOf(key, Object.hasOwn(values, "filename") || (key === "name" && item === "placement" && isFilesName(values, before))) } : value];
+      if (!isText(item, key)) return [key, value];
+      // A program sends back what it read: a text that a token sends just as stored stays its writer's (E27-REQ-21).
+      const old = before[key] as EnteredText | undefined;
+      if (from.source === "agent" && old?.value === value) return [key, old];
+      return [key, { value, ...sourceOf(key, Object.hasOwn(values, "filename") || (key === "name" && item === "placement" && isFilesName(values, before))) }];
     }),
   );
 }
@@ -142,6 +146,11 @@ export class SavedItems {
   item(kind: SavedKindName, id: string): SavedItem | null {
     const [row] = this.storage.sql.exec<Row>(`SELECT * FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, kind).toArray();
     return row ? itemOf(row) : null;
+  }
+
+  /** The version of an item that is here, without its values. */
+  version(kind: SavedKindName, id: string): { version: number } | undefined {
+    return this.storage.sql.exec<{ version: number }>(`SELECT version FROM ${ITEMS_TABLE} WHERE id = ? AND kind = ?`, id, kind).toArray()[0];
   }
 
   /** Whether an item of any kind has this identifier, or had it before it was deleted. */

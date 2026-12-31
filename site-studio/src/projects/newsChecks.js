@@ -34,9 +34,23 @@
 // same waits; after four in a row a line, until one succeeds. Ended or deactivated: the session-ended dialog, or the sign-in
 // page where nothing was done. Another account: nothing from the answer; the page goes for that account or is covered.
 //
-// The number moves only once `take` has taken an answer in, so that nothing is lost: the next check asks from the same
-// number again where `take` answers false, as where nothing is there yet to take it, and where it throws, which counts as
-// an answer that the page cannot use. The next part of a long answer is asked for after the one before was taken.
+// A long answer comes in parts, `isMore` with each but the last, and is taken in whole (version 6 story 2.27; E27-REQ-17,
+// 18): in a part by itself an item can stand on a floor, or name a device, that comes only later. The operations of the
+// parts read are kept here, and the number moves with each, so that the next is asked for at once:
+//
+// | Between two parts      | The parts kept                                | `take` hears                              |
+// | ---------------------- | --------------------------------------------- | ----------------------------------------- |
+// | a part with more       | joined to them                                | it without `operations`: the role at once |
+// | the last part          | dropped once taken in                         | all their operations and its own, once    |
+// | no answer, unusable    | kept; asked again from the number reached     | nothing                                   |
+// | hidden, barred, again  | kept                                          | nothing                                   |
+// | ended, gone, a session | kept                                          | as without parts                          |
+// | taking in fails        | kept; the last is asked again                 | them with the next good last part         |
+// | left                   | gone with the checks                          | nothing                                   |
+//
+// The number of the last part moves only once `take` has taken them in, so that nothing is lost: the next check asks from
+// the same number again where `take` answers false, as where nothing is there yet to take it, and where it throws, which
+// counts as an answer that the page cannot use.
 //
 // What `take` hears of news that is the last part has `askedAt`, when its check was sent: as of then the page knows the
 // project (E04-REQ-38).
@@ -55,7 +69,7 @@ export const UNUSABLE_MAX = 4;
 /**
  * The checks of the project that the account `accountId` has open, read at the change log's number `since`.
  *
- * `ask(since, signal, onReply)` sends one, calls `onReply` as the reply begins, and resolves to `{ kind }`: 'news', with `accountId`, `role`, `sequence` and `isMore`;
+ * `ask(since, signal, onReply)` sends one, calls `onReply` as the reply begins, and resolves to `{ kind }`: 'news', with `accountId`, `role`, `sequence`, `isMore` and `operations`;
  * 'notFound'; 'signedOut'; 'deactivated', with `accountId`; 'setupOwed'; 'unusable', with `isBriefly` when a reload would
  * show no more; or 'noAnswer'. One whose `accountId` is another's counts for nothing. `take(outcome)` hears of news, "not
  * found", an ended session and the own account's deactivation, and answers false for news that it did not take. `readSession(outcome)` has the page read its session. `onStatus` hears
@@ -64,6 +78,8 @@ export const UNUSABLE_MAX = 4;
  */
 export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, later = (run, ms) => setTimeout(run, ms), now = () => Date.now() }) {
   let number = since;
+  /** The operations of the parts read of a long answer whose last part has not been taken in. */
+  let parts = [];
   let [started, left, hidden, barred, isReading, isUnheard] = [false, false, false, false, false, false];
   /** The check that is out, `{ controller, isAsked }`, `isAsked` when one was asked for meanwhile; or null. */
   let out = null;
@@ -132,9 +148,14 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     let kind = isAnothers ? 'otherAccount' : outcome.kind;
     isUnheard = kind === 'noAnswer';
     if (!isUnheard && !mine.isReplied) onAnswer();
-    let isTaken = true;
+    // One that says there are more without reaching further is taken as the last: it would be asked for without end.
+    const isMore = kind === 'news' && outcome.isMore && outcome.sequence > number;
+    let [isTaken, operations] = [true, []];
     if (kind === 'news') {
-      try { isTaken = take(outcome.isMore ? outcome : { ...outcome, askedAt: mine.sentAt }) !== false; } catch { kind = 'unusable'; }
+      try {
+        operations = [...parts, ...(outcome.operations ?? [])];
+        isTaken = take(isMore ? { ...outcome, operations: undefined } : { ...outcome, operations, askedAt: mine.sentAt }) !== false;
+      } catch { kind = 'unusable'; }
     }
     if (kind !== 'unusable') unusable = 0;
     if (kind === 'noAnswer' || kind === 'unusable') {
@@ -146,10 +167,9 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     }
     tries = 0;
     if (kind === 'news') {
-      const isMore = isTaken && outcome.isMore && outcome.sequence > number;
-      if (isTaken) number = outcome.sequence;
+      if (isTaken) [number, parts] = [outcome.sequence, isMore ? operations : []];
       say({ isGone: false, cannotLoad: null });
-      if (isMore) check();
+      if (isMore && isTaken) check();
       else rest(CHECK_EVERY_MS);
     } else if (kind === 'notFound') {
       say({ isGone: true, cannotLoad: null });

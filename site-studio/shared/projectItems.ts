@@ -86,14 +86,15 @@ export const changedItems = z
 export const changeNumber = z.number().int().min(0);
 
 /**
- * One applied operation as a check is answered it (version 6 story 2.4; E04-REQ-04): who made it, when, each item as it
- * left it, and each it deleted with the version that was deleted.
+ * One applied operation as a check is answered it (version 6 story 2.4; E04-REQ-04; story 2.27): who made it, null where
+ * that is withheld, when, each item that it left as the project holds it now, and each it deleted with the version that was
+ * deleted.
  */
 export const newsOperation = z
   .object({
     sequence: changeNumber,
     at: z.iso.datetime(),
-    by: z.object({ accountId: z.string(), name: z.string(), tokenName: z.string().nullable() }).strict(),
+    by: z.object({ accountId: z.string(), name: z.string(), tokenName: z.string().nullable() }).strict().nullable(),
     changed: changedItems.omit({ deleted: true }),
     deleted: z.array(z.object({ item: deleteItem.shape.item, id: projectIdField, version: itemVersion }).strict()),
   })

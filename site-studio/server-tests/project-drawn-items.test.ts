@@ -46,6 +46,7 @@ import {
   uuid,
   worldOf,
   type World,
+  withheld,
 } from "./project-change-helpers";
 import type { GateBrowser } from "./signin-helpers";
 import { tokenOf } from "./token-helpers";
@@ -116,10 +117,10 @@ describe("one of each (E01-REQ-04 to 07, 09)", { timeout: 120_000 }, () => {
     )).items;
     expect(changed.map(({ version }) => version)).toEqual([2, 2, 2, 2]);
     await evictDurableObject(roomOf(p.id));
-    const held = (await itemsOf(viewer, p.id)).filter(({ item }) => item !== "device");
+    const held = (await itemsOf(world.admin, p.id)).filter(({ item }) => item !== "device");
     expect(held).toEqual(expect.arrayContaining(changed));
     expect(held).toHaveLength(4);
-    expect((await drawnOf(viewer, p.id, "analysis"))[0]!.values).toEqual({ area: { points: SQUARE }, targetHeight: 0 });
+    expect((await drawnOf(world.admin, p.id, "analysis"))[0]!.values).toEqual({ area: { points: SQUARE }, targetHeight: 0 });
 
     const before = (await logOf(p.id)).length;
     const [atRoute, atZone] = [changed[0]!, changed[1]!];
@@ -144,11 +145,11 @@ describe("one of each (E01-REQ-04 to 07, 09)", { timeout: 120_000 }, () => {
     const rows = [{ label: "Width", value: 2, unit: "m" }, { label: "Width", value: 3, unit: "m" }, { label: "Height", value: 4, unit: "m" }];
     const [note] = (await saved(agentChange(installed, token, p.id, [addNote(p.floor.id, { measurements: rows })]))).items as Of<"note">[];
     expect([note!.values.title, note!.values.notes, ...note!.values.measurements.map(({ label }) => label)]).toEqual(
-      ["Site visit", "", "Width", "Width", "Height"].map((value) => ({ value, ...agent })),
+      ["Site visit", "", "Width", "Width", "Height"].map((value) => withheld({ value, ...agent })),
     );
     const next = [rows[0]!, { label: "Width", value: 3.5, unit: "m" }, { label: "Depth", value: 4, unit: "m" }, { label: "Width", value: 9, unit: "m" }];
     await saved(change(editor, p.id, [changeItem(note!, { measurements: next })]));
-    const [now] = await drawnOf(viewer, p.id, "note");
+    const [now] = await drawnOf(world.admin, p.id, "note");
     expect(now!.values.measurements.map(({ label, value }) => [label.value, label.source, value])).toEqual([
       ["Width", "agent", 2],
       ["Width", "agent", 3.5],
@@ -167,7 +168,7 @@ describe("a floor's analysis settings (E01-REQ-04)", { timeout: 120_000 }, () =>
     const drawn = (await saved(change(world.editor, p.id, [changeItem(first, { area: { points: SQUARE } })]))).items[0]!;
     const back = (await saved(change(world.editor, p.id, [changeItem(drawn, { area: null })]))).items[0]!;
     expect([first.version, drawn.version, back.version]).toEqual([1, 2, 3]);
-    expect(await drawnOf(viewer, p.id, "analysis")).toEqual([back]);
+    expect(await drawnOf(world.admin, p.id, "analysis")).toEqual([back]);
     expect(back.values).toEqual({ area: null, targetHeight: 1.5 });
   });
 
@@ -180,7 +181,7 @@ describe("a floor's analysis settings (E01-REQ-04)", { timeout: 120_000 }, () =>
     expect(await refusal(change(admin, p.id, [addSettings(p.floor.id, { targetHeight: 4 })]))).toEqual(expect.objectContaining({ code: "item_changed", field: "changes.0.id", current: [first] }));
     expect(await store(p.id)).toBe(before);
     await saved(change(editor, p.id, [level, addSettings(level.id, { targetHeight: 2 })]));
-    expect((await drawnOf(viewer, p.id, "analysis")).map(({ id, values }) => [id, values.targetHeight])).toEqual(expect.arrayContaining([[p.floor.id, 1.5], [level.id, 2]]));
+    expect((await drawnOf(world.admin, p.id, "analysis")).map(({ id, values }) => [id, values.targetHeight])).toEqual(expect.arrayContaining([[p.floor.id, 1.5], [level.id, 2]]));
     // Two in one operation, and one under another identifier than its floor's, are no settings.
     const third = addFloor(p.building.id, "Level 2");
     await saved(change(editor, p.id, [third]));
@@ -278,7 +279,7 @@ describe("wrong values (E01-REQ-11, 35)", { timeout: 120_000 }, () => {
     expect(await store(p.id)).toBe(before);
     const longest = await add(p.id, note({ title: "é".repeat(NOTE_TITLE_MAX), notes: "é".repeat(NOTE_TEXT_MAX), measurements: rows(MEASUREMENTS_MAX, { value: 1_000_000 }) }));
     await add(p.id, route({ name: "", via: line(ROUTE_WAYPOINTS_MAX), slackPercent: 100 }));
-    expect((await drawnOf(viewer, p.id, "note"))[0]).toEqual(longest);
+    expect((await drawnOf(world.admin, p.id, "note"))[0]).toEqual(longest);
     // A change that breaks a rule with what the item keeps.
     const square = await add(p.id, zone({}));
     const settled = await add(p.id, settings({}));
@@ -343,7 +344,7 @@ describe("who, and the log (E01-REQ-15 to 18; INV-1, INV-3)", { timeout: 120_000
     }
     for (const [who, asks] of admitted) {
       const added = (await saved(asks([addZone(p.floor.id, { name: who.slice(0, ZONE_NAME_MAX) })]))).items[0]!;
-      expect((await itemsOf(viewer, p.id)).map(({ id }) => id), who).toContain(added.id);
+      expect((await itemsOf(world.admin, p.id)).map(({ id }) => id), who).toContain(added.id);
     }
     expect((await logOf(p.id)).length).toBe(2 + admitted.length);
   });
@@ -364,6 +365,6 @@ describe("who, and the log (E01-REQ-15 to 18; INV-1, INV-3)", { timeout: 120_000
       expect(await refusal(change(editor, p.id, [made]))).toEqual(expect.objectContaining({ code: "item_changed", current: [now] }));
     }
     expect(await store(p.id)).toBe(before);
-    expect((await drawnOf(viewer, p.id, "zone"))[0]!.values.name.value).toBe("Theirs");
+    expect((await drawnOf(world.admin, p.id, "zone"))[0]!.values.name.value).toBe("Theirs");
   });
 });
