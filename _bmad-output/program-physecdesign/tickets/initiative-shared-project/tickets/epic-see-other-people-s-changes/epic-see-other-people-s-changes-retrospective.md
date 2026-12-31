@@ -78,7 +78,9 @@ Made against the result files, with the names of some of their tests looked up i
 | Every source criterion | Met, through the requirements. The restore of a revision is story 4.2's |
 | The program's definition of done (C18) | Holds only with all checks passed on the pull request's last commit, which its merge requires. This file does not say that they have |
 
-**Left open, each with an owner in `deferred-work.md`:** for story 2.5, five entries of ticket 2 and the refinement, the `connection` test that would fail on a slow machine, and ticket 2's ten-minute check of two people, of which no record was found; for stories 2.10 and 2.16, that a deletion leaves the values in the change log. What the refinement left to 2.5, 2.6, 2.10, 2.18, 4.2 and 8.5 is there too.
+**Made after this check found no record of it:** ticket 2's ten minutes with two people, on 2026-12-31, no fault found (ticket 2's result file).
+
+**Left open, each with an owner in `deferred-work.md`:** for story 2.5, five entries of ticket 2 and the refinement and the `connection` test that would fail on a slow machine; for stories 2.10 and 2.16, that a deletion leaves the values in the change log. What the refinement left to 2.5, 2.6, 2.10, 2.18, 4.2 and 8.5 is there too.
 
 ## Verdict
 
