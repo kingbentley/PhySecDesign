@@ -404,7 +404,7 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
       server.listen(socket);
       servers.add(server);
       const close = (clean) => {
-        servers.delete(server);
+        if (!servers.delete(server)) return;
         server.closeAllConnections();
         server.close(() => end({ clean }));
       };
@@ -440,6 +440,14 @@ function driven(t, answers, { timing, exitsOnStop = true } = {}) {
     timing: { answerMs: 3000, pollMs: 10, stopMs: 10_000, ...timing },
   };
   const supervisor = supervise(deps);
+  // Whatever the test left running is ended, so that a failing test fails rather than hangs the run.
+  t.after(async () => {
+    supervisor.stop();
+    for (let turn = 0; turn < 3; turn += 1) {
+      runtimes.forEach((runtime) => runtime.die());
+      await new Promise((next) => setTimeout(next, 10));
+    }
+  });
   supervisor.begin();
   const until = async (entry) => {
     for (let tries = 0; tries < 500; tries += 1) {
