@@ -491,3 +491,84 @@ describe("Put back", () => {
     expect(of.store.floors[0]!.name.value).toBe("Ground floor");
   });
 });
+
+// What "Put back" judges by is what the checks have brought, and not the page's opening (version 6 story 2.4, story 4).
+describe("Put back, on a page that checks have told of others' changes (E04-REQ-38, INV-2)", () => {
+  const leftOf = (answer: { left: Map<string, string> }) => [...answer.left.values()].sort();
+
+  for (const isInUse of [false, true]) {
+    it(`leaves a wall changed and a wall deleted since the page was opened, and puts one back on a floor added since${isInUse ? ", with their news waiting" : ""}`, async () => {
+      const of = seeded();
+      const { store, floor, north, south, building } = of;
+      const storage = browserStorage();
+      const page = open(of);
+      await settled();
+      const [upper, fence] = [uuid(), uuid()];
+      store.apply({ action: "add", item: "floor", id: upper, buildingId: building, name: "Level 1" });
+      const first = open(of);
+      first.queue.close();
+      set(first, "obstruction", north, floor, { height: 4 });
+      set(first, "obstruction", south, floor, { height: 4 });
+      set(first, "obstruction", fence, upper, wallValues("Fence"));
+      expect(first.keep(storage)).toBe(true);
+      store.apply({ action: "change", item: "obstruction", id: north, version: 1, values: { height: 9 } });
+      store.apply({ action: "delete", item: "obstruction", id: south, version: 1 });
+      if (isInUse) for (const id of [north, south]) page.inUse.add(`obstruction ${id}`);
+      await page.check();
+
+      const answer = page.putBack(storage);
+      expect([answer.put, leftOf(answer)]).toEqual([1, ["changed", "deleted"]]);
+      await page.saveAll();
+      expect([valuesOf(store, "obstruction", north)!.height, store.holds("obstruction", south), store.holds("obstruction", fence)?.version]).toEqual([9, null, 1]);
+      expect(page.rows()).toEqual([]);
+    });
+  }
+
+  it("leaves an edit kept since the last check as older than the page, and judges it a check later, also one that brought nothing", async () => {
+    const of = seeded();
+    const { store, floor, north } = of;
+    const storage = browserStorage();
+    const page = open(of);
+    await page.check();
+    const wall = uuid();
+    store.apply({ action: "add", item: "obstruction", id: wall, floorId: floor, values: wallValues("Fence") });
+    const first = open(of);
+    first.queue.close();
+    set(first, "obstruction", wall, floor, { height: 4 });
+    set(first, "obstruction", north, floor, { height: 4 });
+    expect(first.keep(storage)).toBe(true);
+    expect(leftOf(page.putBack(storage, (which) => which.id === north))).toEqual(["mine", "stale"]);
+    await page.check();
+    await page.check();
+    const answer = page.putBack(storage);
+    expect([answer.put, answer.left.size]).toEqual([2, 0]);
+    await page.saveAll();
+    expect([valuesOf(store, "obstruction", wall)!.height, valuesOf(store, "obstruction", north)!.height]).toEqual([4, 4]);
+  });
+
+  it("does not put an edit on the person's own version that the page does not show yet, and does once it is shown", async () => {
+    const of = seeded();
+    const { store, floor, north } = of;
+    const storage = browserStorage();
+    const page = open(of);
+    await settled();
+    const first = open(of);
+    set(first, "obstruction", north, floor, { height: 4 });
+    await settled();
+    // Sent and saved, the reply never read: kept with the sending.
+    store.serve("own", { action: "change", item: "obstruction", id: north, version: 1, values: { height: 4 } });
+    set(first, "obstruction", north, floor, { height: 5 });
+    await settled();
+    expect(first.keep(storage)).toBe(true);
+    page.inUse.add(`obstruction ${north}`);
+    await page.check();
+    expect(leftOf(page.putBack(storage))).toEqual(["stale"]);
+    expect(page.sent).toEqual([]);
+    page.inUse.clear();
+    page.queue.judgeNews();
+    await settled();
+    expect(page.putBack(storage).put).toBe(1);
+    await page.saveAll();
+    expect([valuesOf(store, "obstruction", north)!.height, page.rows()]).toEqual([5, []]);
+  });
+});

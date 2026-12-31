@@ -216,7 +216,7 @@ export default function ProjectPage({
         heard(outcome.kind === 'news' ? outcome.role : null);
         if (outcome.kind !== 'deactivated') checked();
         // The checks move their number only for what was taken in.
-        if (outcome.kind === 'news') return newsTaker.current?.(outcome.operations) ?? false;
+        if (outcome.kind === 'news') return newsTaker.current?.(outcome.operations, outcome.askedAt) ?? false;
       },
       readSession: (outcome) => sessionLostNow.current?.(outcome.message ?? (outcome.kind === 'otherAccount' ? REFUSALS.account_changed.message : undefined)),
       onStatus: setUpkeep,

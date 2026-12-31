@@ -42,6 +42,7 @@ function page({ since = 0 } = {}) {
     onNoAnswer: () => { noAnswers += 1; },
     onAnswer: () => { answers += 1; },
     later: (run, ms) => timers.push({ at: now + ms, run }),
+    now: () => now,
   });
   async function advance(ms) {
     const end = now + ms;
@@ -81,6 +82,16 @@ async function asking(options) {
   assert.equal(p.asked.length, 1);
   return p;
 }
+
+test("the last part of news says when its check was sent, also with nothing in it; a part with more to come does not (E04-REQ-38)", async () => {
+  const p = await asking();
+  await p.answer(news({ sequence: 4, isMore: true }));
+  assert.equal("askedAt" in p.taken.at(-1), false);
+  await p.advance(7000);
+  await p.answer(news({ sequence: 4 }));
+  // The next part was asked for as the first was taken, at 3000, however late it was answered.
+  assert.equal(p.taken.at(-1).askedAt, 3000);
+});
 
 describe("when a check is sent (E04-REQ-01, 02, 03)", () => {
   test("three checks in 9 seconds, 3 seconds after each answer; one more at once for shown, focus and network together; none beside one that is out", async () => {

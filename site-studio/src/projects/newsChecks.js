@@ -38,6 +38,9 @@
 // number again where `take` answers false, as where nothing is there yet to take it, and where it throws, which counts as
 // an answer that the page cannot use. The next part of a long answer is asked for after the one before was taken.
 //
+// What `take` hears of news that is the last part has `askedAt`, when its check was sent: as of then the page knows the
+// project (E04-REQ-38).
+//
 // A check reads. It sends nothing of the person's (E04-REQ-13): the queue is told only that the page looked.
 import { createWait, waitAfter } from '../sync/waits.js';
 
@@ -59,7 +62,7 @@ export const UNUSABLE_MAX = 4;
  * `{ isGone, cannotLoad }` when that changes, `cannotLoad` being null, 'reload' or 'briefly'. `onNoAnswer` hears of a
  * check without an answer, and `onAnswer` of each that had one, as its reply begins. `later(run, ms)` is the clock.
  */
-export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, later = (run, ms) => setTimeout(run, ms) }) {
+export function createNewsChecks({ accountId, since, ask, take, readSession, onStatus = () => {}, onNoAnswer = () => {}, onAnswer = () => {}, later = (run, ms) => setTimeout(run, ms), now = () => Date.now() }) {
   let number = since;
   let [started, left, hidden, barred, isReading, isUnheard] = [false, false, false, false, false, false];
   /** The check that is out, `{ controller, isAsked }`, `isAsked` when one was asked for meanwhile; or null. */
@@ -78,7 +81,7 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
   function check() {
     if (!started || left || out || isReading || isSilent()) return;
     wait.drop();
-    const mine = { controller: new AbortController(), isAsked: false };
+    const mine = { controller: new AbortController(), isAsked: false, sentAt: now() };
     out = mine;
     const giveUp = () => { mine.controller.abort(); end(mine, { kind: 'noAnswer' }); };
     limit.after(CHECK_LIMIT_MS, giveUp);
@@ -131,7 +134,7 @@ export function createNewsChecks({ accountId, since, ask, take, readSession, onS
     if (!isUnheard && !mine.isReplied) onAnswer();
     let isTaken = true;
     if (kind === 'news') {
-      try { isTaken = take(outcome) !== false; } catch { kind = 'unusable'; }
+      try { isTaken = take(outcome.isMore ? outcome : { ...outcome, askedAt: mine.sentAt }) !== false; } catch { kind = 'unusable'; }
     }
     if (kind !== 'unusable') unusable = 0;
     if (kind === 'noAnswer' || kind === 'unusable') {

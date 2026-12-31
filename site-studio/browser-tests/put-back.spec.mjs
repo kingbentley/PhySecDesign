@@ -269,7 +269,9 @@ test("Beside the page's own unsaved edits: another wall's is saved, the same wal
   for (const answer of of.changes.held) await answer();
   await expect(status(page)).toHaveText("Saved");
   await expect.poll(() => heights(of)).toEqual({ North: 8, South: 3, East: 6 });
-  await expect(keptRows(page).nth(0)).toContainText("not put back: this page has another edit of it.");
+  // Left all the same, and its line follows what became of the page's own (version 6 story 2.4, E04-REQ-39).
+  await expect(keptRows(page).nth(0)).toContainText("not saved: this was changed since.");
+  await expect(keptRows(page).nth(1)).toContainText("not put back: a later edit of it was.");
 });
 
 test("A 4 sent without an answer and made, then 5 typed and kept: Put back saves the 5 on the version that the 4 made; what the project already holds leaves the offer, and the page says that it was saved (E03-REQ-31, 34)", async ({ page, playwright }, testInfo) => {
@@ -468,4 +470,49 @@ test("A Viewer has Copy and Discard and no Put back, also one who becomes a View
   await expect(panel(page).getByRole("button", { name: "Copy" })).toBeVisible();
   await expect(putBack(page)).toHaveCount(0);
   expect((await entriesOf(page)).flatMap((entry) => entry.edits)).toHaveLength(1);
+});
+
+/** Waits until a check sent from now on has been answered and taken in: the one after it has then gone. */
+async function checkedOnce(page) {
+  const isNews = (request) => new URL(request.url()).pathname === "/api/v1/project/news";
+  for (let turn = 0; turn < 3; turn += 1) await page.waitForRequest(isNews);
+}
+
+test("With the offer open, others' changes count: Put back judges by the last check, and the rows' reasons then follow within 5 seconds, the focus and a text shown to be copied staying (version 6 story 2.4, E04-REQ-38, 39)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "living");
+  // Wide, as a phone hides the field that the page's own edit is made in.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("refused")) } }));
+  await keep(page, of, [wallEdit(of, "North", 4), wallEdit(of, "South", 5)]);
+  // East's edit is kept after the page was opened, as by another tab: only a later check makes the page as new as it.
+  const key = `${PREFIX}${of.accountId}:${crypto.randomUUID()}`;
+  await page.evaluate(([name, text]) => {
+    localStorage.setItem(name, text);
+    window.dispatchEvent(new StorageEvent("storage", { key: name, newValue: text }));
+  }, [key, JSON.stringify({ v: 1, projectId: of.project.id, keptAt: Date.now(), edits: [wallEdit(of, "East", 6)] })]);
+  await chooseWall(page, "North");
+  const answer = await heldBack(of.changes, () => setHeight(page, "7"));
+  await show(page);
+  await of.other("South", { action: "change", values: { height: 9 } });
+  await of.other("East", { action: "delete" });
+  await checkedOnce(page);
+  await putBack(page).click();
+  const row = (name) => keptRows(page).filter({ hasText: name });
+  await expect(row("South")).toContainText("not saved: this was changed since.");
+  await expect(row("East")).toContainText("not saved: this was deleted since.");
+  await expect(row("North")).toContainText("not put back: this page has another edit of it.");
+
+  await row("South").getByRole("button", { name: /^Copy/ }).click();
+  const text = panel(page).locator(".copy-text-refused textarea");
+  await expect(text).toBeFocused();
+  const copied = await text.inputValue();
+  // The page's own edit of North is saved, and then the colleague deletes South.
+  await answer();
+  await expect(row("North")).toContainText("not saved: this was changed since.", { timeout: 5000 });
+  await of.other("South", { action: "delete" });
+  await expect(row("South")).toContainText("not saved: this was deleted since.", { timeout: 5000 });
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(copied);
+  await expect(said(page)).toHaveText("");
+  expect(await heights(of)).toEqual({ North: 7 });
 });

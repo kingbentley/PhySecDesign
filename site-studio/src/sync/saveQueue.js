@@ -1166,6 +1166,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       const later = newsKept.has(key) ? newsKept.get(key).held : entry?.theirs?.values ? entry.theirs : entry?.held;
       return later ? { version: later.version, values: later.values } : null;
     },
+    /** Whether news of the item still waits that is newer than what the page shows of it (account/putBack.js). */
+    isBehind(item) {
+      const key = itemKey(item);
+      const waits = newsKept.get(key);
+      return Boolean(waits?.held) && !(entries.get(key)?.held?.version >= waits.version);
+    },
     /** Whether the item is in the list of unsaved items, or is to be. */
     isUnsaved: item => unsettled.has(itemKey(item)),
     /**

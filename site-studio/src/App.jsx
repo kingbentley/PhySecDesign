@@ -20,7 +20,7 @@ import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
 import { AccessListHost } from './sync/accessListHost.js';
 import KeptNotices from './account/KeptNotices.jsx';
-import { putBackKept, putBackPage } from './account/putBack.js';
+import { decidePutBack, putBackKept, putBackPage } from './account/putBack.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
@@ -1030,7 +1030,18 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
   // What a check says others have changed goes into the queue, a whole answer in one step (version 6 story 2.4, story 2).
-  useEffect(()=>queue?onNews?.(operations=>queue.takeNews(operations)):undefined,[queue,onNews]);
+  // As of when the page knows the project: its reading, and then each check that it took in whole, one that brought
+  // nothing too (version 6 story 2.4, E04-REQ-38). An edit kept since may be of what it does not have. Those who hear of
+  // news are told after each such check.
+  const readAt=useRef(shared?.readAt??Date.now());
+  const newsHeard=useRef(new Set());
+  const onNewsTaken=useCallback(listener=>{newsHeard.current.add(listener);return()=>newsHeard.current.delete(listener)},[]);
+  useEffect(()=>queue?onNews?.((operations,askedAt)=>{
+    const taken=queue.takeNews(operations);
+    if(taken&&askedAt)readAt.current=askedAt;
+    if(taken)for(const listener of newsHeard.current)listener();
+    return taken;
+  }):undefined,[queue,onNews]);
   // How the page's unsaved edits are had as it goes for another account (version 6 story 2.3, E03-REQ-22): the queue stops
   // first, so that nothing more is sent, then each typed value is taken as if its field were left, and the queue and the
   // typed values say what they hold. `release` has the page go on, the account being back.
@@ -1068,15 +1079,16 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
   // "Put back" (version 6 story 2.3, story 7): the kept edits `rows` become the page's own unsaved edits, and are saved as
   // any other. `take(refs)` takes them out of the browser and answers those it took. All of it is done at once, so that
   // each edit is at every moment in the browser or on the page (account/putBack.js). Null for a person who may not edit.
-  // When the project that the page shows was read: an edit kept since may be of what it does not have.
-  const [openedAt]=useState(()=>shared?.readAt??Date.now());
+  function keptPage(){
+    const now=working.current;
+    // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
+    const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openKeys.includes(itemKey(of))||(now.noteChanged&&editedNote.current===of.id)));
+    return putBackPage({project:now.project,queue,busy,openedAt:readAt.current});
+  }
   function putBack(rows,take){
     const now=working.current;
     if(!shared||!now.mayEdit)return null;
-    // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
-    const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openKeys.includes(itemKey(of))||(now.noteChanged&&editedNote.current===of.id)));
-    const page=putBackPage({project:now.project,queue,busy,openedAt});
-    return putBackKept({rows,page,take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
+    return putBackKept({rows,page:keptPage(),take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
   }
   // The typed values first: the queue then sends each item once, with them.
   function saveAgain(){typedValues.takeUp();queue.sendAgain()}
@@ -1365,7 +1377,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
     {shared && <div className="connection-line" aria-live="polite">{keptUpLine&&<p className="ui-notice connection-banner">{keptUpLine}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
-    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined} judge={mayEdit?rows=>decidePutBack(rows,keptPage()):undefined} onNewsTaken={onNewsTaken}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>
