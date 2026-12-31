@@ -64,6 +64,8 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 
 **Corrected after the walk.** On 26 December 2026 the text of chapters 1 and 5 to 10 was changed, from the source, for projects that are saved on the installation. It was not followed again on a fresh installation. The pictures are still those of 21 December: some show **Undo** and **Redo**, "Saved locally" or a sample design, which a project no longer has. The scripts in `tools/` that take the pictures still walk the earlier pages. Saved versions and sharing for review are not available in a project, so the reviewer's page was not reached.
 
+On 31 December 2026 chapters 5, 7 and 9 were changed for story 2.27 (only a project's Editors are told who made a change; a Viewer reads "someone else"). The sentences were checked against the source and the story's tests. None of it was walked through by hand, and no new pictures were taken.
+
 On 31 December 2026 chapters 1, 5, 6, 7 and 9 were changed for story 2.4 (seeing others' changes, what happens to an item someone is working on, who changed it, and when the page is not up to date). The sentences and quoted texts were checked against the source and the story's tests. None of it was walked through by hand, and no new pictures were taken.
 
 On 29 December 2026 chapters 6, 7 and 9 were changed, from the source and the story's records, for story 2.3 (unsaved edits on leaving, without a connection, when access changes and when another account signs in; names of buildings and floors; kept edits) and for the two-step offer's **Try again**. None of it was walked through in a browser, and no new pictures were taken.

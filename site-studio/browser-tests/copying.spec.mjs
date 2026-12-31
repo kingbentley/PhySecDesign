@@ -156,8 +156,12 @@ test("One edit refused for its value, one as someone else changed the wall, then
   await chooseWall(page, "South");
   await setHeight(page, "5");
   await expect(status(page)).toHaveText("Unsaved 2");
-  // From here a check gives the refused edit its colleague's name (E04-REQ-34).
+  // From here a check gives the refused edit its colleague's name (E04-REQ-34): while the person is still an Editor, as a
+  // Viewer is not told it (story 2.27).
   await checksThrough();
+  await openList(page);
+  await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED, CHANGED_BY_SECOND]);
+  await list(page).getByRole("button", { name: "Close the list" }).click();
   await chooseWall(page, "East");
   const go = await heldBack(changes, () => setHeight(page, "6"));
   await setRole(playwright, origin, project, member, "viewer");

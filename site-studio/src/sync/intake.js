@@ -46,7 +46,8 @@
 /**
  * The news of each item in `operations`, `{ at, by, items, deleted }` in order, `items` as the queue has them
  * (projectChanges.js): the last that is said of each, `{ item, id, floorId, version, saved, by, at }`, `saved` null for a
- * deletion. Buildings come first and floors next, so that what is on them finds them; otherwise the first told first.
+ * deletion. Buildings come first, floors next and devices third, so that what is on them or names them finds them;
+ * otherwise the first told first.
  */
 export function latestOf(operations) {
   const all = new Map();
@@ -61,7 +62,7 @@ export function latestOf(operations) {
       all.set(key, { item, id, floorId: all.get(key)?.floorId, version, saved: null, by, at });
     }
   }
-  const rank = ({ item }) => (item === 'building' ? 0 : item === 'floor' ? 1 : 2);
+  const rank = ({ item }) => (item === 'building' ? 0 : item === 'floor' ? 1 : item === 'device' ? 2 : 3);
   return [...all.values()].sort((a, b) => rank(a) - rank(b));
 }
 

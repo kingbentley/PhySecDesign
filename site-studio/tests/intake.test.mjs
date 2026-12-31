@@ -38,7 +38,7 @@ for (const [name, state, changed, deleted] of ROWS) {
   });
 }
 
-test('the last that is said of each item counts, buildings first and floors next, a deletion with its version', () => {
+test('the last that is said of each item counts, buildings first, floors next and devices third, a deletion with its version', () => {
   const by = (name) => ({ name });
   const item = (kind, id, version, floorId) => ({ item: kind, id, version, floorId, values: {} });
   const news = latestOf([
@@ -46,6 +46,11 @@ test('the last that is said of each item counts, buildings first and floors next
     { at: '2', by: by('B'), items: [item('building', 'b', 1, 'f2'), item('floor', 'f2', 1, 'f2'), item('device', 'd', 2, 'f')], deleted: [{ item: 'obstruction', id: 'w', version: 2 }] },
     { at: '3', by: by('C'), items: [item('building', 'b', 2, undefined)], deleted: [] },
   ]);
+  // A device that was changed later than what names it comes before it all the same (version 6 story 2.27, E27-REQ-19).
+  assert.deepEqual(latestOf([
+    { at: '1', by: by('A'), items: [item('route', 'r', 1, 'f'), item('note', 'n', 1, 'f'), item('obstruction', 'w', 1, 'f')], deleted: [] },
+    { at: '2', by: by('A'), items: [item('device', 'd', 2, 'f'), item('floor', 'f', 2, 'f'), item('building', 'b', 2, undefined)], deleted: [] },
+  ]).map(({ item: kind }) => kind), ['building', 'floor', 'device', 'route', 'note', 'obstruction']);
   assert.deepEqual(news.map(({ item: kind, version, floorId, saved, by: who, at }) => [kind, version, floorId, saved === null, who.name, at]), [
     ['building', 2, 'f2', false, 'C', '3'],
     ['floor', 1, 'f2', false, 'B', '2'],

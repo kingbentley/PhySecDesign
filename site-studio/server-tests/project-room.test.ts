@@ -12,6 +12,7 @@ import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
 import { BUILDINGS_TABLE, FLOORS_TABLE, ROOM_PROJECT_TABLE, SCOPES_TABLE } from "../server/project-room/projectItems";
 import type { ProjectRoom } from "../server/project-room/ProjectRoom";
 import { DELETED_ITEMS_TABLE, ITEMS_TABLE } from "../server/project-room/savedItems";
+import { withheld } from "./project-change-helpers";
 import { get, gateAccountOn, gateAdministrator, insertMembership, operationIdAt, PROJECT_STORE_ROUTES, projectCreatedBy, type GateBrowser } from "./signin-helpers";
 import { bearer, codeOf, everything, query, send, setAgentAccess, tokenOf } from "./token-helpers";
 
@@ -79,7 +80,7 @@ async function sharedProject(name: string, scopeName?: string): Promise<string> 
 
 /** The reply every first opening gives, but its two made identifiers. */
 const firstContents = (id: string, name: string, role: string, accountId: string, scopeId: string, scopeName = "Initial design") => {
-  const item = (value: string) => ({ id: expect.any(String), version: 1, name: { value, source: "member", ref: admin.accountId } });
+  const item = (value: string) => ({ id: expect.any(String), version: 1, name: { value, source: "member", ref: role === "editor" ? admin.accountId : null } });
   return {
     id,
     name,
@@ -105,10 +106,10 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
     const filled = await roomRows(id);
 
     expect(await open(editor, id)).toEqual(first);
-    expect(await open(viewer, id)).toEqual({ ...first, role: "viewer", accountId: viewer.accountId });
+    expect(await open(viewer, id)).toEqual({ ...withheld(first), role: "viewer", accountId: viewer.accountId });
     expect(await open(admin, id)).toEqual({ ...first, role: "editor", accountId: admin.accountId });
     const token = await tokenOf(viewer, { kind: "read" });
-    expect(await opened(await send(admin.installed, pathOf(id), { authorization: bearer(token) }))).toEqual({ ...first, role: "viewer", accountId: viewer.accountId });
+    expect(await opened(await send(admin.installed, pathOf(id), { authorization: bearer(token) }))).toEqual({ ...withheld(first), role: "viewer", accountId: viewer.accountId });
     expect(await roomRows(id)).toEqual(filled);
   });
 
@@ -145,7 +146,7 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
   it("two first openings at once fill it once and answer the same", async () => {
     const id = await sharedProject("Two at once");
     const [one, two] = await Promise.all([open(editor, id), open(viewer, id)]);
-    expect(two).toEqual({ ...one, role: "viewer", accountId: viewer.accountId });
+    expect(two).toEqual({ ...withheld(one), role: "viewer", accountId: viewer.accountId });
     const { rows } = await roomRows(id);
     for (const table of ROOM_TABLES) expect(rows[table], table).toHaveLength(1);
   });

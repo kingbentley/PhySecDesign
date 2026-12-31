@@ -38,7 +38,7 @@ const PLAN = { lat: 41.8898, lng: -87.6366, width: 140, height: 105, rotation: 0
 const PDF = { filename: "Set.pdf", pageNumber: 2, pageCount: 3, pageLabel: "A-101", widthPoints: 1224, heightPoints: 792, rasterWidth: 3200, rasterHeight: 2071 };
 const addPlacement = (floorId: string, values: Record<string, unknown> = {}) =>
   ({ action: "add", item: "placement", id: floorId, floorId, values: { ...PLAN, ...values } }) as Extract<ItemChange, { action: "add"; item: "placement" }>;
-const placementsOf = async (projectId: string) => (await read(world.viewer, projectId)).items.filter(({ item }) => item === "placement") as Placement[];
+const placementsOf = async (projectId: string) => (await read(world.admin, projectId)).items.filter(({ item }) => item === "placement") as Placement[];
 const texts = ({ values }: Placement) => [values.name, values.filename, ...(values.sourcePdf ? [values.sourcePdf.filename, values.sourcePdf.pageLabel] : [])].map(({ value, source }) => [value, source]);
 
 describe("a floor's placement (E01-REQ-04, 14)", { timeout: 120_000 }, () => {

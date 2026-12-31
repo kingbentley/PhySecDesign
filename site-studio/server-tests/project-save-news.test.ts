@@ -176,6 +176,35 @@ describe("a save that had no answer (E04-REQ-20, INV-2)", () => {
   });
 });
 
+// A check answers only what is still so (version 6 story 2.27), and the parts of a long answer are taken in together: of
+// an own save without an answer and a colleague's later change of it, the later alone is said, over one part or two.
+describe("an own save without an answer, of which only what is still so is told (E27-REQ-12, 17)", () => {
+  const added = uuid();
+  const cases = [
+    ["a change that was changed since", (page: Page) => page.edit(WALL, { height: 4 }), operation([wall(WALL, 3, { height: 9 })]), WALL, REASONS.changedSince],
+    ["an addition that was deleted since", (page: Page) => page.draw(added), operation([], [gone(added, 1)]), added, REASONS.used],
+  ] as const;
+  for (const [name, edit, told, id, reason] of cases) {
+    it(`${name}: listed so, and nothing is sent`, async () => {
+      const page = two();
+      await edit(page);
+      await page.sent[0]!.answer(NO_ANSWER);
+      await news(page, told);
+      await page.pass();
+      expect([page.reasons(), page.sent.length]).toEqual([[[id, reason]], 1]);
+    });
+  }
+
+  it("an addition that was changed since: the store's is shown in place of the page's, nothing listed, and nothing is sent", async () => {
+    const page = two();
+    await page.draw(added);
+    await page.sent[0]!.answer(NO_ANSWER);
+    await news(page, operation([wall(added, 2, { height: 9 })]));
+    await page.pass();
+    expect([page.barrier(added)?.height, page.states(), page.sent.length]).toEqual([9, [], 1]);
+  });
+});
+
 describe("an edit that is not saved (E04-REQ-21, 22; INV-1, INV-2)", () => {
   it("waiting behind another, refused for its value, held for the role: the value stays, listed, and nothing is sent, also by Save again", async () => {
     for (const state of ["waits", "refused", "marked"] as const) {

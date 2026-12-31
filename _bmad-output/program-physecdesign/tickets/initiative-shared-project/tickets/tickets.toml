@@ -1,4 +1,5 @@
 # The version 6 stories of Epic 2, in build order. An id is the story's number within the epic.
+# Story 2.27 was added on 2026-12-31 and is built before 2.5, so that no story is renumbered.
 
 [[epic]]
 id = 1
@@ -31,6 +32,14 @@ title = "Story 2.4: See other people's changes within seconds"
 description = "As a designer, I want changes saved by someone else to appear without reloading, so that we work from the same picture."
 covers = ["R2", "R27"]
 v6_key = "2-4-see-other-people-s-changes-within-seconds"
+
+[[epic]]
+id = 27
+slug = "epic-who-made-a-change-and-what-it-was-before"
+title = "Story 2.27: Tell only Editors who made a change, and nobody what it was before"
+description = "As the product owner, I want who changed something told only to a project's Editors, and nobody given earlier or deleted values through the check for changes, so that a Viewer or an agent sees the project as it is and not who did what in it."
+covers = ["R2", "R26", "R27"]
+v6_key = "2-27-tell-only-editors-who-made-a-change-and-nobody-what-it-was"
 
 [[epic]]
 id = 5

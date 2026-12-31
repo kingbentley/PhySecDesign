@@ -16,6 +16,7 @@ import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
 import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
+import { withheld } from "./project-change-helpers";
 import {
   gateAccountOn,
   gateAdministrator,
@@ -451,7 +452,8 @@ describe("Every gated route x both kinds x four owners", { timeout: 180_000 }, (
         const path = `${ROUTES.project.path}?id=${own[0]!.id}`;
         // The same but for the time of each reading (story 2.1).
         const read = async (sent: Parameters<typeof send>[2]) => ({ ...((await (await send(installed, path, sent)).json()) as object), serverTime: null });
-        expect(await read({ authorization }), who.name).toEqual(await read({ cookies: who.cookies }));
+        // A token is told no reference of who entered a text (story 2.27), its owner's session those of an Editor.
+        expect(await read({ authorization }), who.name).toEqual(withheld(await read({ cookies: who.cookies })));
       }
       expect(await listOf({ authorization: bearer(await tokenOf(admin, { kind })) })).toEqual([]);
       expect((await listOf({ cookies: admin.cookies })).length).toBe(2);

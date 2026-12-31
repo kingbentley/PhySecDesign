@@ -978,7 +978,8 @@ export const ROUTES = {
     reply: projectReply,
     summary:
       "A project's identifier and name, the caller's role in it, the server's time, its work scope, and its buildings, floors and other " +
-      "items, each with its identifier, version and values, for an account that may open it.",
+      "items, each with its identifier, version and values, for an account that may open it. Each text says what kind of source it " +
+      "came from; who entered it (ref) is told to a signed-in Editor alone, and is null for a Viewer and for an access token.",
     class: "read",
     projectField: "id",
   }),
@@ -992,9 +993,13 @@ export const ROUTES = {
     reply: projectNewsReply,
     summary:
       "The changes made to a project after a number of its change log, for an account that may open it: the number now reached, the " +
-      "caller's account and role, and each operation in order with who made it, when, each item as it left it and each it deleted. " +
-      "At most 100 operations or about 1 MB of them; isMore says that there are more to ask for from the number answered. The " +
-      "project's reading answers the number it was made at.",
+      "caller's account and role, and the operations in order with who made each, when, each item added or changed and each deleted. " +
+      "Who made it (by) is told to a signed-in Editor of the project, and to a signed-in Viewer of their own changes; otherwise, and " +
+      "to an access token always, it is null. Only what is still so is sent: each item in the version the project holds now, and of " +
+      "one deleted since its kind, identifier and deleted version, so no earlier or deleted value; an operation that nothing is left " +
+      "of is left out. One answer looks at no more than 100 operations or about 1 MB of the log; isMore says that there are more to " +
+      "ask for from the number answered, and an answer may be empty and say so. The parts belong together: an item of one may stand " +
+      "on a floor or name a device of a later one. The project's reading answers the number it was made at.",
     class: "read",
     projectField: "id",
   }),
@@ -1012,7 +1017,8 @@ export const ROUTES = {
       "zones; and adds and changes its devices, whose labels the server gives, its survey notes, each floor's analysis settings and " +
       "where each floor's drawing lies, without the drawing itself, and the project's capacity settings. One operation: all of its changes are saved, or none. A new item takes an identifier the caller makes, a new building comes with its first " +
       "floor, and a rename, change or deletion names the version it was based on; a change carries the changed values alone. Answers " +
-      "each item added or changed as it is now, and each deleted. An old version is refused with the item as it is now. " +
+      "each item added or changed as it is now, and each deleted. An old version is refused with the item as it is now. Who entered " +
+      "a text (ref) is null but for a signed-in Editor; a text that a token sends just as stored keeps its source. " +
       "The same operationId with the same request answers the first result again.",
     class: "draftChange",
     projectField: "projectId",

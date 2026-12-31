@@ -34,6 +34,7 @@ import {
   uuid,
   worldOf,
   type World,
+  withheld,
 } from "./project-change-helpers";
 import { post, type GateBrowser } from "./signin-helpers";
 import { logged, query, tokenOf } from "./token-helpers";
@@ -70,12 +71,12 @@ describe("adding, changing and deleting (E01-REQ-04 to 07, 09)", { timeout: 120_
     expect(second).toMatchObject({ version: 1, values: { type: "obstacle", points: SQUARE } });
     const off = { ...second, version: 2, values: { ...second.values, blocksViews: false } };
     expect((await saved(change(editor, p.id, [changeItem(second, { blocksViews: false })]))).items).toEqual([off]);
-    expect(await itemsOf(viewer, p.id)).toEqual([first, off]);
+    expect(await itemsOf(world.admin, p.id)).toEqual([first, off]);
     expect(await saved(change(editor, p.id, [deleteItem(first)]))).toEqual({ buildings: [], floors: [], items: [], deleted: [{ item: "obstruction", id: wall.id }] });
-    expect(await itemsOf(viewer, p.id)).toEqual([off]);
+    expect(await itemsOf(world.admin, p.id)).toEqual([off]);
     const held = await store(p.id);
     await evictDurableObject(roomOf(p.id));
-    expect(await itemsOf(viewer, p.id)).toEqual([off]);
+    expect(await itemsOf(world.admin, p.id)).toEqual([off]);
     expect(await store(p.id), "opening writes nothing").toBe(held);
     expect(await store(q.id), "the other project").toBe(other);
   });
@@ -86,7 +87,8 @@ describe("adding, changing and deleting (E01-REQ-04 to 07, 09)", { timeout: 120_
     const token = await tokenOf(editor);
     const wall = (await saved(agentChange(installed, token, p.id, [addWall(p.floor.id)]))).items[0] as Wall;
     const [higher] = (await saved(change(editor, p.id, [changeItem(wall, { height: 4.5 })]))).items as Wall[];
-    expect(higher).toEqual({ ...wall, version: 2, values: { ...wall.values, height: 4.5 } });
+    // The token's own reply, `wall`, names no reference (story 2.27).
+    expect(withheld(higher)).toEqual({ ...wall, version: 2, values: { ...wall.values, height: 4.5 } });
     expect(higher!.values.name).toEqual({ value: "Wall 1", source: "agent", ref: token.id });
   });
 
@@ -273,7 +275,7 @@ describe("who (E01-REQ-14 to 16)", { timeout: 120_000 }, () => {
       wall = (await saved(asks([actions.change()]))).items[0] as Wall;
       await saved(asks([actions.delete()]));
       wall = (await saved(asks([actions.add()]))).items[0] as Wall;
-      expect(await itemsOf(viewer, p.id), who).toEqual([wall]);
+      expect(withheld(await itemsOf(world.admin, p.id)), who).toEqual(withheld([wall]));
     }
     expect((await logOf(p.id)).length).toBe(1 + 3 * admitted.length);
   });
@@ -283,9 +285,9 @@ describe("who (E01-REQ-14 to 16)", { timeout: 120_000 }, () => {
     const p = await opened(world, "By an agent");
     const token = await tokenOf(editor, { name: "Survey agent" });
     const wall = (await saved(agentChange(installed, token, p.id, [addWall(p.floor.id, { name: "Found wall" })]))).items[0] as Wall;
-    expect((await itemsOf(viewer, p.id))[0]!.values.name).toEqual({ value: "Found wall", source: "agent", ref: token.id });
+    expect((await itemsOf(world.admin, p.id))[0]!.values.name).toEqual({ value: "Found wall", source: "agent", ref: token.id });
     await saved(change(editor, p.id, [changeItem(wall, { name: "Lobby" })]));
-    expect((await itemsOf(viewer, p.id))[0]!.values.name).toEqual({ value: "Lobby", ...byMember(editor) });
+    expect((await itemsOf(world.admin, p.id))[0]!.values.name).toEqual({ value: "Lobby", ...byMember(editor) });
     expect(await logOf(p.id)).toMatchObject([
       { account_name: "Eve Editor", session_ref: null, via: { tokenId: token.id, tokenName: "Survey agent" } },
       { account_name: "Eve Editor", session_ref: expect.any(String), via: null },
@@ -320,7 +322,7 @@ describe("the log, and whole or nothing (E01-REQ-17, 18; INV-1, INV-3)", { timeo
     // The version is looked at before what only the store can find wrong with the values.
     expect(await refusal(change(editor, p.id, [changeItem(wall, { points: [line(1)[0], line(1)[0]] })]))).toEqual(stale);
     expect(await store(p.id)).toBe(before);
-    expect(await itemsOf(viewer, p.id)).toEqual([now]);
+    expect(await itemsOf(world.admin, p.id)).toEqual([now]);
   });
 
   it("a change whose reply was lost, then someone else's, then the first sent again: its first result is answered, their value stays, and each has one log entry; a next change on that result's version is refused (story 4: E01-REQ-24)", async () => {
@@ -336,7 +338,7 @@ describe("the log, and whole or nothing (E01-REQ-17, 18; INV-1, INV-3)", { timeo
     expect(await asks()).toBe(first);
     expect(await store(p.id)).toBe(before);
     expect(await refusal(change(editor, p.id, [changeItem(mine!, { height: 5 })]))).toMatchObject({ code: "item_changed", current: [theirs] });
-    expect([await itemsOf(viewer, p.id), (await logOf(p.id)).length]).toEqual([[theirs], 3]);
+    expect([await itemsOf(world.admin, p.id), (await logOf(p.id)).length]).toEqual([[theirs], 3]);
   });
 
   it("an operation of two items with one stale or wrong changes neither, and leaves no entry and no kept result", async () => {
@@ -417,10 +419,10 @@ describe("a project of the build before", { timeout: 120_000 }, () => {
     expect([await tables(), await format()]).toEqual([OLD, [{ format_version: 1 }]]);
     await evictDurableObject(roomOf(id));
 
-    expect(await read(viewer, id)).toMatchObject({ buildings: [building], floors: [floor, ...first.floors], items: [] });
+    expect(await read(world.admin, id)).toMatchObject({ buildings: [building], floors: [floor, ...first.floors], items: [] });
     expect(await saved(asks())).toEqual(first);
     const wall = await wallOn(id, floor.id);
-    expect(await itemsOf(viewer, id)).toEqual([wall]);
+    expect(await itemsOf(world.admin, id)).toEqual([wall]);
     expect([await tables(), await format()]).toEqual([OLD, [{ format_version: 1 }]]);
   });
 });

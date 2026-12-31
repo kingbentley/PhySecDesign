@@ -173,6 +173,12 @@ function asRouteChange(change) {
 }
 
 /**
+ * The maker of a change whose maker the server withholds (version 6 story 2.27, E27-REQ-09), so that the news is told as
+ * any other: the page knows that it was not this person, and needs no more.
+ */
+const WITHHELD = { accountId: null, name: 'someone else', tokenName: null };
+
+/**
  * The queue that saves the project's items (../sync/saveQueue.js), for the project `contents` and the account the
  * page shows. `onSignedOut` hears of an ended session when a refusal stops the queue, and `onRole` of the person's role
  * each time the project is read again, null when a save is refused because they may no longer edit.
@@ -332,7 +338,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   return {
     ...queue,
     /** Takes in a check's operations, as `projectNewsReply` has them (`takeNews` of saveQueue.js). */
-    takeNews: operations => queue.takeNews(operations.map(({ at, by, changed, deleted }) => ({ at, by, items: asItems(changed), deleted }))),
+    takeNews: operations => queue.takeNews(operations.map(({ at, by, changed, deleted }) => ({ at, by: by ?? WITHHELD, items: asItems(changed), deleted }))),
     tryNow() {
       [wentOn, waited] = [0, 0];
       sessionWait.now();

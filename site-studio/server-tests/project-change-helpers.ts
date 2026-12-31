@@ -36,6 +36,9 @@ export async function worldOf(name: string, wrap?: Wrap): Promise<World> {
   return { installed, admin, editor, viewer, outsider };
 }
 
+/** `reply` as a caller who is not an Editor, signed in, is told it: no reference beside a text (story 2.27). */
+export const withheld = <T>(reply: T): T => JSON.parse(JSON.stringify(reply, (key, value: unknown) => (key === "ref" ? null : value))) as T;
+
 export async function read(who: GateBrowser, projectId: string): Promise<ProjectReply> {
   const response = await get(who.installed.env, `${ROUTES.project.path}?id=${projectId}`, { cookies: who.cookies });
   expect(response.status, await response.clone().text()).toBe(200);

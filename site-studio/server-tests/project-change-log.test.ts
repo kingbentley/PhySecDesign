@@ -25,6 +25,7 @@ import {
   uuid,
   worldOf,
   type World,
+  withheld,
 } from "./project-change-helpers";
 import { gateAccountOn, get, insertMembership, operationIdAt, post, type Wrap } from "./signin-helpers";
 import { bearer, everything, logged, query, send, tokenOf } from "./token-helpers";
@@ -97,20 +98,21 @@ describe("the change log (E01-REQ-18, 19, 20, 32)", { timeout: 120_000 }, () => 
   });
 
   it("an agent's change names its token and no session, and its name is the agent's; a member's rename makes it the member's", async () => {
-    const { installed, editor, viewer } = world;
+    const { installed, editor } = world;
     const p = await opened(world, "By an agent");
     const token = await tokenOf(editor, { name: "Survey agent" });
     const annexe = addBuilding("Annexe");
     const { buildings } = await saved(agentChange(installed, token, p.id, [annexe]));
     const agent = { source: "agent", ref: token.id };
-    expect(buildings[0]!.name).toEqual({ value: "Annexe", ...agent });
+    // The token's own reply names no reference (story 2.27).
+    expect(buildings[0]!.name).toEqual(withheld({ value: "Annexe", ...agent }));
     expect(await logOf(p.id)).toMatchObject([{ account_id: editor.accountId, account_name: "Eve Editor", session_ref: null, via: { tokenId: token.id, tokenName: "Survey agent" } }]);
-    const contents = await read(viewer, p.id);
+    const contents = await read(editor, p.id);
     expect([contents.buildings[1]!.name, contents.floors[1]!.name]).toEqual([{ value: "Annexe", ...agent }, { value: "Ground floor", ...agent }]);
     await saved(change(editor, p.id, [rename("building", buildings[0]!, "East wing")]));
-    expect((await read(viewer, p.id)).buildings[1]!.name).toEqual({ value: "East wing", source: "member", ref: editor.accountId });
+    expect((await read(editor, p.id)).buildings[1]!.name).toEqual({ value: "East wing", source: "member", ref: editor.accountId });
     await saved(agentChange(installed, token, p.id, [rename("building", { id: annexe.id, version: 2 }, "West wing")]));
-    expect((await read(viewer, p.id)).buildings[1]!.name).toEqual({ value: "West wing", ...agent });
+    expect((await read(editor, p.id)).buildings[1]!.name).toEqual({ value: "West wing", ...agent });
   });
 
   it("no session or access token, cookie value or hash of one is in the store, a reply or the console; the session's reference is in the store alone", async () => {

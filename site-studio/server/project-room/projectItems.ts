@@ -301,14 +301,16 @@ export class ProjectItems {
   private rename(change: Extract<ItemChange, { action: "rename" }>, from: Pick<EnteredText, "source" | "ref">): LoggedChange {
     const before = this.item(change.item, change.id);
     if (before === null) throw new Error("An item was renamed that `check` did not find.");
+    // A token that sends a name just as stored leaves it its writer's (E27-REQ-21).
+    const name = from.source === "agent" && before.name.value === change.name ? before.name : { value: change.name, ...from };
     this.storage.sql.exec(
       `UPDATE ${TABLE_OF[change.item]} SET version = version + 1, name = ?, name_source = ?, name_ref = ? WHERE id = ?`,
-      change.name,
-      from.source,
-      from.ref,
+      name.value,
+      name.source,
+      name.ref,
       change.id,
     );
-    const after = { ...before, version: before.version + 1, name: { value: change.name, ...from } };
+    const after = { ...before, version: before.version + 1, name };
     return { item: change.item, before, after } as LoggedChange;
   }
 
@@ -323,8 +325,33 @@ export class ProjectItems {
     if (taken(change.id, change.name, siblings)) throw new OperationRefusal("item_name_taken", `changes.${index}.name`);
   }
 
+  /**
+   * Logged operations as a check is answered them (story 2.27; E27-REQ-12 to 14): of each, the items that it left in the
+   * version that the project holds now, and those that it deleted, so that nothing an item no longer has is sent. One that
+   * nothing is left of is left out. Call it in the synchronous step that read the log.
+   */
+  news(operations: readonly LoggedOperation[]): NewsOperation[] {
+    const held = new Map<string, number | undefined>();
+    const versionNow = ({ item }: LoggedChange, id: string) => {
+      const key = `${item} ${id}`;
+      if (!held.has(key)) {
+        const [row] =
+          item === "building" || item === "floor"
+            ? this.storage.sql.exec<{ version: number }>(`SELECT version FROM ${TABLE_OF[item]} WHERE id = ?`, id).toArray()
+            : [this.saved.version(item, id)];
+        held.set(key, row?.version);
+      }
+      return held.get(key);
+    };
+    return operations.flatMap((operation) => {
+      // A deletion stays so: an identifier is never used again.
+      const changes = operation.changes.filter((change) => change.after === null || versionNow(change, change.after.id) === change.after.version);
+      return changes.length === 0 ? [] : [ProjectItems.operationNews({ ...operation, changes })];
+    });
+  }
+
   /** A logged operation as a check is answered it: as `changed` has it, each deletion with the version that was deleted. */
-  static news({ sequence, at, accountId, name, tokenName, changes }: LoggedOperation): NewsOperation {
+  private static operationNews({ sequence, at, accountId, name, tokenName, changes }: LoggedOperation): NewsOperation {
     const { buildings, floors, items, deleted } = ProjectItems.changed(changes);
     const versionOf = new Map(changes.map(({ before }) => (before ? [before.id, before.version] : ["", 0])));
     return {

@@ -63,6 +63,7 @@ Billable use is rounded up to the next whole million. Duration is billed while a
 
 - A check calls 2 objects, the installation's gate and then the project's room (`server-tests/project-news.test.ts`).
 - Rows by the store's own count: the installation reads 9, the room 5 with nothing new and 4 with one operation; none is written. A further operation in one answer adds about a row.
+- From story 2.27 (2026-12-31) each item that a part names is asked for by its version: with nothing new the room reads 5 rows as before, with one operation on one item 5. A part of the smallest changes there can be (67 operations, 6,700 items, about 1 MB of the log) reads 6,770 rows and writes none. An item named more than once in a part is read once. A page asks for such a part only when it has that much to catch up on; the month's figures below do not change.
 - A page left open and untouched made 19 checks in 60 seconds, about 1,140 an hour. That is about 1,200 an hour (one every 3 seconds), the cadence and not a maximum: a page that comes back into view, gets the focus or its network back checks at once, and an answer with more parts is followed by the next part at once.
 
 **A month, an estimate.** Assumed: each person has one project page shown 6 hours a day on 21 days (126 hours), about 1,200 checks an hour, 14 rows read by each, every person in a project of their own for the duration of the worst case. The included amounts are the account's, so whatever else runs on the account shares them. Saves and other use of the app are not counted.

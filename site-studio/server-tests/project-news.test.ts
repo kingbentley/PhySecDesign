@@ -4,6 +4,7 @@ import { projectNewsReply, type ProjectNewsReply } from "../shared/projectItems"
 import { ROUTES } from "../shared/routes";
 import { IDLE_LIMIT_MS } from "../shared/signin";
 import { ObjectBase } from "../server/objects/ObjectBase";
+import type { ProjectRoom } from "../server/project-room/ProjectRoom";
 import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
@@ -21,6 +22,7 @@ import {
   saved,
   store,
   uuid,
+  withheld,
   worldOf,
   type World,
 } from "./project-change-helpers";
@@ -60,8 +62,8 @@ describe("what a check answers (E04-REQ-04)", { timeout: 120_000 }, () => {
     const token = await tokenOf(editor, { name: "Survey agent" });
     await saved(agentChange(installed, token, p.id, [addBuilding("Store")]));
     const log = await logOf(p.id);
-    const all = await news(viewer, p.id, 0);
-    expect(all).toMatchObject({ accountId: viewer.accountId, role: "viewer", sequence: 3, isMore: false });
+    const all = await news(editor, p.id, 0);
+    expect(all).toMatchObject({ accountId: editor.accountId, role: "editor", sequence: 3, isMore: false });
     expect(all.operations.map(({ sequence, at }) => [sequence, Date.parse(at)])).toEqual(log.map(({ id, at }) => [id, at]));
     expect(all.operations.map(({ by }) => by)).toEqual([
       { accountId: editor.accountId, name: "Eve Editor", tokenName: null },
@@ -72,6 +74,8 @@ describe("what a check answers (E04-REQ-04)", { timeout: 120_000 }, () => {
     expect(all.operations[0]!.changed).toEqual({ buildings: [log[0]!.changes[0]!.after], floors: [log[0]!.changes[1]!.after], items: [] });
     expect(all.operations[1]!.changed).toEqual({ buildings: [], floors: [log[1]!.changes[0]!.after], items: [] });
     expect(all.operations.every(({ deleted }) => deleted.length === 0)).toBe(true);
+    // A Viewer is told the same but who made it and who entered each text (story 2.27; project-news-told.test.ts).
+    expect(await news(viewer, p.id, 0)).toMatchObject({ accountId: viewer.accountId, role: "viewer", operations: withheld(all.operations).map((operation) => ({ ...operation, by: null })) });
     expect((await news(editor, p.id, 2)).operations).toEqual(all.operations.slice(2));
     expect(await news(editor, p.id, 3)).toMatchObject({ sequence: 3, operations: [] });
     expect((await read(editor, p.id)).sequence).toBe(3);
@@ -80,18 +84,18 @@ describe("what a check answers (E04-REQ-04)", { timeout: 120_000 }, () => {
     const reader = await tokenOf(viewer, { kind: "read" });
     const asAgent = await send(installed, newsPath(p.id, 2), { method: "GET", authorization: bearer(reader) });
     expect(asAgent.status, await asAgent.clone().text()).toBe(200);
-    expect(projectNewsReply.parse(await asAgent.json())).toMatchObject({ accountId: viewer.accountId, role: "viewer", operations: all.operations.slice(2) });
+    expect(projectNewsReply.parse(await asAgent.json())).toMatchObject({ accountId: viewer.accountId, role: "viewer", operations: withheld(all.operations.slice(2)).map((operation) => ({ ...operation, by: null })) });
   });
 
-  it("a deleted item by kind, identifier and the version that was deleted; an operation of 100 changes whole", async () => {
+  it("a deleted item by kind, identifier and the version that was deleted, its earlier changes left out; an operation of 100 changes whole", async () => {
     const { editor } = world;
     const p = await opened(world, "Deleted");
     const wall = addWall(p.floor.id);
     await saved(change(editor, p.id, [wall]));
     await saved(change(editor, p.id, [{ action: "change", item: "obstruction", id: wall.id, version: 1, values: { height: 4 } }]));
     await saved(change(editor, p.id, [{ action: "delete", item: "obstruction", id: wall.id, version: 2 }]));
-    const [, changed, deleted] = (await news(editor, p.id, 0)).operations;
-    expect(changed!.changed.items).toMatchObject([{ item: "obstruction", id: wall.id, version: 2, values: { height: 4 } }]);
+    const [deleted, ...rest] = (await news(editor, p.id, 0)).operations;
+    expect([rest, deleted!.sequence]).toEqual([[], 3]);
     expect(deleted).toMatchObject({ changed: { buildings: [], floors: [], items: [] }, deleted: [{ item: "obstruction", id: wall.id, version: 2 }] });
 
     const many = Array.from({ length: 100 }, () => addWall(p.floor.id));
@@ -132,7 +136,10 @@ describe("what a check answers (E04-REQ-04)", { timeout: 120_000 }, () => {
 });
 
 describe("much to tell (E04-REQ-06)", { timeout: 120_000 }, () => {
-  /** Adds `count` entries straight into the log, each of `buildings` buildings with a name of 400 characters, of one or more bytes each. */
+  /**
+   * Adds `count` entries straight into the log, each of `buildings` buildings with a name of 400 characters, of one or more
+   * bytes each. The buildings are put into the store too: a check tells only of what is there (story 2.27).
+   */
   const entries = (projectId: string, count: number, buildings = 1, letter = "x") =>
     runInDurableObject(roomOf(projectId), (_room, state) => {
       const made: number[] = [];
@@ -143,6 +150,9 @@ describe("much to tell (E04-REQ-06)", { timeout: 120_000 }, () => {
           before: null,
           after: { id: uuid(), version: 1, name: { value: letter.repeat(400), source: "member", ref: "r" } },
         }));
+        for (const { after } of changes) {
+          state.storage.sql.exec("INSERT INTO buildings (id, version, position, name, name_source, name_ref) VALUES (?, 1, 2, 'x', 'member', 'r')", after.id);
+        }
         const [row] = state.storage.sql
           .exec<{ id: number }>(
             `INSERT INTO ${CHANGE_LOG_TABLE} (operation_id, at, account_id, account_name, session_ref, via, changes) VALUES ('o', 1, 'a', 'A', 's', NULL, ?) RETURNING id`,
@@ -298,5 +308,38 @@ describe("what a check costs in rows", { timeout: 120_000 }, () => {
       expect(installation.read).toBeGreaterThan(0);
       expect(installation.read + room.read).toBeLessThan(30);
     }
+  });
+
+  // Each item of a part is asked for in the store, by its version (story 2.27): the most that one part can ask is what
+  // about 1 MB of the log can name.
+  it("a part of the smallest changes there can be: one row for each item of it, nothing written", async () => {
+    const { editor } = world;
+    const p = await opened(world, "Costs of a part");
+    await runInDurableObject(roomOf(p.id), (_room, state) => {
+      for (let n = 0; n < 100; n += 1) {
+        const changes = Array.from({ length: 100 }, () => ({ item: "building", before: null, after: { id: uuid(), version: 1, name: { value: "x", source: "member", ref: "r" } } }));
+        for (const { after } of changes) state.storage.sql.exec("INSERT INTO buildings (id, version, position, name, name_source, name_ref) VALUES (?, 1, 2, 'x', 'member', 'r')", after.id);
+        state.storage.sql.exec(`INSERT INTO ${CHANGE_LOG_TABLE} (operation_id, at, account_id, account_name, session_ref, via, changes) VALUES ('o', 1, 'a', 'A', 's', NULL, ?)`, JSON.stringify(changes));
+      }
+    });
+    // Asked of the room itself, where its cursors can be read: the log's read, the lookups and nothing else.
+    const { reply, figures } = await runInDurableObject(roomOf(p.id), (instance, state) => {
+      const { sql } = state.storage;
+      const exec = sql.exec.bind(sql);
+      const cursors: Cursor[] = [];
+      sql.exec = ((...args: Parameters<typeof exec>) => (cursors.push(exec(...args)), cursors.at(-1)!)) as typeof sql.exec;
+      const admission = {
+        project: { id: p.id, name: "Costs of a part" }, membership: "editor", lastActivityAt: 1, sessionRef: "0123456789abcdef0123456789abcdef",
+        actor: { accountId: editor.accountId, name: "Eve Editor", via: null }, scope: { id: uuid(), name: "s", state: "in_progress", startedBy: "a", startedByName: "A", startedAt: 1 },
+      };
+      const reply = (instance as ProjectRoom).ops.get("readNews")!.run({ admission, since: 0 }) as ProjectNewsReply;
+      sql.exec = exec as typeof sql.exec;
+      return { reply, figures: { statements: cursors.length, read: cursors.reduce((sum, { rowsRead }) => sum + rowsRead, 0), written: cursors.reduce((sum, { rowsWritten }) => sum + rowsWritten, 0) } };
+    });
+    const items = reply.operations.reduce((sum, { changed }) => sum + changed.buildings.length, 0);
+    console.log(`rows of a part: ${JSON.stringify({ operations: reply.operations.length, items, ...figures })}`);
+    expect([reply.isMore, figures.written]).toEqual([true, 0]);
+    expect(items).toBeGreaterThan(5000);
+    expect(figures.read).toBeLessThan(items * 2 + 200);
   });
 });

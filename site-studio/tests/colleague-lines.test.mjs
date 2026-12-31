@@ -52,6 +52,21 @@ describe("the lines that stand", () => {
   });
 });
 
+// Where the server withholds the maker (version 6 story 2.27, E27-REQ-09), the queue is given this one (projectChanges.js).
+describe("a maker that is withheld", () => {
+  const withheld = { accountId: null, name: "someone else", tokenName: null };
+  const waiting = [{ ...wall, by: withheld, at, isDeletion: false }];
+
+  test("is someone else in each line, never the person themselves", () => {
+    assert.equal(who(withheld, "account-1"), "someone else");
+    assert.deepEqual(texts({ told: { key, by: withheld, at } }), [`Last changed by someone else, at ${at}.`]);
+    assert.deepEqual(texts({ told: { key, by: withheld, at, gone: "North" } }), ["North was deleted by someone else."]);
+    assert.match(texts({ waiting })[0], /^Someone else changed this while you were working on it\. Your input is kept\. /);
+    const rows = new Map([[key, { reasons: [REASONS.changed], by: withheld }]]);
+    assert.deepEqual(named(rows, "account-1").get(key).reasons, [REASONS.changed]);
+  });
+});
+
 describe("the name in the reason of an edit that is not sent (E04-REQ-34)", () => {
   const rows = (by) => new Map([[key, { reasons: [REASONS.changed], by }], ["a", { reasons: [REASONS.deleted], by: mine }], ["b", { reasons: [REASONS.changed] }], ["c", { reasons: [REASONS.changedSince], by }]]);
   const reasons = (of) => [...of.values()].flatMap((row) => row.reasons);

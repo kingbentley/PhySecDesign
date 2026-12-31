@@ -2471,11 +2471,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Deleting a device does not remove it from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for its earlier values and who made them (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and whoever needs values gone for good needs a rule of its own.
   owner: version 6 story 2.10.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, the product owner's decision, story 2.27): no longer as written. Story 2.27 is built: the check's route sends no value of a deleted item and no earlier value, to anybody. Of a device that was deleted it gives the kind, the identifier, the deleted version and the time, and to Editors who deleted it. The values stay in the stored change log, which no route reads out; the wording of a deletion must still not promise that they are gone, and a later history screen may show them.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Deleting a survey note does not remove its text from the change log: every member, Viewers and read-only tokens included, can still ask the check's route (`since=0`) for it (the epic's Notes, the ruling on the history). The story's wording of a deletion must not promise more, and a note may hold what someone later wants gone, so its refinement should weigh that.
   owner: version 6 story 2.16.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, the product owner's decision, story 2.27): no longer as written. Story 2.27 is built: the check's route sends no value of a deleted item and no earlier value, to anybody. Of a note that was deleted it gives the kind, the identifier, the deleted version and the time, and to Editors who deleted it. The values stay in the stored change log, which no route reads out; the wording of a deletion must still not promise that they are gone, and a later history screen may show them.
 
 ## Deferred from: story 2.4, its closing (2026-12-31)
 
@@ -2488,3 +2490,29 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The ticket's extra check for a high-risk story has no record of having been made: two people at one floor for ten minutes with the running app, one at 375 wide, the network of one cut now and then, and afterwards both pages, a new opening and the change log compared. The random runs (without a browser) and the walkthrough of 2026-12-31 (single steps) cover its parts, not the whole.
   owner: version 6 story 2.5 (its walkthrough).
   Status: done (2026-12-31): made before the merge, no fault found; recorded in the result file of story 2.4's second ticket.
+
+## Deferred from: story 2.27, its refinement (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md`
+  summary: The History tab of a device lists its changes with the actor and the values before and after from the change log. The product owner has decided that only Editors are told who changed something and that nobody gets the whole history through the check's route; the log stays stored for a screen with a rule of its own (2026-12-31). The story has to settle, with the product owner, whether a Viewer sees the history, and whether with names. The same question comes with every later record that shows an actor to a Viewer or an agent, such as reviews, field records and packages.
+  owner: version 6 story 3.7.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/epic-who-made-a-change-and-what-it-was-before.md`
+  summary: A check sends an entry of the change log only where the store holds the item in just the version that the entry made (E27-REQ-12). A restore of a revision has to raise the version of each item it changes and log it so; one that writes items without that is never told to an open page. Restoring a project from a backup (story 8.5) has to bring log and items back in step.
+  owner: version 6 story 4.2; story 8.5 for the backup.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.27, its review (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/tickets/story-only-editors-are-told-who-made-a-change-and-a-check-tells-only-the-present-result.md`
+  summary: If the page fails while it draws what a check brought, the item is missing until a reload, and nothing says so. `takeNews` (`site-studio/src/sync/saveQueue.js`) answers that the news was taken once it is queued, and the page takes it in afterwards; a throw of `onTakeIn` there comes after the number has moved. It was so before story 2.27. No valid data is known that makes it throw. Story 2.5 goes on from this code.
+  evidence: The review made `onTakeIn` throw once: the page had no wall, the queue held it as known, and the same news sent again was ignored. To weigh: clear what was taken in only after `onTakeIn` returned; that changes how the page keeps data, so it is reviewed again.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/tickets/story-only-editors-are-told-who-made-a-change-and-a-check-tells-only-the-present-result.md`
+  summary: An edit refused because the floor is full does not always go by itself once room is made. Where a colleague's item was added and deleted again before the page heard of it, the page is told only of the deletion of an item it does not know, and `judge` (`site-studio/src/sync/intake.js`) ignores it. The edit stays listed as not saved, and changing it sends it again; nothing is lost. Before story 2.27 this happened within one answer only.
+  evidence: The review ran both: told of the addition and then the deletion, the wall was sent twice; told of the deletion alone, once. The deletion does not carry its floor, so the repair is more than a line.
+  owner: version 6 story 2.5.
+  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
