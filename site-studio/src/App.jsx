@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useId, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useCallback, useId, useReducer, useState, useSyncExternalStore, useRef, useEffect, useLayoutEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
@@ -12,14 +12,15 @@ import { createBlankPlan, hasPlacement, withoutMissingDrawings, makeId, normaliz
 import { deviceLabel, nextDeviceLabel } from './deviceLabel.js';
 import SavedText from './sync/SavedText.jsx';
 import { useProjectHistory, useProjectStore } from './projectStorage.js';
+import { WHY, whyStep } from './projects/whyEnded.js';
 import { OBSTRUCTIONS_PER_FLOOR, PLAN_TEXT_MAX, ROUTE_WAYPOINTS_MAX } from '../shared/itemLimits.ts';
-import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded } from './projects/sharedProject.js';
+import { SHARED_PROJECT_MESSAGES, barrierEdit, editedBarrier, editedFields, keptLabels, nameRemoved, nameSaved, sharedProjectModel, withAdded, keptUpToDateLine } from './projects/sharedProject.js';
 import SaveMark, { saveStateText } from './sync/SaveMark.jsx';
 import SaveStatus from './sync/SaveStatus.jsx';
 import AccessList from './sync/AccessList.jsx';
 import { AccessListHost } from './sync/accessListHost.js';
 import KeptNotices from './account/KeptNotices.jsx';
-import { putBackKept, putBackPage } from './account/putBack.js';
+import { decidePutBack, putBackKept, putBackPage } from './account/putBack.js';
 import { unsavedText } from './sync/unsavedText.js';
 import { ITEM_KINDS, isOnlyOne, itemOf, takeLabels, withNumbers, withoutDevice, withPlaced, withPutBack, withTakenIn } from './sync/itemKinds.js';
 import { SAVED, UNSAVED, itemKey, notSaved, projectState, standingReasons } from './sync/saveState.js';
@@ -29,6 +30,9 @@ import { createWait, waitAfter } from './sync/waits.js';
 import { loadPage } from './pageCode.js';
 import { listed, newsText, placeOf } from './sync/unsavedList.js';
 import { statusPlace } from './modalLayer.js';
+import { colleagueLines, named } from './sync/colleagueLines.js';
+import TheirLine, { TheirText } from './sync/TheirLine.jsx';
+import { dateTimeText } from './dateTimeText.js';
 import { TypedValues, createTypedValues, useTypedValue } from './sync/typedValues.js';
 import { scopeText } from './projects/projectsClient.js';
 import { sameDesignValue } from './projectHistory.js';
@@ -117,10 +121,10 @@ function NumberField({label,value,onChange,min,max,step=1,unit,digits}) {
 }
 // The same for a shared project's drawing (story 2.2; E01-REQ-02, 62 to 64): a number is passed on once it is committed
 // (sync/typedValues.js). One out of range waits, and takes the nearest limit when the field is left, as above.
-function SavedNumberField({of,label,value,onChange,min,max,step=1,unit,digits}) {
+function SavedNumberField({of,label,value,exact,onChange,min,max,step=1,unit,digits}) {
   const show=number=>digits!==undefined?number.toFixed(digits):String(number);
   const typed=text=>text.trim()!==''&&Number.isFinite(Number(text))?Number(text):undefined;
-  const {text,onChange:onType,onBlur}=useTypedValue({of,name:label,value:Number(show(value)),show,onCommit:onChange,
+  const {text,onChange:onType,onBlur}=useTypedValue({of,name:label,value:Number(show(value)),exact:exact??value,show,onCommit:onChange,
     read:draft=>{const n=typed(draft);return n>=min&&n<=max?n:undefined;},
     leave:draft=>{const n=typed(draft);return n===undefined?undefined:Math.min(max,Math.max(min,n));}});
   return <label className="number-label"><span>{label}</span><span className="number-wrap"><input type="number" aria-label={label} value={text} step={step} min={min} max={max} onChange={onType} onBlur={onBlur} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/>{unit&&<span className="unit">{unit}</span>}</span></label>
@@ -129,12 +133,17 @@ function SavedNumberField({of,label,value,onChange,min,max,step=1,unit,digits}) 
  * The opacity slider of a saved drawing: it passes its value on when it is let go (E01-REQ-03), and by keys as a typed
  * value. `onFade(percent)` hears of where it is meanwhile, so that the map shows it, and null once that is passed on.
  */
-function SavedOpacitySlider({of,value,onCommit,onFade}) {
-  const {text,onChange,onBlur,onKeyDown,onPointerDown,onPointerUp}=useTypedValue({of,name:'Opacity',value,read:Number,onCommit});
+function SavedOpacitySlider({of,value,exact,onCommit,onFade}) {
+  const {text,onChange,onBlur,onKeyDown,onPointerDown,onPointerUp}=useTypedValue({of,name:'Opacity',value,exact,read:Number,onCommit});
   const fade=useRef(onFade);fade.current=onFade;
   useEffect(()=>{fade.current(null);return()=>fade.current(null)},[value]);
   const released=()=>{if(onPointerUp())fade.current(null)};
-  return <><label htmlFor="opacity">Opacity<strong>{text}%</strong></label><input id="opacity" type="range" min="0" max="100" value={text} onChange={event=>{fade.current(Number(event.target.value));onChange(event)}} onBlur={event=>{onBlur(event);fade.current(null)}} onKeyDown={event=>{onKeyDown(event);if(event.key==='Enter')fade.current(null)}} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released}/></>;
+  return <><label htmlFor="opacity">Opacity<strong>{text}%</strong></label><input id="opacity" type="range" min="0" max="100" value={text} onChange={event=>{fade.current(Number(event.target.value));onChange(event)}} onBlur={event=>{onBlur(event);fade.current(null)}} onKeyDown={event=>{onKeyDown(event);if(event.key==='Enter')fade.current(null)}} onPointerDown={onPointerDown} onPointerUp={released} onPointerCancel={released} onLostPointerCapture={released}/></>;
+}
+/** Whether the element is on the screen: not in a panel that is closed, scrolled away or covered. */
+function isSeen(element){
+  const box=element?.getBoundingClientRect();
+  return Boolean(box?.width)&&element.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
 }
 // The open window's status region, where App shows its short messages: the browser draws a modal dialog
 // over the page and makes the page inert, so a message left on the page is blurred and not announced.
@@ -180,18 +189,15 @@ function BrowserWorkspace(props){
 const NEVER_CHANGES=()=>()=>{};
 const NOT_DOWN=()=>false;
 
-function SharedWorkspace({ shared, ...props }){
-  // The project as it was when opened: a later read of the same project never replaces what is on the page. A
-  // save from this page does, with what the server then holds.
-  // The role does follow every later read, those of a save included, and is null once a save is refused for it.
-  const [latest, setLatest] = useState({ shared, role: shared.role });
-  if (latest.shared !== shared) setLatest({ shared, role: shared.role });
-  const mayEdit = latest.role === 'editor';
+function SharedWorkspace({ shared, role, ...props }){
+  // The project as it was when opened: a later read of the same project never replaces what is on the page. The
+  // queue does, item by item: with what a save of this page made, and with what a check says others changed.
+  // The role is the page's (ProjectPage.jsx): it follows every later read and check, those of a save included.
+  const mayEdit = role === 'editor';
   const history = useProjectHistory(() => sharedProjectModel(shared), { mayEdit });
-  return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit}
-    onRole={role => setLatest(before => ({ ...before, role }))} {...props}/>;
+  return <Workspace store={{ ...history, ready: true, saveStatus: null, error: '' }} shared={shared} mayEdit={mayEdit} {...props}/>;
 }
-function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 0, ended = false, confined = false, deactivated = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
+function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, backTimes = 0, upkeep = null, onChecked, onNews, onSigning, ended = false, confined = false, onReadRole, saving = null, account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, onWork, onKeeper, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut }){
   const { project, revisions, setProject, replaceProject, setActiveFloor, takeSaved, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = store;
   // What a finished drawing is called: in a shared project it is on this page only, until the server saves it.
@@ -221,13 +227,20 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // fields that hold a typed value. An item in neither is saved.
   const [queueRows,setQueueRows]=useState([]);
   const [typedRows,setTypedRows]=useState([]);
-  const unsavedItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
+  // `plainItems` tells a reason once; what is drawn has the name of who changed or deleted an item in it (story 2.4).
+  const plainItems=useMemo(()=>notSaved(queueRows,typedRows),[queueRows,typedRows]);
+  const unsavedItems=useMemo(()=>named(plainItems,account?.accountId),[plainItems]);
+  // What the page says of another's change where it touches what the person is at (version 6 story 2.4, story 3): the news
+  // that waits for an edit begun, as the queue says it, and what a check last did to the selected item.
+  const [newsWaiting,setNewsWaiting]=useState([]),[toldSelected,setToldSelected]=useState(null);
   // Begun and not finished, which the header does not count: what the note's form and a building's or a floor's say.
   const [noteChanged,setNoteChanged]=useState(false),[typedName,setTypedName]=useState(null);
   // While a sign-out is on its way, nothing beside the account menu takes anything: what were begun then would be lost
   // without having been named.
   const appRef=useRef(null);
   const [signingOut,setSigningOut]=useState(false);
+  // The checks for others' changes wait for a sign-out on its way (version 6 story 2.4, E04-REQ-05).
+  useLayoutEffect(()=>{onSigning?.(signingOut)},[signingOut]);
   useLayoutEffect(()=>{
     if(!signingOut)return undefined;
     const made=[];
@@ -246,9 +259,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const drawingItem={item:'placement',id:floor.id,floorId:floor.id};
   // Every label the store has named to this page, of devices it does not show too, one entry for each: no guess takes one of their numbers.
   const takenLabels=useRef(new Map());
-  // What a pointer holds on the map, and nothing on the page says so yet: a device, to move or to aim it, or a shape or a
-  // path by one of its handles; 'analysis' for the analysis area's. And the note whose form holds an edit not saved.
-  const heldOnMap=useRef(null),editedNote=useRef(null);
+  // What pointers press on the map, from a press to the end of the last, as the map says: a device, to move or to aim it, or
+  // a shape or a path by one of its handles; 'analysis' for the analysis area's. And the note whose form holds an edit not saved.
+  const heldOnMap=useRef(new Set()),editedNote=useRef(null);
   // A Viewer has nothing to save, so "Saved" is said to an Editor alone; what is left unsaved when the role goes is still shown.
   const saveStateOf=item=>shared?unsavedItems.get(itemKey(item))?.state??(mayEdit?SAVED:null):null;
   const saveStatusShown=Boolean(shared)&&(mayEdit||unsavedItems.size>0);
@@ -306,7 +319,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   const [mapError,setMapError]=useState('');
   const [measurement,setMeasurement]=useState(null);
   const [changed,setChanged]=useState(false);
-  const [importBusy,setImportBusy]=useState(false);
+  const [importBusy,setImportBusy]=useState(false),[choosingFile,setChoosingFile]=useState(false);
   const [pdfFile,setPdfFile]=useState(null);
   const [pdfImportToken,setPdfImportToken]=useState(null);
   // All import paths share ownership so a late read cannot replace a newer floor or file.
@@ -431,6 +444,37 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     for(const [name,handler] of events)window.addEventListener(name,handler,true);
     return()=>{for(const [name,handler] of events)window.removeEventListener(name,handler,true)};
   },[shared]);
+  /** What another's change sets of what is shown was begun by nobody: an added floor waiting to be opened still is. */
+  function setByOthers(values){
+    const{work}=working.current;
+    for(const each of added.current){
+      const begun={...each.begun.work};
+      for(const name in values)if(begun[name]===work[name])begun[name]=values[name];
+      each.begun={work:begun};
+    }
+  }
+  /** In the step that shows what others saved (`onTakeIn`): what is said of the selected item and of an alignment's undo. */
+  function tellOfTaken(items){
+    const{shownKey,work}=working.current;
+    for(const taken of items){
+      const{item,id,object,before,by,at}=taken,key=itemKey(taken);
+      // "Undo last alignment" would write over it (E04-REQ-37). It is of the floor that is shown.
+      if(item==='placement'&&id===work.floor.id){setAlignmentUndo(null);setByOthers({alignmentUndo:null})}
+      const nameNow=()=>ITEM_KINDS[item].about(object??before).name?.trim()||ITEM_KINDS[item].about(object??before).kind;
+      // The person's own addition that they had deleted (E04-REQ-23).
+      if(taken.isBack)toast(nameNow()+' was saved after all and is shown again.');
+      if(key!==shownKey)continue;
+      // What a reading found names nobody, and ends what was said of an earlier change.
+      if(object||!by){setToldSelected(by?{key,item,id,by,at}:null);continue}
+      // Deleted while selected: the floor's properties, and which it was (E04-REQ-32).
+      const floorShown={kind:'plan'};
+      setSelected(floorShown);setByOthers({selected:floorShown});
+      if(item==='zone'){setActiveZoneId(null);setByOthers({activeZoneId:null})}
+      // The focus would fall to the page with the properties it was in: it goes to the heading of those shown instead.
+      if(document.activeElement?.closest('.inspector'))setWentTo({});
+      setToldSelected({key:itemKey({item:'placement',id:work.floor.id}),item:'placement',id:work.floor.id,by,at,gone:nameNow()});
+    }
+  }
   // What the server holds is saved by itself (story 2.2): the queue compares the project with what it holds
   // each time it changes, and says how each item stands (`queueRows`). A project read again, after the person signed in
   // again say, or the Editor's role given back lets it go on after a refusal; the reading itself goes nowhere.
@@ -439,12 +483,22 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     contents:shared,accountId:account?.accountId,
     onSignedOut:reason=>working.current.onSessionLost?.(reason),
     onRole:role=>working.current.onRole?.(role),
+    roleMark:()=>working.current.roleMark?.(),
     mayEdit:()=>working.current.mayEdit,
     onStates:setQueueRows,
-    onTakeIn:items=>takeSaved(p=>withTakenIn(p,items)),
+    onWaiting:setNewsWaiting,
+    // What a colleague saved is on the page and on the map in the step that takes it in, before any press or key can
+    // come (version 6 story 2.4). `drawNow` first, so that what is set and not yet drawn is an edit by then.
+    drawNow:()=>flushSync(()=>takeSaved(p=>p)),
+    onTakeIn:items=>{
+      typedValues.tookIn(items);
+      flushSync(()=>{takeSaved(p=>withTakenIn(p,items));tellOfTaken(items)});
+      // A floor waiting to be opened is opened unless the floor shown was changed since Add: what others changed is taken into what was shown then.
+      for(const each of added.current)each.begun={work:{...each.begun.work,floor:withTakenIn({buildings:[],floors:[each.begun.work.floor]},items).floors[0]}};
+    },
     onNumbered:devices=>{takeLabels(takenLabels.current,devices);const taken=[...takenLabels.current.values()];takeSaved(p=>withNumbers(p,devices,taken));},
     // A building's or a floor's name is compared by its form, and held in none of these.
-    isInUse:item=>!ITEM_KINDS[item.item].isName&&(typedValues.holds(item)||working.current.openIds.includes(item.id)||editedNote.current===item.id||heldOnMap.current===(item.item==='analysis'||item.item==='placement'?item.item:item.id)),
+    isInUse:item=>!ITEM_KINDS[item.item].isName&&(typedValues.holds(item)||working.current.openKeys.includes(itemKey(item))||editedNote.current===item.id||(item.item==='analysis'||item.item==='placement'?item.id===working.current.work.floor.id&&heldOnMap.current.has(item.item):heldOnMap.current.has(item.id))),
     onPutBack:items=>{
       takeSaved(p=>withPutBack(p,items));
       const names=[...putBackNames.current,...items.map(({item,object})=>{const{kind,name}=ITEM_KINDS[item].about(object);return name.trim()||kind;})];
@@ -624,7 +678,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const barrier={...barrierDraft,id:barrierDraft.id||(shared?randomUuid():makeId('barrier'))};
     let next=barrierDraft.id?barriers.map(b=>b.id===barrier.id?barrier:b):[...barriers,barrier];
     try{next=normalizeBarriers(next,barrier.id)}catch(error){setBarrierError(error.message||'Check the outline and try again.');return}
-    updateFloor(floor.id,f=>({...f,barriers:next}));finishBarrier(barrier);
+    // In a shared project the new one alone, on the list as it is by then: a wall put back may not be drawn yet.
+    updateFloor(floor.id,f=>({...f,barriers:shared?[...f.barriers,next.at(-1)]:next}));finishBarrier(barrier);
   }
   function finishBarrier(barrier){
     setBarrierDraft(null);setBarrierError('');setTool('select');setSelected({kind:'barrier',id:barrier.id});toast((barrier.kind==='wall'?'Wall':'Obstruction')+' '+savedText.toLowerCase()+'. Camera coverage updated.');
@@ -881,7 +936,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     request.token+=1;
     request.controller?.abort();request.controller=null;
     request.reader?.abort();request.reader=null;
-    setImportBusy(false);setPdfFile(null);setPdfImportToken(null);
+    setImportBusy(false);setChoosingFile(false);setPdfFile(null);setPdfImportToken(null);
     return request.token;
   }
   async function openSamplePdf(){
@@ -953,9 +1008,18 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // A shape, a path or an area being drawn, or an alignment being made.
   const drawing = Boolean(alignment || routeDraft || barrierDraft || zoneDraft || coverageAreaDraft);
   const historyLocked = drawing || Boolean(newSurvey || importBusy);
-  useLayoutEffect(() => { working.current = { mayEdit, onRole, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, project, noteChanged,
+  // The item whose properties are shown, in the order the inspector chooses them; null for one not yet drawn.
+  const shownItem=!shared?null:alignment?drawingItem
+    :currentSurvey?(newSurvey?null:noteItem(currentSurvey.id))
+    :currentZone?(currentZone.id?zoneItem(currentZone.id):null)
+    :(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?analysisItem
+    :currentBarrier?barrierItem(currentBarrier.id):currentRoute?routeItem(currentRoute.id):currentDevice?deviceItem(currentDevice.id):drawingItem;
+  const shownKey=shownItem&&itemKey(shownItem);
+  useLayoutEffect(() => { working.current = { mayEdit, onRole, roleMark, busy: historyLocked || Boolean(modal) || tool === 'ruler', plan, onSessionLost, project, noteChanged, shownKey,
     // What a drawing or a form on the page has begun to change.
-    openIds: [barrierDraft?.id, routeDraft?.id, zoneDraft?.id, (coverageAreaDraft || alignment) && floor.id],
+    // An area or an alignment on the floor; and a window that a drawing is being chosen in, which will replace its placement.
+    openKeys: [barrierDraft && itemKey(barrierItem(barrierDraft.id)), routeDraft && itemKey(routeItem(routeDraft.id)), zoneDraft && itemKey(zoneItem(zoneDraft.id)),
+      coverageAreaDraft && itemKey(analysisItem), (alignment || modal === 'import' || modal === 'pdf' || importBusy || choosingFile) && itemKey(drawingItem)],
     work: { floor, tool, selected, placementItem, activeZoneId, measurement, analysisCameraId, alignmentUndo } }; });
   // After the effect above, which says whether the person may edit. The queue is given an edit before the page is painted
   // with it, so that no page reads "Saved" beside an edit that is not.
@@ -965,6 +1029,19 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useLayoutEffect(()=>{if(shared)onWork?.(lost)},[lost.edits,lost.unfinished]);
   useLayoutEffect(()=>()=>onWork?.(NOTHING_LOST),[]);
   useEffect(()=>{if(!queue)return;queue.open();return()=>queue.close()},[queue]);
+  // As of when the page knows the project: its reading, and then each check that it took in whole, one that brought
+  // nothing too (version 6 story 2.4, E04-REQ-38). An edit kept since may be of what it does not have. Those who hear of
+  // news are told after each such check.
+  const readAt=useRef(shared?.readAt??Date.now());
+  const newsHeard=useRef(new Set());
+  const onNewsTaken=useCallback(listener=>{newsHeard.current.add(listener);return()=>newsHeard.current.delete(listener)},[]);
+  // What a check says others have changed goes into the queue, a whole answer in one step (version 6 story 2.4, story 2).
+  useEffect(()=>queue?onNews?.((operations,askedAt)=>{
+    const taken=queue.takeNews(operations);
+    if(taken&&askedAt)readAt.current=askedAt;
+    if(taken)for(const listener of newsHeard.current)listener();
+    return taken;
+  }):undefined,[queue,onNews]);
   // How the page's unsaved edits are had as it goes for another account (version 6 story 2.3, E03-REQ-22): the queue stops
   // first, so that nothing more is sent, then each typed value is taken as if its field were left, and the queue and the
   // typed values say what they hold. `release` has the page go on, the account being back.
@@ -980,6 +1057,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // is back or the page is shown again. A shared project's alone: the other has no server to reach.
   const [connection]=useState(()=>shared?createConnection(window):null);
   const isDown=useSyncExternalStore(connection?.subscribe??NEVER_CHANGES,connection?.isDown??NOT_DOWN);
+  // The one line that says the page is not kept up to date, or that its entries wait (E04-REQ-10, 12, 14).
+  const keptUpLine=keptUpToDateLine({isDown,holdsEntries:saveStatusShown,upkeep});
   useEffect(()=>{
     if(!queue)return undefined;
     connection.open();
@@ -988,7 +1067,11 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       // the queue to join (E03-REQ-09).
       setTimeout(()=>queue.tryNow());
     })];
-    return()=>{for(const end of ends)end();connection.close()};
+    // Back on the page: what could not be looked for in the project is, with the next check that is answered.
+    // By an answered check alone, on purpose: a return sends one at once, and where none is answered the page says so.
+    const returned=()=>queue.lookAtOnce();
+    window.addEventListener('focus',returned);
+    return()=>{window.removeEventListener('focus',returned);for(const end of ends)end();connection.close()};
   },[queue,connection]);
   // What was not saved when the role went stays as it is when the role is back: it waits for "Save again" (version 6 story
   // 2.3, E03-REQ-12, 13).
@@ -996,46 +1079,49 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // "Put back" (version 6 story 2.3, story 7): the kept edits `rows` become the page's own unsaved edits, and are saved as
   // any other. `take(refs)` takes them out of the browser and answers those it took. All of it is done at once, so that
   // each edit is at every moment in the browser or on the page (account/putBack.js). Null for a person who may not edit.
-  // When the project that the page shows was read: an edit kept since may be of what it does not have.
-  const [openedAt]=useState(()=>shared?.readAt??Date.now());
+  function keptPage(){
+    const now=working.current;
+    // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
+    const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openKeys.includes(itemKey(of))||(now.noteChanged&&editedNote.current===of.id)));
+    return putBackPage({project:now.project,queue,busy,openedAt:readAt.current});
+  }
   function putBack(rows,take){
     const now=working.current;
     if(!shared||!now.mayEdit)return null;
-    // What the page is editing of an item and the queue has not heard of: a typed value, a shape, a note's form.
-    const busy=of=>queue.isUnsaved(of)||(!ITEM_KINDS[of.item].isName&&(typedValues.holds(of)||now.openIds.includes(of.id)||(now.noteChanged&&editedNote.current===of.id)));
-    const page=putBackPage({project:now.project,queue,busy,openedAt});
-    return putBackKept({rows,page,take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
+    return putBackKept({rows,page:keptPage(),take,queue,change:update=>flushSync(()=>setProject(update)),plan:createBlankPlan(mapApi.current?.getCenter()||now.plan),taken:[...takenLabels.current.values()]});
   }
   // The typed values first: the queue then sends each item once, with them.
   function saveAgain(){typedValues.takeUp();queue.sendAgain()}
-  // While edits are held so, nothing tells the page that the role is back: it reads it when it is shown, gets the focus or
-  // has its network back (E03-REQ-39). Under a dialog over the page its reads are refused.
-  const holdsMarked=[...unsavedItems.values()].some(row=>row.marked),isCovered=ended||confined;
+  // While edits are held for the role that went, a check that is answered has the queue look again for those it could
+  // not look for in the project (E03-REQ-39). A check sends nothing (E04-REQ-13).
+  const holdsMarked=[...unsavedItems.values()].some(row=>row.marked);
   useEffect(()=>{
-    if(!holdsMarked||isCovered||!onReadRole)return undefined;
-    const ask=()=>{onReadRole().then(()=>queue.lookAgain())};
-    const leave=onBack(ask);
-    window.addEventListener('focus',ask);
-    return()=>{leave();window.removeEventListener('focus',ask)};
-  },[holdsMarked,isCovered,onReadRole]);
+    if(!holdsMarked||!onChecked)return undefined;
+    return onChecked(()=>queue.lookAgain());
+  },[holdsMarked,onChecked]);
   // A session found ended with edits unsaved: a reading of the project says whether a deactivation ended it, and then the
   // dialog offers them (E03-REQ-18). One that could not say is made again when the page is back.
   // Not while the list is barred: the session may then be another account's, and the answer would be taken for this one's.
   const {host:accessListHost,isBarred,sayDeactivated}=useContext(AccessListHost);
+  // Why it ended is the dialog's own (projects/whyEnded.js).
+  const [why,tellWhy]=useReducer(whyStep,WHY.UNKNOWN);
+  useEffect(()=>{if(!ended)tellWhy({type:'closed'})},[ended]);
+  const deactivated=ended&&why===WHY.DEACTIVATED;
   // The session-ended dialog asks a deactivated person for no sign-in; not while the session may be another's (INV-1).
-  const isSaidDeactivated=Boolean(shared&&ended&&deactivated&&!isBarred);
+  const isSaidDeactivated=Boolean(shared&&deactivated&&!isBarred);
   useEffect(()=>{
     if(!isSaidDeactivated)return undefined;
     sayDeactivated?.(true);
     return ()=>sayDeactivated?.(false);
   },[isSaidDeactivated]);
-  const isAskingWhy=ended&&!deactivated&&!isBarred&&unsavedItems.size>0;
+  const isAskingWhy=ended&&!isBarred&&!deactivated&&unsavedItems.size>0;
   useEffect(()=>{
     if(!isAskingWhy||!onReadRole)return undefined;
     // One that could not say is made again after a while: a person who stays on the page has no other way to the list.
     let isTold=false,isLeft=false,tries=0;
     const wait=createWait();
-    const ask=()=>{if(isTold||isLeft)return;onReadRole({anew:true,isWanted:()=>!isLeft}).then(outcome=>{
+    const ask=()=>{if(isTold||isLeft)return;tellWhy({type:'asked'});onReadRole({anew:true,isWanted:()=>!isLeft}).then(outcome=>{
+      if(!isLeft)tellWhy({type:'answered',outcome});
       isTold||=outcome?.kind==='signedOut';
       if(!isTold&&!isLeft)wait.after(waitAfter(tries++),ask);
     })};
@@ -1049,8 +1135,19 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   useEffect(()=>{setUnsavedNews(null)},[isBarred]);
   // A text kept of an item that has since been removed has nowhere to go.
   useEffect(()=>{typedValues?.prune(of=>!isOnlyOne(of.item)&&!itemOf(project,of))},[typedValues,project]);
-  // The project was read again, or could not be: the same person is signed in again, or has set up two-step verification.
-  useEffect(()=>{queue?.resume()},[queue,shared,readInVain]);
+  // The computer's file window may be open from the input's `click` until a file comes or the window is dismissed. React
+  // hears `cancel` of a dialog alone, so the input is listened to itself.
+  const chooserRef=useCallback(input=>{
+    const end=()=>setChoosingFile(false);
+    fileInput.current=input;input.addEventListener('cancel',end);
+    return()=>{input.removeEventListener('cancel',end);fileInput.current=null;end()};
+  },[]);
+  // Something begun may have ended with no edit: what a colleague changed meanwhile is then shown (E04-REQ-25). After
+  // the queue has been given the project, so that an edit it did end with is there first.
+  useEffect(()=>{queue?.judgeNews()},[queue,typedRows,noteChanged,barrierDraft,routeDraft,zoneDraft,coverageAreaDraft,alignment,modal,importBusy,choosingFile]);
+  // The person is back: a dialog over the page has closed, and the project was read again or could not be. The same person
+  // is signed in again, or has set up two-step verification. Nothing else has the queue go on for a reading or a check.
+  useEffect(()=>{queue?.resume()},[queue,backTimes]);
   // An edit that is refused or not answered is told to a screen reader; typing, saving and saved are not (story 2.2). An
   // open window or dialog makes the page behind it silent, so the line goes into the one on top then: a window of this page
   // (`Modal`), or a dialog over it, such as My account (modalLayer.js). It stays there, and is not said again on the page.
@@ -1058,7 +1155,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // An item is told of once for each reason it has, with the number that the header shows then; the line goes when either
   // is no longer so.
   useEffect(()=>{
-    const reasons=new Map([...unsavedItems].map(([key,row])=>[key,standingReasons(row).join(' ')]).filter(([,reason])=>reason));
+    const reasons=new Map([...plainItems].map(([key,row])=>[key,standingReasons(row).join(' ')]).filter(([,reason])=>reason));
     // A text that is kept as the role goes comes a moment after the edits, which have told why: told by itself only when alone.
     const toldBefore=toldUnsaved.current,toldWhy=new Set(toldBefore.values());
     const more=new Map([...unsavedItems].filter(([key,row])=>reasons.has(key)&&reasons.get(key)!==toldBefore.get(key)&&!(row.typed.length&&toldWhy.has(reasons.get(key)))));
@@ -1068,6 +1165,35 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     const stands=news=>news.count===count&&[...news.reasons].every(([key,reason])=>reasons.get(key)===reason);
     setUnsavedNews(before=>text?{count,text,reasons:new Map([...more.keys()].map(key=>[key,reasons.get(key)])),host:statusPlace()??windowNoticeHost,number:(before?.number??0)+1}:before&&stands(before)?before:null);
   },[unsavedItems]);
+  // What is said of another's change (version 6 story 2.4, E04-REQ-30 to 35). Not while the list is barred, as it names
+  // items; what was said before stays said once it is back.
+  const nameOfItem=of=>{const{kind,name,spoken}=ITEM_KINDS[of.item].about(itemOf(project,of)?.object??{});return spoken??(name?.trim()||kind)};
+  const theirLines=!shared||isBarred?[]:colleagueLines({waiting:newsWaiting,told:toldSelected,shown:shownKey,unsaved:unsavedItems,me:account?.accountId,nameOf:nameOfItem,timeText:dateTimeText});
+  // Under the heading of the item shown, and beside an item's row in a window, there only while its news waits.
+  const theirText=key=>theirLines.find(line=>key?line.key===key&&line.waits:line.key===shownKey)?.text;
+  const lineIds=theirLines.map(line=>line.id).join('\n');
+  useEffect(()=>{if(toldSelected&&(toldSelected.key!==shownKey||(!toldSelected.gone&&unsavedItems.has(toldSelected.key))))setToldSelected(null)},[toldSelected,shownKey,unsavedItems]);
+  // Each line is told once. Where it stands under the item's heading and can be seen, to a screen reader alone; else in
+  // the short message at the top, or, under a dialog that has a place of its own, there. It goes when its line does.
+  const saidLines=useRef(new Set()),saidToast=useRef(null),saidNumber=useRef(0);
+  const [theirNews,setTheirNews]=useState(null);
+  useEffect(()=>{
+    const stands=new Set(theirLines.map(line=>line.id)),gone=said=>said&&!said.ids.every(id=>stands.has(id));
+    if(gone(saidToast.current)){const{text}=saidToast.current;setNotice(shown=>shown===text?'':shown);saidToast.current=null}
+    setTheirNews(news=>gone(news)?null:news);
+    if(isBarred)return;
+    const fresh=theirLines.filter(line=>!saidLines.current.has(line.id));
+    saidLines.current=stands;
+    if(!fresh.length)return;
+    const said={ids:fresh.map(line=>line.id),text:fresh.map(line=>line.spoken).join(' ')},host=statusPlace();
+    if(host||(fresh.every(line=>line.key===shownKey)&&isSeen(document.querySelector('.inspector .colleague-line'))))setTheirNews({...said,host,number:++saidNumber.current});
+    else{toast(said.text);saidToast.current=said}
+  },[lineIds,isBarred]);
+  // "Undo last alignment" would write the earlier place over another's (E04-REQ-37): gone also while their change of the
+  // drawing waits, or is kept beside an edit of it.
+  useEffect(()=>{
+    if(alignmentUndo&&(unsavedItems.get(itemKey(drawingItem))?.by||newsWaiting.some(news=>itemKey(news)===itemKey(drawingItem)))){setAlignmentUndo(null);setByOthers({alignmentUndo:null})}
+  },[alignmentUndo,unsavedItems,newsWaiting]);
   // The text of an item in that list, to be copied (version 6 story 2.3, E03-REQ-16), as things stand when it is asked.
   const labelInProject=id=>{const device=project.floors.flatMap(each=>each.devices).find(each=>each.id===id);return device?deviceLabel(device):null};
   function textOfUnsaved({row,kind,name,place,reasons}){
@@ -1232,7 +1358,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
   // Keyed by message, so the same message again is a new card, which a screen reader announces again.
   const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={dismissToast}><X size={15}/></IconButton></div>;
   const unsavedLine=unsavedNews&&<span key={unsavedNews.number}>{unsavedNews.text}</span>;
-  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><div ref={appRef} className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
+  const colleagueNews=theirNews&&<span key={theirNews.number}>{theirNews.text}</span>;
+  return <NoticeHostContext value={setWindowNoticeHost}><TypedValues value={typedValues}><TheirText value={theirText}><div ref={appRef} className={'app'+(shared?' shared-project':'')+(alignment?' alignment-active':'')+(mayEdit?'':' view-only')}>
     <header className="app-header" inert={alignment?true:undefined}>
       <a href="#" className="brand" onClick={e=>{e.preventDefault();fitFloor();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
       <span className="studio-label">Site Survey Design</span>
@@ -1240,7 +1367,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <span className="stage-badge">Concept design</span>
       {!mayEdit&&<span ref={viewOnlyMark} tabIndex={-1} className="ui-chip ui-focus-target view-only-mark">{SHARED_PROJECT_MESSAGES.viewOnly}</span>}
       {shared&&<SaveStatus shown={saveStatusShown} status={projectState(unsavedItems)} list={()=>listed(unsavedItems,project)} textOf={textOfUnsaved} onGo={goToUnsaved} onGone={()=>viewOnlyMark.current?.focus()} onSaveAgain={mayEdit?saveAgain:null}/>}
-      {shared&&ended&&deactivated&&accessListHost&&unsavedItems.size>0&&createPortal(<AccessList rows={listed(unsavedItems,project)} textOf={textOfUnsaved}/>,accessListHost)}
+      {shared&&deactivated&&accessListHost&&unsavedItems.size>0&&createPortal(<AccessList rows={listed(unsavedItems,project)} textOf={textOfUnsaved}/>,accessListHost)}
       {!shared&&<span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>}
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
@@ -1248,9 +1375,9 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     </header>
     {/* Always there, so that a screen reader hears the banner come; no role, which would make a status elsewhere one of two.
         It is for whoever has entries: an Editor, and anyone with an edit not saved. */}
-    {shared && <div className="connection-line" aria-live="polite">{isDown&&saveStatusShown&&<p className="ui-notice connection-banner">{SHARED_PROJECT_MESSAGES.notConnected}</p>}</div>}
+    {shared && <div className="connection-line" aria-live="polite">{keptUpLine&&<p className="ui-notice connection-banner">{keptUpLine}</p>}</div>}
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
-    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined}/>}
+    {shared && <KeptNotices where={{page:'project',projectId:shared.id}} inProject={labelInProject} inert={alignment?true:undefined} onPutBack={mayEdit?putBack:undefined} judge={mayEdit?rows=>decidePutBack(rows,keptPage()):undefined} onNewsTaken={onNewsTaken}/>}
     {shared && <div className="shared-project-notice" role="note" aria-labelledby={sharedNoticeId}>
       <p id={sharedNoticeId} className="shared-project-notice-label"><WarningCircle size={16} weight="fill" aria-hidden="true"/>{SHARED_PROJECT_MESSAGES.noticeLabel}</p>
       <p>{mayEdit?SHARED_PROJECT_MESSAGES.notice:SHARED_PROJECT_MESSAGES.noticeViewOnly}</p>
@@ -1306,7 +1433,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
         <div className="sidebar-bottom">{mayEdit&&<button className="button secondary import-button" onClick={()=>setModal('import')}><UploadSimple size={19}/>Import site plan</button>}<div className="workspace-label"><Buildings size={17}/><div>{shared?'Shared project':'Local proof of concept'}<small>{project.floors.length} floors · {allDevices.length} devices</small></div>{mayEdit&&<IconButton label="Open saved project" onClick={openProjectFile}><UploadSimple size={16}/></IconButton>}</div></div>
       </aside>
       <section className="map-viewport" aria-label="Interactive site design map" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(mayEdit)importImage(e.dataTransfer.files[0])}}>
-        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{heldOnMap.current=id}} onError={message=>setMapError(message)}/>
+        <MapCanvas mayEdit={mayEdit} plan={displayPlan} alignment={alignment} onAlignmentPick={pickAlignmentPoint} onAlignmentError={setAlignmentError} onAlignmentCancel={cancelAlignment} devices={shownDevices} visibleTypes={visibleTypes} selected={selected} tool={tool} provider={provider} googleKey={googleKey} mapStyle={mapStyle} googleType={mapStyle==='satellite'?'satellite':'roadmap'} barriers={barriers} barrierDraft={barrierDraft} coverage={coverageData} showCoverage={showCoverage} surveyNotes={surveyNotes} surveyDraft={currentSurvey===newSurvey?newSurvey:null} surveyDeviceId={surveyDevice?.id} suspendCoverage={surveying} onSurveyPoint={point=>createSurvey({kind:'point',...point})} zones={zones} zoneDraft={zoneDraft} activeZoneId={activeZone?.id} zoneResult={zoneResult} onZonePoint={pickZonePoint} onZoneBoundaryChange={(id,points)=>changeZone(id,{points})} coverageArea={floor.coverageArea} coverageAreaDraft={coverageAreaDraft} onCoverageAreaPoint={pickCoverageAreaPoint} onCoverageAreaChange={changeCoverageArea} onBarrierPoint={pickBarrierPoint} onBarrierChange={changeBarrier} routes={routes} routeDraft={routeDraft} onRoutePoint={pickRoutePoint} onRouteChange={changeRoute} onSelect={selection=>{if(!routeDraft&&!barrierDraft&&!coverageAreaDraft&&!zoneDraft)choose(selection)}} onPlanChange={changePlan} onDeviceChange={changeDevice} onPlace={place} onMeasure={setMeasurement} onMapReady={mapReady} onDeviceHeld={id=>{if(id!==null){heldOnMap.current.add(id);return}heldOnMap.current.clear();queue?.judgeNews()}} onError={message=>setMapError(message)}/>
         {saveStatus==='error'&&<div className="autosave-warning" role="alert">Local save failed. Export your project to keep a copy. {saveError}</div>}<div className={'map-topbar'+(alignment?.phase==='source'?' marking-drawing':'')}>
           <AddressSearch onLocation={locateProperty} onPlacePlan={bringPlanTo} onImportPlan={()=>setModal('import')} planLocked={plan.locked||Boolean(alignment)} disablePlanActions={Boolean(alignment)} mayEdit={mayEdit} canMovePlan={!shared||isPlaced}/>
           <div className="source-wrap"><button className={'map-source '+(sourceMenu?'open':'')} onClick={()=>setSourceMenu(s=>!s)} aria-expanded={sourceMenu} aria-label="Choose map provider"><Stack size={19}/><span>{basemapLabel}</span><CaretDown size={14}/></button>{sourceMenu&&<div className="source-menu"><span className="eyebrow">BASEMAP</span><button onClick={()=>selectProvider('osm')}><MapTrifold size={21}/><span><strong>OpenStreetMap</strong><small>Street map · no key needed</small></span>{provider==='osm'&&mapStyle==='street'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('usgs')}><Buildings size={21}/><span><strong>USGS Imagery</strong><small>Satellite / aerial · U.S. coverage</small></span>{provider==='osm'&&mapStyle==='satellite'&&<Check size={18}/>}</button><button onClick={()=>selectProvider('google')}><MapPin size={21}/><span><strong>Google Maps</strong><small>{googleKey?'Satellite & street':'Connect your Maps API key'}</small></span>{provider==='google'&&<Check size={18}/>}</button></div>}
@@ -1382,7 +1509,7 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
           onSave={saveZone} onCancel={() => choose(activeZone ? {kind:'zone', id:activeZone.id} : {kind:'plan'})}
           onFit={() => mapApi.current?.fitArea?.(currentZone.points)} onRedraw={() => startZone(currentZone)}
           onRemove={() => removeZone(currentZone)} onClose={closeZoneReview}
-        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} {...savedAs(analysisItem)} saveState={analysisState} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} reasons={standingReasons(unsavedItems.get(itemKey(barrierItem(currentBarrier.id))))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} {...(routeDraft?{}:savedAs(routeItem(currentRoute.id)))} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header device-inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{deviceLabel(currentDevice)}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span>{saveStateOf(deviceItem(currentDevice.id))&&<SaveMark state={saveStateOf(deviceItem(currentDevice.id))}/>}</div><p>{currentDevice.name}</p>{standingReasons(unsavedItems.get(itemKey(deviceItem(currentDevice.id)))).map(reason=><p key={reason} className="save-reason">{reason}</p>)}</div><div className="inspector-body">
+        />:(selected.kind==='coverage'||selected.kind==='coverage-area'||coverageAreaDraft)?<CombinedCoveragePanel mayEdit={mayEdit} {...savedAs(analysisItem)} saveState={analysisState} result={combinedResult} dori={dori} onOverlayChange={changeCoverageOverlay} cameraCount={floorCameras.length} targetHeight={combinedTargetHeight} onTargetHeightChange={value=>updateFloor(floor.id,f=>({...f,coverageTargetHeight:value}))} areaSource={areaSource} hasCustomArea={Boolean(floor.coverageArea)} savedText={savedText} isDrawing={Boolean(coverageAreaDraft)} pointCount={coverageAreaDraft?.points.length||0} error={coverageAreaError} onFitArea={()=>mapApi.current?.fitArea?.(analysisArea.points)} onStartDrawing={startCoverageArea} onFinishDrawing={saveCoverageArea} onCancelDrawing={cancelCoverageArea} onUndoPoint={()=>{setCoverageAreaDraft(d=>({...d,points:d.points.slice(0,-1)}));setCoverageAreaError('');}} onEditArea={()=>{choose({kind:'coverage-area'});toast('Drag the numbered boundary corners to adjust the analysis area.');}} onResetArea={()=>{updateFloor(floor.id,f=>({...f,coverageArea:null}));choose({kind:'coverage'});}}/>:currentBarrier?<BarrierInspector mayEdit={mayEdit} barrier={currentBarrier} item={shared?barrierItem(currentBarrier.id):undefined} saveState={saveStateOf(barrierItem(currentBarrier.id))} reasons={standingReasons(unsavedItems.get(itemKey(barrierItem(currentBarrier.id))))} isDraft={Boolean(barrierDraft)} savedText={savedText} error={barrierError} onChange={partial=>barrierDraft?setBarrierDraft(b=>({...b,...partial})):changeBarrier(currentBarrier.id,partial)} onSave={saveBarrier} onCancel={cancelBarrier} onEditShape={()=>startBarrier(currentBarrier.kind,currentBarrier)} onRemove={()=>{updateFloor(floor.id,f=>({...f,barriers:f.barriers.filter(b=>b.id!==currentBarrier.id)}));cancelBarrier();toast('Barrier removed. Coverage updated.')}} onUndoPoint={()=>{setBarrierDraft(b=>({...b,points:b.points.slice(0,-1)}));setBarrierError('')}}/>:currentRoute?<RouteInspector mayEdit={mayEdit} {...(routeDraft?{}:savedAs(routeItem(currentRoute.id)))} route={currentRoute} devices={devices} isDraft={Boolean(routeDraft)} savedText={savedText} onChange={partial=>routeDraft?setRouteDraft(d=>({...d,...partial})):changeRoute(currentRoute.id,partial)} onSave={saveRoute} onCancel={cancelRoute} onEditPath={()=>startRoute(currentRoute)} onRemove={()=>{updateFloor(floor.id,f=>({...f,routes:f.routes.filter(r=>r.id!==currentRoute.id)}));cancelRoute();toast('Route removed.')}} onUndoPoint={()=>setRouteDraft(d=>({...d,via:d.via.slice(0,-1)}))}/>:currentDevice?<><div className="inspector-header device-inspector-header"><span className="eyebrow">{TYPE_META[currentDevice.type].singular.toUpperCase()} PROPERTIES</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{deviceLabel(currentDevice)}</h1><span className="proposed-badge">{currentDevice.status==='existing'?'Existing':'Proposed'}</span>{saveStateOf(deviceItem(currentDevice.id))&&<SaveMark state={saveStateOf(deviceItem(currentDevice.id))}/>}</div><p>{currentDevice.name}</p>{standingReasons(unsavedItems.get(itemKey(deviceItem(currentDevice.id)))).map(reason=><p key={reason} className="save-reason">{reason}</p>)}<TheirLine/></div><div className="inspector-body">
           <div className="device-heading" style={{color:TYPE_META[currentDevice.type].color}}>{React.createElement(TYPE_META[currentDevice.type].Icon,{size:36,weight:'duotone'})}<div><strong>{catalogItem(currentDevice.catalogId)?.name||TYPE_META[currentDevice.type].singular}</strong><small>{currentDevice.model||'Generic design object'}</small></div></div>
           {(mayEdit||deviceNotes.length>0)&&<div className="survey-device-section">
             <SurveyNoteList notes={deviceNotes} markOf={note => rowMark(noteItem(note.id))}
@@ -1406,22 +1533,22 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
             ['Mounting / installation',currentDevice.mounting],['Design intent',currentDevice.requirement],['Installation notes',currentDevice.notes],
           ]}/>}<div className="note amber"><WarningCircle size={19}/><span>Coverage models geometry and opaque barriers. Verify dimensions, lighting and image detail on site.</span></div>
           {mayEdit&&(!shared||unsavedItems.get(itemKey(deviceItem(currentDevice.id)))?.unsent)&&<button className="button danger" {...(shared?{...PRESSED_OVER_TYPING,onPointerDown:event=>{if(!(event.button>0))typedValues.press(window)}}:{})} onClick={()=>removeDevice(currentDevice.id)}><Trash size={17}/>Remove device{routesGoing(currentDevice.id).length?' & connected routes':''}</button>}
-        </div></>:!mayEdit?<><div className="inspector-header drawing-inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{planHeading}</h1></div><p>{plan.filename}</p>{drawingStatus}</div>
+        </div></>:!mayEdit?<><div className="inspector-header drawing-inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{planHeading}</h1></div><p>{plan.filename}</p>{drawingStatus}<TheirLine/></div>
           <div className="inspector-body ui-focus-ring" {...READING_BODY}>{!isPlaced?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3></div>:<ItemValues items={[
             ...(plan.sourcePdf?[['Source PDF',plan.sourcePdf.filename],['Selected page',plan.sourcePdf.pageNumber+' of '+plan.sourcePdf.pageCount]]:[]),
             ['Building',building?.name],['Level',floor.name],['Dimensions',plan.width.toFixed(1)+' × '+plan.height.toFixed(1)+' m'],
             ['Rotation',Number(plan.rotation.toFixed(2))+'°'],['Position',plan.lat.toFixed(5)+', '+plan.lng.toFixed(5)],
             ['Opacity',Math.round(plan.opacity*100)+'%'],['Alignment',plan.locked?'Locked':'Not locked'],['Map coordinates','WGS 84'],
-          ]}/>}</div></>:<><div className="inspector-header drawing-inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{planHeading}</h1><IconButton label="Plan details" onClick={()=>setInspectorTab('Details')}><DotsThree size={21}/></IconButton></div><p>{plan.filename}</p>{drawingStatus}<div className="segmented" role="tablist" aria-label="Plan inspector">{['Alignment','Details'].map(t=><button role="tab" aria-selected={inspectorTab===t} className={inspectorTab===t?'active':''} key={t} onClick={()=>setInspectorTab(t)}>{t}</button>)}</div></div>
+          ]}/>}</div></>:<><div className="inspector-header drawing-inspector-header"><span className="eyebrow">PLAN OVERLAY</span><div className="title-row"><h1 tabIndex={-1} className="ui-focus-target">{planHeading}</h1><IconButton label="Plan details" onClick={()=>setInspectorTab('Details')}><DotsThree size={21}/></IconButton></div><p>{plan.filename}</p>{drawingStatus}<TheirLine/><div className="segmented" role="tablist" aria-label="Plan inspector">{['Alignment','Details'].map(t=><button role="tab" aria-selected={inspectorTab===t} className={inspectorTab===t?'active':''} key={t} onClick={()=>setInspectorTab(t)}>{t}</button>)}</div></div>
           <div className="inspector-body">
             {isMissing&&<button className="button primary full-width" onClick={()=>setModal('import')}><UploadSimple size={18}/>Import drawing</button>}
             {!isPlaced?<div className="empty-floor-inspector"><FileImage size={38}/><h3>No drawing on this floor</h3><p>Import a PDF page or image, then align it to the property.</p><button className="button primary full-width" onClick={()=>setModal('import')}>Import drawing</button></div>:inspectorTab==='Alignment'?<>
               <button className="button secondary full-width two-point-trigger" disabled={plan.locked||!hasImage} onClick={startAlignment}><Crosshair size={18}/>Two-point alignment</button><p className="two-point-help">Match two plan corners to the building.</p>
               {alignmentUndo&&<button className="text-button undo-alignment" disabled={plan.locked} onClick={undoAlignment}>Undo last alignment</button>}
-              <div className="slider-field">{shared?<SavedOpacitySlider key={floor.id} of={drawingItem} value={Math.round(floor.plan.opacity*100)} onFade={percent=>setFading(percent===null?null:{id:floor.id,opacity:percent/100})} onCommit={percent=>changePlan({opacity:percent/100})}/>:<><label htmlFor="opacity">Opacity<strong>{Math.round(plan.opacity*100)}%</strong></label><input id="opacity" type="range" min="0" max="100" value={Math.round(plan.opacity*100)} onChange={e=>changePlan({opacity:Number(e.target.value)/100},'opacity')}/></>}<div className="range-labels"><span>Map</span><span>Plan</span></div></div>
+              <div className="slider-field">{shared?<SavedOpacitySlider key={floor.id} of={drawingItem} value={Math.round(floor.plan.opacity*100)} exact={floor.plan.opacity*100} onFade={percent=>setFading(percent===null?null:{id:floor.id,opacity:percent/100})} onCommit={percent=>changePlan({opacity:percent/100})}/>:<><label htmlFor="opacity">Opacity<strong>{Math.round(plan.opacity*100)}%</strong></label><input id="opacity" type="range" min="0" max="100" value={Math.round(plan.opacity*100)} onChange={e=>changePlan({opacity:Number(e.target.value)/100},'opacity')}/></>}<div className="range-labels"><span>Map</span><span>Plan</span></div></div>
               <div className="alignment-quick-actions"><button onClick={()=>changePlan({opacity:0.5,visible:true})}>50% overlay</button><button onClick={()=>changePlan({visible:!plan.visible})}>{plan.visible?<EyeSlash size={14}/>:<Eye size={14}/>} {plan.visible?'Hide plan':'Show plan'}</button></div>
               <button className="button secondary full-width align-here" disabled={plan.locked} onClick={()=>{const center=mapApi.current?.getCenter();if(center)bringPlanTo(center)}}><Crosshair size={16}/>Bring plan to map center</button>
-              <fieldset className="alignment-fields" disabled={plan.locked}><PlanNumber of={drawingItem} key={floor.id+':rotation'} label="Rotation" value={plan.rotation} min={-180} max={180} unit="°" onChange={v=>changePlan({rotation:v})}/><PlanNumber of={drawingItem} key={floor.id+':width'} label="Width" value={Number(plan.width.toFixed(1))} min={5} max={1000} step={1} unit="m" onChange={setWidth}/><p className="field-hint">Height scales proportionally.</p><div className="position-title">Position</div><div className="coordinate-fields"><PlanNumber of={drawingItem} key={floor.id+':lat'} label="Latitude" value={plan.lat} min={-85} max={85} step={0.00001} digits={5} onChange={v=>changePlan({lat:v})}/><PlanNumber of={drawingItem} key={floor.id+':lng'} label="Longitude" value={plan.lng} min={-180} max={180} step={0.00001} digits={5} onChange={v=>changePlan({lng:v})}/></div><div className="nudge-buttons"><IconButton label="Nudge plan north 1 metre" onClick={()=>nudge(0,1)}><ArrowUp size={18}/></IconButton><IconButton label="Nudge plan south 1 metre" onClick={()=>nudge(0,-1)}><ArrowDown size={18}/></IconButton><IconButton label="Nudge plan west 1 metre" onClick={()=>nudge(-1,0)}><ArrowLeft size={18}/></IconButton><IconButton label="Nudge plan east 1 metre" onClick={()=>nudge(1,0)}><ArrowRight size={18}/></IconButton></div></fieldset>
+              <fieldset className="alignment-fields" disabled={plan.locked}><PlanNumber of={drawingItem} key={floor.id+':rotation'} label="Rotation" value={plan.rotation} min={-180} max={180} unit="°" onChange={v=>changePlan({rotation:v})}/><PlanNumber of={drawingItem} key={floor.id+':width'} label="Width" value={Number(plan.width.toFixed(1))} exact={plan.width} min={5} max={1000} step={1} unit="m" onChange={setWidth}/><p className="field-hint">Height scales proportionally.</p><div className="position-title">Position</div><div className="coordinate-fields"><PlanNumber of={drawingItem} key={floor.id+':lat'} label="Latitude" value={plan.lat} min={-85} max={85} step={0.00001} digits={5} onChange={v=>changePlan({lat:v})}/><PlanNumber of={drawingItem} key={floor.id+':lng'} label="Longitude" value={plan.lng} min={-180} max={180} step={0.00001} digits={5} onChange={v=>changePlan({lng:v})}/></div><div className="nudge-buttons"><IconButton label="Nudge plan north 1 metre" onClick={()=>nudge(0,1)}><ArrowUp size={18}/></IconButton><IconButton label="Nudge plan south 1 metre" onClick={()=>nudge(0,-1)}><ArrowDown size={18}/></IconButton><IconButton label="Nudge plan west 1 metre" onClick={()=>nudge(-1,0)}><ArrowLeft size={18}/></IconButton><IconButton label="Nudge plan east 1 metre" onClick={()=>nudge(1,0)}><ArrowRight size={18}/></IconButton></div></fieldset>
               <div className="side-divider"/><p className="alignment-help">{plan.locked?'Your plan position is locked. Devices can still be added and adjusted.':'Align a known wall or boundary with the map.'}</p><button className="button primary full-width" onClick={toggleLock}>{plan.locked?<LockKeyOpen size={18}/>:<LockKey size={18}/>} {plan.locked?'Unlock alignment':'Lock alignment'}</button><button className="text-button reset-link" disabled={plan.locked} onClick={()=>{changePlan({rotation:0,width:INITIAL_PLAN.width,height:INITIAL_PLAN.width*plan.height/plan.width});toast('Rotation and scale reset.')}}>Reset rotation & scale</button>
               <div className="note teal next-step"><VideoCamera size={22}/><div><strong>Next: place your devices</strong><p>Select a camera to analyze coverage. Draw walls and obstructions to test blind spots.</p></div></div>
             </>:<>
@@ -1435,8 +1562,10 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
     <div role="status">{!windowNoticeHost&&noticeCard}</div>
     {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
     {shared&&<div role="status" className="sr-only">{unsavedNews?.host===null&&unsavedLine}</div>}
+    {shared&&<div className="sr-only"><div role="status" className="colleague-news">{theirNews?.host===null&&colleagueNews}</div></div>}
+    {!isBarred&&theirNews?.host?.isConnected&&createPortal(<span className="sr-only">{colleagueNews}</span>,theirNews.host)}
     {!isBarred&&unsavedNews?.host?.isConnected&&createPortal(<span className="sr-only">{unsavedLine}</span>,unsavedNews.host)}
-    {mayEdit&&<input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>}
+    {mayEdit&&<input ref={chooserRef} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onClick={()=>setChoosingFile(true)} onChange={e=>{setChoosingFile(false);importImage(e.target.files[0])}}/>}
     {!shared&&<input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>}
     {mayEdit&&modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={openProjectFile}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
     {mayEdit&&modal==='pdf'&&pdfFile&&<Modal wide className="pdf-modal" title="Choose a PDF page" description={pdfFile.name} onClose={closeModal}><PdfPickerBoundary key={pdfImportToken}>{Picker=><Suspense fallback={<div className="pdf-opening" role="status">Opening PDF importer…</div>}><Picker key={pdfImportToken} file={pdfFile} onImport={image=>importPdfPage(image,pdfImportToken)} onChooseAnother={()=>{cancelImport();setModal('import')}} onCancel={closeModal}/></Suspense>}</PdfPickerBoundary></Modal>}
@@ -1462,5 +1591,5 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, readInVain = 
       <ReportExportPanel project={project} floor={floor} dori={dori} photos={!shared} onDownload={downloadReport} onBackup={mayEdit?exportAction:undefined}/>
     </Modal>}
     {!shared&&modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
-  </div></TypedValues></NoticeHostContext>
+  </div></TheirText></TypedValues></NoticeHostContext>
 }

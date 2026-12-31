@@ -26,6 +26,9 @@ export interface ObjectMeta {
 
 /** A refusal raised inside an operation; the base turns it into a refusal reply. */
 export class OperationRefusal extends Error {
+  /** The account that the refusal is for, where it names one (`refusalBody`'s `accountId`; gate.ts, `namedRefusal`). */
+  accountId?: string;
+
   constructor(
     readonly code: string,
     readonly field?: string,
@@ -138,7 +141,7 @@ export abstract class ObjectBase<E = unknown> extends DurableObject<E> {
       return jsonResponse({ value: value ?? null });
     } catch (error) {
       if (error instanceof OperationRefusal && isRefusalCode(error.code)) {
-        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current, message: error.wording }));
+        return refusalBodyResponse(refusalBody(error.code, { field: error.field, retryAfterSeconds: error.retryAfterSeconds, current: error.current, message: error.wording, accountId: error.accountId }));
       }
       throw error;
     }

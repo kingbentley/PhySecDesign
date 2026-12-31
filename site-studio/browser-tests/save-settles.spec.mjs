@@ -4,7 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, buildings, setUpSecondServer, showBuildings, signInThroughApi, stayLocal } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi, currentCode } from "./two-step-helpers.mjs";
-import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor } from "./wall-helpers.mjs";
+import { chooseWall, drawWall, expectAccessible, expectList, expectState, heightShown, heldBack, heldRepeats, holdTimeouts, list, markOf, nextCheck, openList, rowOf, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, stopClock, store, told, walls, withWalls as withWallsFor, withoutChecks, withoutNews } from "./wall-helpers.mjs";
 import { inspector, pressIn, readAgain } from "./workspace-helpers.mjs";
 
 // A save without an answer (story 2.2, story 4): sent again by itself, looked for in the project, said to be possibly saved
@@ -86,6 +86,8 @@ test.beforeEach(async ({ request, context }, testInfo) => {
 
 test("The reply to a save is lost, then answered as possibly saved: Unsaved with that line, the same request again by itself after 2 and 5 seconds, then Saved; one change in the store, told once (E01-REQ-23, 24)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes, byName } = await withWalls(page, playwright, testInfo, "lostreply", [{ name: "North" }], { clock: true });
+  // A check would show that the change was made, before the request is sent again (E04-REQ-20).
+  await withoutChecks(page);
   await chooseWall(page, "North");
   await stopClock(page);
   changes.hold = true;
@@ -115,6 +117,8 @@ test("The reply to a save is lost, then answered as possibly saved: Unsaved with
 for (const isLost of [false, true]) {
   test(`A new wall removed while its addition is ${isLost ? "without an answer" : "on its way"}: the deletion waits, then goes on the version the addition made, and the wall is gone from the store (E01-REQ-65)`, async ({ page, playwright }, testInfo) => {
     const { changes, byName } = await withWalls(page, playwright, testInfo, `removed${isLost}`, [{ name: "North" }]);
+    // A check would show that the addition was made, before the request is sent again (E04-REQ-20).
+    await withoutChecks(page);
     const repeats = await heldRepeats(page);
     const answer = await heldBack(changes, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
     if (isLost) { await answer(MADE); await expect(status(page)).toHaveText("Unsaved 1"); }
@@ -147,6 +151,8 @@ test("A floor added, its answer held back and then lost: Saving, then Unsaved an
   const repeats = await heldRepeats(page);
   const answer = await heldBack(changes, () => addFloor(page, "Roof"));
   await expect(status(page)).toHaveText("Saving 1");
+  // A check would show that the floor was made, before the request is sent again (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   await answer(MADE);
   await openList(page);
   await expectList(page, "Unsaved 1", [["Roof", "Unsaved", "Floor · Building A", LINE.again]]);
@@ -182,6 +188,8 @@ test("A floor without an answer that was not made, as the person becomes a Viewe
     window.said = [];
     new MutationObserver((records) => { for (const { addedNodes } of records) for (const node of addedNodes) if (node.textContent && node.parentElement?.closest("[role=status]")) window.said.push(node.textContent); }).observe(document.body, { childList: true, subtree: true });
   });
+  // A check would tell the page first (version 6 story 2.4), and the floor would be listed otherwise.
+  await withoutChecks(page);
   await setRole(playwright, origin, project, member, "viewer");
   await readAgain(page, member);
   await expect(viewOnly(page)).toBeVisible();
@@ -198,6 +206,9 @@ for (const what of ["ends", "asks for two-step set-up"]) {
   test(`The session ${what} with two edits unsaved, one without an answer: each says what holds it up, and both are sent and saved once the person has completed the dialog, though the project cannot be read then (E01-REQ-30, 52; INV-2, INV-4)`, async ({ page, playwright }, testInfo) => {
     const { origin, project, member, changes, byName } = await withWalls(page, playwright, testInfo, `session${what === "ends" ? "ends" : "setup"}`, [{ name: "North" }, { name: "South" }]);
     const repeats = await heldRepeats(page);
+    // A check would tell the page first (version 6 story 2.4): it would find North saved before the request is sent again,
+    // or its dialog would come before the second edit. None is answered from before the reply is lost.
+    await withoutChecks(page);
     await loseHeight(page, changes, "North", "4");
     await chooseWall(page, "South");
     await openList(page);
@@ -226,6 +237,8 @@ for (const what of ["ends", "asks for two-step set-up"]) {
 test("The session ends as a save without an answer is sent again: it is said to be possibly saved and checked after signing in, and then it is Saved, changed once (E01-REQ-52, INV-2)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "sessionlost", [{ name: "North" }]);
   const repeats = await heldRepeats(page);
+  // A check would find North saved, or the session ended, before the request is sent again (version 6 story 2.4).
+  await withoutChecks(page);
   await loseHeight(page, changes, "North", "4");
   await openList(page);
   await page.context().clearCookies();
@@ -240,13 +253,19 @@ test("The session ends as a save without an answer is sent again: it is said to 
 
 for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the project", null]]) for (const isRead of [true, false]) {
   test(`The person is ${who} while an edit and a deletion that were made have no answer, and the project can${isRead ? "" : "not"} be read: read once, ${isRead && role ? "both are found saved" : "both are said to be possibly saved, never as not saved"}, and the deleted wall does not come back (E01-REQ-52, INV-2)`, async ({ page, playwright }, testInfo) => {
-    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `role${role ?? "none"}${isRead}`, [{ name: "North" }, { name: "South" }]);
+    const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, `role${role ?? "none"}${isRead}`, [{ name: "North" }, { name: "South" }], { clock: true });
+    // A check would show that both were made, before the reading that the test is about (E04-REQ-20).
+    const withChecks = await withoutChecks(page);
     const repeats = await heldRepeats(page);
     await loseHeight(page, changes, "North", "4");
     await chooseWall(page, "South");
     const lose = await heldBack(changes, () => pressIn(inspector(page), "Remove wall"));
     await lose(MADE);
     await expect(status(page)).toHaveText("Unsaved 2");
+    // No check is sent but when the test moves the clock: the refusal of the request sent again is what tells the page.
+    await stopClock(page);
+    // The message of the removal would else stay over the header for as long as the clock stands.
+    await page.clock.runFor(4600);
     await setRole(playwright, origin, project, member, role);
     const read = await readings(page, { fail: !isRead });
     await openList(page);
@@ -260,17 +279,30 @@ for (const [who, role] of [["made a Viewer", "viewer"], ["removed from the proje
       await expectList(page, "Unsaved 2", [["North", "Unsaved", PLACE, line], ["South (deleted)", "Unsaved", PLACE, line]]);
       expect(await list(page).textContent()).not.toMatch(/not saved:|Reload/);
       await expect(told(page)).toHaveText(`Unsaved 2. ${line}`);
-      await expectAccessible(page, ".project-save-state");
     }
     await expect(walls(page)).toHaveText(["North"]);
     expect([await sentBy(page, changes), read.count, await repeats.waits()]).toEqual([3, 1, []]);
     expect(await versions(playwright, origin, project)).toEqual({ North: 2 });
+    // The checks of a Viewer have the project read again, after longer and longer waits and not at each of them.
+    if (role && !isRead) {
+      // Checks that are answered, and that say nothing of what was saved.
+      await withChecks();
+      await withoutNews(page);
+      for (let check = 0; check < 10; check += 1) await nextCheck(page);
+      expect(read.count, "readings over 10 checks").toBeGreaterThan(2);
+      expect(read.count, "readings over 10 checks").toBeLessThanOrEqual(4);
+    }
+    // Last, as it needs the clock to run.
+    await page.clock.resume();
+    if (!(isRead && role)) await expectAccessible(page, ".project-save-state");
   });
 }
 
 test("Another account is signed in in the browser when the project is read for an edit too old to send again: the reading settles nothing, nothing is sent for that account, and the page goes for it with the edit kept as one that may have been saved (E01-REQ-53, 61; version 6 story 2.3, E03-REQ-22, 24)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes } = await withWalls(page, playwright, testInfo, "otheraccount", [{ name: "North" }]);
   const repeats = await heldRepeats(page);
+  // A check would find North saved, or the other account, before the request is sent again (version 6 story 2.4).
+  await withoutChecks(page);
   await loseHeight(page, changes, "North", "4");
   const late = await heldBack(changes, () => repeats.run());
   // The administrator, who has no part in this page: its store would read as "not made" or "made" all the same.
@@ -288,6 +320,8 @@ test("Another account is signed in in the browser when the project is read for a
 test("Too old to be sent again: a wall that was added and that someone else changed since is shown with their value, and Saved; one that was not made is sent as a new request (E01-REQ-53)", async ({ page, playwright }, testInfo) => {
   const { origin, project, changes, byName } = await withWalls(page, playwright, testInfo, "tooold", []);
   const repeats = await heldRepeats(page);
+  // A check would show that each was made or not, before the request is sent again (version 6 story 2.4, E04-REQ-20).
+  await withoutChecks(page);
   const lose = await heldBack(changes, () => drawWall(page, [0.35, 0.3], [0.55, 0.4]));
   await lose(MADE);
   await expect(status(page)).toHaveText("Unsaved 1");

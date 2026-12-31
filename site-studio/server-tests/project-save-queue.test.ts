@@ -688,7 +688,8 @@ describe("sent again by itself while the server updates (E01-REQ-25)", () => {
       }
       agrees();
       // The wait for the session that such a stop began is still to come, and does nothing.
-      const waits = stop === "two_step_setup_required" || stop === "account_changed" ? [2000] : [];
+      // So is the wait after the look that failed as the role went.
+      const waits = ["two_step_setup_required", "account_changed", "access_changed", "project_not_found"].includes(stop) ? [2000] : [];
       expect([page.states(), await page.pass(), page.held.size], what).toEqual([[], waits, page.barrier(WALL) ? 1 : 0]);
     }
   });

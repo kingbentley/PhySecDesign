@@ -46,13 +46,26 @@ export function memoryStore(uuid: () => string, heard: (change: Change, before: 
   const items = new Map<string, Item>();
   const used = new Set<string>();
   const operations = new Map<string, unknown>();
+  /** Each change as a check would tell of it (version 6 story 2.4), in order. */
+  const news: unknown[] = [];
   const key = (item: string, id: string) => `${item} ${id}`;
   const answer = (made: { buildings?: Name[]; floors?: Name[]; items?: Item[]; deleted?: { item: string; id: string }[] }) =>
     ({ status: 200, body: structuredClone({ buildings: [], floors: [], items: [], deleted: [], ...made }) });
   const taken = (list: Name[], id: string, name: string) => list.some((one) => one.id !== id && itemNameKey(one.name.value) === itemNameKey(name));
   const names = (values: Values) => [values.fromDeviceId, values.toDeviceId, (values.anchor as { deviceId?: string } | undefined)?.deviceId].filter(Boolean) as string[];
 
+  /** The change, and what a check tells of it. */
   function apply(change: Change) {
+    const gone = change.action === "delete" ? items.get(key(change.item, change.id))?.version : undefined;
+    const reply = write(change);
+    if (reply.status === 200) {
+      const { deleted, ...changed } = structuredClone(reply.body as { deleted: { item: string; id: string }[] } & Record<string, unknown>);
+      news.push({ at: SERVER_TIME, by: { accountId: "account-b", name: "Bea", tokenName: null }, changed, deleted: deleted.map((one) => ({ ...one, version: gone })) });
+    }
+    return reply;
+  }
+
+  function write(change: Change) {
     const { action, item, id } = change;
     if (action === "rename") {
       const list = item === "building" ? buildings : floors;
@@ -122,6 +135,7 @@ export function memoryStore(uuid: () => string, heard: (change: Change, before: 
     floors,
     items,
     used,
+    news,
     /** What the store answers a request, the same again for the same operation. */
     serve(operationId: string, change: Change) {
       if (operations.has(operationId)) return operations.get(operationId) as ReturnType<typeof answer>;
@@ -183,13 +197,19 @@ export interface Model { id: string; buildings: { id: string; name: string }[]; 
 export interface Body { operationId: string; accountId: string; changes: [Change] }
 export interface Request { body: Body; reply?: unknown; resolve: (reply: unknown) => void; isDone: boolean }
 
+const expectTaken = (taken: boolean) => { if (!taken) throw new Error("not taken"); };
+
 /**
  * Account A's page on the project that `store` holds as it is opened. Each request waits in `sent`, each reading of the
  * project in `readings`, and what the queue puts off in `waits`.
  */
 export function openPage(store: Store, projectId: string, uuid: () => string) {
   const contents = { id: projectId, name: "Plant", serverTime: SERVER_TIME, ...store.read() };
-  const openedAt = tick();
+  /** As of when the page knows the project: its reading, and then each check. */
+  let readAt = tick();
+  let heard = store.news.length;
+  /** The items that the person has begun an edit of. */
+  const inUse = new Set<string>();
   const labels = new Map<string, { type: string; label: string }>();
   const sent: Request[] = [];
   const readings: ((read: unknown) => void)[] = [];
@@ -205,6 +225,7 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     contents,
     accountId: ACCOUNT,
     mayEdit: () => editing.may,
+    isInUse: ({ item, id }: { item: string; id: string }) => inUse.has(`${item} ${id}`),
     onSignedOut: async () => null,
     onRole: () => {},
     onStates: (states: Row[]) => void (rows = states),
@@ -225,6 +246,15 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     queue,
     sent,
     readings,
+    inUse,
+    /** A check is sent and answered: what was changed since the one before is taken in. */
+    async check() {
+      const at = tick();
+      expectTaken(queue.takeNews(store.news.slice(heard) as never));
+      heard = store.news.length;
+      readAt = at;
+      await settled();
+    },
     editing,
     change,
     project: () => project,
@@ -266,7 +296,7 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     putBack(storage: Storage, isBusy: (of: { item: string; id: string }) => boolean = (of) => queue.isUnsaved(of)) {
       return putBackKept({
         rows: keptRows(storage, projectId),
-        page: putBackPage({ project: project as never, queue, busy: isBusy, openedAt }),
+        page: putBackPage({ project: project as never, queue, busy: isBusy, openedAt: readAt }),
         take: (refs: never) => takeKept({ storage, accountId: ACCOUNT, refs }),
         queue,
         change: change as never,

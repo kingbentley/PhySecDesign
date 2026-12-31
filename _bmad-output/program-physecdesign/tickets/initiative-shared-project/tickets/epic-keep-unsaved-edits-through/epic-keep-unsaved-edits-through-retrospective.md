@@ -174,6 +174,8 @@ Open items that do not stand against it:
 - The fix in `02b09a5` has had no reading by another agent (T7, "Review of the whole story"). It changes how the page keeps state, so `AGENTS.md` asks for one.
 - Not verified anywhere: a real iPhone or iPad, a screen reader, a real network that drops, a browser other than Chromium and WebKit.
 
+Update (2026-12-29): the one reason is gone. Pull request 60 was merged into `develop` with all 18 checks green on its last commit, `334e065` (merge commit `2897320`). By this section's own words the verdict is then `accepted-with-open-items`; the verdict at the top stays as it was given.
+
 ## Assumptions
 
 - That briefs asked for a table and for random runs from T5 on, that local runs took hours, and that the product owner's question led to T8 are known from the orchestrating session alone. The records show the tables, the runs and the decision.

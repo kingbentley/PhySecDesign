@@ -1347,7 +1347,7 @@ describe("restore (standing rule 9)", () => {
       operations: [...instance.ops.keys()],
       tables: tables.filter((table) => tableExists(state.storage.sql, table)),
     }));
-    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], tables: [] });
+    expect(roomState).toEqual({ operations: ["readProject", "readNews", "changeItems"], tables: [] });
 
     // A restart leaves them as they were.
     await evictDurableObject(stubFor(name));

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { deviceLabel } from './deviceLabel.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VideoCamera, CreditCard, Lightbulb, ArrowsOutCardinal, ArrowsOutSimple, Crosshair, Door, Broadcast, PhoneCall, Network, HardDrives, NotePencil } from '@phosphor-icons/react';
@@ -399,16 +399,15 @@ function makeLeaflet(host, current, viewport) {
           iconSize: [size, size], iconAnchor: [size / 2, size / 2],
         });
         const handle = L.marker(position, { icon, draggable: selected && props.tool === 'select', interactive: selected && props.tool === 'select', keyboard: selected && props.tool === 'select', title: 'Route bend ' + (index + 1), zIndexOffset: 800, bubblingMouseEvents: false }).addTo(scene);
+        taken(handle, selected && props.tool === 'select' && route.id, `route ${route.id} ${index}`);
         if (selected && props.tool === 'select') {
           handle.on('click', L.DomEvent.stopPropagation);
-          handle.on('dragstart', () => current.current.onDeviceHeld?.(route.id));
           handle.on('drag', () => {
             const via = route.via.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
             const nextPath = unwrappedRoutePoints(routePoints({ ...route, via }, props.devices));
             line.setLatLngs(nextPath); halo.setLatLngs(nextPath);
           });
           handle.on('dragend', () => {
-            current.current.onDeviceHeld?.(null);
             const via = route.via.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : { ...point });
             current.current.onRouteChange?.(route.id, { via });
           });
@@ -506,15 +505,15 @@ function makeLeaflet(host, current, viewport) {
         iconSize: [size, size], iconAnchor: [size / 2, size / 2],
       });
       const handle = L.marker(position, { icon, draggable: canEdit, interactive: canEdit, keyboard: canEdit, title: label + ' corner ' + (index + 1), zIndexOffset: 875, bubblingMouseEvents: false }).addTo(scene);
+      taken(handle, canEdit && (zone ? area.id : 'analysis'), `area ${area.id ?? 'analysis'} ${index}`);
       if (canEdit) {
         handle.on('click', L.DomEvent.stopPropagation);
-        handle.on('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(zone ? area.id : 'analysis'); });
+        handle.on('dragstart', () => hideAnalysis());
         handle.on('drag', () => {
           const moved = area.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
           shape?.setLatLngs(unwrappedRoutePoints(moved));
         });
         handle.on('dragend', () => {
-          current.current.onDeviceHeld?.(null);
           const moved = area.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : { ...point });
           if (zone) current.current.onZoneBoundaryChange?.(area.id, moved);
           else current.current.onCoverageAreaChange?.(moved);
@@ -547,15 +546,15 @@ function makeLeaflet(host, current, viewport) {
           iconSize: [size, size], iconAnchor: [size / 2, size / 2],
         });
         const handle = L.marker(position, { icon, draggable: canEdit, interactive: canEdit, keyboard: canEdit, title: (obstacle ? 'Obstacle vertex ' : 'Wall vertex ') + (index + 1), zIndexOffset: 850, bubblingMouseEvents: false }).addTo(scene);
+        taken(handle, canEdit && barrier.id, `barrier ${barrier.id} ${index}`);
         if (canEdit) {
           handle.on('click', L.DomEvent.stopPropagation);
-          handle.on('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(barrier.id); });
+          handle.on('dragstart', () => hideAnalysis());
           handle.on('drag', () => {
             const moved = barrier.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : point);
             shape?.setLatLngs(unwrappedRoutePoints(moved));
           });
           handle.on('dragend', () => {
-            current.current.onDeviceHeld?.(null);
             const moved = barrier.points.map((point, i) => i === index ? normalizedMapPoint(handle.getLatLng()) : { ...point });
             current.current.onBarrierChange?.(barrier.id, { points: moved });
           });
@@ -566,11 +565,34 @@ function makeLeaflet(host, current, viewport) {
     if (props.barrierDraft) draw(props.barrierDraft, true);
   }
 
+  /**
+   * `marker` is drawn, and is found again by `key` once the map is drawn anew. A press on it, where `id` names what it
+   * changes, is a use of that item (version 6 story 2.4, E04-REQ-24) until the press ends (`watchPresses`).
+   */
+  function taken(marker, id, key) {
+    const node = marker.getElement();
+    if (!node) return;
+    node.dataset.mapItem = key;
+    if (id) node.addEventListener('pointerdown', (event) => { if (event.button < 2) current.current.onDeviceHeld?.(id); });
+  }
+
+  /** The map is drawn anew, and the focus stays on the marker that had it (E04-REQ-28), with the map's place. */
   function render() {
+    const focused = document.activeElement?.closest?.('[data-map-item]');
+    const key = focused && map.getContainer().contains(focused) ? focused.dataset.mapItem : undefined;
+    drawAll();
+    if (!key) return;
+    const again = [...map.getContainer().querySelectorAll('[data-map-item]')].find(node => node.dataset.mapItem === key);
+    // A marker that is focused is brought into view by Leaflet: the person has not asked for that here.
+    const bring = map.panInside;
+    map.panInside = () => map;
+    again?.focus({ preventScroll: true });
+    map.panInside = bring;
+  }
+
+  function drawAll() {
     const props = current.current;
     updateBasemap();
-    // A marker that goes while it is dragged never says it was let go.
-    current.current.onDeviceHeld?.(null);
     scene.clearLayers(); analysisLayers.clear();
     if (planNode) { planNode.remove(); planNode = null; }
     const plan = props.plan;
@@ -588,11 +610,8 @@ function makeLeaflet(host, current, viewport) {
         if (props.mayEdit && !props.alignment && !plan.locked && props.tool === 'select') {
           const move = L.marker([plan.lat, plan.lng], { icon: handleIcon(ArrowsOutCardinal, 'Move site plan'), draggable: true, title: 'Move site plan', zIndexOffset: 600 }).addTo(scene);
           const resize = L.marker(corners[2], { icon: handleIcon(ArrowsOutSimple, 'Resize site plan'), draggable: true, title: 'Resize site plan', zIndexOffset: 600 }).addTo(scene);
-          // Said as for a device held, so that the store's own placement is not shown in place of the one being dragged.
-          for (const handle of [move, resize]) {
-            handle.on('dragstart', () => current.current.onDeviceHeld?.('placement'));
-            handle.on('dragend', () => current.current.onDeviceHeld?.(null));
-          }
+          taken(move, 'placement', 'plan move');
+          taken(resize, 'placement', 'plan resize');
           move.on('drag', () => {
             const position = move.getLatLng();
             displayedPlan = { ...plan, lat: position.lat, lng: position.lng };
@@ -638,6 +657,7 @@ function makeLeaflet(host, current, viewport) {
         icon, title, alt: title, interactive: clickable, keyboard: clickable, bubblingMouseEvents: false,
         zIndexOffset: selected ? 700 : 300,
       }).addTo(scene);
+      taken(pin, null, `survey ${note.id}`);
       if (clickable) pin.on('click', event => {
         L.DomEvent.stopPropagation(event);
         current.current.onSelect?.({ kind: 'survey', id: note.id });
@@ -654,12 +674,14 @@ function makeLeaflet(host, current, viewport) {
       const interactive = !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool);
       const marker = L.marker(device, { icon, draggable: props.mayEdit && props.tool === 'select', interactive, keyboard: interactive, title: `${deviceLabel(device)} — ${device.name}`, zIndexOffset: isSelected ? 400 : 200, bubblingMouseEvents: false }).addTo(scene);
       marker.on('click', (event) => { L.DomEvent.stopPropagation(event); current.current.onSelect?.({ kind: 'device', id: device.id }); });
-      marker.on('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
-      marker.on('dragend', () => { current.current.onDeviceHeld?.(null); const position = marker.getLatLng(); current.current.onDeviceChange?.(device.id, { lat: position.lat, lng: position.lng }); });
+      taken(marker, props.mayEdit && props.tool === 'select' && device.id, `device ${device.id}`);
+      marker.on('dragstart', () => hideAnalysis(device.id));
+      marker.on('dragend', () => { const position = marker.getLatLng(); current.current.onDeviceChange?.(device.id, { lat: position.lat, lng: position.lng }); });
       if (props.mayEdit && deviceSelected && device.type === 'camera' && props.tool === 'select') {
         const aim = L.marker(destination(device, Number(device.bearing) || 0, Number(device.range) || 28), { icon: handleIcon(Crosshair, 'Aim camera'), draggable: true, title: 'Drag to aim camera', zIndexOffset: 500 }).addTo(scene);
-        aim.on('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
-        aim.on('dragend', () => { current.current.onDeviceHeld?.(null); current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, aim.getLatLng())) }); });
+        taken(aim, device.id, `aim ${device.id}`);
+        aim.on('dragstart', () => hideAnalysis(device.id));
+        aim.on('dragend', () => { current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, aim.getLatLng())) }); });
         aim.on('click', L.DomEvent.stopPropagation);
       }
     });
@@ -728,6 +750,8 @@ function makeGoogle(host, maps, current, viewport) {
   const add = (item) => { scene.push(item); return item; };
   const point = (location) => ({ lat: location.lat(), lng: location.lng() });
   const marker = (position, options = {}) => add(new maps.Marker({ map, position, ...options }));
+  /** A press on `marker` is a use of the item `id` until the press ends (`watchPresses`; version 6 story 2.4, E04-REQ-24). */
+  const taken = (marker, id) => { if (id) marker.addListener('mousedown', () => current.current.onDeviceHeld?.(id)); };
   const handleIcon = { path: maps.SymbolPath.CIRCLE, scale: 9, fillColor: '#fff', fillOpacity: 1, strokeColor: '#087f74', strokeWeight: 2 };
   const glyphHandle = (Icon) => ({ url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(renderToStaticMarkup(<Icon size={28} color="#087f74" weight="fill" />))}`, scaledSize: new maps.Size(28, 28), anchor: new maps.Point(14, 14) });
 
@@ -803,14 +827,13 @@ function makeGoogle(host, maps, current, viewport) {
           label: { text: String(index + 1), color: tint, fontSize: '11px', fontWeight: '700' },
         });
         if (selected && props.tool === 'select') {
-          handle.addListener('dragstart', () => current.current.onDeviceHeld?.(route.id));
+          taken(handle, selected && props.tool === 'select' && route.id);
           handle.addListener('drag', (event) => {
             const via = route.via.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : item);
             const nextPath = routePoints({ ...route, via }, props.devices);
             line.setPath(nextPath); halo.setPath(nextPath);
           });
           handle.addListener('dragend', (event) => {
-            current.current.onDeviceHeld?.(null);
             const via = route.via.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : { ...item });
             current.current.onRouteChange?.(route.id, { via });
           });
@@ -906,14 +929,14 @@ function makeGoogle(host, maps, current, viewport) {
         label: { text: String(index + 1), color: tint, fontSize: '11px', fontWeight: '700' },
       });
       if (canEdit) {
-        handle.addListener('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(zone ? area.id : 'analysis'); });
+        taken(handle, canEdit && (zone ? area.id : 'analysis'));
+        handle.addListener('dragstart', () => hideAnalysis());
         handle.addListener('drag', event => {
           const moved = area.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : item);
           areaShape?.setPath(moved);
           outline?.setPath([...moved, moved[0]]);
         });
         handle.addListener('dragend', event => {
-          current.current.onDeviceHeld?.(null);
           const moved = area.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : { ...item });
           if (zone) current.current.onZoneBoundaryChange?.(area.id, moved);
           else current.current.onCoverageAreaChange?.(moved);
@@ -946,13 +969,13 @@ function makeGoogle(host, maps, current, viewport) {
           label: { text: String(index + 1), color: tint, fontSize: '11px', fontWeight: '700' },
         });
         if (canEdit) {
-          handle.addListener('dragstart', () => { hideAnalysis(); current.current.onDeviceHeld?.(barrier.id); });
+          taken(handle, canEdit && barrier.id);
+          handle.addListener('dragstart', () => hideAnalysis());
           handle.addListener('drag', (event) => {
             const moved = barrier.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : item);
             shape?.setPath(moved);
           });
           handle.addListener('dragend', (event) => {
-            current.current.onDeviceHeld?.(null);
             const moved = barrier.points.map((item, i) => i === index ? normalizedMapPoint(point(event.latLng)) : { ...item });
             current.current.onBarrierChange?.(barrier.id, { points: moved });
           });
@@ -964,8 +987,6 @@ function makeGoogle(host, maps, current, viewport) {
   }
 
   function render() {
-    // A marker that goes while it is dragged never says it was let go.
-    current.current.onDeviceHeld?.(null);
     clearObjects(scene); scene = []; analysisLayers.clear();
     overlay?.setMap(null); overlay = null;
     const props = current.current;
@@ -982,10 +1003,7 @@ function makeGoogle(host, maps, current, viewport) {
         if (props.mayEdit && !props.alignment && !plan.locked && props.tool === 'select') {
           const move = marker({ lat: plan.lat, lng: plan.lng }, { draggable: true, icon: glyphHandle(ArrowsOutCardinal), title: 'Move site plan', zIndex: 1000 });
           const resize = marker(planCorners(plan)[2], { draggable: true, icon: glyphHandle(ArrowsOutSimple), title: 'Resize site plan', zIndex: 1000 });
-          for (const handle of [move, resize]) {
-            handle.addListener('dragstart', () => current.current.onDeviceHeld?.('placement'));
-            handle.addListener('dragend', () => current.current.onDeviceHeld?.(null));
-          }
+          for (const handle of [move, resize]) taken(handle, 'placement');
           move.addListener('drag', (event) => { overlay.plan = { ...plan, ...point(event.latLng) }; outline.setPath(planCorners(overlay.plan)); planHitArea.setPath(planCorners(overlay.plan)); resize.setPosition(planCorners(overlay.plan)[2]); overlay.draw(); });
           move.addListener('dragend', (event) => current.current.onPlanChange?.(point(event.latLng)));
           resize.addListener('drag', (event) => { overlay.plan = resizedPlan(plan, point(event.latLng)); outline.setPath(planCorners(overlay.plan)); planHitArea.setPath(planCorners(overlay.plan)); resize.setPosition(planCorners(overlay.plan)[2]); overlay.draw(); });
@@ -1019,12 +1037,14 @@ function makeGoogle(host, maps, current, viewport) {
       const tint = color[device.type] || color.camera;
       const item = marker({ lat: device.lat, lng: device.lng }, { draggable: props.mayEdit && props.tool === 'select', clickable: !['wall', 'obstacle', 'coverage-area', 'zone', 'survey'].includes(props.tool), title: `${deviceLabel(device)} — ${device.name}`, zIndex: selected ? 700 : 500, icon: { path: maps.SymbolPath.CIRCLE, scale: selected ? 17 : 15, fillColor: selected ? tint : '#fff', fillOpacity: 1, strokeColor: tint, strokeWeight: 2 }, label: { text: String(deviceLabel(device)), color: selected ? '#fff' : tint, fontSize: '10px', fontWeight: '600' } });
       item.addListener('click', () => current.current.onSelect?.({ kind: 'device', id: device.id }));
-      item.addListener('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
-      item.addListener('dragend', (event) => { current.current.onDeviceHeld?.(null); current.current.onDeviceChange?.(device.id, point(event.latLng)); });
+      taken(item, props.mayEdit && props.tool === 'select' && device.id);
+      item.addListener('dragstart', () => hideAnalysis(device.id));
+      item.addListener('dragend', (event) => { current.current.onDeviceChange?.(device.id, point(event.latLng)); });
       if (props.mayEdit && deviceSelected && device.type === 'camera' && props.tool === 'select') {
         const aim = marker(destination(device, Number(device.bearing) || 0, Number(device.range) || 28), { icon: glyphHandle(Crosshair), draggable: true, title: 'Drag to aim camera', zIndex: 800 });
-        aim.addListener('dragstart', () => { hideAnalysis(device.id); current.current.onDeviceHeld?.(device.id); });
-        aim.addListener('dragend', (event) => { current.current.onDeviceHeld?.(null); current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, point(event.latLng))) }); });
+        taken(aim, device.id);
+        aim.addListener('dragstart', () => hideAnalysis(device.id));
+        aim.addListener('dragend', (event) => { current.current.onDeviceChange?.(device.id, { bearing: Math.round(bearingBetween(device, point(event.latLng))) }); });
       }
     });
     if (props.tool !== 'ruler') clearMeasure();
@@ -1086,6 +1106,8 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     press.current.timer = setTimeout(() => {
       const { owed } = press.current;
       Object.assign(press.current, { waits: false, owed: false });
+      // What was pressed is in use no longer: a drag it became has ended and made its edit by now.
+      current.current.onDeviceHeld?.(null);
       if (owed) engine.current?.render();
     }, 0);
   };
@@ -1093,12 +1115,12 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
   const watchPresses = (area, view, name, signal) => {
     const on = (target, event, handler) => target.addEventListener(event, handler, { capture: true, signal });
     const keyOf = (event) => name + ' ' + (event.pointerId ?? 'mouse');
-    // A mouse's other buttons drag and choose nothing here. A mouse says each press twice, as a pointer and as a mouse;
-    // a finger's press as a mouse comes after it is lifted, with the click.
-    on(area, 'pointerdown', (event) => { if (event.button === 0) hold(keyOf(event), event.pointerType); });
-    on(area, 'mousedown', (event) => { if (event.button === 0) hold(name + ' mouse', 'mouse'); });
+    // The main button and the middle one drag here (Leaflet drags with both); the right one opens a menu. A mouse says each
+    // press twice, as a pointer and as a mouse; a finger's press as a mouse comes after it is lifted, with the click.
+    on(area, 'pointerdown', (event) => { if (event.button < 2) hold(keyOf(event), event.pointerType); });
+    on(area, 'mousedown', (event) => { if (event.button < 2) hold(name + ' mouse', 'mouse'); });
     for (const event of ['pointerup', 'pointercancel']) on(view, event, (ended) => letGo((key) => key === keyOf(ended)));
-    on(view, 'mouseup', (event) => { if (event.button === 0) letGo((key) => key === name + ' mouse'); });
+    on(view, 'mouseup', (event) => { if (event.button < 2) letGo((key) => key === name + ' mouse'); });
     const letGoOfMouse = () => letGo((key, kind) => key.startsWith(name + ' ') && kind === 'mouse');
     // The browser's menu can take the release of a mouse. A long press opens it too, but its finger is still reported.
     on(view, 'contextmenu', letGoOfMouse);
@@ -1171,7 +1193,8 @@ export default function MapCanvas({ mayEdit = true, ...given }) {
     };
   }, [props.provider, props.googleKey]);
 
-  useEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
+  // Before anything can be pressed on what was drawn before: a colleague's change comes this way (version 6 story 2.4).
+  useLayoutEffect(draw, [props.mayEdit, props.plan, props.devices, props.visibleTypes, props.selected, props.tool, props.googleType, props.mapStyle, props.alignment, props.routes, props.routeDraft, props.barriers, props.barrierDraft, props.coverage, props.showCoverage, props.coverageArea, props.coverageAreaDraft, props.zones, props.zoneDraft, props.activeZoneId, props.zoneResult, props.surveyNotes, props.surveyDraft, props.surveyDeviceId, props.suspendCoverage]);
 
   return <div ref={host} className="physec-map-canvas" role="region" aria-label="Interactive security site map" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', background: '#e9ede5' }} />;
 }

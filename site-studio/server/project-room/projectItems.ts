@@ -1,11 +1,11 @@
 import type { Actor } from "../../shared/actor";
 import type { EnteredText, EnteredTextSource } from "../../shared/enteredText";
-import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey, type ChangedItems, type ItemChange, type SavedItemChange } from "../../shared/projectItems";
+import { BUILDINGS_MAX, FLOORS_MAX, itemNameKey, type ChangedItems, type ItemChange, type NewsOperation, type SavedItemChange } from "../../shared/projectItems";
 import type { ProjectFloor, ProjectItem, ProjectReply, WorkScopeState } from "../../shared/projects";
 import type { CurrentItem } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
-import type { LoggedChange } from "./changeLog";
+import type { LoggedChange, LoggedOperation } from "./changeLog";
 import { SavedItems, isSavedItem, type DeviceLabels } from "./savedItems";
 import { savedKind } from "../../shared/savedItems";
 
@@ -321,6 +321,19 @@ export class ProjectItems {
         ? this.storage.sql.exec<ItemRow>(`SELECT * FROM ${BUILDINGS_TABLE}`).toArray()
         : this.storage.sql.exec<ItemRow>(`SELECT * FROM ${FLOORS_TABLE} WHERE building_id = (SELECT building_id FROM ${FLOORS_TABLE} WHERE id = ?)`, change.id).toArray();
     if (taken(change.id, change.name, siblings)) throw new OperationRefusal("item_name_taken", `changes.${index}.name`);
+  }
+
+  /** A logged operation as a check is answered it: as `changed` has it, each deletion with the version that was deleted. */
+  static news({ sequence, at, accountId, name, tokenName, changes }: LoggedOperation): NewsOperation {
+    const { buildings, floors, items, deleted } = ProjectItems.changed(changes);
+    const versionOf = new Map(changes.map(({ before }) => (before ? [before.id, before.version] : ["", 0])));
+    return {
+      sequence,
+      at: new Date(at).toISOString(),
+      by: { accountId, name, tokenName },
+      changed: { buildings, floors, items },
+      deleted: deleted.map((one) => ({ ...one, version: versionOf.get(one.id)! })),
+    };
   }
 
   /** What an operation answers: each item it added or changed, as it is after it, and each it deleted. */

@@ -72,6 +72,7 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   projects: "read",
   project: "read",
   // Story 2.1: a change to a project's saved items.
+  projectNews: "read",
   projectChange: "draftChange",
   // Story 1.15, spec 4 (D-7): person only; the gate decides the setting for a standard account.
   projectCreate: "personOnly",
@@ -258,6 +259,7 @@ describe("the route classes (story 1.8, D-3)", () => {
   it("name the project field and the page binding exactly where D-3 does", () => {
     expect(ROUTE_LIST.filter((route) => Object.hasOwn(route, "projectField")).map((route) => [route.id, route.projectField])).toEqual([
       ["project", "id"],
+      ["projectNews", "id"],
       ["projectChange", "projectId"],
       ["projectMembers", "projectId"],
       ["projectMemberAdd", "projectId"],

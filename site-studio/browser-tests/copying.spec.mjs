@@ -6,9 +6,10 @@ import { setUpSecondServer, showBuildings, stayLocal, buildings } from "./projec
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { completeSetupThroughApi } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, chooseWall, close, expectAccessible, heading, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, status, statusButton, store, withWalls as withWallsFor,
+  CHANGE_PATH, chooseWall, close, expectAccessible, heading, heightShown, heldBack, heldRepeats, holdTimers, list, openList, rows, setHeight, setRole, status, statusButton, store, withWalls as withWallsFor, withoutChecks,
 } from "./wall-helpers.mjs";
 import { field, inspector, press, pressIn, sidebar } from "./workspace-helpers.mjs";
+import { SECOND } from "./project-test-helpers.mjs";
 
 // Every unsaved edit can be copied (version 6 story 2.3, story 3; E03-REQ-14 to 17 and 19): the Copy at each Unsaved item of
 // the list, "Copy all", the text they put on the clipboard, and the field with it where the browser does not let the page
@@ -21,6 +22,8 @@ test.use({ actionTimeout: 20_000 });
 const GROUND = "Building A · Ground floor";
 const REFUSED = "not saved: the server did not accept the height.";
 const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
+// The colleague is named once a check has said who it was (version 6 story 2.4, E04-REQ-34).
+const CHANGED_BY_SECOND = `not saved: ${SECOND.name} changed this. Reload the page to see the latest. Reloading loses your edit.`;
 const UNANSWERED = "The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.";
 const ACCESS = "not saved: access changed";
 const NOT_ALLOWED = "Copying is not allowed here. This is the text as it was when you pressed Copy: select it and copy it.";
@@ -81,6 +84,8 @@ test("A wall and a note refused, a wall changed by someone else, one without an 
   await expect(status(page)).toHaveText("Saved");
   const clip = await clipboard(page, testInfo);
   await heldRepeats(page);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  await withoutChecks(page);
   await other("South", { action: "change", values: { height: 9 } });
 
   await chooseWall(page, "North");
@@ -143,21 +148,25 @@ test("A wall and a note refused, a wall changed by someone else, one without an 
 test("One edit refused for its value, one as someone else changed the wall, then the role lost with a third unsaved: three reasons side by side with a Copy each, and Copy and Copy all stay for a Viewer, who sends nothing by them (E03-REQ-19, 14, 15)", async ({ page, playwright }, testInfo) => {
   const { origin, project, member, changes, other } = await withWalls(page, playwright, testInfo, "reasons", [{ name: "North" }, { name: "South" }, { name: "East" }]);
   const clip = await clipboard(page, testInfo);
+  // A check would tell the page of the change before the edit is made (version 6 story 2.4), so none is answered.
+  const checksThrough = await withoutChecks(page);
   await other("South", { action: "change", values: { height: 9 } });
   await chooseWall(page, "North");
   await refused(changes, "height", () => setHeight(page, "4"));
   await chooseWall(page, "South");
   await setHeight(page, "5");
   await expect(status(page)).toHaveText("Unsaved 2");
+  // From here a check gives the refused edit its colleague's name (E04-REQ-34).
+  await checksThrough();
   await chooseWall(page, "East");
   const go = await heldBack(changes, () => setHeight(page, "6"));
   await setRole(playwright, origin, project, member, "viewer");
   await go();
   await expect(page.locator(".view-only-mark")).toBeVisible();
   await openList(page);
-  await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED, CHANGED, ACCESS]);
+  await expect(rows(page).locator(".save-reason")).toHaveText([REFUSED, CHANGED_BY_SECOND, ACCESS]);
   const sent = changes.sent.length;
-  const all = [wallText("North", REFUSED, 4), wallText("South", CHANGED, 5), wallText("East", ACCESS, 6)];
+  const all = [wallText("North", REFUSED, 4), wallText("South", CHANGED_BY_SECOND, 5), wallText("East", ACCESS, 6)];
   for (const [n, name] of ["North", "South", "East"].entries()) {
     await copy(page, name).click();
     await expect.poll(clip).toBe(all[n]);
@@ -432,6 +441,8 @@ test("A deletion without an answer says deleted, one the role's loss took back s
   // The role goes, and a deletion that was never made is taken back.
   await statusButton(page).click();
   await chooseWall(page, "South");
+  // A check would tell the page first (version 6 story 2.4), and the wall could no longer be removed.
+  await withoutChecks(page);
   await setRole(playwright, origin, project, member, "viewer");
   await pressIn(inspector(page), "Remove wall");
   await expect(page.locator(".view-only-mark")).toBeVisible();

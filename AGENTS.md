@@ -23,7 +23,7 @@
 - `REVIEW.md` has the questions to ask of every change under review.
 - Since 2026-12-29 (the product owner): a built part gets a separate `bmad-code-review` by a fresh agent, besides the build's own review step, only where data could be lost, overwritten or seen by the wrong person; accounts, sessions and permissions are such parts. The ticket says which. Other parts have the build's own review and the review of the whole story.
 - High and medium findings are fixed before the part is done. A low one is fixed if that takes a line or two; otherwise it is recorded in `accepted-limits.md` or `deferred-work.md`. Fixes that change how a page or the server keeps data are reviewed again.
-- When a second review finds high or medium faults in the same mechanism, do not patch it again. First write down what the mechanism is for, and weigh taking it out: by a change of what the person sees, by using a mechanism that already holds, or by one list or table in place of several. Put a change of what the person sees to the product owner as a choice, with its cost; decide the others and record the ruling.
+- When a second review finds high or medium faults in the same mechanism, or one review finds several with one cause, do not patch it again. First write down what the mechanism is for, and weigh taking it out: by a change of what the person sees, by using a mechanism that already holds, or by one list or table in place of several. Put a change of what the person sees to the product owner as a choice, with its cost; decide the others and record the ruling.
 - A story built in several parts also gets one review of the whole by a fresh agent before its pull request is marked ready, for what lies between the parts. Open the pull request as a draft as soon as the first part is built: CI then runs everything but the browser tests.
 - What a result file leaves to a later story goes into `deferred-work.md` with its owner in the same commit. A note in the result file alone is not found again.
 - On the Windows workstation the staging script of `bmad-code-review` fails with "Filename too long". Set `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=core.longpaths` and `GIT_CONFIG_VALUE_0=true` in the shell for its `stage` and its `cleanup`.
@@ -33,10 +33,10 @@
 
 - Start new work from `develop`, which every story branch merges into by pull request. `main` was brought up to `develop` on 2026-12-26, for the first time since 2026-11-20; stories do not go to it.
 - Open items, in order:
-  1. Stories 2.4 to 2.26 are next, in order. Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
+  1. Stories 2.5 to 2.26 are next, in order. Sofia (`bmad-agent-po`) refines a story before Amelia (`bmad-agent-dev`) builds it.
   2. From story 2.13 on, the coverage overlay and zones use only the seven image-detail levels of IEC 62676-4:2025 (Kevin, 2026-12-27). The story's ticket has the values and what follows from them; the PRD, UX and manual still say "DORI" until it is refined.
   3. Kevin has said to ignore SonarCloud on this repository: make no changes for its quality gate and do not report its failures.
-- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 to 2.3, and stories 12.1 and 12.2. The ticket tree has the present state.
+- Built so far: Epic 1 (stories 1.1 to 1.21), stories 2.1 to 2.4, and stories 12.1 and 12.2. The ticket tree has the present state.
 - Rulings marked "Claude, accepted on Kevin's instruction" (in repository records, "the product owner's instruction") are Claude's recommendations, not Kevin's item-by-item decisions, and he can overrule any.
 
 ### BMAD

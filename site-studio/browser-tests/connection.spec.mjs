@@ -52,6 +52,9 @@ for (const [width, size] of Object.entries(WIDTHS)) {
       new MutationObserver((records) => { window.told += records.reduce((sum, { addedNodes }) => sum + addedNodes.length, 0); })
         .observe(document.querySelector(".connection-line"), { childList: true, subtree: true });
     });
+    // Just after the page has heard a check's reply: one heard after the network goes takes the banner away for a moment.
+    // The body that may still be arriving says nothing of the connection.
+    await page.evaluate(() => new Promise((done) => window.addEventListener("site-survey-design:check-answered", () => done(), { once: true })));
     await context.setOffline(true);
     await expect(banner(page)).toHaveText(TEXT);
     await setHeight(page, "4");
@@ -122,7 +125,7 @@ test("The browser says it is offline and the server has answered: a project that
   await expect(banner(page)).toHaveCount(0);
 });
 
-test("A Viewer without a network reads no banner; one who lost the role with an edit unsaved does (E03-REQ-06)", async ({ page, context, playwright }, testInfo) => {
+test("A Viewer without a network reads a line of their own; one who lost the role with an edit unsaved reads the editor's (E03-REQ-06; E04-REQ-12)", async ({ page, context, playwright }, testInfo) => {
   const { origin, project, member, changes } = await withWalls(page, playwright, testInfo, "viewer", [{ name: "North" }]);
   await chooseWall(page, "North");
   const answer = await heldBack(changes, () => setHeight(page, "4"));
@@ -139,7 +142,7 @@ test("A Viewer without a network reads no banner; one who lost the role with an 
   await context.setOffline(true);
   // The browser's word has reached the page, and what it draws for it is drawn.
   await expect.poll(() => page.evaluate(() => window.heard === true)).toBe(true);
-  await expect(banner(page)).toHaveCount(0);
+  await expect(banner(page)).toHaveText("Not connected. Changes other people make are not shown until you are back online.");
 });
 
 /** Keeps the waits of 30 seconds from running out and makes those of 5 and 15 short; a request's own limit stays. */

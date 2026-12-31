@@ -3,8 +3,10 @@
 // DOM, so that any order of events can be run against them (tests/put-back.test.mjs, server-tests/put-back-random.test.ts).
 //
 // Each kept edit of the project is judged by the entry, the project as the page has it, the page's own unsaved edits and
-// the other kept edits. What the store holds of an item, `now`, is what the page knows of it: its opening and its own
-// saves (`known` of sync/saveQueue.js). The store's check of the version is what holds in the end, so an edit goes on
+// the other kept edits. What the store holds of an item, `now`, is what the page knows of it: what it last took in or keeps
+// back (`known` of sync/saveQueue.js; version 6 story 2.4, E04-REQ-38). "The page was opened" below is when the last check
+// that it took in whole was sent, or, before one, its reading. The store's check of the version is what holds in the end,
+// so an edit goes on
 // the version it was made on, or on the next where this person's own unanswered save made that: never on a newer one
 // because the page happens to know it. The first row that fits is taken:
 //
@@ -26,6 +28,9 @@
 // | the store has it at the next one, and it is `base` with one of `sent` over it           | put, on that one |
 // | the store has it at an earlier version: the page is older than the edit                 | stale   |
 // | any other                                                                               | changed |
+//
+// An edit that would go as a change or a deletion, of an item whose newer news still waits to be shown (in use), is
+// `stale` too: the page would send it on the older version.
 //
 // That the store has nothing of an item is taken from the page only where it can know: not where it was opened before the
 // edit was kept, as the item may have been made since, nor while an addition that the page sent may still arrive. Such an
@@ -145,12 +150,13 @@ function addTo(places, { item, id, floorId, floor }) {
 /**
  * The outcome of each of `rows`, `{ key, item, id, edit }`, the oldest first (`groupKept` of keptOffer.js), in their
  * order: `{ row, outcome }`, and for 'put' the `action` and `version` it goes as. `page` is
- * `{ project, known(item), busy(item), openedAt, mayArrive(item) }`: the project as the page has it, what the store holds
- * of `{ item, id }` as the page knows it (`{ version, values }` or null), whether the page has an unsaved edit of it, when
- * the page read the project, and whether an addition it sent may still arrive of an item it has nothing of. `unavailable` holds the
+ * `{ project, known(item), busy(item), openedAt, mayArrive(item), isBehind(item) }`: the project as the page has it, what
+ * the store holds of `{ item, id }` as the page knows it (`{ version, values }` or null), whether the page has an unsaved
+ * edit of it, as of when the page knows the project, whether an addition it sent may still arrive of an item it has nothing
+ * of, and whether news of it waits that the page does not show yet. `unavailable` holds the
  * `rowId` of those that cannot be taken out of the browser.
  */
-export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false }, { unavailable = new Set() } = {}) {
+export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false, isBehind = () => false }, { unavailable = new Set() } = {}) {
   const places = placesOf(project);
   /**
    * The items of which a later edit is put back or saved, each with which, and those of which a later one stays for the
@@ -178,6 +184,7 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     if (OUTDATED.includes(why)) return { outcome: !now && isUnsure && !GONE_SINCE.includes(why) ? 'stale' : isGone || !now ? 'deleted' : 'changed' };
     const made = byVersion(edit, now, isUnsure);
     if (made.outcome !== 'put') return made;
+    if (made.version !== null && isBehind(of)) return { outcome: 'stale' };
     const without = noPlace(edit, made.action, places);
     // A page that was read before the edit was kept cannot know that what it belongs to is gone.
     if (without) return { outcome: without === 'noPlace' && keptAt >= openedAt ? 'stale' : without };
@@ -211,10 +218,12 @@ function leftBehind({ item, id, floorId, kind, name, place, action, version, sen
 
 /**
  * What `decidePutBack` judges by, of a page with `project` and `queue` (sync/saveQueue.js). `busy(item)` is whether the
- * page has an unsaved edit of it, and `openedAt` when the project was read.
+ * page has an unsaved edit of it, and `openedAt` as of when the page knows the project.
  */
 export const putBackPage = ({ project, queue, busy, openedAt }) => ({
-  project, busy, openedAt, known: of => queue.known(of), mayArrive: of => !queue.isUnsent(of) && !queue.known(of),
+  project, busy, openedAt, known: of => queue.known(of), isBehind: of => queue.isBehind(of),
+  // An item that the page has held is no addition on its way: with nothing known of it, the store has deleted it.
+  mayArrive: of => !queue.isHeld(of) && !queue.isUnsent(of) && !queue.known(of),
 });
 
 /** `project` with the edit of the decision `put` on it. A new floor has `plan`; a new device's number is worked out. */

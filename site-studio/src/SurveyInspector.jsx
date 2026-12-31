@@ -7,6 +7,7 @@ import ItemValues from './ItemValues.jsx';
 import SaveMark from './sync/SaveMark.jsx';
 import { noteDiffers } from './sync/unsavedWork.js';
 import './survey.css';
+import TheirLine from './sync/TheirLine.jsx';
 
 /** `markOf(note)` is the mark of how it stands in the project's store, where there is one. */
 export function SurveyNoteList({ notes, selectedId, onOpen, showAnchor = false, devices = [], markOf }) {
@@ -31,6 +32,7 @@ function SurveyHeading({ title, device, floorName, onClose, saveState, reasons =
     </div>
     <p>{floorName} · {device ? deviceLabel(device) + ' · ' + device.name : 'Map pin'}</p>
     {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
+    <TheirLine/>
   </div>;
 }
 
@@ -74,11 +76,22 @@ export function SurveyNoteView({ note, device, floorName, onClose, onLocate, sav
   </section>;
 }
 
-/** A note's values as the form holds them. */
-const draftOf = note => ({
-  ...note, measurements: note.measurements.map(row => ({ ...row, rowId: makeId('measurement'), value: String(row.value) })),
-  photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
-});
+/**
+ * A note's values as the form holds them. A measurement keeps the row, and with it the focus, of the one of `before` with
+ * its label, value and unit, and failing that of the one in its place.
+ */
+const draftOf = (note, before) => {
+  const left = [...before?.measurements ?? []];
+  const same = note.measurements.map(row => {
+    const at = left.findIndex(old => old.label === row.label && old.value === String(row.value) && old.unit === row.unit);
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  });
+  const byPlace = index => (left.includes(before?.measurements[index]) ? before.measurements[index] : undefined);
+  return {
+    ...note, measurements: note.measurements.map((row, index) => ({ ...row, rowId: (same[index] ?? byPlace(index))?.rowId ?? makeId('measurement'), value: String(row.value) })),
+    photos: note.photos.map(photo => ({ ...photo, rowId: makeId('photo') })),
+  };
+};
 
 /**
  * The form of a survey note. `shared` is a note of a shared project, which takes no photos (E01-REQ-45), and whose
@@ -92,7 +105,7 @@ export default function SurveyInspector({ note, isNew, device, floorName, shared
   const [dirty, setDirty] = useState(isNew);
   if (shared && !dirty && from !== note) {
     setFrom(note);
-    setDraft(draftOf(note));
+    setDraft(draftOf(note, draft));
   }
   useLayoutEffect(() => {
     onEdited?.(dirty ? note.id : null);

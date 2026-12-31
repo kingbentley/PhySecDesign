@@ -504,6 +504,7 @@ export async function gateAccountOn(
  */
 export const PROJECT_STORE_ROUTES: Partial<Record<RouteId, (projectId: string) => Record<string, unknown>>> = {
   project: (projectId) => ({ id: projectId }),
+  projectNews: (projectId) => ({ id: projectId, since: "0" }),
   projectChange: (projectId) => ({
     projectId,
     operationId: operationIdAt(),

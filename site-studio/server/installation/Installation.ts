@@ -234,7 +234,7 @@ export const removeProjectMemberInput = z.object({ gate: gateField, memberId: ac
 export const PROJECT_ROUTES = {
   listProjects: ["projects"],
   createProject: ["projectCreate"],
-  projectRecord: ["project", "projectChange"],
+  projectRecord: ["project", "projectChange", "projectNews"],
   // Story 1.12, spec 1 (D-2): every project with its member count, for Administration.
   listAllProjects: ["allProjects"],
 } as const satisfies Record<string, readonly RouteId[]>;

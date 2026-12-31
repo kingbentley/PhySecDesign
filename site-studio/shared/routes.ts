@@ -36,7 +36,7 @@ import {
   resetLinkUseInput,
   resetLinkUseReply,
 } from "./resetLink";
-import { changedItems, itemChanges } from "./projectItems";
+import { changedItems, itemChanges, projectNewsReply } from "./projectItems";
 import {
   allProjectsReply,
   projectCreateReply,
@@ -545,6 +545,9 @@ export const projectCreateInput = z.object({ accountId: accountIdField, name: pr
 /** A project's record read (D-2): its identifier, in the query string (paths take no parameters). */
 export const projectReadInput = z.object({ id: projectIdField }).strict();
 
+/** A check for changes (version 6 story 2.4): the project, and the change log's number to ask after, as digits. */
+export const projectNewsInput = z.object({ id: projectIdField, since: z.string().regex(/^(0|[1-9][0-9]{0,14})$/) }).strict();
+
 /** Changing a project's saved items (story 2.1; AD-5): one operation, from a page or an agent. */
 export const projectChangeInput = z
   .object({ projectId: projectIdField, [PAGE_BINDING_FIELD]: draftAccountField, [OPERATION_ID_FIELD]: operationIdField, changes: itemChanges })
@@ -976,6 +979,22 @@ export const ROUTES = {
     summary:
       "A project's identifier and name, the caller's role in it, the server's time, its work scope, and its buildings, floors and other " +
       "items, each with its identifier, version and values, for an account that may open it.",
+    class: "read",
+    projectField: "id",
+  }),
+  // What was changed after a number of the project's change log (version 6 story 2.4; AD-6): a GET, so it records no use
+  // and leaves the session's end where it was. Decided as the reading is; an open page asks every few seconds.
+  projectNews: declareRoute({
+    id: "projectNews",
+    method: "GET",
+    path: "/api/v1/project/news",
+    input: projectNewsInput,
+    reply: projectNewsReply,
+    summary:
+      "The changes made to a project after a number of its change log, for an account that may open it: the number now reached, the " +
+      "caller's account and role, and each operation in order with who made it, when, each item as it left it and each it deleted. " +
+      "At most 100 operations or about 1 MB of them; isMore says that there are more to ask for from the number answered. The " +
+      "project's reading answers the number it was made at.",
     class: "read",
     projectField: "id",
   }),

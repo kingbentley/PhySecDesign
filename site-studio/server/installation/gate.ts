@@ -212,6 +212,19 @@ export function mayCreateProject(role: AccountRole, standardUsersCreate: boolean
   return role === "administrator" || standardUsersCreate;
 }
 
+/** A refusal to a session that names its account: whoever holds that cookie is that account, so it tells nothing new. */
+function namedRefusal(code: "access_changed" | "project_not_found", accountId: string): OperationRefusal {
+  const refusal = new OperationRefusal(code);
+  refusal.accountId = accountId;
+  return refusal;
+}
+
+/**
+ * The routes whose `project_not_found` names the session's account: a project's reading and its check, so that the page
+ * knows whose answer it is (version 6 story 2.4, E04-REQ-08). No token's refusal names anyone.
+ */
+const PROJECT_READS: readonly string[] = ["project", "projectNews"] satisfies readonly RouteId[];
+
 export class Gate {
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -263,9 +276,10 @@ export class Gate {
 
     const account = this.sessionAccount(caller.tokenHash, decideAt);
     if (account === null || caller.tokenHash === null) {
-      throw new OperationRefusal(this.endedByDeactivation(caller.tokenHash, decideAt) ? "access_changed" : "not_signed_in");
+      const deactivated = this.endedByDeactivation(caller.tokenHash, decideAt);
+      throw deactivated === null ? new OperationRefusal("not_signed_in") : namedRefusal("access_changed", deactivated);
     }
-    if (!account.active) throw new OperationRefusal("access_changed");
+    if (!account.active) throw namedRefusal("access_changed", account.id);
     // Story 1.11 (D-16): a session confined to two-step set-up, from the same read as the session.
     if (account.setupRequired && !(SETUP_ONLY_ROUTES as readonly string[]).includes(gate.route)) throw new OperationRefusal("two_step_setup_required");
     if (bindsAccount && gate.account !== account.id) throw new OperationRefusal("account_changed");
@@ -280,10 +294,11 @@ export class Gate {
     let membership: MembershipRole | null = null;
     let membershipRow: MembershipRole | null = null;
     if (gate.project !== null) {
-      if (!this.projectExists(gate.project)) throw new OperationRefusal("project_not_found");
+      const notFound = () => (PROJECT_READS.includes(gate.route) ? namedRefusal("project_not_found", account.id) : new OperationRefusal("project_not_found"));
+      if (!this.projectExists(gate.project)) throw notFound();
       membershipRow = this.memberships.membershipRow(gate.project, account.id)?.role ?? null;
       membership = isAdministrator ? "editor" : membershipRow;
-      if (routeClass === "read" && membership === null) throw new OperationRefusal("project_not_found");
+      if (routeClass === "read" && membership === null) throw notFound();
       if ((routeClass === "draftChange" || routeClass === "personOnly") && membership !== "editor") throw new OperationRefusal("access_changed");
     }
 
@@ -413,22 +428,21 @@ export class Gate {
   }
 
   /**
-   * Whether the presented hash names a session a deactivation ended (story 1.9, D-1, D-2): kept in
+   * The account of the session that the presented hash names, if a deactivation ended it (story 1.9, D-1, D-2): kept in
    * `sessions_deactivated` with its `until` after the deciding time, and its account still inactive.
-   * Reactivation deletes the account's kept rows, so this answers false after it.
+   * Reactivation deletes the account's kept rows, so this answers null after it.
    */
-  private endedByDeactivation(tokenHash: string | null, decideAt: number): boolean {
-    if (tokenHash === null) return false;
-    return (
-      this.storage.sql
-        .exec(
-          `SELECT 1 FROM ${SESSIONS_DEACTIVATED_TABLE} k JOIN ${USERS_TABLE} u ON u.id = k.user_id
-             WHERE k.token_hash = ? AND k.until > ? AND u.active = 0`,
-          tokenHash,
-          decideAt,
-        )
-        .toArray().length > 0
-    );
+  private endedByDeactivation(tokenHash: string | null, decideAt: number): string | null {
+    if (tokenHash === null) return null;
+    const [kept] = this.storage.sql
+      .exec<{ id: string }>(
+        `SELECT u.id AS id FROM ${SESSIONS_DEACTIVATED_TABLE} k JOIN ${USERS_TABLE} u ON u.id = k.user_id
+           WHERE k.token_hash = ? AND k.until > ? AND u.active = 0`,
+        tokenHash,
+        decideAt,
+      )
+      .toArray();
+    return kept?.id ?? null;
   }
 
   private projectExists(projectId: string): boolean {

@@ -2,7 +2,7 @@
 // what the store holds. Kept out of any *.spec.mjs file, which Playwright would register as tests.
 import { expect } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, person, secondServerProjects, signInThroughApi } from "./project-test-helpers.mjs";
+import { SECOND, person, secondServerProjects, signInThroughApi, untilClosed } from "./project-test-helpers.mjs";
 import { emailFor } from "./two-step-helpers.mjs";
 import { clickMap, field, inspector, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
@@ -245,4 +245,45 @@ export async function signInAgain(page, member) {
   await dialog.getByLabel("Password").fill(member.password);
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(dialog).toHaveCount(0);
+}
+
+/**
+ * From here the page's checks for others' changes are answered that the server is updating (version 6 story 2.4), so that
+ * a test sees what a save or a reading tells the page without one. Answers a function that lets the checks through again.
+ */
+export async function withoutChecks(page) {
+  const news = (url) => new URL(url).pathname === "/api/v1/project/news";
+  await page.route(news, (route) => route.fulfill({
+    status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "Updating." } }),
+  }));
+  return () => page.unroute(news);
+}
+
+/**
+ * From here the page's checks are answered as the server answers them, but that nothing has changed (version 6 story 2.4):
+ * the page hears of its role and goes on as after a check, and learns nothing of what was saved.
+ */
+export const withoutNews = (page) => page.route((url) => new URL(url).pathname === "/api/v1/project/news", untilClosed(page, async (route) => {
+  const reply = await route.fetch();
+  await route.fulfill(reply.ok() ? { response: reply, json: { ...(await reply.json()), operations: [] } } : { response: reply });
+}));
+
+/**
+ * Moves the page's stopped clock in small steps until it sends its next check, and waits for that one's end: a longer step
+ * would run out the check's own 10 seconds before the server answered. Answers how far the clock was moved.
+ */
+export async function nextCheck(page) {
+  let request = null;
+  const sent = page.waitForRequest((one) => new URL(one.url()).pathname === "/api/v1/project/news").then((one) => { request = one; });
+  let moved = 0;
+  while (!request) {
+    expect(moved, "a check within 30 seconds").toBeLessThan(32_000);
+    await page.clock.runFor(500);
+    moved += 500;
+    await sentBy(page, { sent: [] });
+  }
+  await sent;
+  await (await request.response())?.finished();
+  await sentBy(page, { sent: [] });
+  return moved;
 }

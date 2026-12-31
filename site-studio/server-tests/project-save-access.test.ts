@@ -74,12 +74,58 @@ describe("held when the right to edit is lost (E03-REQ-11 to 13)", () => {
     await lose(page);
     expect(page.reading.count).toBe(1);
     page.reading.answer = async () => page.found("viewer");
+    // After a wait since the one that failed.
+    await page.pass();
     void page.queue.lookAgain();
     await settled();
     expect([page.reading.count, page.header()]).toEqual([2, [SAVED, 0]]);
     void page.queue.lookAgain();
     await settled();
     expect(page.reading.count).toBe(2);
+  });
+
+  it("a look that failed is asked for again by a check only after 2, 5, 15 and then every 30 seconds, and at once when the person is back", async () => {
+    for (const back of ["lookAtOnce", "tryNow"] as const) {
+      const page = pageWith(wallOf(WALL, 1));
+      await page.edit(WALL, { height: 4 });
+      await page.sent[0]!.answer(NO_ANSWER);
+      await lose(page);
+      const checked = async () => {
+        void page.queue.lookAgain();
+        await settled();
+        return page.reading.count;
+      };
+      for (const [n, ms] of [2000, 5000, 15000, 30000, 30000].entries()) {
+        expect([await checked(), await checked()], `before ${ms}`).toEqual([n + 1, n + 1]);
+        expect(await page.pass()).toContain(ms);
+        expect(await checked(), `after ${ms}`).toBe(n + 2);
+      }
+      expect(await checked()).toBe(6);
+      void page.queue[back]();
+      await settled();
+      expect(await checked(), back).toBe(7);
+      // And the waits begin again.
+      expect(await page.pass()).toContain(2000);
+    }
+  });
+
+  it("a reading that the page has heard the role past says nothing of it: no edit is marked and the page is told of no role", async () => {
+    for (const overtaken of ["viewer", "removed"]) {
+      const page = pageWith(wallOf(WALL, 1));
+      let answer: (read: unknown) => void = () => undefined;
+      page.reading.answer = () => new Promise((resolve) => void (answer = resolve));
+      await page.edit(WALL, { height: 4 });
+      await page.sent[0]!.answer(NO_ANSWER);
+      // Too old to be sent again: it is looked for.
+      page.clock.now += 25 * 3_600_000;
+      await page.pass();
+      expect(page.reading.count).toBe(1);
+      // A check says Editor while that reading is out, and the reading, from before, says otherwise.
+      page.said.times += 1;
+      answer(overtaken === "viewer" ? page.found("viewer") : { kind: "notFound", message: "" });
+      await settled();
+      expect([page.told, page.list().map(({ row }) => Boolean((row as Row).marked))], overtaken).toEqual([[], [false]]);
+    }
   });
 
   it("a deletion without an answer that is found not made once the role is back brings the wall back, and Save again deletes nothing", async () => {
@@ -400,6 +446,7 @@ describe("the name of a building or a floor, held when the right to edit is lost
     page.readings.shift()!({ kind: "failed" });
     await settled();
     expect(page.reasons()).toEqual([REASONS.mayBeAccess]);
+    await page.pass();
     void page.queue.lookAgain();
     await settled();
     await page.read("none");

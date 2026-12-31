@@ -6,7 +6,7 @@ import { SECOND, person, setUpSecondServer, signInThroughApi, stayLocal } from "
 import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import { completeSetupThroughApi, emailFor, nextCode, turnOnThroughApi } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, sentBy, status, store, withWalls as withWallsFor,
+  CHANGE_PATH, answered, changesOf, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, open, setHeight, setRole, sentBy, status, store, withWalls as withWallsFor, withoutChecks,
 } from "./wall-helpers.mjs";
 import { clickMap, field, inspector, mapStill, press, pressIn, pressTool, readAgain, sidebar } from "./workspace-helpers.mjs";
 
@@ -301,6 +301,8 @@ test("The page loads again by itself for another account with an edit unsaved: t
   await expect.poll(() => warns(page)).toBe(true);
   const asks = [];
   page.on("dialog", (dialog) => { asks.push(dialog.type()); dialog.accept(); });
+  // A check would tell the page first (version 6 story 2.4), and the page would load again before it is marked.
+  await withoutChecks(page);
   await signInThroughApi(page.context(), origin, other);
   await page.evaluate(() => { window.stayed = true; document.dispatchEvent(new Event("visibilitychange")); });
   await expect(page.getByTestId("account-name")).toHaveText("Leaving Other");
@@ -431,6 +433,8 @@ test("The name alone, with everything Saved: the warning is as it was (story 1.6
 test("Sign out in the session-ended dialog with an edit unsaved: the same warning (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
   await withWalls(page, playwright, testInfo, "endedout", [{ name: "North" }]);
   await chooseWall(page, "North");
+  // A check would tell the page first (version 6 story 2.4), and its dialog would come before the edit is made.
+  await withoutChecks(page);
   await page.context().clearCookies();
   await setHeight(page, "4");
   const dialog = endedDialog(page);
@@ -463,6 +467,8 @@ async function requireSetUp(playwright, origin, member) {
 
 test("Sign out in the dialog that asks for two-step set-up, with an edit unsaved: the same warning (E03-REQ-04)", async ({ page, playwright }, testInfo) => {
   const { origin, member } = await withWalls(page, playwright, testInfo, "setupout", [{ name: "North" }]);
+  // A check would tell the page first (version 6 story 2.4), and its dialog would come before the edit is made.
+  await withoutChecks(page);
   await requireSetUp(playwright, origin, member);
   await chooseWall(page, "North");
   await setHeight(page, "4");
@@ -541,6 +547,8 @@ test("A save refused as signed out while the other tab's sign-out is still being
   const replaced = await watchForReplaced(page);
   const reads = [];
   await page.route((url) => new URL(url).pathname === "/api/v1/session", (route) => { reads.push(route); });
+  // A check told 401 would have the session read too, and the reads are counted here (version 6 story 2.4).
+  await withoutChecks(page);
   await signOutElsewhere(context, origin);
   // The message's read, then the one the refused save brings, which answers first.
   await expect.poll(() => reads.length).toBe(1);
@@ -557,9 +565,12 @@ test("A save refused as signed out while the other tab's sign-out is still being
 test("Under the session-ended dialog with an edit unsaved, a sign-out in another tab leaves the page as it is (E03-REQ-05)", async ({ page, playwright, context }, testInfo) => {
   const { origin, member } = await withWalls(page, playwright, testInfo, "endedthen", [{ name: "North" }]);
   await chooseWall(page, "North");
+  // A check would tell the page first (version 6 story 2.4), and its dialog would come before the edit is made.
+  const checksThrough = await withoutChecks(page);
   await context.clearCookies();
   await setHeight(page, "4");
   await expect(endedDialog(page)).toBeVisible();
+  await checksThrough();
   const replaced = await watchForReplaced(page);
   await signInThroughApi(context, origin, member);
   const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
@@ -883,6 +894,8 @@ test("A floor's name refused while the warning is open: it stays, counted as an 
 test("A floor's name refused as access changed while the warning is open: it stays, and counts the name as an edit that may not be saved (E03-REQ-04, 11; INV-5)", async ({ page, playwright }, testInfo) => {
   const { changes } = await withWalls(page, playwright, testInfo, "noaccessname", [{ name: "North" }]);
   const release = await renameHeld(page, changes);
+  // The refusal is made up, the person being an Editor still: a check would give the role back.
+  await withoutChecks(page);
   await release(refusalFor("access_changed"));
   await expect(page.locator(".view-only-mark")).toBeAttached();
   await expect(lines(page)).toHaveText([ONE]);

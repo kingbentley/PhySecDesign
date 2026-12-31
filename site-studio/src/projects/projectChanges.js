@@ -93,7 +93,7 @@ export const SHARED_NAME_RULES = {
  *   while it cannot open the project's data (standing rule 11). That does not say that nothing was saved. It has
  *   `isUnreadable: true` for a whole reply, not a 5xx, that this build cannot read: sending again may bring the same.
  */
-export function changeOutcome(reply) {
+export function changeOutcome(reply, accountId) {
   const unanswered = { kind: 'unanswered' };
   if (reply === NO_ANSWER) return { ...unanswered, noAnswer: true };
   const unreadable = reply.bodyUnreadable ? unanswered : { ...unanswered, isUnreadable: true };
@@ -109,6 +109,11 @@ export function changeOutcome(reply) {
   if (reply.status >= 500) return { kind: 'unanswered', reason: known, ...(Object.hasOwn(AGAIN, code) ? { again: AGAIN[code] } : {}) };
   const expired = code === 'operation_expired' || code === 'operation_from_future';
   const settled = !expired && /^(item|operation)_|^invalid_input$/.test(code);
+  // A deactivation's refusal names its account: another's says nothing of the page's (E04-REQ-08).
+  const named = reply.body.error.accountId;
+  if (code === 'access_changed' && typeof named === 'string' && accountId !== undefined && named !== accountId) {
+    return { kind: 'refused', code: 'account_changed', reason: REFUSALS.account_changed.message };
+  }
   // The gate's answer to a Viewer, and to a person who is no member any more.
   if (code === 'access_changed') return { kind: 'refused', code, reason: known, notEditor: true };
   // The server's own words name which limit was met.
@@ -181,10 +186,10 @@ function asRouteChange(change) {
  * for another account (version 6 story 2.3, E03-REQ-24); one that finds the page's account after all has the queue go on
  * by itself. When that reading could not be made, the queue waits for one as above, and tells the page of another account.
  * `onNoAnswer` hears of a save or a reading that got no answer.
- * `onStates` hears how the items not saved stand, `onPutBack` which are to be shown again, `onTakeIn` which as the store
+ * `onStates` hears how the items not saved stand, `onWaiting` of the news that waits, `onPutBack` which are to be shown again, `onTakeIn` which as the store
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `isInUse` and `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onPutBack, onTakeIn, onNumbered, isInUse, mayEdit, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -212,11 +217,15 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
 
   /** Reads the project for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
   async function lookFor() {
+    const sentAt = roleMark();
     const read = await look();
+    // The page has heard the role since this was sent: what the reading says of it is not taken.
+    const isOvertaken = roleMark() !== sentAt;
     if (read.kind === 'found') {
       const { role, serverTime: time } = read.project;
       const items = asItems(read.project);
       clock.set(time);
+      if (isOvertaken) return mayEdit?.() !== false ? { items } : { items, isBarred: true };
       if (role !== 'editor') { onRole?.(role); return { items, isBarred: true }; }
       if (!roleLost && mayEdit?.() !== false) return { items };
       // Refused, and yet an Editor: given back meanwhile. Believed once, or the two could go on for ever.
@@ -225,7 +234,11 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
       onRole?.(role);
       return { items, isBack: true };
     }
-    if (read.kind === 'notFound') { onRole?.(null); return { isGone: true }; }
+    if (read.kind === 'notFound') {
+      if (isOvertaken) return {};
+      onRole?.(null);
+      return { isGone: true };
+    }
     if (read.kind === 'signedOut') return { refusal: { kind: 'refused', code: 'not_signed_in', signedOut: true, reason: read.message } };
     if (read.setupRequired) return { refusal: { kind: 'refused', code: 'two_step_setup_required', reason: REFUSALS.two_step_setup_required.message } };
     if (read.otherAccount) return { refusal: { kind: 'refused', code: 'account_changed', reason: REFUSALS.account_changed.message } };
@@ -239,8 +252,10 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     itemsOf: everyItemIn,
     mayEdit,
     onStates,
+    onWaiting,
     onPutBack,
     onTakeIn,
+    drawNow,
     onNumbered,
     isInUse,
     later,
@@ -248,7 +263,7 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
     isTooOld: ({ operationId }) => operationIdAge(operationId, clock.now() ?? clock.guess()) === 'operation_expired',
     requestFor: async (change) => ({ projectId: contents.id, accountId, operationId: operationIdFor(await serverTime()), changes: [asRouteChange(change)] }),
     send: async (request) => {
-      const outcome = changeOutcome(await ask(request));
+      const outcome = changeOutcome(await ask(request), accountId);
       if (outcome.kind === 'saved') {
         outcome.items = { ...outcome.items, items: asItems(outcome.items) };
         [wentOn, waited, wentAtOnce, roleBack] = [0, 0, false, false];
@@ -316,6 +331,8 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
 
   return {
     ...queue,
+    /** Takes in a check's operations, as `projectNewsReply` has them (`takeNews` of saveQueue.js). */
+    takeNews: operations => queue.takeNews(operations.map(({ at, by, changed, deleted }) => ({ at, by, items: asItems(changed), deleted }))),
     tryNow() {
       [wentOn, waited] = [0, 0];
       sessionWait.now();

@@ -545,7 +545,7 @@ describe("a standard member's list and record (story 1.8: criterion 15, supporti
 describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout: 120_000 }, () => {
   it("listProjects, createProject, projectRecord, listAllProjects, createInvitation and cancelInvitation each accept only their own route (projectRecord the read's and the change's), and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
     // Story 1.12, spec 1 (D-2) adds the read of every project.
-    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project", "projectChange"], listAllProjects: ["allProjects"] });
+    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project", "projectChange", "projectNews"], listAllProjects: ["allProjects"] });
     // Story 1.11 (D-10) adds cancelling one invitation, swept here with the invite.
     expect(INVITATION_ROUTES).toEqual({ createInvitation: ["invite"], cancelInvitation: ["invitationCancel"] });
     const admin = await gateAdministrator("project-store-accepts");
@@ -640,6 +640,6 @@ describe("restore (supporting 13, standing rule 9)", () => {
       operations: [...instance.ops.keys()],
       hasProjects: tableExists(state.storage.sql, PROJECTS_TABLE),
     }));
-    expect(roomState).toEqual({ operations: ["readProject", "changeItems"], hasProjects: false });
+    expect(roomState).toEqual({ operations: ["readProject", "readNews", "changeItems"], hasProjects: false });
   });
 });

@@ -292,13 +292,15 @@ test("Criterion 14, another tab signed in as another account: tab 2 shows A's My
   // Another tab of this browser signs in as B: the shared cookie is now B's (no message is posted).
   await signInContext(context, server.origin, bob);
   const bobId = (await sessionOf(context, server.origin)).accountId;
-  let saveReply = null;
-  page.on("response", (response) => {
-    if (new URL(response.url()).pathname === "/api/v1/account/name") saveReply = response;
+  // The reply is read before the page is given it: the page reloads on it, and its body is then gone.
+  let saved = null;
+  await page.route((url) => url.pathname === "/api/v1/account/name", async (route) => {
+    const response = await route.fetch();
+    saved = { status: response.status(), code: (await response.json()).error?.code };
+    await route.fulfill({ response });
   });
   await myAccount(page).getByRole("button", { name: "Save name" }).click();
-  await expect.poll(() => saveReply?.status() ?? null).toBe(409);
-  expect((await saveReply.json()).error.code).toBe("account_changed");
+  await expect.poll(() => saved).toEqual({ status: 409, code: "account_changed" });
   // The page reloads as B (E11), which holds nothing of A's.
   await expect(page.getByTestId("account-name")).toHaveText(bob.name);
   expect(await sessionOf(context, server.origin)).toEqual({ accountId: bobId, name: bob.name });

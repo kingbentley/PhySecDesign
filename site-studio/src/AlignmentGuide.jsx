@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Crosshair, Check, X, ArrowRight, ArrowLeft, ArrowCounterClockwise } from '@phosphor-icons/react';
+import TheirLine from './sync/TheirLine.jsx';
 
 export default function AlignmentGuide({alignment,error,onBack,onNext,onRestart,onCancel,onApply,onOpacity}) {
   const [showReference,setShowReference]=useState(false);
@@ -11,6 +12,7 @@ export default function AlignmentGuide({alignment,error,onBack,onNext,onRestart,
     <ol className="alignment-steps" aria-label="Alignment progress">{['Plan','Building','Preview'].map((label,index)=><li key={label} className={step===index?'current':step>index?'done':''} aria-current={step===index?'step':undefined}><span>{step>index?<Check size={12}/>:index+1}</span>{label}</li>)}</ol>
     <div className="alignment-guide-body">
       <h2>{phase==='source'?'Mark two plan corners':phase==='target'?'Match the building corners':'Review the alignment'}</h2>
+      <TheirLine/>
       <p className="alignment-instruction">{phase==='source'?'Click two distinct corners on your drawing. Choose points far apart for a more reliable match.':phase==='target'?'The plan is hidden. Click the same corners on the aerial image, in the same order.':'Check that the remaining walls line up before applying. The drawing keeps its proportions.'}</p>
       {phase!=='preview'?<div className="alignment-points" aria-live="polite">{[0,1].map(index=><div key={index} className={(index<count?'picked ':index===count?'next ':'')+(phase==='target'?'target':'')}><span className="point-number">{index+1}</span><span>{index<count?'Point '+(index+1)+' selected':index===count?'Click '+(phase==='source'?'plan':'building')+' point '+(index+1):'Then select point '+(index+1)}</span>{index<count&&<Check size={16}/>}</div>)}</div>:<><dl className="alignment-summary"><div><dt>Rotation</dt><dd>{result.rotation.toFixed(1)}°</dd></div><div><dt>Plan width</dt><dd>{result.width.toFixed(1)} m</dd></div><div><dt>Scale change</dt><dd>{(result.width/originalPlan.width).toFixed(3)}×</dd></div></dl><label className="alignment-opacity">Preview opacity <strong>{Math.round(previewOpacity*100)}%</strong><input aria-label="Alignment preview opacity" type="range" min="0" max="100" value={Math.round(previewOpacity*100)} onChange={e=>onOpacity(Number(e.target.value)/100)}/></label></>}
       {phase==='target'&&<><button className="alignment-reference-toggle" aria-expanded={showReference} onClick={()=>setShowReference(show=>!show)}>{showReference?'Hide plan points':'View plan points'}</button><div className={'alignment-reference'+(showReference?' reference-open':'')}><div style={{aspectRatio:originalPlan.width+'/'+originalPlan.height}}><img src={originalPlan.url} alt="Plan reference points"/>{sourcePoints.map((point,index)=><span key={index} style={{left:point.u*100+'%',top:point.v*100+'%'}}>{index+1}</span>)}</div><small>Your two points on the drawing</small></div></>}

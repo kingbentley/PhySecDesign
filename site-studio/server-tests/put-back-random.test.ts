@@ -211,6 +211,8 @@ async function run(seed: number, tally: Record<string, number>) {
       // Now and then back to what the store holds, where an earlier sending of another value may still arrive.
       const known = page.queue.known(target as never)?.values as Values | undefined;
       if (known && Object.hasOwn(known, name) && random() < 0.25) value = known[name];
+      // The person's own edit of an item in use is no change under their hands.
+      page.inUse.delete(key);
       basis.set(valueKey(key, name, value), version(target));
       meant(who, key, name, { kind: "value", value });
       log.push(`tab ${who} sets ${name} of ${key} to ${JSON.stringify(value)}, seen at ${version(target)}`);
@@ -231,6 +233,7 @@ async function run(seed: number, tally: Record<string, number>) {
       if (item === "device" && all.some((one) => JSON.stringify(one.object).includes(id) && one.id !== id)) return;
       // The latest of the versions that this tab saw as it was asked for: which of them a sending carries is not told.
       basis.set(deletedKey(key, who), Math.max(version(target), basis.get(deletedKey(key, who)) ?? 0));
+      page.inUse.delete(key);
       intents = intents.filter((one) => !(one.page === who && one.key === key));
       if (!page.queue.isUnsent({ item, id })) intents.push({ page: who, key, kind: "deleted" });
       // Removed for good, also from what another tab kept of it.
@@ -279,11 +282,16 @@ async function run(seed: number, tally: Record<string, number>) {
     log.push(`B sets ${name} of ${item} ${id} to ${JSON.stringify(value)}`);
   }
 
+  /** What a page sends of an item is made on no older version than the page knew as it put a kept edit of it back. */
+  const atPut = new Map<string, number>();
+
   /** The server takes the oldest request of the page that has had no reply, or does not. */
   function serve({ page, who }: { page: Page; who: number }, calm = false) {
     const request = page.sent.find((one) => !one.isDone && one.reply === undefined) as Request | undefined;
     if (!request) return;
     const { operationId, changes: [change] } = request.body;
+    const floor = atPut.get(`${who} ${change.item} ${change.id}`);
+    if (change.action !== "add" && floor !== undefined && change.version! < floor) wrong.push(`${change.action} of ${change.item} ${change.id} is sent on version ${change.version}, though the page knew ${floor}`);
     const how = calm ? 1 : random();
     if (change.action === "add" && !ids.has(change.id)) wrong.push(`an addition under an identifier that no press made: ${change.item} ${change.id}`);
     if (how < 0.08) { request.reply = NO_ANSWER; lost.push({ operationId, change, who }); }
@@ -322,6 +330,10 @@ async function run(seed: number, tally: Record<string, number>) {
     for (const outcome of answer.left.values()) counted(`left: ${outcome}`);
     log.push(`tab ${who} puts back ${answer.put} of ${before}, ${answer.saved.length} saved, left ${[...answer.left.values()]}`);
     if (!answer.put) return;
+    for (const row of rows) {
+      const known = page.queue.known(row as never);
+      if (!answer.left.has(rowId(row)) && known) atPut.set(`${who} ${row.item} ${row.id}`, known.version);
+    }
     // What was put back and were kept again now would say the same: each value, or the store holds it and nothing sent can make it other.
     for (const [at, row] of rows.entries()) {
       // An earlier edit of an item that was saved says nothing beside a later one that goes.
@@ -371,6 +383,17 @@ async function run(seed: number, tally: Record<string, number>) {
     log.push(`B signs in, and tab ${tab.who} goes with ${count(storage)} kept`);
   }
 
+  /** A check of the tab: now and then the person has begun something with an item first, or has done with what they had. */
+  async function hear({ page, who }: { page: Page; who: number }) {
+    const all = everyItemIn(page.project() as never) as unknown as At[];
+    if (random() < 0.5) page.inUse.clear();
+    else if (all.length && random() < 0.6) { const one = pick(all.filter(({ item }) => item !== "building" && item !== "floor")); if (one) page.inUse.add(`${one.item} ${one.id}`); }
+    await page.check();
+    counted("checked");
+    if (all.some(({ item, id }) => page.queue.isBehind({ item, id }))) counted("news waiting");
+    log.push(`tab ${who} checks, ${[...page.inUse].length} in use`);
+  }
+
   function check() {
     expect(wrong, said("")).toEqual([]);
     for (const [, text] of storage.data) expect(parseKept(text), said(`an entry that is not of the form: ${text}`)).not.toBeNull();
@@ -397,7 +420,7 @@ async function run(seed: number, tally: Record<string, number>) {
 
   const acts = [
     ["edit", 26], ["serve", 16], ["deliver", 15], ["arrive", 3], ["read", 7], ["pass", 5], ["resume", 3], ["colleague", 9],
-    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4],
+    ["replace", 6], ["open", 6], ["putBack", 8], ["storage", 4], ["hear", 8],
   ] as const;
   const total = acts.reduce((sum, [, weight]) => sum + weight, 0);
   for (let step = 0; step < STEPS; step += 1) {
@@ -416,6 +439,7 @@ async function run(seed: number, tally: Record<string, number>) {
     else if (act === "replace") replace(tab);
     else if (act === "open") { if (pages.length < 2) open(); }
     else if (act === "putBack") putBack(tab);
+    else if (act === "hear") await hear(tab);
     else {
       storage.state.mode = pick(["ok", "ok", "ok", "ok", "ok", "throws", "full", "keeps nothing", "written, then unreadable", "unreadable"]);
       log.push(`storage ${storage.state.mode}`);
@@ -460,6 +484,6 @@ describe("Put back, in random orders", () => {
     const tally: Record<string, number> = {};
     for (let seed = FROM; seed < FROM + RUNS; seed += 1) await run(seed, tally);
     // The run reaches what it is for.
-    for (const what of ["taken over", "pressed", "put back", "saved after all", "left: changed", "left: later", "left: mine", "left: deleted", "not kept"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
+    for (const what of ["taken over", "pressed", "put back", "saved after all", "checked", "news waiting", "left: changed", "left: later", "left: mine", "left: deleted", "not kept"]) expect(tally[what] ?? 0, what).toBeGreaterThan(RUNS / 50);
   });
 });

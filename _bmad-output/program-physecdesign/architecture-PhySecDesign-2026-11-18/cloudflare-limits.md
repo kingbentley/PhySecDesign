@@ -43,3 +43,40 @@ Sources:
 - https://developers.cloudflare.com/workflows/reference/limits/
 - https://developers.cloudflare.com/queues/platform/limits/
 - https://developers.cloudflare.com/browser-rendering/platform/limits/
+
+## The checks for changes: prices, figures and a month (version 6 story 2.4, 2026-12-31)
+
+Prices read on 2026-12-31 from Cloudflare's public documentation, through Context7 (no Cloudflare account was used): https://developers.cloudflare.com/durable-objects/platform/pricing/ and https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/. Workers Paid requests are in the table above (read on 2026-11-18).
+
+| Durable Objects, Workers Paid | Included each month | Then |
+| --- | --- | --- |
+| Requests | 1 million | 0.15 US dollars per million |
+| Duration | 400,000 GB-s | 12.50 US dollars per million GB-s |
+| SQLite rows read | 25 billion | 0.001 US dollars per million |
+| SQLite rows written | 50 million | 1.00 US dollar per million |
+
+Billable use is rounded up to the next whole million. Duration is billed while an object runs, or is idle and cannot hibernate; one that is idle and may hibernate is not billed, even before the runtime has hibernated it. 128 MB (0.128 GB) is counted for each object. What keeps an object from hibernating: a pending `setTimeout` or `setInterval`, unfinished input or output or `waitUntil`, an open outbound connection, the standard WebSocket API, a request still being processed.
+
+**By reading the code** (`server/`): an object that answers a check has none of these between checks. A check writes nothing, sets no timer and opens no connection, and the app uses no WebSocket and no `waitUntil`. The only timers are the pause before a call to an object is sent again (`objects/call.ts`, in the caller, while its request is processed) and, in the installation's object, the time limit and the connection of an email while it is sent. Alarms are not in the list.
+
+**Measured on the locally run server** (2026-12-31):
+
+- A check calls 2 objects, the installation's gate and then the project's room (`server-tests/project-news.test.ts`).
+- Rows by the store's own count: the installation reads 9, the room 5 with nothing new and 4 with one operation; none is written. A further operation in one answer adds about a row.
+- A page left open and untouched made 19 checks in 60 seconds, about 1,140 an hour. That is about 1,200 an hour (one every 3 seconds), the cadence and not a maximum: a page that comes back into view, gets the focus or its network back checks at once, and an answer with more parts is followed by the next part at once.
+
+**A month, an estimate.** Assumed: each person has one project page shown 6 hours a day on 21 days (126 hours), about 1,200 checks an hour, 14 rows read by each, every person in a project of their own for the duration of the worst case. The included amounts are the account's, so whatever else runs on the account shares them. Saves and other use of the app are not counted.
+
+| | 2 people | 5 people |
+| --- | --- | --- |
+| Checks (Worker requests; 10 million included) | 302,400 | 756,000 |
+| Durable Object requests (1 million included) | 604,800: nothing | 1,512,000: 0.15 US dollars |
+| Rows read (25 billion included) | 4.2 million: nothing | 10.6 million: nothing |
+| Duration, expected: objects hibernate between checks. Assumed 10 ms of running for each request, not measured | about 800 GB-s: nothing | about 1,900 GB-s: nothing |
+| **Expected, beyond the plan** | **nothing** | **0.15 US dollars** |
+| Duration, worst: every object awake all the while a page is shown, all people at the same hours (3 and 6 objects, 58,061 GB-s each) | 174,182 GB-s: nothing | 348,365 GB-s: nothing |
+| **Worst at the same hours, beyond the plan** | **nothing** | **0.15 US dollars** |
+
+The checks sent at once are not in the figures. The expected figure for five people stands while their Durable Object requests stay under 2 million in the month, 32 per cent more than the table's: about 2,300 further checks for each person on each working day. A change to another window and back adds one check at most, so this is not expected in any likely use; beyond it the month costs 0.15 US dollars more.
+
+The worst case depends on the hours. The installation's object is one for everybody, so people at different hours keep it awake longer than any one of them. For five people, if it were awake more than about 11.3 hours a day on those 21 days, the duration would pass 400,000 GB-s (522,547 GB-s with it awake day and night), and by the rounding to a whole million the month would cost 12.50 US dollars more, 12.65 in all. For two people it stays included. This worst case needs objects that cannot hibernate, which the code gives no reason for; it has not been seen on Cloudflare, only a run there would show it.

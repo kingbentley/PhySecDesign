@@ -45,7 +45,7 @@ export const PROTOTYPE_PROJECT = { id: "00000000-0000-4000-8000-0000000000a1", n
 export const PROTOTYPE_PATH = `/projects/${PROTOTYPE_PROJECT.id}`;
 
 /** The project read's whole reply for `project` (`{ id, name }`) as a new project is answered to an Editor (story 2.1). */
-export function projectReplyFor({ id, name }) {
+export function projectReplyFor({ id, name }, accountId) {
   const entered = (value) => ({ value, source: "member", ref: "00000000-0000-4000-8000-0000000000b1" });
   const buildingId = "00000000-0000-4000-8000-0000000000c1";
   return {
@@ -55,18 +55,44 @@ export function projectReplyFor({ id, name }) {
     floors: [{ id: "00000000-0000-4000-8000-0000000000e1", buildingId, version: 1, name: entered("Ground floor") }],
     items: [],
     serverTime: new Date().toISOString(),
+    accountId,
+    sequence: 0,
   };
 }
 
 /**
+ * A route handler that asks the server before it answers. A request can still be with it when its test ends (the page
+ * asks every 3 seconds, or has just been loaded again), and closing the test's context then breaks what it asked: the
+ * handler ends without a word. While the context is open, what it throws fails the test.
+ */
+export const untilClosed = (page, handler) => async (route) => {
+  try {
+    await handler(route);
+  } catch (error) {
+    if (!page.context().isClosed()) throw error;
+  }
+};
+
+/**
  * Answers the project's record read (`GET /api/v1/project`) with `project` (`{ id, name }`,
- * PROTOTYPE_PROJECT unless given), so its address opens the prototype.
+ * PROTOTYPE_PROJECT unless given), so its address opens the prototype; and its checks (`GET /api/v1/project/news`), so
+ * that the page stays as it was opened.
  */
 export async function answerPrototypeProject(page, project = PROTOTYPE_PROJECT) {
-  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => route.fulfill({
-    status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(project)),
-  }));
+  await page.route((url) => new URL(url).pathname === "/api/v1/project", (route) => answerRecord(page, route, project));
+  await page.route((url) => new URL(url).pathname === "/api/v1/project/news", untilClosed(page, async (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ accountId: await accountOf(page, route), role: "editor", serverTime: new Date().toISOString(), sequence: 0, isMore: false, operations: [] }),
+  })));
 }
+
+/** The account that the browser is signed in as: a reading and a check name it. */
+const accountOf = async (page, route) => (await (await page.request.get(new URL("/api/v1/session", route.request().url()).href, { headers: APP })).json()).accountId;
+
+/** Answers one request for the record of `project`. */
+export const answerRecord = (page, route, project = PROTOTYPE_PROJECT) => untilClosed(page, async () => route.fulfill({
+  status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(project, await accountOf(page, route))),
+}))(route);
 
 // Story 1.7, spec 4: the project page and the browser's project data (D-4, D-8, D-10, D-11).
 

@@ -17,13 +17,18 @@ const NO_VERSION = () => 0;
 /** The browser's lock for tabs, held while one of them takes edits out: to put them back or to discard them (keptEdits.js). */
 const TAKE_LOCK = 'site-survey-design:put-back';
 const NONE_LEFT = new Map();
+/** What "Put back" says of an edit for what it did itself: that stays so, whatever comes in. */
+const OF_THE_PRESS = ['copy', 'later', 'laterSaved', 'left'];
+/** What would go now, or waits only for another that would: its row has the reason it had. */
+const NO_LINE = ['put', 'saved', 'later', 'laterSaved'];
 
 /**
  * `where` is the page, as `keptNotices` takes it. `inProject(id)` answers the label of a device of the project the page has
  * open. `inert` as the notice of pending input has it, while an alignment is being made. `onPutBack(rows, take)`, where the
- * person may edit the open project, puts them back and answers as `putBackKept` does, or null.
+ * person may edit the open project, puts them back and answers as `putBackKept` does, or null, and `judge(rows)` answers as
+ * `decidePutBack` does of the page as it is now. `onNewsTaken(listener)` has `listener` told of each check's news.
  */
-export default function KeptNotices({ where, inProject, inert, onPutBack }) {
+export default function KeptNotices({ where, inProject, inert, onPutBack, judge, onNewsTaken }) {
   const kept = useContext(KeptOffers);
   useSyncExternalStore(kept?.watch.subscribe ?? NEVER_CHANGES, kept?.watch.version ?? NO_VERSION);
   const notices = kept?.isShown ? keptNotices({ groups: kept.watch.shown(kept.accountId), where }) : [];
@@ -42,6 +47,20 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
   /** What "Put back" said last: of what was saved after all, or that nothing was left; and of each edit it left. */
   const [said, setSaid] = useState([]);
   const [left, setLeft] = useState(NONE_LEFT);
+  /** The `rowId` of each edit whose reason is worked out again while the panel is open (version 6 story 2.4, E04-REQ-39). */
+  const judged = useRef(new Set());
+  const [, setHeard] = useState(0);
+  useEffect(() => onNewsTaken?.(() => setHeard(times => times + 1)), [onNewsTaken]);
+  // After each drawing: what was taken in or saved has drawn the page, and each check's news draws this.
+  useEffect(() => {
+    if (!open || !judge || !judged.current.size) return;
+    const next = new Map(left);
+    for (const { row, outcome } of judge(open.rows.filter(row => judged.current.has(rowId(row))))) {
+      if (NO_LINE.includes(outcome)) next.delete(rowId(row));
+      else next.set(rowId(row), outcome);
+    }
+    if (next.size !== left.size || [...next].some(([key, outcome]) => left.get(key) !== outcome)) setLeft(next);
+  });
   /** Whether this page is taking rows out itself, so that a panel that goes with the last one is not another tab's doing. */
   const isOwnTaking = useRef(false);
   /** The project whose "Show them" or panel had the focus as the offer was taken off the page, or null. */
@@ -148,6 +167,7 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
     if (press.current) return 'unwanted';
     setSaid([]);
     setLeft(NONE_LEFT);
+    judged.current = new Set();
     let isDone = false;
     const answer = await pressFor('putBack', projectId, {
       act: () => {
@@ -163,6 +183,7 @@ export default function KeptNotices({ where, inProject, inert, onPutBack }) {
         const outcome = onPutBack(rowsNow().filter(row => wanted.has(rowId(row))), refs => kept.watch.discard(kept.accountId, refs));
         if (!outcome) return;
         setLeft(outcome.left);
+        judged.current = new Set([...outcome.left].filter(([, one]) => !OF_THE_PRESS.includes(one)).map(([key]) => key));
         setSaid(saidAfter(outcome, !rowsNow().length));
       },
     });

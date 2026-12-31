@@ -2,11 +2,12 @@ import { expect, test } from "@playwright/test";
 import { logOf } from "./change-log.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { buildings, person, setUpSecondServer, showBuildings, stayLocal } from "./project-test-helpers.mjs";
+import { SOON } from "./news-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { inspector, pressIn } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls,
+  CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimeouts, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls, withoutChecks,
 } from "./wall-helpers.mjs";
 
 // Kept edits are put back and saved (version 6 story 2.3, story 7; E03-REQ-31 to 37, 40): "Put back" in the panel of a
@@ -226,6 +227,8 @@ test("The wall is changed after the project is opened and before Put back is pre
   const of = await opened(page, playwright, testInfo, "later");
   await keep(page, of, [wallEdit(of, "North", 4)]);
   await show(page);
+  // A check would tell the page of the change, and "Put back" would judge by it (version 6 story 2.4, E04-REQ-38).
+  await withoutChecks(page);
   await of.other("North", { action: "change", values: { height: 7 } });
   await putBack(page).click();
   await expect(status(page)).toHaveText("Unsaved 1");
@@ -269,7 +272,9 @@ test("Beside the page's own unsaved edits: another wall's is saved, the same wal
   for (const answer of of.changes.held) await answer();
   await expect(status(page)).toHaveText("Saved");
   await expect.poll(() => heights(of)).toEqual({ North: 8, South: 3, East: 6 });
-  await expect(keptRows(page).nth(0)).toContainText("not put back: this page has another edit of it.");
+  // Left all the same, and its line follows what became of the page's own (version 6 story 2.4, E04-REQ-39).
+  await expect(keptRows(page).nth(0)).toContainText("not saved: this was changed since.");
+  await expect(keptRows(page).nth(1)).toContainText("not put back: a later edit of it was.");
 });
 
 test("A 4 sent without an answer and made, then 5 typed and kept: Put back saves the 5 on the version that the 4 made; what the project already holds leaves the offer, and the page says that it was saved (E03-REQ-31, 34)", async ({ page, playwright }, testInfo) => {
@@ -312,9 +317,11 @@ test("The offer open, another account signs in in another tab, and Put back is p
   await elsewhere.goto(`${of.origin}/projects`);
   await elsewhere.getByRole("button", { name: /^Account:/ }).click();
   // The cookie alone changes: the first tab hears of nothing before the press.
+  const checksThrough = await withoutChecks(page);
   await context.clearCookies();
   await (await context.request.post(`${of.origin}/api/v1/session/sign-in`, { headers: { origin: of.origin, ...APP }, data: { email: other.email, password: other.password } })).body();
   await putBack(page).click();
+  await checksThrough();
   await expect(page.getByTestId("account-name")).toHaveText(other.name);
   await expect(panel(page)).toHaveCount(0);
   await expect(notices(page)).toHaveCount(0);
@@ -408,11 +415,19 @@ test("Where the browser gives no lock for tabs, the press ends, and the next one
   const of = await opened(page, playwright, testInfo, "nolock");
   await keep(page, of, [wallEdit(of, "North", 4)]);
   await show(page);
+  // On the class: WebKit may make `navigator.locks` anew, without what was put on the object itself.
   await page.evaluate(() => {
-    const real = navigator.locks.request;
-    navigator.locks.request = () => { navigator.locks.request = real; return Promise.reject(new DOMException("refused", "InvalidStateError")); };
+    const real = LockManager.prototype.request;
+    window.refusedLocks = 0;
+    LockManager.prototype.request = function (name, ...rest) {
+      if (name !== "site-survey-design:put-back") return real.call(this, name, ...rest);
+      LockManager.prototype.request = real;
+      window.refusedLocks += 1;
+      return Promise.reject(new DOMException("refused", "InvalidStateError"));
+    };
   });
   await putBack(page).click();
+  await expect.poll(() => page.evaluate(() => window.refusedLocks), "the stand-in was asked for the lock").toBe(1);
   await expect(panel(page)).not.toContainText("Checking the sign-in…");
   expect((await entriesOf(page)).flatMap((entry) => entry.edits)).toHaveLength(1);
   await putBack(page).click();
@@ -435,6 +450,8 @@ test("An edit kept while the project is being read is of a page older than it: a
     await held;
     await route.fulfill({ response });
   });
+  // A check after the reading would make the page as new as the edit (version 6 story 2.4, E04-REQ-38).
+  await withoutChecks(page);
   await page.reload();
   await isAsked;
   const zone = edit(of, "zone", crypto.randomUUID(), "Yard", { action: "delete", version: 1 });
@@ -468,4 +485,75 @@ test("A Viewer has Copy and Discard and no Put back, also one who becomes a View
   await expect(panel(page).getByRole("button", { name: "Copy" })).toBeVisible();
   await expect(putBack(page)).toHaveCount(0);
   expect((await entriesOf(page)).flatMap((entry) => entry.edits)).toHaveLength(1);
+});
+
+/** Waits until a check sent from now on has been answered and taken in: the one after it has then gone. */
+async function checkedOnce(page) {
+  const isNews = (request) => new URL(request.url()).pathname === "/api/v1/project/news";
+  for (let turn = 0; turn < 2; turn += 1) await page.waitForRequest(isNews);
+}
+
+test("With the offer open, others' changes count: Put back judges by the last check, and the rows' reasons then follow the focus and a text shown to be copied staying (version 6 story 2.4, E04-REQ-38, 39)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "living");
+  // Wide, as a phone hides the field that the page's own edit is made in.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("refused")) } }));
+  await keep(page, of, [wallEdit(of, "North", 4), wallEdit(of, "South", 5)]);
+  // The page's own save is held while the checks go by: it is not given up meanwhile.
+  await holdTimeouts(page);
+  // East's edit is kept after the page was opened, as by another tab: only a later check makes the page as new as it.
+  const key = `${PREFIX}${of.accountId}:${crypto.randomUUID()}`;
+  await page.evaluate(([name, text]) => {
+    localStorage.setItem(name, text);
+    window.dispatchEvent(new StorageEvent("storage", { key: name, newValue: text }));
+  }, [key, JSON.stringify({ v: 1, projectId: of.project.id, keptAt: Date.now(), edits: [wallEdit(of, "East", 6)] })]);
+  await chooseWall(page, "North");
+  const answer = await heldBack(of.changes, () => setHeight(page, "7"));
+  await show(page);
+  await of.other("South", { action: "change", values: { height: 9 } });
+  await of.other("East", { action: "delete" });
+  await checkedOnce(page);
+  await putBack(page).click();
+  const row = (name) => keptRows(page).filter({ hasText: name });
+  await expect(row("South")).toContainText("not saved: this was changed since.");
+  await expect(row("East")).toContainText("not saved: this was deleted since.");
+  await expect(row("North")).toContainText("not put back: this page has another edit of it.");
+
+  await row("South").getByRole("button", { name: /^Copy/ }).click();
+  const text = panel(page).locator(".copy-text-refused textarea");
+  await expect(text).toBeFocused();
+  const copied = await text.inputValue();
+  // The page's own edit of North is saved, and then the colleague deletes South.
+  await answer();
+  await expect(row("North")).toContainText("not saved: this was changed since.", SOON);
+  await of.other("South", { action: "delete" });
+  await expect(row("South")).toContainText("not saved: this was deleted since.", SOON);
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue(copied);
+  await expect(said(page)).toHaveText("");
+  expect(await heights(of)).toEqual({ North: 7 });
+});
+
+test("An edit kept after the last check is older than the page, and is judged once a check that brings nothing has come (version 6 story 2.4, E04-REQ-39)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "quiet");
+  // From here a check goes only when the page gets the focus, so that the page stays connected and nothing else draws it.
+  const checkNow = () => Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/project/news"),
+    page.evaluate(() => window.dispatchEvent(new Event("focus"))),
+  ]);
+  await holdTimers(page, 3000);
+  await checkNow();
+  const key = `${PREFIX}${of.accountId}:${crypto.randomUUID()}`;
+  const gone = wallEdit(of, "North", 4, { id: crypto.randomUUID(), name: "Never heard of", version: 3 });
+  await page.evaluate(([name, projectId, edits]) => {
+    const text = JSON.stringify({ v: 1, projectId, keptAt: Date.now(), edits });
+    localStorage.setItem(name, text);
+    window.dispatchEvent(new StorageEvent("storage", { key: name, newValue: text }));
+  }, [key, of.project.id, [gone]]);
+  await show(page);
+  await putBack(page).click();
+  await expect(keptRows(page)).toContainText("this page is older than this edit.");
+  // The next check brings nothing and changes nothing else on the page.
+  await checkNow();
+  await expect(keptRows(page)).toContainText("this was deleted since.", SOON);
 });

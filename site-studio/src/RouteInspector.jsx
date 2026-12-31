@@ -7,6 +7,7 @@ import SaveMark from './sync/SaveMark.jsx';
 import SavedText from './sync/SavedText.jsx';
 import { TypedValues, useTypedValue } from './sync/typedValues.js';
 import './routes.css';
+import TheirLine from './sync/TheirLine.jsx';
 
 const formatLength = value => `${value.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m`;
 
@@ -101,6 +102,7 @@ export default function RouteInspector({ route, devices = [], isDraft = false, m
       </div>
       <p>{isDraft ? 'Connect equipment on this floor' : CABLE_TYPES[cableType].label}</p>
       {reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
+      <TheirLine/>
     </div>
     <div className={'inspector-body route-inspector-body' + (mayEdit ? '' : ' ui-focus-ring')} {...(mayEdit ? null : READING_BODY)}>
       {isDraft && <div className="route-guide"><Path size={20} aria-hidden="true"/><p>Choose two devices, then click the map to trace the cable path.</p></div>}

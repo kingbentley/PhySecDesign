@@ -34,20 +34,21 @@ function control() {
 const act = (run) => React.act(async () => run());
 
 /** With `after`, a field drawn later on the same page as that one: of the same item and name. */
-async function field({ read = (text) => text, show, after, value: first = "" } = {}) {
+async function field({ read = (text) => text, show, after, value: first = "", exact: unrounded } = {}) {
   const sent = after?.sent ?? [];
   const role = after?.role ?? { mayEdit: true };
   let rows = [];
   const typed = after?.typed ?? createTypedValues({ mayEdit: () => role.mayEdit, onRows: (now) => (rows = now) });
   let api;
-  let value = first;
+  let [value, exact] = [first, unrounded];
   function Field() {
-    api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value, show, read, onCommit: (next) => sent.push(next) });
+    api = useTypedValue({ of: { item: "device", id: "d", floorId: "f" }, name: "Notes", value, exact, show, read, onCommit: (next) => sent.push(next) });
     return null;
   }
   const root = createRoot(container());
   // With `next`, the item's value is that now.
-  const draw = (next = value) => {
+  const draw = (next = value, nextExact = exact) => {
+    exact = nextExact;
     value = next;
     return act(() => root.render(React.createElement(TypedValues, { value: typed }, React.createElement(Field))));
   };
@@ -400,4 +401,85 @@ test("a field that shows something the browser gives no text for says so, in use
   page.role.mayEdit = false;
   await page.remove();
   assert.deepEqual(page.typed.texts(of), [{ field: "Notes", text: "", isUnreadable: true }]);
+});
+
+describe("a value that another changes by less than the field shows (E04-REQ-36)", () => {
+  const oneDecimal = (value) => String(Math.round(value * 10) / 10);
+  const rounded = async (first = 45.7) => field({ read: Number, value: first, exact: first });
+  /** As the page does before it draws what a check brought. */
+  const tookIn = (page) => page.typed.tookIn([{ item: "device", id: "d" }]);
+
+  test("the text that was sent before is sent again, typed again, also where it is just what the field shows", async () => {
+    const page = await rounded(45.72);
+    await page.type("45.8");
+    await page.leaveTo(null);
+    await page.draw(45.8, 45.8);
+    await page.type("45.72");
+    await page.leaveTo(null);
+    await page.draw(45.72, 45.72);
+    tookIn(page);
+    await page.draw(45.72, 45.721);
+    await page.type("45.72");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, [45.8, 45.72, 45.72]);
+  });
+
+  test("also while the field still holds what it sent; a field nothing was typed in sends nothing", async () => {
+    const page = await rounded();
+    await page.type("45.72");
+    await act(() => page.api().onKeyDown({ key: "Enter", nativeEvent: {} }));
+    await page.draw(45.7, 45.72);
+    tookIn(page);
+    await page.draw(45.7, 45.721);
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, [45.72]);
+    await page.type("45.72");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, [45.72, 45.72]);
+  });
+
+  test("the shown text typed again is not sent where nothing was taken in, also after the value was changed here", async () => {
+    const page = await field({ read: Number, show: oneDecimal, value: 45.7, exact: 45.7 });
+    await page.draw(45.7, 45.721);
+    await page.type("45.7");
+    await page.leaveTo(null);
+    tookIn(page);
+    await page.draw();
+    await page.type("45.7");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, []);
+  });
+
+  test("a value the field shows changed: a step away and back again sends nothing over theirs", async () => {
+    const page = await field({ read: Number, show: oneDecimal, value: 45.7, exact: 45.7 });
+    tookIn(page);
+    await page.draw(41.9, 41.912);
+    await page.type("42");
+    await page.type("41.9");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, []);
+  });
+
+  test("is over with the next commit: a value of more places sent here, then the shown text typed again, sends nothing", async () => {
+    const page = await field({ read: Number, show: oneDecimal, value: 45.7, exact: 45.7 });
+    tookIn(page);
+    await page.draw(45.7, 45.721);
+    await page.type("45.723");
+    await page.leaveTo(null);
+    await page.draw(45.7, 45.723);
+    await page.type("45.7");
+    await page.leaveTo(null);
+    assert.deepEqual(page.sent, [45.723]);
+  });
+
+  test("a camera's value, shown rounded and held whole: the field is told to read what is typed", async () => {
+    const asked = [];
+    const read = (text, isPassedOn) => { asked.push(isPassedOn); return !isPassedOn && text === "45.72" ? 45.721 : Number(text); };
+    const page = await field({ read, show: (value) => value.toFixed(2), value: 45.72, exact: 45.72 });
+    tookIn(page);
+    await page.draw(45.721, 45.721);
+    await page.type("45.72");
+    await page.leaveTo(null);
+    assert.deepEqual([asked.at(-1), page.sent], [true, [45.72]]);
+  });
 });

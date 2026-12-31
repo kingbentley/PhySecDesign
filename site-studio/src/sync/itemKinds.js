@@ -28,8 +28,10 @@ import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
 import { normalizeDeviceCapacity } from '../capacity.js';
 import { isSameFile } from '../drawing.js';
+import { sameValue } from './sameValue.js';
 import { preserveDeviceSurveys } from '../survey.js';
 import { bareLabel, deviceLabel, nextDeviceLabel } from '../deviceLabel.js';
+import { createBlankPlan } from '../projectModel.js';
 import {
   COMMON_TARGET_HEIGHT, LATITUDE_LIMIT, LONGITUDE_LIMIT, PLACEMENTS_CALLED, PLAN_ROTATION, PLAN_SIZE, PLAN_TEXT_MAX, NOTES_CALLED, NOTES_PER_FLOOR, NOTE_TEXT_MAX, NOTE_TITLE_MAX, OBSTRUCTIONS_CALLED, OBSTRUCTIONS_PER_FLOOR,
   OBSTRUCTION_HEIGHT, OBSTRUCTION_NAME_MAX, ROUTES_CALLED, ROUTES_PER_FLOOR, ROUTE_NAME_MAX, ROUTE_WAYPOINTS_MAX, SLACK_PERCENT, ZONES_CALLED, ZONES_PER_FLOOR,
@@ -453,15 +455,24 @@ export function withPutBack(project, items) {
   }), project);
 }
 
+/** Whether `now` has the values of `before`, both of the kind `item`: a device's label is none. */
+const isAsBefore = (item, now, before) => now === before || sameValue(ITEM_KINDS[item].values(now), ITEM_KINDS[item].values(before));
+
 /**
  * `project` with `items`, `{ item, id, floorId, object, before }`, each as the store holds it, `object`, in place of the
- * page's own, `before`. One that the page has changed or removed since stays as it is.
+ * page's own, which had the values of `before`. One that the page has changed or removed since stays as it is. With no `before` it is added at the
+ * end, unless the page has one under its identifier; with no `object` it is taken away (E04-REQ-16).
  */
 export function withTakenIn(project, items) {
   return items.reduce((all, { item, id, floorId, object, before }) => {
     if (ITEM_KINDS[item].isName) return withNameTaken(all, item, id, object, before);
-    const taken = owner => (listOf(owner, item).includes(before)
-      ? withList(owner, item, listOf(owner, item).map(now => (now === before ? object : now))) : owner);
+    const taken = owner => {
+      const list = listOf(owner, item);
+      if (!before) return !object || list.some(now => now.id === id) ? owner : withList(owner, item, [...list, object]);
+      // By the identifier of the object it takes the place of, which each kind's has, one of a floor or of the project too.
+      const own = list.find(now => now.id === before.id && isAsBefore(item, now, before));
+      return own ? withList(owner, item, list.flatMap(now => (now !== own ? [now] : object ? [object] : []))) : owner;
+    };
     if (ITEM_KINDS[item].namedByProject) return taken(all);
     return { ...all, floors: all.floors.map(floor => (floor.id === floorId ? taken(floor) : floor)) };
   }, project);
@@ -470,6 +481,13 @@ export function withTakenIn(project, items) {
 /** The same for the name of a building or a floor, which goes from the page when there is no `object`. */
 function withNameTaken(project, item, id, object, before) {
   const list = `${item}s`;
+  if (!before) {
+    if (!object || project[list].some(one => one.id === id)) return project;
+    // A floor comes with nothing on it: what is on it is told of after it.
+    const added = item === 'building' ? { id, name: object.name }
+      : { id, buildingId: object.buildingId, name: object.name, plan: createBlankPlan(), devices: [], routes: [], barriers: [] };
+    return { ...project, [list]: [...project[list], added] };
+  }
   const isBefore = one => one.id === id && nameOf(id, one.name, item === 'floor' ? one.buildingId : undefined) === before;
   return { ...project, [list]: project[list].flatMap(one => (isBefore(one) ? (object ? [{ ...one, name: object.name }] : []) : [one])) };
 }

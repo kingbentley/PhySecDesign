@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { withoutChecks } from "./wall-helpers.mjs";
 import {
   PROJECT_DATABASE, REVIEW_OWNER_PREFIX, SECOND, placeNamedDevice, readProjectData, secondServerAdministrator, secondServerProjects,
   seedProjectData, setUpSecondServer, signInThroughApi,
@@ -137,6 +138,8 @@ test("Write-back: tab 1 shows SECOND's project with its reload blocked; tab 2 si
   });
   const { second, project, other } = await editedAsSecond({ page, playwright }, testInfo, "writeback", "Second's last drawings");
   await page.evaluate(() => { window.__tabOne = true; });
+  // Nor does it hear of the change from a check (version 6 story 2.4), which would have it go for the other account.
+  await withoutChecks(page);
   const tab2 = await context.newPage();
   await tab2.goto(`${second.origin}/projects/${project.id}`);
   await expect(prototype(tab2)).toHaveText("Site Survey Design");
@@ -335,6 +338,9 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
   expect((await nameSaved).status()).toBe(200);
   await expect(page.locator(".project-save-state .save-state")).toHaveText("Saved");
   await page.evaluate(() => { window.__tabOne = true; });
+  // Tab 1 is to hear nothing of tab 2 until its visibility read: a check would learn of the other account first, and
+  // tab 1 would load again for it (version 6 story 2.4).
+  const checksAgain = await withoutChecks(page);
   const tab2 = await context.newPage();
   await tab2.goto(`${edited.second.origin}/projects/${edited.project.id}`);
   await expect(prototype(tab2)).toHaveText("Site Survey Design");
@@ -358,6 +364,7 @@ async function endedInTabOne({ page, context, playwright }, testInfo, label, nam
   });
   const dialog = page.getByRole("dialog", { name: "Your session has ended" });
   await expect(dialog).toBeVisible();
+  await checksAgain();
   return { ...edited, otherId, dialog };
 }
 

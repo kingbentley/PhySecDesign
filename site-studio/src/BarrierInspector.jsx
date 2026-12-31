@@ -4,6 +4,7 @@ import ItemValues, { READING_BODY } from './ItemValues.jsx';
 import SaveMark from './sync/SaveMark.jsx';
 import { TypedValues, useTypedValue } from './sync/typedValues.js';
 import './barriers.css';
+import TheirLine from './sync/TheirLine.jsx';
 
 const [MIN_HEIGHT, MAX_HEIGHT] = [0.1, 50];
 /** The height a text stands for, or undefined when it is none. */
@@ -87,6 +88,7 @@ export default function BarrierInspector({ barrier, item, saveState = null, reas
       </div>
       <p>{isWall ? 'A wall on the current floor' : 'A solid footprint on the current floor'}</p>
       {!isDraft && reasons.map(reason => <p key={reason} className="save-reason">{reason}</p>)}
+      <TheirLine/>
     </div>
     <div className={'inspector-body barrier-inspector-body' + (mayEdit ? '' : ' ui-focus-ring')} {...(mayEdit ? null : READING_BODY)}>
       {isDraft && <div className="barrier-guide"><Path size={20} aria-hidden="true"/><p>{isWall

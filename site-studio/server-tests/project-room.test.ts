@@ -78,7 +78,7 @@ async function sharedProject(name: string, scopeName?: string): Promise<string> 
 }
 
 /** The reply every first opening gives, but its two made identifiers. */
-const firstContents = (id: string, name: string, role: string, scopeId: string, scopeName = "Initial design") => {
+const firstContents = (id: string, name: string, role: string, accountId: string, scopeId: string, scopeName = "Initial design") => {
   const item = (value: string) => ({ id: expect.any(String), version: 1, name: { value, source: "member", ref: admin.accountId } });
   return {
     id,
@@ -88,6 +88,8 @@ const firstContents = (id: string, name: string, role: string, scopeId: string, 
     buildings: [item("Building A")],
     floors: [{ ...item("Ground floor"), buildingId: expect.any(String) }],
     items: [],
+    accountId,
+    sequence: 0,
   };
 };
 
@@ -98,29 +100,29 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
     expect(await roomExists(id)).toBe(false);
 
     const first = await open(editor, id);
-    expect(first).toEqual(firstContents(id, "Head office", "editor", scopeId, "Phase one"));
+    expect(first).toEqual(firstContents(id, "Head office", "editor", editor.accountId, scopeId, "Phase one"));
     expect(first.floors[0]!.buildingId).toBe(first.buildings[0]!.id);
     const filled = await roomRows(id);
 
     expect(await open(editor, id)).toEqual(first);
-    expect(await open(viewer, id)).toEqual({ ...first, role: "viewer" });
-    expect(await open(admin, id)).toEqual({ ...first, role: "editor" });
+    expect(await open(viewer, id)).toEqual({ ...first, role: "viewer", accountId: viewer.accountId });
+    expect(await open(admin, id)).toEqual({ ...first, role: "editor", accountId: admin.accountId });
     const token = await tokenOf(viewer, { kind: "read" });
-    expect(await opened(await send(admin.installed, pathOf(id), { authorization: bearer(token) }))).toEqual({ ...first, role: "viewer" });
+    expect(await opened(await send(admin.installed, pathOf(id), { authorization: bearer(token) }))).toEqual({ ...first, role: "viewer", accountId: viewer.accountId });
     expect(await roomRows(id)).toEqual(filled);
   });
 
   it("whoever opens it first fills it the same: a Viewer, a read-only token, an administrator who is no member", async () => {
     const read = await tokenOf(viewer, { kind: "read" });
-    const firsts: [string, (id: string) => Promise<Response>, string][] = [
-      ["a Viewer", (id) => get(admin.installed.env, pathOf(id), { cookies: viewer.cookies }), "viewer"],
-      ["a read-only token", (id) => send(admin.installed, pathOf(id), { authorization: bearer(read) }), "viewer"],
-      ["an administrator", (id) => get(admin.installed.env, pathOf(id), { cookies: admin.cookies }), "editor"],
+    const firsts: [string, (id: string) => Promise<Response>, string, string][] = [
+      ["a Viewer", (id) => get(admin.installed.env, pathOf(id), { cookies: viewer.cookies }), "viewer", viewer.accountId],
+      ["a read-only token", (id) => send(admin.installed, pathOf(id), { authorization: bearer(read) }), "viewer", viewer.accountId],
+      ["an administrator", (id) => get(admin.installed.env, pathOf(id), { cookies: admin.cookies }), "editor", admin.accountId],
     ];
-    for (const [who, asks, role] of firsts) {
+    for (const [who, asks, role, accountId] of firsts) {
       const id = await sharedProject(`First by ${who}`);
       const { scope_id: scopeId } = await projectRow(admin, id);
-      expect(await opened(await asks(id)), who).toEqual(firstContents(id, `First by ${who}`, role, scopeId));
+      expect(await opened(await asks(id)), who).toEqual(firstContents(id, `First by ${who}`, role, accountId, scopeId));
     }
   });
 
@@ -143,7 +145,7 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
   it("two first openings at once fill it once and answer the same", async () => {
     const id = await sharedProject("Two at once");
     const [one, two] = await Promise.all([open(editor, id), open(viewer, id)]);
-    expect(two).toEqual({ ...one, role: "viewer" });
+    expect(two).toEqual({ ...one, role: "viewer", accountId: viewer.accountId });
     const { rows } = await roomRows(id);
     for (const table of ROOM_TABLES) expect(rows[table], table).toHaveLength(1);
   });
@@ -264,6 +266,7 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
   /** Each operation's input beside the admission; an operation added later needs its entry here. */
   const INPUTS: Record<string, Record<string, unknown>> = {
     readProject: {},
+    readNews: { since: 0 },
     changeItems: {
       operationId: operationIdAt(),
       requestHash: "0".repeat(64),
@@ -318,7 +321,7 @@ describe("the store's operations (E01-REQ-10, 28)", { timeout: 120_000 }, () => 
     // The store's: the whole list, and each one leaves the filled scope as it is, even when the installation's
     // record passed with it says otherwise.
     const operations = await operationsOf(id);
-    expect(operations).toEqual(["readProject", "changeItems"]);
+    expect(operations).toEqual(["readProject", "readNews", "changeItems"]);
     const before = (await roomRows(id)).rows[SCOPES_TABLE];
     for (const operation of operations) {
       const admission = admissionOf(id);

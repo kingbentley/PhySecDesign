@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { BUILDINGS_MAX, FLOORS_MAX } from "./projectLimits";
 import { itemVersion } from "./fields";
-import { projectIdField, projectItem, projectFloor, isShowableName } from "./projects";
+import { memberRole, projectIdField, projectItem, projectFloor, isShowableName } from "./projects";
 import {
   addAnalysis,
   addCapacity,
@@ -81,6 +81,31 @@ export const changedItems = z
     deleted: z.array(z.object({ item: deleteItem.shape.item, id: projectIdField }).strict()),
   })
   .strict();
+
+/** A number of the project's change log: 0 before the first change. */
+export const changeNumber = z.number().int().min(0);
+
+/**
+ * One applied operation as a check is answered it (version 6 story 2.4; E04-REQ-04): who made it, when, each item as it
+ * left it, and each it deleted with the version that was deleted.
+ */
+export const newsOperation = z
+  .object({
+    sequence: changeNumber,
+    at: z.iso.datetime(),
+    by: z.object({ accountId: z.string(), name: z.string(), tokenName: z.string().nullable() }).strict(),
+    changed: changedItems.omit({ deleted: true }),
+    deleted: z.array(z.object({ item: deleteItem.shape.item, id: projectIdField, version: itemVersion }).strict()),
+  })
+  .strict();
+
+/** What asking for the changes after a number answers: the number now reached, the caller's account and role, and the operations in order. */
+export const projectNewsReply = z
+  .object({ accountId: z.string(), role: memberRole, serverTime: z.iso.datetime(), sequence: changeNumber, isMore: z.boolean(), operations: z.array(newsOperation) })
+  .strict();
+
+export type NewsOperation = z.infer<typeof newsOperation>;
+export type ProjectNewsReply = z.infer<typeof projectNewsReply>;
 
 export type ItemChange = z.infer<typeof itemChange>;
 /** A change to an item of one of `SAVED_KINDS`. */

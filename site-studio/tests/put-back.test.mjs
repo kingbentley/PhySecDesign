@@ -242,11 +242,23 @@ test("At random: one edit of an item at most, none of a busy item, none but on t
 });
 
 test("The page that is judged by has when its project was read, and that an addition it sent may still arrive (E03-REQ-34, INV-5)", () => {
-  const queueOf = (isUnsent) => ({ known: () => null, isUnsent: () => isUnsent });
+  const queueOf = (isUnsent, isHeld = false) => ({ known: () => null, isUnsent: () => isUnsent, isHeld: () => isHeld });
   const judgedBy = (queue, openedAt) => decidePutBack(rowsOf(deletion()), putBackPage({ project: projectOf(), queue, busy: () => false, openedAt }))[0].outcome;
   assert.equal(judgedBy(queueOf(true), 11), "saved");
   assert.equal(judgedBy(queueOf(true), 10), "stale", "the page was read no later than the edit was kept");
   assert.equal(judgedBy(queueOf(false), 11), "stale", "an addition of the page's may still arrive");
+  // Its deletion by another still waits, the item in use: no addition of it can be on its way (version 6 story 2.4, E04-REQ-38).
+  assert.equal(judgedBy(queueOf(false, true), 11), "saved");
+  assert.equal(decidePutBack(rowsOf(edit()), putBackPage({ project: projectOf(), queue: queueOf(false, true), busy: () => false, openedAt: 11 }))[0].outcome, "deleted");
+});
+
+test("An edit is not put back on a version that the page does not show yet (version 6 story 2.4, E04-REQ-38, INV-2)", () => {
+  const behind = { ...pageOf(), isBehind: () => true };
+  assert.deepEqual(judged([edit()], behind), ["stale"]);
+  assert.deepEqual(judged([deletion()], behind), ["stale"]);
+  // What the news itself settles is judged by it.
+  assert.deepEqual(judged([edit()], { ...pageOf({ store: at(3) }), isBehind: () => true }), ["changed"]);
+  assert.deepEqual(judged([edit()], { ...pageOf({ store: at(3, { ...WALL, height: 5 }) }), isBehind: () => true }), ["saved"]);
 });
 
 test("Where the browser gives up the wall and not the new floor that it is on, the wall stays too (INV-2)", () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import {
-  PROTOTYPE_PATH, PROTOTYPE_PROJECT, SECOND, answerPrototypeProject, placeNamedDevice, projectReplyFor, readProjectData, secondServerProjects,
+  PROTOTYPE_PATH, PROTOTYPE_PROJECT, SECOND, answerPrototypeProject, answerRecord, placeNamedDevice, readProjectData, secondServerProjects,
   setUpSecondServer, signInThroughApi,
 } from "./project-test-helpers.mjs";
 import { SIGN_IN_ADMIN, completeSetupThroughApi, expectAccessible } from "./two-step-helpers.mjs";
@@ -244,7 +244,7 @@ test("Opening: while the record read is held, the page shows Opening the project
   const held = new Promise((resolve) => { release = resolve; });
   await page.route(isRecordPath, async (route) => {
     await held;
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(PROTOTYPE_PROJECT)) });
+    await answerRecord(page, route);
   });
   await page.goto(`${first.origin}${PROTOTYPE_PATH}`);
   await expect(page.getByText("Opening the project…")).toBeVisible();
@@ -334,7 +334,7 @@ test("Chunk retry: the project page's code or stylesheet failing once to load is
     const held = new Promise((resolve) => { release = resolve; });
     await page.route(isRecordPath, async (route) => {
       await held;
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(projectReplyFor(PROTOTYPE_PROJECT)) });
+      await answerRecord(page, route);
     });
     await page.goto(`${first.origin}${PROTOTYPE_PATH}`);
     await expect(page.getByText("Opening the project…"), kind).toBeVisible();

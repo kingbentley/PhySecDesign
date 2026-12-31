@@ -1,0 +1,61 @@
+# The stories of version 6 story 2.4, in build order. One lane, one pull request: each uses what the one before built.
+
+[[entry]]
+id = 1
+type = "story"
+title = "The page hears of a changed access or session within seconds"
+description = "An open project asks the server every 3 seconds what has changed, for its own account and without counting as use, and shows at once that a role, a membership or the session has changed. Story 2 shows the changed items that the same answer holds."
+verify = "With a project open in two browsers, make one person a Viewer: that page is view only within 5 seconds without a press. Hide the page: the browser's network list shows no more checks."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14"]
+invariants = ["INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7, AD-12)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A colleague's changes appear and never replace an edit"
+description = "What someone else saves appears on the open page within seconds, for every kind of item, and an edit that the person has not saved stays and is never written over theirs. Uses the answers of story 1; story 3 tells the person about it."
+verify = "In two browsers on one project, add a camera, move a wall and rename a floor in the first: the second shows all three within 5 seconds. With the second browser's network off, edit that wall in both and turn it on again: the first person's wall is in the store, the second person's edit is listed as not saved."
+covers = ["E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-21", "E04-REQ-22", "E04-REQ-23", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7)"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "What I am working on stays, and I am told who changed it"
+description = "While a person types, drags, draws or aligns, a change by someone else to the same item waits and the page says who made it, on a phone and to a screen reader too. Uses what story 2 keeps back."
+verify = "Begin to type a camera's name, and have a colleague move that camera: the text stays, and a line at the camera names the colleague. Clear the text again: the camera is at its new place. Do the same with a finger at 375 wide while dragging it."
+covers = ["E04-REQ-29", "E04-REQ-30", "E04-REQ-31", "E04-REQ-32", "E04-REQ-33", "E04-REQ-34", "E04-REQ-35", "E04-REQ-36", "E04-REQ-37"]
+invariants = ["INV-1", "INV-2", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-6, AD-7)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Kept edits and the change log agree with what the page shows"
+description = "\"Put back\" judges a kept edit by the project as it is now, the change log is shown to be beyond change, and the 5 seconds and the cost of the checks are measured and written down. The user manual describes the whole of version 6 story 2.4."
+verify = "Keep an edit of a wall for a person, have a colleague change that wall while the person's page with the offer is open, and choose Put back: the edit stays in the offer as changed since, without a reload."
+covers = ["E04-REQ-38", "E04-REQ-39", "E04-REQ-40", "E04-REQ-41", "E04-REQ-42", "E04-REQ-43"]
+invariants = ["INV-2", "INV-3", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7; K8)"]
+after = [3]
+hitl = false
+risk = "medium"
+refine = true

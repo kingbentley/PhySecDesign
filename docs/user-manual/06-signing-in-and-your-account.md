@@ -193,6 +193,6 @@ Sign in again with your own account, in the same browser on the same computer. T
 - what it belongs to is no longer in the project, or the project holds no more buildings or floors;
 - it is only a typed text, or a deletion that was refused: these can only be copied.
 
-A line that begins "not put back:" gives the reason. If it says that the page is older than the edit, reload the page and try again. Where the project already has an edit as you made it, the page says "… was saved after all." and takes it off the list. If another tab has already put them back, you see "Nothing is left to put back."
+A line that begins "not put back:" gives the reason. While the window is open, these reasons are brought up to date as others save. If a line says that the page is older than the edit, wait a few seconds and select **Put back** again. If it still says so, reload the page. Where the project already has an edit as you made it, the page says "… was saved after all." and takes it off the list. If another tab has already put them back, you see "Nothing is left to put back."
 
 The edits are only in this browser, not on your installation, so another computer or browser cannot show them. They go after 7 days, when you sign out, or when the browser's stored data is cleared. Until then someone who uses this computer and knows how to look into the browser's storage could read them, so **Put back** or **Discard** them soon.
