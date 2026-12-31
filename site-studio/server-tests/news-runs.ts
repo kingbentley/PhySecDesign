@@ -538,7 +538,13 @@ async function run(seed: number, room: ProjectRoom, projectId: string) {
         const changeRole = async () => {
           if (!changed) return;
           log.push(`${who} may ${may}`);
-          if (may) queue.resume(); else { inUse.clear(); queue.mayEditChanged(); }
+          if (may) queue.resume();
+          else {
+            inUse.clear();
+            queue.mayEditChanged();
+            // As the page does when something begun has ended (App.jsx): a request may be out, and the news waits no longer for it.
+            queue.judgeNews();
+          }
           await settled();
         };
         // A part that more follow brings the role alone; its operations are kept until the last has come.
@@ -795,11 +801,11 @@ function expectCounts() {
   cells(1, "own addition: changed -> restore", "own addition: deleted -> used", "own addition: deleted -> forget");
 }
 
-/** The runs of the seeds `from` to `to`, as one test. */
-export function newsRuns(from: number, to: number) {
+/** The runs of the seeds `from` to `to`, and of those of `found`, as one test. */
+export function newsRuns(from: number, to: number, found: number[] = []) {
   describe("others' changes at random, two people and an agent on the project's room (INV-1 to INV-3, E04-REQ-15 to 28)", () => {
     it(`runs ${from} to ${to}, of ${STEPS} steps`, async () => {
-      for (let seed = from; seed <= to; seed += 1) {
+      for (const seed of [...Array.from({ length: to - from + 1 }, (_, n) => from + n), ...found]) {
         seedIdentifiers(seed);
         const id = uuid();
         await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id));

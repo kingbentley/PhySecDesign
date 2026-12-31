@@ -266,6 +266,29 @@ describe("held when the right to edit is lost (E03-REQ-11 to 13)", () => {
     }
   });
 
+  it("an addition without an answer, held for the role, is not sent as that comes back; deleted then, it goes at once as the same request, as its deletion waits for that answer", async () => {
+    const page = pageWith();
+    const id = uuid();
+    await page.draw(id);
+    await page.sent[0]!.answer(NO_ANSWER);
+    // The role comes back while the project is still being read for it, and that reading finds another account.
+    let read = (_: unknown) => {};
+    page.reading.answer = () => new Promise((resolve) => { read = resolve; });
+    await lose(page);
+    await giveBack(page);
+    await page.pass();
+    read({ kind: "failed", otherAccount: true });
+    await settled();
+    expect([page.sent.length, rows(page)]).toEqual([1, [[id, [REASONS.mayBeOtherAccount], false]]]);
+    void page.remove(id);
+    // In the very step of the person's deletion, before anything else runs.
+    expect(page.sent.map(({ body }) => body)).toEqual([page.sent[0]!.body, page.sent[0]!.body]);
+    await page.save(1);
+    expect([page.sent.length, page.change(2).action]).toEqual([3, "delete"]);
+    await page.save(2);
+    expect([page.states(), page.held.size]).toEqual([[], 0]);
+  });
+
   it("a request that the server asked for again while it updates is not sent again after the right to edit was lost, and no line promises it", async () => {
     const page = pageWith(wallOf(WALL, 1));
     await page.edit(WALL, { height: 4 });

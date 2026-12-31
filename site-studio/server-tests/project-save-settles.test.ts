@@ -1009,6 +1009,8 @@ function world(seed: number, ids: string[]) {
       const [first] = taken;
       if (page.may && barriers().includes(first!.before) && random() < 0.5) {
         storedLast.delete(first!.id);
+        // That is an edit like any other: it may be sent (E03-REQ-12).
+        heldBack.delete(first!.id);
         show((list) => list.map((wall) => (wall === first!.before ? { ...wall, height: wall.height + 1 } : wall)));
       }
       take(withTakenIn(project as never, taken as never) as unknown as Project);
@@ -1167,12 +1169,13 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     } else if (page.may) {
       const on = run.barriers();
       const wall = on.length > 0 && what >= 0.8 ? pick(on) : null;
+      // Before the edit: the queue may send for it at once, as for a deletion behind an addition without an answer.
+      if (wall) run.chosen(wall.id);
       if (!wall) run.show((list) => [...list, { id: uuid(), name: "New", kind: "wall", points: POINTS, height: 3, enabled: true }]);
       else if (what < 0.87) run.show((list) => list.filter((other) => other !== wall));
       else run.show((list) => list.map((other) => (other === wall ? { ...wall, ...pick([{ height: 2 + Math.floor(random() * 4) }, { name: `Wall ${Math.floor(random() * 4)}` }, { enabled: !wall.enabled }]) } : other)));
       page.restored.delete(wall?.id ?? "");
       run.storedLast.delete(wall?.id ?? "");
-      if (wall) run.chosen(wall.id);
       await settled();
     }
     if (comesBack && back() < 0.25) {
@@ -1193,6 +1196,17 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     else if (run.waits() > 0) await run.pass();
     else if (page.rows.some(({ again }) => again)) await saveAgain();
     else {
+      // Where most replies cannot be read, the page may have been told twice over nothing it could read of an edit that the
+      // project does not hold: it then says that the server did not accept it, and the person's next edit sends it.
+      const unread = isGarbled ? page.rows.find(({ id, reason }) => reason === REASONS.refused && run.barriers().some((wall) => wall.id === id)) : undefined;
+      if (unread) {
+        run.storedLast.delete(unread.id);
+        run.chosen(unread.id);
+        run.show((list) => list.map((wall) => (wall.id === unread.id ? { ...wall, height: wall.height + 1 } : wall)));
+        await settled();
+        checkPage(run, `seed ${seed}, at the end, turn ${turn}`, others);
+        continue;
+      }
       // A wall that came back when the role went: the person deletes it again. Of those refused as more than the floor
       // holds, the person makes room for the last two, and deletes the others, as each freed place has them all sent again.
       const back = page.rows.find(({ id, reason }) => reason === REASONS.access && run.barriers().some((wall) => wall.id === id));
@@ -1213,11 +1227,14 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
 
 describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", () => {
   const RUNS = 150;
+  /** Runs that ten times as many found: an edit held for the role that is then deleted, or changed as a reading comes, and one refused as unreadable. */
+  const FOUND = { own: [339], back: [2628], others: [1318] };
+  const seeds = (first: number, found: number[]) => [...Array.from({ length: RUNS }, (_, n) => first + n), ...found];
   const conflicts = new Set<string>([REASONS.changed, REASONS.deleted, REASONS.changedSince, REASONS.deletedSince, REASONS.used]);
 
   it("160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
     const seen = new Set<string>();
-    for (let seed = 1; seed <= RUNS; seed += 1) {
+    for (const seed of seeds(1, FOUND.own)) {
       const run = await randomRun(seed, false, seen);
       // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
       // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
@@ -1235,7 +1252,7 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
 
   it("the same with the network coming back and the page shown again between them (version 6 story 2.3; E03-REQ-08, 09): 160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
     const seen = new Set<string>();
-    for (let seed = 2001; seed <= 2000 + RUNS; seed += 1) {
+    for (const seed of seeds(2001, FOUND.back)) {
       const run = await randomRun(seed, false, seen, true);
       // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
       // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
@@ -1252,7 +1269,7 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
 
   it("the same with someone else at work: their value is never written over unseen, and what is not saved in the end says that they changed or deleted the wall", async () => {
     const seen = new Set<string>();
-    for (let seed = 1001; seed <= 1000 + RUNS; seed += 1) {
+    for (const seed of seeds(1001, FOUND.others)) {
       const run = await randomRun(seed, true, seen);
       for (const { reason } of run.page.rows) expect(conflicts, `seed ${seed}`).toContain(reason);
     }
