@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { projectNewsReply, type ProjectNewsReply } from "../shared/projectItems";
 import { ROUTES } from "../shared/routes";
 import { IDLE_LIMIT_MS } from "../shared/signin";
+import { ObjectBase } from "../server/objects/ObjectBase";
 import { CHANGE_LOG_TABLE } from "../server/project-room/changeLog";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
@@ -246,5 +247,56 @@ describe("whose answer it is (E04-REQ-08, INV-4)", { timeout: 120_000 }, () => {
     const refused = await refusal(change(viewer, p.id, [addBuilding("Viewed")]));
     expect(refused.code).toBe("access_changed");
     expect(Object.hasOwn(refused, "accountId")).toBe(false);
+  });
+});
+
+// What a check costs (E04-REQ-42): the rows that the store of each of the two objects it calls reports to have read and
+// written for it. The figures are in cloudflare-limits.md; a check that comes to read many more is seen here.
+describe("what a check costs in rows", { timeout: 120_000 }, () => {
+  type Cursor = { rowsRead: number; rowsWritten: number };
+  /** Keeps every cursor of the object's statements from now on, and answers a function that gives them back and sums them. */
+  async function counted(stub: DurableObjectStub) {
+    const cursors: Cursor[] = [];
+    let restore = () => {};
+    await runInDurableObject(stub, (_instance, state) => {
+      const { sql } = state.storage;
+      const exec = sql.exec.bind(sql);
+      sql.exec = ((...args: Parameters<typeof exec>) => {
+        const cursor = exec(...args);
+        cursors.push(cursor);
+        return cursor;
+      }) as typeof sql.exec;
+      restore = () => void (sql.exec = exec);
+    });
+    return () => {
+      restore();
+      return { statements: cursors.length, read: cursors.reduce((sum, { rowsRead }) => sum + rowsRead, 0), written: cursors.reduce((sum, { rowsWritten }) => sum + rowsWritten, 0) };
+    };
+  }
+
+  it("with nothing new and with one operation: nothing is written, and the rows read stay few", async () => {
+    const { installed, editor } = world;
+    const p = await opened(world, "Costs");
+    for (let n = 1; n <= 20; n += 1) await saved(change(editor, p.id, [addWall(p.floor.id, { name: `Wall ${n}` })]));
+    const { sequence } = await read(editor, p.id);
+    await news(editor, p.id, sequence);
+    const figures: Record<string, unknown> = {};
+    for (const [what, since] of [["nothing new", sequence], ["one operation", sequence - 1]] as const) {
+      const installation = await counted(installed.stub);
+      const room = await counted(roomOf(p.id));
+      const calls = vi.spyOn(ObjectBase.prototype, "fetch");
+      const reply = await news(editor, p.id, since);
+      // Two requests to Durable Objects for each check: the installation's gate, then the project's room.
+      expect(calls.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual(["/projectRecord", "/readNews"]);
+      calls.mockRestore();
+      expect(reply.operations.length).toBe(sequence - since);
+      figures[what] = { installation: installation(), room: room() };
+    }
+    console.log(`rows of a check: ${JSON.stringify(figures)}`);
+    for (const { installation, room } of Object.values(figures) as { installation: { read: number; written: number }; room: { read: number; written: number } }[]) {
+      expect([installation.written, room.written]).toEqual([0, 0]);
+      expect(installation.read).toBeGreaterThan(0);
+      expect(installation.read + room.read).toBeLessThan(30);
+    }
   });
 });

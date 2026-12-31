@@ -1,6 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
-import { ROUTES } from "../shared/routes";
+import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { sha256Hex } from "../server/auth/session";
 import type { Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
@@ -204,5 +204,45 @@ describe("last activity (E01-REQ-22, 36)", { timeout: 120_000 }, () => {
       await runInDurableObject(installed.stub, (instance: Installation) => instance.projects.recordActivity(projectId, when));
     }
     expect([await timeOf(p.id), await timeOf(q.id)]).toEqual([at, beside]);
+  });
+});
+
+describe("the record cannot be altered (version 6 story 2.4, E04-REQ-40)", { timeout: 300_000 }, () => {
+  it("every declared route, called by an administrator, an Editor, a Viewer and an agent's token with an entry's number, leaves every entry as it was", async () => {
+    const { installed, admin, editor, viewer } = world;
+    const p = await opened(world, "Record");
+    await saved(change(editor, p.id, [addBuilding("Kept")]));
+    await saved(change(editor, p.id, [rename("floor", p.floor, "Lobby")]));
+    const before = await logOf(p.id);
+    expect(before.length).toBe(2);
+    const agent = await tokenOf(editor, { projects: [p.id] });
+    const sequence = before[0]!.id;
+    const named = { id: p.id, projectId: p.id, sequence, entryId: sequence };
+    // An input takes no field that it does not declare, so several are tried of each route.
+    const inputs: Record<string, string>[] = [
+      Object.fromEntries(Object.entries(named).map(([key, value]) => [key, String(value)])),
+      { id: p.id }, { id: p.id, since: "0" }, { projectId: p.id }, { id: String(sequence) },
+    ];
+    const answered = new Set<string>();
+    // Whoever is signed out on the way stays so: each is asked about every route all the same.
+    for (const route of ROUTE_LIST) {
+      for (const who of [viewer, agent, editor, admin]) {
+        const isToken = "token" in who;
+        for (const method of new Set<string>([route.method, "DELETE", "PUT", "PATCH"])) {
+          for (const input of inputs) {
+            const isRead = method === "GET";
+            const reply = await send(installed, isRead ? `${route.path}?${new URLSearchParams(input)}` : route.path, {
+              method,
+              ...(isToken ? { authorization: bearer(who) } : { cookies: who.cookies, fromApp: true }),
+              ...(isRead ? {} : { body: { ...input, accountId: isToken ? undefined : who.accountId, operationId: operationIdAt() } }),
+            });
+            if (reply.status === 200) answered.add(route.id);
+          }
+        }
+      }
+    }
+    // The calls get through to the project.
+    expect([...answered]).toEqual(expect.arrayContaining(["project", "projectNews"]));
+    expect(await logOf(p.id)).toEqual(before);
   });
 });
