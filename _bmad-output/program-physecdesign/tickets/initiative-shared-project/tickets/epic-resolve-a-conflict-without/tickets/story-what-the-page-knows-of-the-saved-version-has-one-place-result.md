@@ -93,7 +93,7 @@ A fresh agent reviewed commit `b1a20e1`. Each finding was checked against the co
 
 The five seeds of the random runs that failed at ten times the usual number were faults of the runs, not of the queue, and are fixed in `server-tests/` (their entry in `deferred-work.md`). The fixed seeds 339, 1318, 2628, 2910 and 8440 now run each time.
 
-Tests after the fixes: type check clean; `npm test` 2252 passed; server 444 passed in 21 files (`project-save-*`, `project-kept-random`, `put-back*`, `project-news*`, `project-changes-client`); the build; Chromium, the built app: `put-back`, `kept-offer`, `project-news-changes`, `project-news-told`, `save-settles`, `unsaved-list` (124 passed). WebKit is left to CI.
+Tests after the fixes: type check clean; `npm test` 2252 passed; server 444 passed in 21 files (`project-save-*`, `project-kept-random`, `put-back*`, `project-news*`, `project-changes-client`); the build; Chromium, the built app: `put-back`, `kept-offer`, `project-news-changes`, `project-news-told`, `save-settles`, `unsaved-list` (124 passed). WebKit is left to CI. Ten times the seeds, once, after the fixes (`kept`, `settles`, `drawn`, `devices`, `names`, `put-back`, `queue`, `news`): 165 passed; the two `news` halves ran every seed of the ten times and then stopped at their fixed seed (2910, 8440), which was by then in the range and so ran a second time on the same project (`item_exists` in its set-up).
 
 ## For the next parts
 
