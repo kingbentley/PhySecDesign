@@ -2487,4 +2487,4 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit.md`
   summary: The ticket's extra check for a high-risk story has no record of having been made: two people at one floor for ten minutes with the running app, one at 375 wide, the network of one cut now and then, and afterwards both pages, a new opening and the change log compared. The random runs (without a browser) and the walkthrough of 2026-12-31 (single steps) cover its parts, not the whole.
   owner: version 6 story 2.5 (its walkthrough).
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31): made before the merge, no fault found; recorded in the result file of story 2.4's second ticket.

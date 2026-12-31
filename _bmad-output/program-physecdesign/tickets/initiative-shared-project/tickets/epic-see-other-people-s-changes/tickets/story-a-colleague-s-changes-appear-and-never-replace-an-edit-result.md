@@ -260,3 +260,16 @@ The third review found no high, two medium and two low faults. L2 (the person's 
 Tests (Chromium; type check clean): `npm test`, 2,216 passed; server `project-save-*`, `project-kept-random`, `put-back*`, `project-news*`, 362 passed in 17 files (no route and nothing in `shared/` changed); browser, on the built Worker of these fixes, `project-news-changes` (32; 4 new), `project-walls` and `project-drawn` (15) in one run, which a time limit of this session's then stopped, and `view-only`, `project-drawing`, `save-state`, `unsaved-list`, `project-capacity`, `put-back` and `every-control`, 82 passed, in another.
 
 Not verified: a real file window (the tests fire `cancel` themselves; the review saw Chromium's own reach the listener), WebKit, a phone's size for the four new browser tests (they set 1280 wide), the whole browser suite, a separate review of this round.
+
+## The ticket's extra check: ten minutes with two people (2026-12-31)
+
+Made by the orchestrator on the built app at d5238dc (application code as at cb01504), served locally: two Editors at one floor through the interface, driven by a script with random choices, Chromium, one at 1280 wide and one at 375 with touch. For ten minutes each added (the wide page only), renamed, removed and changed the height of walls, some half typed for up to 4 seconds, and dragged cameras (the wide page only), with 1 to 5 seconds between; the network of the page at 375 was cut 13 times for 4 to 18 seconds. A page with four edits unsaved was reloaded, which happened once on each.
+
+| Compared at the end | Result |
+| --- | --- |
+| The change log, read from 0 and put together, with the store | Equal in every item, version and value; 295 operations, numbers always rising |
+| Each page with a new opening at the same width (names and heights of the walls, places of the cameras) | Equal but for the edits that the page's own list names as not saved: 1 on the wide page, 3 on the other, each "‹name› deleted this" or "‹name› changed this" |
+| The two new openings with each other | Equal |
+| Saves | 273 sent, 12 refused; no error raised in either page |
+
+No fault found. Nine of 25 tries to drag a camera did nothing, as the legend or its card lay over the camera at that moment. Not covered: the other kinds of items, WebKit, a real phone, a real network.
