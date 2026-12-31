@@ -91,3 +91,4 @@ Verify: Start two installations with different host names and certificate files:
 - No test may reach a public authority: in this part automatic certificates are off in the web server's settings altogether.
 - Two installations in a test need different ports or addresses. Ask Docker for free ones, or take loopback addresses, so that the check does not depend on 80 and 443.
 - The outside client of the trial was a container without a network, given one end of a `veth` pair. A client in another container on the same host is seen as the gateway and proves nothing.
+- From part 1: both containers run as user 65532 (decisions D-7.5), so the operator's private key must be readable by it; the set-up code's line in start/lines.mjs has no port yet (HTTPS_PORT); Compose gives no capability, read-only, /tmp in memory, stop_grace_period 60s and both volumes; the web target goes in the same Dockerfile, context the repository root.
