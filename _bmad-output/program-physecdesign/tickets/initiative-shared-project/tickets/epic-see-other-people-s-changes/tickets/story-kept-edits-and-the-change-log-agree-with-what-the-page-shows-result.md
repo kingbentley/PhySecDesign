@@ -59,6 +59,8 @@ Cost, an estimate: `cloudflare-limits.md`, "The checks for changes". It counts t
 - Server: `put-back*`, `project-save-*`, `project-kept-random`, `project-news*`, `project-change-log`, 384 passed in 18 files (the queue's `isBehind`, "Put back", the new tests). No route and nothing in `shared/` changed, so no route sweep.
 - Browser: `put-back` and `kept-offer`, 51 passed (the offer); `project-news`, `project-news-changes` and `others-while-editing`, 64 passed (what `ProjectPage.jsx` and `App.jsx` do with a check).
 
+After the review's fixes (2026-12-31): type check; `npm test`, 2,240 passed; server, `put-back`, `project-save`, `project-kept-random`, `project-news`, `project-change-log`, 384 passed in 18 files; browser, `others-while-editing`, `put-back` and `project-news`, 54 passed; `project-news-changes`, `project-changes`, `project-devices`, `project-drawing`, `project-drawn`, `project-walls`, `save-state` and `view-only`, 152 passed (before the changes to the older tests); the older tests changed after that, 22 passed.
+
 ## Faults put in
 
 | Fault | Caught by |
@@ -71,7 +73,7 @@ Cost, an estimate: `cloudflare-limits.md`, "The checks for changes". It counts t
 
 ## Review of the whole story, and its fixes (2026-12-31)
 
-A fresh agent reviewed 2897320..5fb5283: 0 high, 1 medium, 6 low. CodeRabbit's two points on 5fb5283 are fixed in the same round. The fixes had no further separate review, as no agent could be started: the author read the diff against `REVIEW.md`.
+A fresh agent reviewed 2897320..5fb5283: 0 high, 1 medium, 6 low. CodeRabbit's two points on 5fb5283 and the WebKit failures of its full run are fixed in the same round. The fixes had no further separate review, as no agent could be started: the author read the diff against `REVIEW.md`.
 
 | Finding | What became of it | The test that fails without it |
 | --- | --- | --- |
@@ -86,6 +88,18 @@ A fresh agent reviewed 2897320..5fb5283: 0 high, 1 medium, 6 low. CodeRabbit's t
 | CodeRabbit, the sweep missed the table's own name | The statement rules see the literal name too | The sweep's planted deletion that names `change_log` |
 
 Ruling (Claude, accepted on the product owner's instruction, 2026-12-31): the grasp ends by no `contextmenu` or window `blur`, as a finger held still may raise the first while it still holds; where a release is never told, the next press of the slider, or choosing another item, ends it.
+
+### The full browser run on 5fb5283 (CI, WebKit) and the older tests
+
+| Failure | Cause and fix |
+| --- | --- |
+| `project-news`, "A stale reading that says Viewer ...", iPhone size | The test's: the map's clicks close the properties on a phone, and the button is hidden. Reproduced in Chromium at that size with touch; the test looks for it hidden or not |
+| `put-back`, "Where the browser gives no lock for tabs ...", WebKit | The test's, by reading: a panel that goes with its rows says that the real lock was given, so the stand-in on the `navigator.locks` object was lost (that WebKit made the object anew is not verified). Part 4's change of `KeptNotices.jsx` only judges and sets reasons, and closes nothing. The stand-in is on `LockManager.prototype` and the test sees that it was asked |
+| `project-data`, the helper `endedInTabOne` | The test's: a check told tab 1 of the other account first. Reproduced in Chromium with tab 2 held 4 seconds; passes with the checks held off until the dialog |
+
+Older tests were then searched for the same: with a 4 second wait put after each change of session, account or role (a temporary change, not committed), the files with a shared project's page were run in Chromium (`access-lost`, `another-account`, `connection`, `copying`, `device-labels`, `leaving`, `put-back`, `kept-offer`, `project-changes`, `project-data`, `project-devices`, `project-walls`, `save-settles`, `save-state`, `unsaved-list`, `view-only`, `session-in-place`, `session-use`). 22 runs of tests failed. 21 now hold the checks off (`withoutChecks`) and passed again with the wait: `access-lost` 3 (names and another member; the two sessions that only expired), `another-account` 1 (My account), `copying` 1 (a deletion without an answer), `kept-offer` 2 (not yet told), `leaving` 4 (another account; the two sign-out warnings; the sign-out in another tab), `put-back` 1 (the offer open), `project-changes` 1 (session ended), `project-devices` 1 (touch drag), `save-settles` 2 (a floor as a Viewer; two edits unsaved), `unsaved-list` 3 (both of "The person is ..."; the half-typed height), `view-only` 2 (refused save; lost reply). The 22nd, `connection`, "The session ends under the set-up dialog ...", is not of the checks and is unchanged: about 1.1 s after the cookies are cleared the page reads the session and the project and shows the session-ended dialog, with no check sent; a test slower than that there would not find the set-up dialog. What starts that reading is not known.
+
+The wait does not reach every order: a check can also come between steps where none was put in.
 
 ## Walkthrough
 
