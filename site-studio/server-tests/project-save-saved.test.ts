@@ -371,6 +371,28 @@ describe("room on a full floor (E05-REQ-05)", () => {
 });
 
 describe("what cannot be shown (E05-REQ-06)", () => {
+  it("a check's change that the page fails to show keeps who and when of that version; a reading's names nobody", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const checked = two();
+    checked.cannotShow.next = true;
+    await news(checked, operation([wall(OTHER, 2, { height: 8 })]));
+    await checked.edit(OTHER, { height: 6 });
+    expect([theirs(checked, OTHER), checked.named()]).toEqual([expect.objectContaining({ version: 2, by, at }), [[OTHER, by]]]);
+
+    const read = two();
+    await read.draw(uuid());
+    await read.sent[0]!.answer(NO_ANSWER);
+    read.make(0);
+    const id = read.change(0).id;
+    read.theirs(id, { height: 8 });
+    read.reading.answer = async () => read.found();
+    await read.pass();
+    read.cannotShow.next = true;
+    await read.refuse(1, "item_exists");
+    expect(theirs(read, id)).toMatchObject({ version: 2 });
+    expect(theirs(read, id)).not.toHaveProperty("by");
+  });
+
   /** Each way in by which the page is given something to show, failing once. */
   const ways: [string, (page: Page) => Promise<void>][] = [
     ["a colleague's change", async (page) => {

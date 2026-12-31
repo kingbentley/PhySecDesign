@@ -95,6 +95,16 @@ The five seeds of the random runs that failed at ten times the usual number were
 
 Tests after the fixes: type check clean; `npm test` 2252 passed; server 444 passed in 21 files (`project-save-*`, `project-kept-random`, `put-back*`, `project-news*`, `project-changes-client`); the build; Chromium, the built app: `put-back`, `kept-offer`, `project-news-changes`, `project-news-told`, `save-settles`, `unsaved-list` (124 passed). WebKit is left to CI. Ten times the seeds, once, after the fixes (`kept`, `settles`, `drawn`, `devices`, `names`, `put-back`, `queue`, `news`): 165 passed; the two `news` halves ran every seed of the ten times and then stopped at their fixed seed (2910, 8440), which was by then in the range and so ran a second time on the same project (`item_exists` in its set-up).
 
+### Second look (2026-12-31)
+
+Another agent read the fixes and found the app sound but for three low things, fixed in a commit of their own (rulings: Claude, accepted on the product owner's instruction, 2026-12-31). No agent can be started from here, so the fixes were read by their builder alone.
+
+| Finding | Done | Test |
+| --- | --- | --- |
+| 1: in the garbled seeds the runs edited again any wall said to be refused, so a queue that refuses too early passed | the run counts, for each wall, its own rounds of four unreadable answers, and edits again only after two | with the queue refusing after one round, seed 2024 fails; seed 2628 passes |
+| 2: a seed found earlier that lies in the range ran twice and failed in its set-up | the seeds go through a set, in `news-runs.ts` and `project-save-settles.test.ts` | by reading |
+| 3 (CodeRabbit): where the page failed to show a check's change, the row said "someone else" though the check had named who | who and when of that version are kept through the rollback; no other version takes them, and a reading's stays without | `project-save-saved.test.ts`, "keeps who and when of that version"; fails without the fix |
+
 ## For the next parts
 
 `theirs` has no `by`, `at` after a reading, no `version` for a deletion that a reading or a reply found, and is absent after a refusal until the next check (`deferred-work.md`).

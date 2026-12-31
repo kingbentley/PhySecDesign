@@ -590,7 +590,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       unshown: state, held, object, last: object ?? state.last, wanted: object ? ITEM_KINDS[entry.item].values(object) : null,
       isGone: false, stuck: state.object ? 'changed' : 'deleted', theirs: undefined,
     });
-    heard(entry, state.held ?? { values: null });
+    const { told } = entry;
+    heard(entry, { ...(state.held ?? { values: null }), ...(told && told.of === state.held ? { by: told.by, at: told.at } : {}) });
   }
 
   /** The next request to send: one that is sent again, or the change of an edited item. Items with nothing to send leave the queue; those that are stuck stay. */
@@ -787,6 +788,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const before = entry.object;
     const from = { held: was.held, object: before };
     holdAs(entry, held);
+    // Who and when, of this very version, should the page fail to show it (`unshow`).
+    entry.told = said?.by === undefined ? null : { of: held, by: said.by, at: said.at };
     if (!object && !before) return;
     takenIn.push({ item: entry.item, id: entry.id, floorId: entry.floorId, object, before, ...said });
     shownFrom.push({ entry, was: from });

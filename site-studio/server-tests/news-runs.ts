@@ -805,7 +805,8 @@ function expectCounts() {
 export function newsRuns(from: number, to: number, found: number[] = []) {
   describe("others' changes at random, two people and an agent on the project's room (INV-1 to INV-3, E04-REQ-15 to 28)", () => {
     it(`runs ${from} to ${to}, of ${STEPS} steps`, async () => {
-      for (const seed of [...Array.from({ length: to - from + 1 }, (_, n) => from + n), ...found]) {
+      // Once each, also a seed that a larger range takes in: a second run of one fails in its set-up.
+      for (const seed of new Set([...Array.from({ length: to - from + 1 }, (_, n) => from + n), ...found])) {
         seedIdentifiers(seed);
         const id = uuid();
         await runInDurableObject(env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(id)), (room) => run(seed, room as ProjectRoom, id));

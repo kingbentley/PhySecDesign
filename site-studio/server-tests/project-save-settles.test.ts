@@ -1101,6 +1101,15 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
   const press = randomFrom(seed + 7_000);
   // Every fourth run is one where most replies cannot be read, as behind a network's own sign-in page.
   const isGarbled = seed % 4 === 0;
+  // For each wall, how many answers in a row the run gave that the page cannot read, and how many rounds of four that made
+  // (`UNREADABLE_MAX` of the queue): only after two may the page say that the server did not accept a change nobody refused.
+  const garbled = new Map<string, { inRow: number; rounds: number }>();
+  const count = (id: string, reply: unknown) => {
+    const { inRow, rounds } = garbled.get(id) ?? { inRow: 0, rounds: 0 };
+    if (reply === unreadable) garbled.set(id, inRow === 3 ? { inRow: 0, rounds: rounds + 1 } : { inRow: inRow + 1, rounds });
+    // A save or a refusal that the page can read ends what came before; no answer and "try again" end the row alone.
+    else garbled.set(id, { inRow: 0, rounds: (reply as { status?: number } | null)?.status === 200 ? 0 : rounds });
+  };
   const { random, pick, store, page, queue, requests, readings, times, late } = run;
   await settled();
   /** The person is back in every way, and the page has read the project again, or could not. */
@@ -1144,6 +1153,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
           reply ??= run.handle(body);
         }
       }
+      count(body.changes[0].id, reply);
       answer(reply);
       await settled();
     } else if (readings.length > 0 && what < 0.5) {
@@ -1198,7 +1208,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     else {
       // Where most replies cannot be read, the page may have been told twice over nothing it could read of an edit that the
       // project does not hold: it then says that the server did not accept it, and the person's next edit sends it.
-      const unread = isGarbled ? page.rows.find(({ id, reason }) => reason === REASONS.refused && run.barriers().some((wall) => wall.id === id)) : undefined;
+      const unread = isGarbled ? page.rows.find(({ id, reason }) => reason === REASONS.refused && (garbled.get(id)?.rounds ?? 0) >= 2 && run.barriers().some((wall) => wall.id === id)) : undefined;
       if (unread) {
         run.storedLast.delete(unread.id);
         run.chosen(unread.id);
@@ -1229,7 +1239,8 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
   const RUNS = 150;
   /** Runs that ten times as many found: an edit held for the role that is then deleted, or changed as a reading comes, and one refused as unreadable. */
   const FOUND = { own: [339], back: [2628], others: [1318] };
-  const seeds = (first: number, found: number[]) => [...Array.from({ length: RUNS }, (_, n) => first + n), ...found];
+  // Once each, also a seed that a larger range takes in: a second run of one fails in its set-up.
+  const seeds = (first: number, found: number[]) => [...new Set([...Array.from({ length: RUNS }, (_, n) => first + n), ...found])];
   const conflicts = new Set<string>([REASONS.changed, REASONS.deleted, REASONS.changedSince, REASONS.deletedSince, REASONS.used]);
 
   it("160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
