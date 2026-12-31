@@ -2103,9 +2103,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: The check for other people's changes will learn first that a role was taken or given back, that the session ended or that another account is signed in. It must go the ways that story 2.3 builds: edits are kept before the page is replaced; an edit marked "access changed" waits for "Save again"; an answer, or none, counts for the banner. What it takes in changes which kept edits can be put back, so an open offer has to be worked out again.
   owner: version 6 story 2.4.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2026-12-29, story 2.4 refined): taken: the role, the session, another account and the banner by story 2.4, story 1 (E04-REQ-08 to 13); the open offer by its story 4 (E04-REQ-38, 39).
   update (2026-12-30, story 2.4, story 1, built): the role, the session, another account and the banner are done (SCRUM-441). The open offer stays with story 4.
+  update (2026-12-31, story 2.4, story 4, built): done (SCRUM-444, E04-REQ-39): the open offer follows what comes in. All of the entry is settled.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: An edit that someone else's change holds back is only copied until the Conflict state exists, in the list of unsaved edits (E01-REQ-57) and in the offer of kept edits (E03-REQ-33). Both are to become conflicts. A kept edit has the version it was made on and the values not saved, not the values from before; if the comparison needs more, the kept form gets a new number, and what an earlier build kept is still read or its loss is told.
@@ -2309,9 +2310,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: "Put back" judges by what the page knows of the store: its opening and its own saves. Story 2.4 brings others' changes to an open page; from then on `known` of the queue has to answer what was taken in, or "Put back" will call an item changed or unchanged by an old view. The store's check of the version holds either way.
   owner: version 6 story 2.4.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2026-12-29, story 2.4 refined): taken: what the queue knows by story 2.4, story 2 (E04-REQ-19 to 25); "Put back" by its story 4 (E04-REQ-38).
   update (2026-12-30, story 2.4, story 2, built): `known` of the queue answers what a check brought, also what is kept for later or beside an edit (SCRUM-442). "Put back" itself stays with story 4.
+  update (2026-12-31, story 2.4, story 4, built): done (SCRUM-444, E04-REQ-38): "Put back" judges by `known`, waiting news included, and puts nothing on a version that the page does not show yet.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: The ticket asks for the whole of the epic's "Done when" to be walked through by hand with two accounts at 1280 and 375 wide and written into the result file. It was not done with the second step.
@@ -2337,8 +2339,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: `putBack.js` judges by `openedAt`. Once others' changes arrive, that has to be the time of the last intake, or "this page is older than this edit" becomes untrue, and the reasons in an open panel have to be worked out again.
   owner: version 6 story 2.4.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2026-12-29, story 2.4 refined): taken by story 2.4, story 4 (E04-REQ-38, 39).
+  update (2026-12-31, story 2.4, story 4, built): done (SCRUM-444, E04-REQ-38, 39): the page is as new as the last check that it took in whole, and an open offer's reasons are worked out again as news is taken in.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: `readProjectFor` reads the session after every reading of the project, past `sessionFor`, so a check costs two requests. The project's reply should name its account, which also settles row 1 of story 2.3 in `accepted-limits.md`.

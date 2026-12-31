@@ -6,7 +6,7 @@ import { expectSharedClasses } from "./shared-classes.mjs";
 import { inspector, pressIn } from "./workspace-helpers.mjs";
 import { completeSetupThroughApi, emailFor } from "./two-step-helpers.mjs";
 import {
-  CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls,
+  CHANGE_PATH, chooseWall, expectAccessible, heightShown, heldBack, holdTimeouts, holdTimers, list, open, openList, rows as listRows, setHeight, setRole, signInAgain, status, stopClock, store, withWalls,
 } from "./wall-helpers.mjs";
 
 // Kept edits are put back and saved (version 6 story 2.3, story 7; E03-REQ-31 to 37, 40): "Put back" in the panel of a
@@ -475,7 +475,7 @@ test("A Viewer has Copy and Discard and no Put back, also one who becomes a View
 /** Waits until a check sent from now on has been answered and taken in: the one after it has then gone. */
 async function checkedOnce(page) {
   const isNews = (request) => new URL(request.url()).pathname === "/api/v1/project/news";
-  for (let turn = 0; turn < 3; turn += 1) await page.waitForRequest(isNews);
+  for (let turn = 0; turn < 2; turn += 1) await page.waitForRequest(isNews);
 }
 
 test("With the offer open, others' changes count: Put back judges by the last check, and the rows' reasons then follow within 5 seconds, the focus and a text shown to be copied staying (version 6 story 2.4, E04-REQ-38, 39)", async ({ page, playwright }, testInfo) => {
@@ -484,6 +484,8 @@ test("With the offer open, others' changes count: Put back judges by the last ch
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("refused")) } }));
   await keep(page, of, [wallEdit(of, "North", 4), wallEdit(of, "South", 5)]);
+  // The page's own save is held while the checks go by: it is not given up meanwhile.
+  await holdTimeouts(page);
   // East's edit is kept after the page was opened, as by another tab: only a later check makes the page as new as it.
   const key = `${PREFIX}${of.accountId}:${crypto.randomUUID()}`;
   await page.evaluate(([name, text]) => {
