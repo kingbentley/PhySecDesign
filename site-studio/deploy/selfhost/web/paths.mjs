@@ -1,0 +1,11 @@
+// Where things are inside the web server's image (deploy/selfhost/Dockerfile).
+export const WEB_PATHS = Object.freeze({
+  caddy: "/usr/bin/caddy",
+  caddyfile: "/app/deploy/selfhost/Caddyfile",
+  /** The operator's folder, mounted read-only. */
+  certificates: "/certificates",
+  /** In memory: the copies the web server reads, and the file that names the present pair. */
+  work: "/tmp/site-studio-web",
+  /** The application's socket, on the volume both containers mount. */
+  socket: "/run/site-studio/app.sock",
+});

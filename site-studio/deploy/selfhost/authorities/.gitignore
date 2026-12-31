@@ -1,0 +1,3 @@
+# The root certificates of private certificate authorities (story 2.21, D-2). Nothing here but this file belongs in git.
+*
+!.gitignore

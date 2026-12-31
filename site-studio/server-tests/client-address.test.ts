@@ -170,6 +170,66 @@ describe("X-Forwarded-For", () => {
   });
 });
 
+// Story 2.21 (D-3): the bundled web server connects by a Unix socket. The runtime then gives no `clientIp` and
+// does give the peer's `clientUid`, and `clientPid` only for a process it can see (workerd 1.20261117.1).
+describe("a connection over a Unix socket (`unix` in the list)", () => {
+  /** A request whose `request.cf` is `cf`. */
+  function peer(cf: unknown, forwarded?: string): Request {
+    const headers = new Headers({ "cf-connecting-ip": "203.0.113.66" });
+    if (forwarded !== undefined) headers.set("x-forwarded-for", forwarded);
+    const request = new Request("https://survey.acme.test/", { headers });
+    Object.defineProperty(request, "cf", { value: cf });
+    return request;
+  }
+  const UNIX = { clientUid: 65532 };
+  const find = (proxies: string, cf: unknown, forwarded?: string) => clientAddress(peer(cf, forwarded), { TRUSTED_PROXIES: proxies });
+
+  it("is the address its X-Forwarded-For gives: the last that is no listed proxy", () => {
+    expect(find("unix", UNIX, "198.51.100.7")).toBe("198.51.100.7");
+    expect(find("unix", { clientPid: 12, clientUid: 0 }, "2001:db8::9")).toBe("2001:db8::9");
+    expect(find(" unix ", UNIX, "198.51.100.1, 198.51.100.2")).toBe("198.51.100.2");
+    expect(find("unix, 198.51.100.2", UNIX, "198.51.100.1, 198.51.100.2")).toBe("198.51.100.1");
+    expect(clientAddressKey(peer(UNIX, "2001:db8:1:2::5"), { TRUSTED_PROXIES: "unix" })).toBe("2001:db8:1:2::/64");
+    expect(requestPlace(peer(UNIX, "198.51.100.7"), { TRUSTED_PROXIES: "unix" }).address).toBe("198.51.100.7");
+  });
+
+  it("is not known without a readable X-Forwarded-For, and never the header's text", () => {
+    for (const forwarded of [undefined, "", " , ", "unix", "unknown", "not an address", "198.51.100.1,", "198.51.100.1, unknown", "198.51.100.1:80", "[2001:db8::9]"]) {
+      expect(find("unix", UNIX, forwarded), String(forwarded)).toBeNull();
+    }
+    expect(find("unix, 198.51.100.2", UNIX, "198.51.100.2"), "only listed proxies").toBeNull();
+    expect(clientAddressKey(peer(UNIX), { TRUSTED_PROXIES: "unix" })).toBe(UNKNOWN_ADDRESS);
+  });
+
+  it("is not believed when `unix` is not listed", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const proxies of ["", "0.0.0.0/0, ::/0", "UNIX", "unix:", "unix/32"]) {
+      expect(find(proxies, UNIX, "198.51.100.7"), proxies).toBeNull();
+    }
+  });
+
+  it("is one only when the runtime says so: an address, or no user of a peer, is something else", () => {
+    for (const cf of [{}, null, undefined, { clientPid: 12 }, { clientUid: -1 }, { clientUid: 1.5 }, { clientUid: "65532" }, { clientIp: "", clientUid: 0 }, { clientIp: null, clientUid: 0 }, { clientIp: "unix:", clientUid: 0 }, { clientIp: "nonsense", clientUid: 0 }]) {
+      expect(find("unix", cf, "198.51.100.7"), JSON.stringify(cf)).toBeNull();
+    }
+    // A network connection stays the connection's own, whatever else it holds.
+    for (const cf of [{ clientIp: "192.0.2.1:4000" }, { clientIp: "192.0.2.1:4000", clientUid: 65532 }]) {
+      expect(find("unix", cf, "198.51.100.7"), JSON.stringify(cf)).toBe("192.0.2.1");
+    }
+    expect(find("unix, 192.0.2.1", { clientIp: "192.0.2.1:4000" }, "198.51.100.7")).toBe("198.51.100.7");
+  });
+
+  it("is read by nothing on Cloudflare, where the list is absent", () => {
+    expect(clientAddress(peer(UNIX, "198.51.100.7"), {})).toBe("203.0.113.66");
+  });
+
+  it("is no entry that is logged as unreadable", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(find("unix, 203.0.113.0/24", UNIX, "198.51.100.7")).toBe("198.51.100.7");
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
 describe("the list of trusted proxies", () => {
   it("takes in a range's first and last address and not their neighbours", () => {
     for (const [range, inside, outside] of [

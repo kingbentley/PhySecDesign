@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import wranglerText from "../deploy/cloudflare/wrangler.jsonc?raw";
 import selfhostText from "../deploy/selfhost/config.capnp?raw";
+import imageText from "../deploy/selfhost/image.capnp?raw";
 import { withAddress, withBinding, withBlock, withCertificate, withoutCertificate } from "./selfhost-network.mjs";
 
 // Allowed platform features only (AD-16): Durable Objects with SQLite, their alarms and
@@ -53,13 +54,25 @@ describe("host configurations", () => {
     expect(code.match(/className = /g)).toHaveLength(2);
     expect(code).toMatch(/durableObjectStorage = \(localDisk = "do-storage"\)/);
     expect(code).toMatch(/embed "\.\.\/\.\.\/dist\/worker\/index\.js"/);
-    // Story 1.18 (D-15) and story 1.19 (D-11): the host's kind and the trusted proxies, none as delivered,
-    // are the two bindings with a text in the file.
-    expect(code.match(/\btext = "[^"]*"/g)).toEqual(['text = "selfhost"', 'text = ""']);
+    // Story 1.18 (D-15) and story 1.19 (D-11): the host's kind and the trusted proxies are the two bindings with a
+    // text in the file. As delivered the proxies are the Unix socket's peer alone (story 2.21, D-3).
+    expect(code.match(/\btext = "[^"]*"/g)).toEqual(['text = "selfhost"', 'text = "unix"']);
     expect(code).toContain('(name = "HOST_KIND", text = "selfhost")');
-    expect(code).toContain('(name = "TRUSTED_PROXIES", text = "")');
+    expect(code).toContain('(name = "TRUSTED_PROXIES", text = "unix")');
     // Story 1.18 (D-16): the runtime's default network, public addresses only, stays as delivered.
     expect(code).not.toMatch(/\bnetwork\b|globalOutbound|\ballow\b|\btrustedCertificates\b/i);
+  });
+
+  it("self-hosted: believes X-Forwarded-Proto on the image's Unix socket alone, never on a network port (story 2.21, D-3)", () => {
+    const code = (text: string) => text.split(/\r?\n/).filter((line) => !line.trim().startsWith("#")).join("\n");
+    expect(code(selfhostText)).not.toMatch(/forwardedProtoHeader|cfBlobHeader/);
+    const image = code(imageText);
+    // The services and the Worker are config.capnp's, so there is one list of bindings.
+    expect(image).toContain('using Base = import "config.capnp";');
+    expect(image).toContain("services = Base.services,");
+    expect(image.match(/address = "[^"]*"/g)).toEqual(['address = "unix:/run/site-studio/app.sock"']);
+    expect(image).toContain('http = (forwardedProtoHeader = "X-Forwarded-Proto")');
+    expect(image).not.toMatch(/cfBlobHeader|bindings|modules/);
   });
 
   it("Cloudflare: never names TRUSTED_PROXIES, whose presence alone says self-hosted (story 1.19, D-11)", () => {

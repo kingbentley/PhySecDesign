@@ -1,4 +1,6 @@
-# The self-hosted images of Site Survey Design (story 2.21, decisions D-7). Build from the repository root:
+# The self-hosted images of Site Survey Design (story 2.21, decisions D-7): `app`, the application, and `web`,
+# the bundled web server. docker-compose.yml beside this file builds and runs both. By hand, from the
+# repository root:
 #   docker build -f site-studio/deploy/selfhost/Dockerfile --target app -t site-survey-app .
 # What the build may take in is listed in Dockerfile.dockerignore beside this file.
 #
@@ -33,7 +35,7 @@ COPY --from=bundle --chmod=0755 /bin/workerd /app/bin/workerd
 COPY --from=bundle --chmod=0755 /dist/client /app/dist/client
 COPY --from=bundle --chmod=0755 /dist/worker/index.js /app/dist/worker/index.js
 COPY --chmod=0755 site-studio/deploy/bundle-check.mjs site-studio/deploy/deployment-key.mjs site-studio/deploy/setup-code.mjs /app/deploy/
-COPY --chmod=0755 site-studio/deploy/selfhost/config.capnp site-studio/deploy/selfhost/start.mjs site-studio/deploy/selfhost/health.mjs site-studio/deploy/selfhost/check-bundle.mjs /app/deploy/selfhost/
+COPY --chmod=0755 site-studio/deploy/selfhost/config.capnp site-studio/deploy/selfhost/image.capnp site-studio/deploy/selfhost/start.mjs site-studio/deploy/selfhost/health.mjs site-studio/deploy/selfhost/check-bundle.mjs /app/deploy/selfhost/
 COPY --chmod=0755 site-studio/deploy/selfhost/start/*.mjs /app/deploy/selfhost/start/
 # A new named volume takes its owner and mode from these folders.
 RUN node /app/deploy/selfhost/check-bundle.mjs \
@@ -47,3 +49,17 @@ WORKDIR /app
 USER 65532:65532
 HEALTHCHECK --interval=5s --timeout=10s --start-period=150s CMD ["node", "/app/deploy/selfhost/health.mjs"]
 ENTRYPOINT ["node", "/app/deploy/selfhost/start.mjs"]
+
+# The bundled web server (D-7, 1): Caddy with our settings and its start script. An operator with a proxy of
+# their own leaves it out (story 2.22).
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS web
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
+COPY --chmod=0755 site-studio/deploy/selfhost/Caddyfile site-studio/deploy/selfhost/start-web.mjs site-studio/deploy/selfhost/health-web.mjs /app/deploy/selfhost/
+COPY --chmod=0755 site-studio/deploy/selfhost/web/*.mjs /app/deploy/selfhost/web/
+COPY --chmod=0755 site-studio/deploy/selfhost/start/host.mjs /app/deploy/selfhost/start/
+# The socket volume takes its owner and mode from this folder, whichever container mounts it first.
+RUN mkdir -p /run/site-studio && chown 65532:65532 /run/site-studio && chmod 0700 /run/site-studio
+WORKDIR /app
+USER 65532:65532
+HEALTHCHECK --interval=5s --timeout=10s --start-period=30s CMD ["node", "/app/deploy/selfhost/health-web.mjs"]
+ENTRYPOINT ["node", "/app/deploy/selfhost/start-web.mjs"]

@@ -1,0 +1,116 @@
+// The web server's container from its start to its end (story 2.21, D-2): the settings, the operator's files and
+// their checks, Caddy, and a look at the files every 30 seconds. The places, Caddy and the clock come in as
+// arguments, so that all of it is tested without Docker.
+import { rmSync } from "node:fs";
+import { writePair } from "./caddy.mjs";
+import { checkPair, readPair } from "./certificate.mjs";
+import { LINES } from "./lines.mjs";
+import { readWebSettings } from "./settings.mjs";
+import { watchCertificate } from "./watch.mjs";
+
+/** How often the files are looked at. A line about a pair that fails needs two looks: within a minute. */
+export const LOOK_EVERY_MS = 30_000;
+/** How long a new pair may take to be shown, and how often that is asked. */
+const SHOWN_WITHIN_MS = 10_000;
+const SHOWN_EVERY_MS = 250;
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Answers `{ stop, done }` as start/run.mjs does: `done` resolves to 0 after a stop that was asked for and to 1
+ * for every refusal and failure. `program(settings)` is caddy.mjs's `caddy`.
+ */
+export function runWeb({ env, paths, say, program, timing = {} }) {
+  const { every = LOOK_EVERY_MS, shownWithin = SHOWN_WITHIN_MS, shownEvery = SHOWN_EVERY_MS, now = Date.now } = timing;
+  let stopRequested = false;
+  let server = null;
+  let timer = null;
+
+  async function main() {
+    const read = readWebSettings(env);
+    if (!read.ok) {
+      say(LINES.setting(read.setting, read.problem));
+      return 1;
+    }
+    const { settings } = read;
+    const look = () => readPair(paths.certificates);
+    const check = (pair) => checkPair(pair, settings.host);
+    const pair = look();
+    const first = check(pair);
+    if (!first.ok) {
+      say(LINES.refused(first, settings.host));
+      return 1;
+    }
+    rmSync(paths.work, { recursive: true, force: true });
+    const web = program(settings);
+    let number = 1;
+    let folder = writePair(paths.work, number, pair);
+    let inUse = pair;
+    if (!web.valid()) {
+      say(LINES.refused({ file: "certificate.pem", fault: "not_taken" }, settings.host));
+      return 1;
+    }
+    if (stopRequested) return 0;
+
+    async function install(next, leaf) {
+      number += 1;
+      const made = writePair(paths.work, number, next);
+      if (!web.valid()) {
+        writePair(paths.work, number - 1, inUse);
+        rmSync(made, { recursive: true, force: true });
+        number -= 1;
+        return "refused";
+      }
+      web.reload();
+      const deadline = Date.now() + shownWithin;
+      let shown = false;
+      while (!shown && Date.now() < deadline) {
+        shown = (await web.shown()) === leaf.fingerprint;
+        if (!shown) await pause(shownEvery);
+      }
+      // The earlier copy goes only once the new one is seen: until then the server may still read it.
+      if (shown) rmSync(folder, { recursive: true, force: true });
+      folder = made;
+      inUse = next;
+      return shown ? "shown" : "given";
+    }
+
+    const watch = watchCertificate({ first: { digest: pair.digest, leaf: first.leaf }, read: look, check, install, say, now, host: settings.host });
+    watch.start();
+    server = web.start();
+    let ended = false;
+    const next = () => {
+      timer = setTimeout(async () => {
+        try {
+          await watch.look();
+        } catch (error) {
+          // The pair in use goes on being served, and the files are looked at again.
+          say(LINES.unexpected(error?.code ?? error?.name ?? "unknown"));
+        }
+        if (!ended && !stopRequested) next();
+      }, every);
+    };
+    next();
+    await server.exited;
+    ended = true;
+    clearTimeout(timer);
+    if (stopRequested) return 0;
+    say(LINES.ended);
+    return 1;
+  }
+
+  const done = main().catch((error) => {
+    // Never the error's own text.
+    say(LINES.unexpected(error?.code ?? error?.name ?? "unknown"));
+    server?.kill();
+    return 1;
+  });
+  return {
+    stop() {
+      stopRequested = true;
+      clearTimeout(timer);
+      server?.stop();
+    },
+    done,
+  };
+}

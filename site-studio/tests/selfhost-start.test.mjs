@@ -13,6 +13,7 @@ import { describe, test } from "node:test";
 import { ACCEPTANCE_PATH_PREFIX, bundleProblem } from "../deploy/bundle-check.mjs";
 import { healthy } from "../deploy/selfhost/health.mjs";
 import { askSetupState } from "../deploy/selfhost/start/ask.mjs";
+import { publicAuthority } from "../deploy/selfhost/start/host.mjs";
 import { LINES, MAKE_KEY_COMMAND } from "../deploy/selfhost/start/lines.mjs";
 import { takeFolderLock, takeLock } from "../deploy/selfhost/start/lock.mjs";
 import { INITIAL, step } from "../deploy/selfhost/start/machine.mjs";
@@ -49,7 +50,7 @@ function snapshot(root) {
 
 describe("settings", () => {
   test("the host name is required and made small, and is all that is required", () => {
-    assert.deepEqual(readSettings({ SITE_HOST: "Survey.Example.COM" }), { ok: true, settings: { host: "survey.example.com", before: "", deploymentKey: null } });
+    assert.deepEqual(readSettings({ SITE_HOST: "Survey.Example.COM" }), { ok: true, settings: { host: "survey.example.com", port: 443, before: "", deploymentKey: null } });
     for (const host of ["a", "a.example.test", "xn--mnchen-3ya.example", "3com.example", "survey.internal"]) assert.equal(hostNameProblem(host), null, host);
     assert.equal(readSettings({}).setting, "SITE_HOST");
   });
@@ -66,6 +67,17 @@ describe("settings", () => {
       assert.equal(read.setting, "SITE_HOST");
       assert.ok(read.problem.length > 10);
     }
+  });
+
+  test("the public port is 443 unless HTTPS_PORT says another, and the code's lines name it then", () => {
+    for (const [given, port] of [[undefined, 443], ["", 443], ["443", 443], ["9443", 9443], ["1", 1], ["65535", 65535]]) {
+      assert.equal(readSettings({ SITE_HOST: "a.example", HTTPS_PORT: given }).settings.port, port, String(given));
+    }
+    for (const bad of ["0", "65536", "443a", " 443", "-1", "4e2", "0x1bb", "443.0", "443,444", "127.0.0.1:443"]) {
+      assert.deepEqual(readSettings({ SITE_HOST: "a.example", HTTPS_PORT: bad }), { ok: false, setting: "HTTPS_PORT", problem: "it is not a port number from 1 to 65535" }, bad);
+    }
+    assert.equal(publicAuthority("a.example", 443), "a.example");
+    assert.equal(publicAuthority("a.example", 9443), "a.example:9443");
   });
 
   test("the earlier name is empty, a host name or the word unknown", () => {
@@ -889,12 +901,12 @@ describe("the start with a stand-in for the runtime", () => {
 });
 
 /** Runs `run.mjs` itself on folders of its own, with a stand-in for the runtime that answers as `answer()` says. */
-function whole(t, at, answer) {
+function whole(t, at, answer, env = {}) {
   const said = [];
   const servers = new Set();
   let locks = [];
   const started = runStart({
-    env: { SITE_HOST: "a.example", DEPLOYMENT_KEY: KEY },
+    env: { SITE_HOST: "a.example", DEPLOYMENT_KEY: KEY, ...env },
     paths: at.paths,
     say: (line) => said.push(line),
     startRuntime: ({ lockFiles }) => {
@@ -958,6 +970,14 @@ describe("a whole start", { skip: noFlock }, () => {
     assert.deepEqual(lost.said, [LINES.records_missing]);
     assert.equal(record(), '{"host":"a.example","setUp":true}\n');
     assert.match(LINES.records_missing, /records are missing.*nothing was given out.*-wal.*new volume/);
+  });
+
+  test("the code's lines name the address with its port where that is not 443", async (t) => {
+    const started = whole(t, place(t), () => OPEN, { HTTPS_PORT: "9443" });
+    await started.until("the code", () => started.said.some((line) => line.startsWith("Set-up code: ")));
+    assert.match(started.said.find((line) => line.startsWith("Set-up code: ")), /Open https:\/\/a\.example:9443 and enter/);
+    started.stop();
+    assert.equal(await started.exitCode(), 0);
   });
 
   test("a start that hears closed notes it", async (t) => {

@@ -7,7 +7,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 
 export const PATHS = Object.freeze({
   workerd: path.join(ROOT, "bin", "workerd"),
-  config: path.join(ROOT, "deploy", "selfhost", "config.capnp"),
+  /** config.capnp's services on the image's socket (image.capnp says why it is a file of its own). */
+  config: path.join(ROOT, "deploy", "selfhost", "image.capnp"),
   bundle: path.join(ROOT, "dist", "worker", "index.js"),
   app: path.join(ROOT, "dist", "client"),
   /** The records volume. */

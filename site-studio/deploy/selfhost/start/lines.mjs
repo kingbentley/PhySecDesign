@@ -44,8 +44,8 @@ export const LINES = Object.freeze({
     `Set-up is complete, but that could not be written to installation.json on the records volume (${code}). The server goes on and tries again.`,
   volume: (what, code) => `${NOT_STARTED} The ${what} cannot be used (${code}). Check that it is mounted, that user 65532 can read and write it, and that the disk is not full.`,
   closed: "An administrator exists, so there is no set-up code.",
-  code: (code, host, time) =>
-    [`Set-up code: ${code}`, `Printed at ${time}. Open https://${host} and enter this code to create the first administrator.`, "Each start prints a new code. Only the last one printed works."].join("\n"),
+  code: (code, address, time) =>
+    [`Set-up code: ${code}`, `Printed at ${time}. Open https://${address} and enter this code to create the first administrator.`, "Each start prints a new code. Only the last one printed works."].join("\n"),
   no_answer: `${NOT_STARTED} The server did not say within 60 seconds whether set-up is open, so there is no set-up code. See the lines above.`,
   ended_before_answer: `${NOT_STARTED} The server ended before it said whether set-up is open, so there is no set-up code. See the lines above.`,
   ended_by_itself: "The server ended by itself. The container ends too.",

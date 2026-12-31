@@ -4,6 +4,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { generateSetupCode, SETUP_STATE_PATH } from "../../setup-code.mjs";
 import { askSetupState, getOverSocket } from "./ask.mjs";
+import { publicAuthority } from "./host.mjs";
 import { LINES } from "./lines.mjs";
 import { prepare, Refused } from "./prepare.mjs";
 import { noteSetUp } from "./records.mjs";
@@ -33,7 +34,7 @@ export function run({ env, paths, say, startRuntime = startWorkerd, timing }) {
       startRuntime: (code) => startRuntime({ paths, settings, lockFiles, code }),
       askState: () => askSetupState(paths.socket, SETUP_STATE_PATH, settings.host),
       makeCode: () => generateSetupCode(),
-      printCode: (code) => say(LINES.code(code, settings.host, new Date().toISOString())),
+      printCode: (code) => say(LINES.code(code, publicAuthority(settings.host, settings.port), new Date().toISOString())),
       say(name, detail) {
         const line = LINES[name];
         say(typeof line === "function" ? line(detail) : line);

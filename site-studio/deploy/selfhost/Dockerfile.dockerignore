@@ -24,6 +24,11 @@
 !site-studio/deploy/selfhost/health.mjs
 !site-studio/deploy/selfhost/check-bundle.mjs
 !site-studio/deploy/selfhost/start/*.mjs
+!site-studio/deploy/selfhost/image.capnp
+!site-studio/deploy/selfhost/Caddyfile
+!site-studio/deploy/selfhost/start-web.mjs
+!site-studio/deploy/selfhost/health-web.mjs
+!site-studio/deploy/selfhost/web/*.mjs
 
 # Never, also inside a folder that is taken in above.
 **/.env

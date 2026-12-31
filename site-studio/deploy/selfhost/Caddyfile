@@ -1,0 +1,104 @@
+# The bundled web server of Site Survey Design (story 2.21, D-2, D-3, D-6, D-9). start-web.mjs gives it the
+# settings in its environment and the certificate in the file that {$TLS_FILE} names. It asks no certificate
+# authority for anything.
+{
+	admin off
+	persist_config off
+	auto_https off
+	ocsp_stapling off
+	skip_install_trust
+	http_port 8080
+	https_port 8443
+	# A greeting that names another host, or none, still gets the certificate, so that the request is refused
+	# with an answer (421) below.
+	default_sni {$SITE_HOST}
+	fallback_sni {$SITE_HOST}
+	servers {
+		protocols h1 h2
+	}
+	# Every line, access and error alike: no query string, no user in an address, no header (D-9).
+	log default {
+		output stdout
+		format filter {
+			wrap json
+			request>uri regexp "^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@|\?.*" "$1"
+			request>headers delete
+			resp_headers delete
+		}
+	}
+}
+
+# Another host name, or a bare address: nothing is passed on and nothing redirected.
+(refuse) {
+	log
+	respond 421
+}
+
+# The installation over HTTPS.
+https://{$SITE_HOST} {
+	import {$TLS_FILE}
+	log
+	header Strict-Transport-Security "max-age=31536000"
+
+	# The greeting names another host than the request does.
+	@other not vars_regexp {http.request.tls.server_name} (?i)^({$SITE_HOST_PATTERN})?$
+	handle @other {
+		header -Strict-Transport-Security
+		respond 421
+	}
+	handle {
+		reverse_proxy unix/{$UPSTREAM_SOCKET} {
+			header_up Host {$PUBLIC_AUTHORITY}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+			header_up -X-Forwarded-Host
+			header_up -CF-Connecting-IP
+			header_up -Forwarded
+			transport http {
+				# Above the 60 seconds that an email may take (D-8, 5).
+				response_header_timeout 120s
+				# The answers are passed on as the application gives them.
+				compression off
+			}
+		}
+	}
+	handle_errors 502 503 504 {
+		header Strict-Transport-Security "max-age=31536000"
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control no-store
+		header Retry-After 10
+		respond "Site Survey Design is not available for the moment. Try again shortly." 503
+	}
+}
+
+https:// {
+	import {$TLS_FILE}
+	import refuse
+}
+
+# Plain HTTP: a page goes to HTTPS; a server address is refused as on Cloudflare (D-6).
+http://{$SITE_HOST} {
+	log
+	@server path_regexp ^/(api|mcp|\.well-known)(/|$)
+	handle @server {
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control no-store
+		header X-Content-Type-Options nosniff
+		respond `{"error":{"code":"https_required","message":"This address must be reached over HTTPS: use https:// instead of http://."}}` 403
+	}
+	handle {
+		header Cache-Control no-store
+		redir https://{$PUBLIC_AUTHORITY}{uri} 308
+	}
+}
+
+http:// {
+	import refuse
+}
+
+# For the container's own health check (health-web.mjs): reached from inside the container alone, and not
+# logged, as it is asked every few seconds.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond 204
+}

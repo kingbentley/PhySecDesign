@@ -50,8 +50,8 @@ export interface Env {
    */
   HOST_KIND?: string | null;
   /**
-   * The self-hosted list of trusted proxies (story 1.19, D-11): addresses or ranges separated by commas,
-   * empty as delivered. That it is there at all, also empty or `null`, is what says "self-hosted" where the
+   * The self-hosted list of trusted proxies (story 1.19, D-11): addresses, ranges and the word `unix` (a Unix
+   * socket's peer, story 2.21), separated by commas; the delivered `config.capnp` names `unix` alone. That it is there at all, also empty or `null`, is what says "self-hosted" where the
    * client's address is found, so the Cloudflare configuration never names it. Not a secret, but never
    * logged. Read by `clientAddress` (server/api/clientAddress.ts) alone.
    */

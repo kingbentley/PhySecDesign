@@ -285,12 +285,12 @@ async function throughProxy(work) {
 
 // --- workerd.
 
-/** config.capnp with `proxies` as its list. It reads the set-up code from the environment, as the key. */
+/** config.capnp with `proxies` added to its list, which as delivered holds `unix` alone. It reads the set-up code from the environment, as the key. */
 function configuration(proxies) {
   const text = readFileSync(path.join(selfhost, "config.capnp"), "utf8");
-  const line = '(name = "TRUSTED_PROXIES", text = "")';
-  if (text.split(line).length !== 2) fail("config.capnp does not hold the empty TRUSTED_PROXIES line once.");
-  return text.replace(line, `(name = "TRUSTED_PROXIES", text = "${proxies}")`);
+  const line = '(name = "TRUSTED_PROXIES", text = "unix")';
+  if (text.split(line).length !== 2) fail("config.capnp does not hold the delivered TRUSTED_PROXIES line once.");
+  return text.replace(line, `(name = "TRUSTED_PROXIES", text = "${proxies ? `unix,${proxies}` : "unix"}")`);
 }
 
 let configurations = 0;
