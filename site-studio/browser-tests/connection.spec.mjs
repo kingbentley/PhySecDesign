@@ -332,6 +332,17 @@ test("The session ends under the set-up dialog, and the reading of it fails: it 
   const { member } = await withWalls(page, playwright, testInfo, "underdialog", [{ name: "North" }]);
   const state = await owingSetUp(page);
   state.drop = false;
+  // The save queue reads the session itself 2 seconds after the refusal (story 2.2, E01-REQ-30). On a slow machine it would
+  // find the session ended before the form is sent: its wait does not run, and the waits begun after the form is sent do.
+  await page.evaluate(() => {
+    const later = window.setTimeout;
+    window.heldWaits = 0;
+    window.setTimeout = (run, delay, ...rest) => {
+      if (run?.waitFor !== "session" || window.isFormSent) return later(run, delay, ...rest);
+      window.heldWaits += 1;
+      return 0;
+    };
+  });
   await renameFloor(page);
   const dialog = setupDialog(page);
   await expect(dialog).toBeVisible();
@@ -339,6 +350,7 @@ test("The session ends under the set-up dialog, and the reading of it fails: it 
   let dropped = 0;
   await page.route(at(SESSION_PATH), (route) => (dropped++ === 0 ? route.abort("connectionreset") : route.continue()));
   await dialog.getByLabel("Password", { exact: true }).fill(member.password);
+  expect(await page.evaluate(() => { window.isFormSent = true; return window.heldWaits; })).toBe(1);
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(endedDialog(page)).toBeVisible({ timeout: 10_000 });
   expect(dropped).toBeGreaterThan(1);
