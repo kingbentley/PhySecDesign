@@ -407,6 +407,11 @@ export async function checkSettings(kit) {
     await arrives("The first start", 1);
     passed("a test message arrives at the private mail server, signed in under its own authority, and another private address is not reached");
 
+    // A mark on the volume where certificates from an authority are kept: with the operator's files nothing else
+    // there would show that the volume stayed.
+    const mark = "/certificates-kept/kept-by-the-check";
+    docker(["exec", webName, "node", "-e", `require("fs").writeFileSync(${JSON.stringify(mark)}, ${JSON.stringify(RUN)})`]);
+
     const kept = async () => {
       const record = docker(["exec", appName, "cat", "/var/lib/site-studio/installation.json"]).stdout;
       const serialShown = await serialNow();
@@ -435,9 +440,11 @@ export async function checkSettings(kit) {
       check(JSON.stringify(saved).includes(mailServer.address), `${how}: the saved mail server is gone.`);
       check(output.includes(`may also connect to ${mailServer.address}`), `${how}: PRIVATE_MAIL_SERVER is not in use.`);
       await arrives(how, messages);
+      const marked = docker(["exec", webName, "cat", mark], { mayFail: true });
+      check(marked.status === 0 && marked.stdout === RUN, `${how}: what was written on the volume certificates-kept is gone.`);
       const now = await kept();
       check(now.record === first.record && now.serialShown === first.serialShown, `${how}: the record or the certificate changed: ${now.record} ${now.serialShown}.`);
-      passed(`${how}: the person signs in; the project, the mail server's setting, the host name and the certificate are there, and no code`);
+      passed(`${how}: the person signs in; the project, the mail server's setting, the host name, the certificate and what is on certificates-kept are there, and no code`);
     }
     await again("after down, a newer image under the same name, and up", () => {
       const newer = temporaryFolder();

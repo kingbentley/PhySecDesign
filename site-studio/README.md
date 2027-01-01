@@ -107,11 +107,13 @@ You need a Linux server (x64 or arm64) with Docker Engine and its Compose plugin
 
 - **A host name of its own for each installation**, in DNS, such as `survey.example.com`. Two installations on one host name share cookies, whatever their ports (a browser keeps cookies by host name). Names that differ only in where their dots stand (`ab.example.com`, `a.bexample.com`) make one Compose project: the second replaces the first one's containers, refuses its records and leaves them as they are.
 - **Ports** 80 and 443 open to the people who use it (other ports: `HTTP_PORT`, `HTTPS_PORT`). With an automatic certificate from Let's Encrypt, 80 and 443 must be reachable from the internet. The server itself needs no inbound port besides these; for email it connects out to your mail service, and for certificates to the authority.
-- **Not rootless Docker**, which can hide the clients' addresses. Podman, Docker Desktop, Windows and macOS as the host are not checked.
+- **Not rootless Docker**, which can hide the clients' addresses. Podman, Docker Desktop, Windows and macOS as the host are not checked, and neither is a server with SELinux enforcing (the folders `certificates/` and `authorities/` are mounted without a label).
 
 First start, in `deploy/selfhost/`: `cp .env.example .env`, `chmod 600 .env`, set `SITE_HOST` (and, before set-up, `DEPLOYMENT_KEY`), then `docker compose up -d`. `docker compose ps` shows both services, `docker compose logs app` and `docker compose logs web` what they said.
 
 **The set-up code** is printed in `docker compose logs app` while no administrator exists, and again at each start, with a new code; only the last one printed works. Once an administrator exists, no start makes one.
+
+**A second installation on the same server** needs a copy of the source files of its own, a host name of its own, and other ports or a `LISTEN_ADDRESS` of its own (in both installations); on other ports Let's Encrypt cannot be used. Remove `COMPOSE_PROJECT_NAME` and `SITE_HOST_BEFORE` from a copied `.env`: with the first line the second folder takes the first one's containers over. **To remove an installation,** copy what you need and then `docker compose down -v`. The user manual, chapter 2, has the steps for both.
 
 ### Settings
 
@@ -120,7 +122,7 @@ All in `.env` beside the Compose file, which Git ignores. Only `SITE_HOST` is re
 | Setting | As delivered | Meaning |
 | --- | --- | --- |
 | `SITE_HOST` | required | The DNS name people use: no `https://`, no port, no dot at the end, not an IP address. Capital letters are made small. |
-| `SITE_HOST_BEFORE` | empty | For a real change of host name: the earlier name, or `unknown` for records that hold no name. Remove it after the start. |
+| `SITE_HOST_BEFORE` | empty | For a real change of host name: the earlier name, or `unknown` for records that hold no name. Remove it after the start. On a volume without records a start with it is refused. |
 | `DEPLOYMENT_KEY` | empty | 43 letters, digits, `-` or `_`. Without it two-step verification and email are not available. |
 | `HTTP_PORT`, `HTTPS_PORT` | 80, 443 | The published ports. The public address holds `HTTPS_PORT` when it is not 443. |
 | `LISTEN_ADDRESS` | 0.0.0.0 | The IPv4 address the ports are published on. |
@@ -162,7 +164,7 @@ Docker names the volumes after the Compose project, `site-survey-` and the host 
 
 `docker compose down` keeps every volume. **`docker compose down -v`, and `docker volume prune -a` while the installation is down, delete the records, the files and the certificates for good.**
 
-**Backup.** There is no backup feature yet, and a copy of the volumes is not a tested way to keep data through a failure. To copy them, stop the server (`docker compose down`) and copy every file of `…_records` and `…_certificates-kept`, the `-wal` files too, and `.env`, `certificates/` and `authorities/`. The copy holds private keys: keep it as safe as the server. The user manual, chapter 2, gives the commands.
+**Backup.** There is no backup feature yet, and a copy of the volumes is not a tested way to keep data through a failure. To copy them, stop the server (`docker compose down`) and copy every file of `…_records` and `…_certificates-kept`, the `-wal` files too, and `.env`, `certificates/` and `authorities/`. Check each archive with `tar -tzf`: that of the records lists `./installation.json` and files under `./do/`. The copy holds private keys: keep it as safe as the server. The user manual, chapter 2, gives the commands.
 
 **Update from source.** Copy what you need to keep, get the newer source into the same folder (keep `.env`, `certificates/` and `authorities/`), then `docker compose up -d --build` in `deploy/selfhost/`. Records, certificates and settings stay. Going back to an older version is not supported.
 
@@ -187,7 +189,8 @@ The line stands in `docker compose logs app` or `logs web`; Docker then tries ag
 | `In the volume certificates-kept, … cannot be read by user 65532` | Run the command that the line gives. |
 | `The certificate kept for … was damaged` | Nothing: it was moved to `set-aside/` in the volume, and a new one is asked for. |
 | `Its program did not take the settings of the authority.` | Check `ACME_DIRECTORY`, `ACME_EMAIL` and the root file. |
-| `These records belong to …` | The volume is another host name's. For a real change of name set `SITE_HOST_BEFORE`. |
+| `These records belong to …` | The volume is another host name's. For a real change of name set `SITE_HOST_BEFORE`. In a second installation's folder, remove `COMPOSE_PROJECT_NAME` from its `.env` and run `docker compose up -d` there and then in the first one's folder. |
+| `No records … are here; nothing was changed.` | `SITE_HOST_BEFORE` is set and the volume is empty. Run `docker compose down`. For a change of host name set `COMPOSE_PROJECT_NAME` to the earlier project's name; for a new installation remove `SITE_HOST_BEFORE`. |
 | `holds data but no installation.json` | If they are this installation's, set `SITE_HOST_BEFORE=unknown`; data beside `do/` must be moved into it first. |
 | `installation.json on the records volume cannot be read` | Restore the file or write `{"host":"your host name"}`. |
 | `Set-up was completed on this installation, and now the records say that there is no administrator` | Records are missing. Copy the volume as it is, then restore all its files or begin a new volume. |

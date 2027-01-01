@@ -138,7 +138,7 @@ Words used below: a **container** is a program that Docker runs, apart from the 
 
 ### What you need
 
-- A Linux server (x64 or arm64) with **Docker Engine** and the **Docker Compose** plugin, installed as [Docker's instructions](https://docs.docker.com/engine/install/) say. Rootless Docker is not supported.
+- A Linux server (x64 or arm64) with **Docker Engine** and the **Docker Compose** plugin, installed as [Docker's instructions](https://docs.docker.com/engine/install/) say. Rootless Docker is not supported. A server with SELinux enforcing has not been checked.
 - The source files of Site Survey Design: the whole folder, copied to the server.
 - A **host name** for this installation, such as `survey.example.com`, with a DNS entry that points to the server. Each installation needs its own host name.
 - Ports **80** and **443** on the server, not used by another program.
@@ -280,7 +280,8 @@ After you correct something, run `docker compose up -d` again.
 | "DEPLOYMENT_KEY is not a deployment key. …" | The key in `.env` is not complete. Copy it again from your password manager. |
 | "No DEPLOYMENT_KEY is set, …" | The server runs, but without two-step verification and email. Do steps 4 and 5, then run `docker compose up -d`. |
 | "DEPLOYMENT_KEY is not the key that these records were saved with. …" | Put the original key back. |
-| "These records belong to …" | The host name changed. See [Change the host name](#change-the-host-name). |
+| "These records belong to …" | The host name changed: see [Change the host name](#change-the-host-name). In a second installation, see [A second installation on the same server](#a-second-installation-on-the-same-server). |
+| "No records of … are here; nothing was changed. …" | `SITE_HOST_BEFORE` is set, and this installation has no records. Type `docker compose down`. For a change of the host name, add `COMPOSE_PROJECT_NAME` as under [Change the host name](#change-the-host-name). For a new installation, remove `SITE_HOST_BEFORE` from `.env`. The project of your records is the one named after the **earlier** host name. |
 | "Another container is using these records. …" | An installation with these records already runs. Stop it first. |
 | "Set-up was completed on this installation, and now the records say that there is no administrator …" | Records are missing. Do not go on: copy the volume as it is, and ask whoever knows Docker for help. |
 
@@ -303,7 +304,7 @@ All commands are run in the folder of step 2.
 | Stop it. Everything is kept | `docker compose down` |
 | Start it | `docker compose up -d` |
 
-**Never type `docker compose down -v`.** It deletes all records, files and certificates for good. So does `docker volume prune -a` while the installation is stopped.
+**Never type `docker compose down -v`**, except to [remove an installation](#remove-an-installation). It deletes all records, files and certificates for good. So does `docker volume prune -a` while the installation is stopped.
 
 **Renew your own certificate** before it expires. Take the key file back, copy both new files over the old ones, and give the key to the web server again:
 
@@ -321,7 +322,7 @@ The web server takes the new files within two minutes, with no restart. Then `do
 
 ### Put a newer version on it
 
-1. Make a copy first, as under [Copy your data](#copy-your-data).
+1. Before you change the source files, make a copy as under [Copy your data](#copy-your-data). Do not go on without a copy that passed its check.
 2. Put the newer source files in the same folder. Keep your `.env`, and the folders `certificates` and `authorities` with their files. With git, `git pull` does this.
 3. Build and start:
 
@@ -335,52 +336,104 @@ The web server takes the new files within two minutes, with no restart. Then `do
 
 There is no backup feature yet. You can copy the data while the server is stopped. The copy holds your records and private keys: keep it as safe as the server.
 
-1. Stop the server, and make a folder for the copy:
+1. Build the images, in case one of them is no longer on the server, then stop the server:
 
    ```
+   docker compose build
    docker compose down
+   ```
+
+2. Make a new folder for this copy, with the date and time in its name. In the commands that follow, `$d` stands for that folder, so type them all in the same terminal:
+
+   ```
+   d=~/survey-copy/$(date +%Y-%m-%d-%H%M%S)
    mkdir -p ~/survey-copy
    chmod 700 ~/survey-copy
+   mkdir "$d"
    ```
 
-2. Copy the records, then the certificates, then your settings:
+3. Copy the records, the certificates that the server keeps, your settings and the folder `authorities`. A `\` at the end of a line means that the command goes on in the next line. Keep the `< /dev/null`: without it, a command can take the lines that you pasted after it for itself:
 
    ```
-   docker compose run --rm --no-deps -T --entrypoint tar app -czf - -C /var/lib/site-studio . > ~/survey-copy/records.tar.gz
-   docker compose run --rm --no-deps -T --entrypoint tar web -czf - -C /certificates-kept . > ~/survey-copy/certificates.tar.gz
-   cp .env ~/survey-copy/env-copy
+   docker compose run --rm --no-deps -T --entrypoint tar app \
+     -czf - -C /var/lib/site-studio . < /dev/null > "$d/records.part" \
+     && mv "$d/records.part" "$d/records.tar.gz"
+   docker compose run --rm --no-deps -T --entrypoint tar web \
+     -czf - -C /certificates-kept . < /dev/null > "$d/certificates.part" \
+     && mv "$d/certificates.part" "$d/certificates.tar.gz"
+   cp .env "$d/env-copy"
+   cp -r authorities "$d/"
    ```
 
-   With your own certificate files, keep a copy of them too.
+4. **Only with your own certificate files,** copy them too. The key file belongs to the web server's user, so reading it needs `sudo`:
 
-3. Start the server again:
+   ```
+   mkdir "$d/certificates"
+   cp certificates/certificate.pem "$d/certificates/"
+   sudo cat certificates/private-key.pem > "$d/certificates/private-key.pem"
+   chmod 600 "$d/certificates/private-key.pem"
+   ```
+
+5. Check the copy:
+
+   ```
+   tar -tzf "$d/records.tar.gz"
+   tar -tzf "$d/certificates.tar.gz"
+   ```
+
+   The first list must show `./installation.json` and files under `./do/`. The second command must end without an error. **If you see an error, "No such file", or a first list without those names, the copy failed. Do not go on without it:** not with an update, a change of the host name or a removal.
+
+6. Start the server again:
 
    ```
    docker compose up -d
    ```
 
-**To bring a copy back** onto a new server: install as above up to step 7, with the same `.env`, and do not start yet. Then type:
+**To bring a copy back** onto a new server:
 
-```
-docker compose build
-docker compose create
-docker compose run --rm --no-deps -T --entrypoint tar app -xzf - -C /var/lib/site-studio < ~/survey-copy/records.tar.gz
-docker compose run --rm --no-deps -T --entrypoint tar web -xzf - -C /certificates-kept < ~/survey-copy/certificates.tar.gz
-docker compose up -d
-```
+1. Do steps 1 and 2 of [Install](#install).
+2. Put the folder of your copy in place of the name in the first line, and check the copy as in step 5 above:
+
+   ```
+   d=~/survey-copy/2027-01-31-093000
+   tar -tzf "$d/records.tar.gz"
+   tar -tzf "$d/certificates.tar.gz"
+   ```
+
+3. In place of steps 3 to 6 of Install, bring back your settings and the folder `authorities`:
+
+   ```
+   cp "$d/env-copy" .env
+   chmod 600 .env
+   cp -r "$d/authorities/." authorities/
+   chmod 755 authorities
+   ```
+
+   If `authorities` holds a file that ends in `.pem`, also type `chmod 644 authorities/*.pem`.
+
+4. **Only with your own certificate files,** do step 7 of Install. The paths of your own files are `"$d/certificates/certificate.pem"` and `"$d/certificates/private-key.pem"`.
+5. Do not do step 8. Type these commands instead:
+
+   ```
+   docker compose build
+   docker compose create
+   docker compose run --rm --no-deps -T --entrypoint tar app \
+     -xzf - -C /var/lib/site-studio < "$d/records.tar.gz"
+   docker compose run --rm --no-deps -T --entrypoint tar web \
+     -xzf - -C /certificates-kept < "$d/certificates.tar.gz"
+   docker compose up -d
+   ```
 
 Do this only into an installation that has no records yet.
+
+**It worked when** `docker compose ps` says `(healthy)` twice and you can sign in.
 
 ### Change the host name
 
 Every record is kept. Your people sign in again at the new address. Old links no longer work.
 
 1. Give the new name its DNS entry. With your own files, get a certificate for the new name.
-2. Stop the server, and make a copy as under [Copy your data](#copy-your-data) (do not start it again):
-
-   ```
-   docker compose down
-   ```
+2. Make a copy as under [Copy your data](#copy-your-data), but leave the server stopped: do not do its step 6. Do not go on without a copy that passed its check.
 
 3. Find the present name of your installation's data:
 
@@ -409,6 +462,54 @@ Every record is kept. Your people sign in again at the new address. Old links no
 
 7. Open the new address and sign in. Then open **Administration**, **Settings**, set **Public address** to the new address, and select **Save**. Links in invitations and emails use it.
 8. Remove the line `SITE_HOST_BEFORE` from `.env`, and run `docker compose up -d` once more. **Keep the line `COMPOSE_PROJECT_NAME` for good:** without it a new, empty installation starts.
+
+### A second installation on the same server
+
+Each installation is separate: its own records, its own people and its own set-up code.
+
+1. Put a second copy of the source files in another folder. Take it from where you got the first one.
+
+   If you copy the first installation's folder instead, open the copied `.env` and remove the lines `COMPOSE_PROJECT_NAME` and `SITE_HOST_BEFORE` before you start anything. With `COMPOSE_PROJECT_NAME` left in, the second folder takes over the first one's containers: its application says "These records belong to …", and the first installation is down. Its records are not changed. Remove the line, type `docker compose up -d` in the **first** installation's folder, and only then go on with the second. `cp` may say "Permission denied" for `certificates/private-key.pem`: that is right, as the second installation needs a certificate and key of its own.
+
+2. Give it a host name of its own, with its own DNS entry.
+3. Give it its own way in. Choose one:
+   - **Other ports:** in the second `.env`, set `HTTP_PORT=8080` and `HTTPS_PORT=8443`. People type the port in the address, as in `https://plans.example.com:8443`. Let's Encrypt cannot be used on other ports: use your own certificate files (`CERTIFICATES=files`).
+   - **An address of its own:** if the server has two IP addresses, set `LISTEN_ADDRESS` in **both** `.env` files, each to one of them. Then type `docker compose up -d` in the first installation's folder.
+4. Do [Install](#install) from step 3 on, in the second copy's folder, with a deployment key of its own. The commands of this chapter act on the installation whose folder you are in.
+
+**It worked when** `docker compose ps` says `(healthy)` twice in each of the two folders.
+
+### Remove an installation
+
+This deletes the installation and everything in it.
+
+1. If you may want any of it later, make a copy as under [Copy your data](#copy-your-data). Do not go on without a copy that passed its check.
+2. Go to the folder of the installation that you want to remove, and check that it is the right one:
+
+   ```
+   grep -E '^(SITE_HOST|COMPOSE_PROJECT_NAME)=' .env
+   docker compose ps
+   ```
+
+   `SITE_HOST` must be the host name of the installation that you want to remove.
+
+3. Remove it:
+
+   ```
+   docker compose down -v
+   ```
+
+   This deletes for good all accounts, projects, files and settings, and the certificates that the server got by itself.
+
+4. Then delete your settings file, which holds the deployment key, and the key file of your own certificate, if you used one:
+
+   ```
+   rm -f .env certificates/private-key.pem
+   ```
+
+Copies that you made still hold the records and keys. Delete them when you no longer need them.
+
+**It worked when** `docker volume ls` no longer shows a line that begins with this installation's project name: the `COMPOSE_PROJECT_NAME` of its `.env` if it had one, otherwise `site-survey-` and the host name without its dots.
 
 ### A mail server on your own network
 
@@ -439,8 +540,11 @@ This works only for an installation on Cloudflare. The person who runs the comma
 2. Run this command with the administrator's email address, the Worker's name and the installation's address:
 
    ```
-   npm run recover:cloudflare -- --email alex.morgan@example.com --name my-site-survey --url https://survey.example.com
+   npm run recover:cloudflare -- --email alex.morgan@example.com \
+     --name my-site-survey --url https://survey.example.com
    ```
+
+   A `\` at the end of a line means that the command goes on in the next line. In PowerShell, type the command on one line, without the `\`.
 
 3. Copy the administrator recovery code it prints: six groups of four letters and digits. It works once, for one hour, and is shown only once.
 4. Wait about a minute.

@@ -122,6 +122,7 @@ describe("whose records", () => {
 
   test("records without a name need the word unknown; an empty volume is a new installation", () => {
     assert.deepEqual(decide("", { record: null, hasRecords: false }), { action: "create" });
+    for (const before of ["a.example", "unknown"]) assert.deepEqual(decide(before, { record: null, hasRecords: false }), { action: "refuse", reason: "no_records_here", remembered: before });
     assert.deepEqual(decide("", { record: null, hasRecords: true, inFolder: true }), { action: "refuse", reason: "records_without_name" });
     assert.deepEqual(decide("a.example", { record: null, hasRecords: true, inFolder: true }), { action: "refuse", reason: "records_without_name" });
     assert.deepEqual(decide("unknown", { record: null, hasRecords: true, inFolder: true }), { action: "adopt" });
@@ -411,6 +412,7 @@ describe("before the runtime starts", { skip: noFlock }, () => {
       for (const fd of lockFiles) closeSync(fd);
       return said.filter((line) => line.includes("SITE_HOST_BEFORE"));
     };
+    assert.deepEqual(await again({ SITE_HOST: "a.example" }), []);
     assert.deepEqual(await again({ SITE_HOST: "a.example", SITE_HOST_BEFORE: "old.example" }), [LINES.beforeNotNeeded]);
     assert.deepEqual(await again({ SITE_HOST: "a.example", SITE_HOST_BEFORE: "unknown" }), [LINES.beforeNotNeeded]);
     assert.deepEqual(await again({ SITE_HOST: "a.example" }), []);
@@ -420,6 +422,33 @@ describe("before the runtime starts", { skip: noFlock }, () => {
     assert.deepEqual(await again({ SITE_HOST: "b.example", SITE_HOST_BEFORE: "unknown" }), [LINES.adopted("b.example")]);
     for (const line of [LINES.renamed("a", "b"), LINES.adopted("b")]) assert.ok(line.endsWith("Now remove SITE_HOST_BEFORE."), line);
     assert.equal(readSettings({ SITE_HOST: "Unknown" }).setting, "SITE_HOST");
+  });
+
+  test("an earlier name on a volume without records is refused, with nothing made but the lock", async (t) => {
+    // Also what a first start cut off before its record leaves behind.
+    for (const cutOff of [false, true]) {
+      for (const before of ["old.example", "unknown"]) {
+        const { paths, said, start } = place(t);
+        if (cutOff) {
+          mkdirSync(path.join(paths.records, "do"));
+          writeFileSync(path.join(paths.records, "installation.json.new"), "{");
+        }
+        const held = readdirSync(paths.records);
+        await assert.rejects(start({ SITE_HOST: "a.example", SITE_HOST_BEFORE: before }), refused(LINES.records.no_records_here("a.example", before)));
+        assert.deepEqual(readdirSync(paths.records).sort(), [...new Set([...held, "lock"])].sort());
+        assert.deepEqual(said, []);
+      }
+    }
+    const line = LINES.records.no_records_here("a.example", "old.example");
+    for (const words of ["No records of old.example are here", "nothing was changed", "docker compose down", "COMPOSE_PROJECT_NAME", "For a new installation, remove SITE_HOST_BEFORE"]) {
+      assert.ok(line.includes(words), words);
+    }
+    // Without the earlier name, the same cut-off volume starts: nobody is locked out.
+    const { paths, said, start } = place(t);
+    mkdirSync(path.join(paths.records, "do"));
+    const { lockFiles } = await start({ SITE_HOST: "a.example", DEPLOYMENT_KEY: KEY });
+    for (const fd of lockFiles) closeSync(fd);
+    assert.deepEqual(said, [LINES.newInstallation("a.example")]);
   });
 
   test("records that are empty are said to be, unless set-up was completed on them", async (t) => {

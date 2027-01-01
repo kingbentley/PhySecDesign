@@ -61,6 +61,8 @@ The design workspace is the proof of concept. It is reachable by everyone who ca
 
 **Your own server (1 January 2027, story 2.21).** The steps of chapters 2 and 3 were followed on a fresh copy of the source files, on Linux x64 with Docker 29.10.2 and Compose 5.8.1, with made-up names and a certificate from an authority made for the walk: the settings file and key, the certificate files, `up`, the refusal for a missing file, the set-up code and a new one after `docker compose restart app`, an old and a wrong code, set-up and sign-in in Chromium, copying the data and bringing it back into empty volumes, renewing the certificate files, a change of the host name, the private mail server's setting, `down` and `up`.
 
+**The review of part 4 (1 January 2027).** The changed commands of chapter 2 were typed as an ordinary user with Docker rights, each block pasted whole into a terminal: the copy with the images removed first, its check, a copy command that fails, bringing the copy back onto a fresh copy of the source files with no volumes, the change of the host name with `COMPOSE_PROJECT_NAME` first forgotten, a second installation from a copied folder with that line left in and then removed (other ports), and removing both. The images were built by `docker compose` from a ready-made application. Not walked: a real `sudo` (its lines were run by the system's administrator), an address of its own for each installation.
+
 Not walked:
 
 - The build itself as `docker compose up -d` runs it. The walk's images were built beforehand from a ready-made application, as the walking machine could not reach npm; `docker compose up -d --build` for a newer version was not run as written.

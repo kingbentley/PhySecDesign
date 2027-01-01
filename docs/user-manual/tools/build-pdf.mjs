@@ -80,10 +80,12 @@ function blocks(lines, file) {
       const ordered = item[1] !== "-";
       const start = ordered ? Number.parseInt(item[1], 10) : 1;
       const items = [];
+      // The width of the item's own marker: what belongs to it is indented by that much, 4 from item 10 on.
+      let indent = 0;
       while (at < lines.length) {
         const next = /^(\d+\.|-) (.*)$/.exec(lines[at]);
-        if (next && (next[1] !== "-") === ordered) { items.push([next[2]]); at += 1; continue; }
-        if (/^ {2,}\S/.test(lines[at])) { items.at(-1).push(lines[at].replace(ordered ? /^ {1,3}/ : /^ {1,2}/, "")); at += 1; continue; }
+        if (next && (next[1] !== "-") === ordered) { items.push([next[2]]); indent = next[1].length + 1; at += 1; continue; }
+        if (/^ {2,}\S/.test(lines[at])) { items.at(-1).push(lines[at].replace(new RegExp(`^ {1,${indent}}`), "")); at += 1; continue; }
         if (!lines[at].trim() && /^( {2,}\S|(\d+\.|-) )/.test(lines[at + 1] ?? "")) { items.at(-1).push(""); at += 1; continue; }
         break;
       }

@@ -132,7 +132,7 @@ export async function prepare({ env, paths, say }) {
   if (decision.action === "create") say(LINES.newInstallation(settings.host));
   if (decision.action === "rename") say(LINES.renamed(decision.from, settings.host));
   if (decision.action === "adopt") say(LINES.adopted(settings.host));
-  if (settings.before && (decision.action === "keep" || decision.action === "create")) say(LINES.beforeNotNeeded);
+  if (settings.before && decision.action === "keep") say(LINES.beforeNotNeeded);
   if (empty && decision.action === "keep") say(LINES.emptyRecords(settings.host));
   if (!settings.deploymentKey) say(LINES.noKey);
 

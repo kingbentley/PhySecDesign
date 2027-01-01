@@ -490,6 +490,15 @@ async function checkRecords({ records, socket }) {
   await refusedStart({ records, socket, env: { SITE_HOST: OTHER_HOST, SITE_HOST_BEFORE: "c.example.test" } }, /These records belong to a\.example\.test/, "A wrong earlier name");
   check(volumeState(records) === before, "A refused start changed the records volume.");
 
+  // A change of name made without COMPOSE_PROJECT_NAME: a new volume, and the earlier name set.
+  const other = volume("records-elsewhere");
+  for (const earlier of [HOST, "unknown"]) {
+    await refusedStart({ records: other, socket, env: { SITE_HOST: OTHER_HOST, SITE_HOST_BEFORE: earlier } }, /No records (of a\.example\.test )?are here; nothing was changed\..*COMPOSE_PROJECT_NAME/, "An earlier name on a volume without records");
+  }
+  const left = onVolume(other, `process.stdout.write(require("fs").readdirSync("/v").join())`);
+  check(left === "lock", `The refused start left on the new volume: ${left}`);
+  passed("an earlier name on a volume without records is refused, with no code and nothing but the lock file");
+
   const renamed = startApp({ records, socket, env: { SITE_HOST: OTHER_HOST, SITE_HOST_BEFORE: HOST, DEPLOYMENT_KEY: KEY } });
   await healthy(renamed);
   check(logs(renamed).includes(`The records of ${HOST} now belong to ${OTHER_HOST}. Now remove SITE_HOST_BEFORE.`), "The change of name was not said.");

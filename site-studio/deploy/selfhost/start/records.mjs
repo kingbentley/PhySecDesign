@@ -49,7 +49,8 @@ export function decideRecords({ host, before }, { record, hasRecords, inFolder }
     if (before === remembered.host) return { action: "rename", from: remembered.host, ...note };
     return { action: "refuse", reason: "other_installation", remembered: remembered.host };
   }
-  if (!hasRecords) return { action: "create" };
+  // An earlier name says that records are expected. A new installation here would hide that they are elsewhere.
+  if (!hasRecords) return before ? { action: "refuse", reason: "no_records_here", remembered: before } : { action: "create" };
   // Records that lie beside the folder are not the ones the runtime would open: adopting would make new ones.
   if (!inFolder) return { action: "refuse", reason: "records_outside_folder" };
   if (before === BEFORE_UNKNOWN) return { action: "adopt" };

@@ -43,9 +43,11 @@ export const LINES = Object.freeze({
   lockFile: (what) => `${NOT_STARTED} The file lock on the ${what} is not a plain file. Remove it and start again.`,
   socketInUse: `${NOT_STARTED} Another container is using the socket folder. Give each installation its own socket volume.`,
   records: {
+    no_records_here: (host, before) =>
+      `${NOT_STARTED} No records ${before === BEFORE_UNKNOWN ? "" : `of ${before} `}are here; nothing was changed. Stop these containers with: docker compose down. For a change of the host name, then set COMPOSE_PROJECT_NAME in .env to the earlier project's name (docker volume ls shows it before _records). For a new installation, remove SITE_HOST_BEFORE from .env.`,
     record_unreadable: () => `${NOT_STARTED} installation.json on the records volume cannot be read as a host name. Nothing was changed. Restore the file, or write {"host":"your host name"} in it.`,
     other_installation: (host, remembered) =>
-      `${NOT_STARTED} These records belong to ${remembered}, and SITE_HOST is ${host}. Nothing was changed. If this is another installation, give it its own records volume. If the host name really changed, set SITE_HOST_BEFORE=${remembered}.`,
+      `${NOT_STARTED} These records belong to ${remembered}, and SITE_HOST is ${host}. Nothing was changed. If this is another installation, give it its own records volume (with Docker Compose, remove COMPOSE_PROJECT_NAME from its .env). If the host name really changed, set SITE_HOST_BEFORE=${remembered}.`,
     records_without_name: () =>
       `${NOT_STARTED} The records volume holds data but no installation.json, so whose records these are is not known. Nothing was changed. If they are this installation's, set SITE_HOST_BEFORE=${BEFORE_UNKNOWN}.`,
     records_outside_folder: () =>
