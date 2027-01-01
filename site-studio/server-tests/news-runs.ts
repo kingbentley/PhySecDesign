@@ -6,6 +6,7 @@ import { OperationRefusal } from "../server/objects/ObjectBase";
 import type { ProjectRoom } from "../server/project-room/ProjectRoom";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
+import { readFloors } from "../src/projects/projectsClient.js";
 import { nameRemoved, sharedProjectModel, withAdded, withName } from "../src/projects/sharedProject.js";
 import { comparison, heldChoices } from "../src/sync/conflict.js";
 import { ITEM_KINDS, everyItemIn, objectOf, takeLabels, withItem, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
@@ -126,7 +127,14 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     sessionRef: who === "agent" ? null : "0123456789abcdef0123456789abcdef",
   });
   const op = (name: string, input: unknown) => room.ops.get(name)!.run(input) as any;
-  const contents = () => op("readProject", { admission: admission("account-a") });
+  /** One reading, of the floor `floor` or of the first. */
+  const readRoom = (floor?: string) => op("readProject", { admission: admission("account-a"), floor });
+  /** Everything the store holds: the first reading, and one of each other floor. */
+  const contents = () => {
+    const first = readRoom();
+    const items = [...first.projectItems, ...first.floor.items, ...first.floors.slice(1).flatMap((floor: Obj) => readRoom(floor.id).floor.items)];
+    return { ...first, items };
+  };
 
   /** Every version each item has had in the store, `values` null for its deletion, and who made it. */
   const history = new Map<string, { version: number; values: Obj | null; by: string }[]>();
@@ -180,7 +188,8 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
     let renders: ((now: Obj) => Obj)[] = [];
     const sent: { body: Obj; reply?: unknown; answer: (reply: unknown) => Promise<void> }[] = [];
     const late: { body: Obj }[] = [];
-    let readings: ((value: unknown) => void)[] = [];
+    /** The readings of one floor each that are out: a reading of the queue's is one of each floor it wants. */
+    let readings: { floor?: string; resolve: (value: unknown) => void }[] = [];
     let check: { operations: Obj[]; sequence: number; role: string; isMore: boolean } | null = null;
     /** The operations of the parts read of an answer whose last part has not been taken (newsChecks.js, story 2.27). */
     let parts: Obj[] = [];
@@ -247,10 +256,14 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       },
       isInUse: (ref: Ref) => ref.item !== "building" && ref.item !== "floor" && inUse.has(itemKey(ref as never)),
       later: (waited: () => void) => void putOff.push(waited),
-      look: () => new Promise((resolve) => {
-        readings.push(resolve);
-        if (chance(0.5)) asked.set(resolve, structuredClone(contents()));
-      }),
+      // As the page does (projectChanges.js), a floor in each reading, so that the store may change between two of them.
+      look: (floors: string[]) => {
+        if (floors.length > 1) count("look at two floors");
+        return readFloors((floor?: string) => new Promise((resolve) => {
+          readings.push({ floor, resolve });
+          if (chance(0.5)) asked.set(resolve, structuredClone(readRoom(floor)));
+        }), { floors });
+      },
       // Now and then the page has lost the server's time, and reads it before it makes a request.
       clock: { now: () => (chance(0.08) ? null : Date.parse(SERVER_TIME)), guess: () => Date.parse(SERVER_TIME), set: () => {} },
       lookAtClock: () => new Promise((resolve) => void clocks.push(resolve)),
@@ -665,10 +678,10 @@ async function run(seed: number, room: ProjectRoom, projectId: string, chooses =
       async read(calm = false) {
         const reading = readings.shift();
         if (!reading) return;
-        if (!calm && chance(0.2)) reading({ kind: "failed", noAnswer: true });
+        if (!calm && chance(0.2)) reading.resolve({ kind: "failed", noAnswer: true });
         else {
-          const found = (!calm && asked.get(reading)) || contents();
-          reading({ kind: "found", project: { ...found, id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who, role } });
+          const found = (!calm && asked.get(reading.resolve)) || readRoom(reading.floor);
+          reading.resolve({ kind: "found", project: { ...found, id: projectId, name: "Made up", serverTime: SERVER_TIME, accountId: who, role } });
         }
         count("look");
         await settled();
@@ -980,6 +993,8 @@ function expectCounts() {
   at(100, "delete obstruction", "delete route", "delete zone");
   at(15, "delete device", "delete note", "remove unsent building", "remove unsent floor", "deletion taken back", "expired");
   at(1, "deleted addition back");
+  // A reading of several floors is one of each, between which the store may change (version 6 story 2.6).
+  at(20, "look at two floors");
   at(50, "begun before it is there", "answer in parts", "check lost", "taken twice", "taken again late", "time read", "reply lost", "request late", "hidden", "role viewer", "look", "finished", "dropped", "equal at the end", "listed at the end", "edit not drawn at once", "as told");
   const cells = (least: number, ...what: string[]) => at(least, ...what.map((one) => `cell ${one}`));
   cells(1000, "clean: changed -> show", "not known: changed -> add", "not newer: changed -> ignore", "edited: changed -> conflict", "busy: changed -> wait");

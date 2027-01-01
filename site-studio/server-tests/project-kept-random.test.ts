@@ -8,7 +8,7 @@ import { ITEM_KINDS, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { createTypedValues } from "../src/sync/typedValues.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { editsToKeep } from "../src/sync/unsavedWork.js";
-import { BUILDING, FLOOR, POINTS, PROJECT, SERVER_TIME, nameOf, refused, settled, wallOf, type Barrier, type Body, type Project } from "./save-queue-helpers";
+import { BUILDING, asRead, FLOOR, POINTS, PROJECT, SERVER_TIME, nameOf, refused, settled, wallOf, type Barrier, type Body, type Project } from "./save-queue-helpers";
 
 // Another account at random (version 6 story 2.3, story 5; INV-1, INV-2, INV-3, INV-4): two tabs of one person, "A",
 // with the queue, the typed values, the storage form and the state machine as the page has them; a browser whose session
@@ -149,7 +149,7 @@ async function run(seed: number, tally: Record<string, number>) {
         requests.push(request);
         Object.defineProperty(request, "resolve", { value: resolve });
       }),
-      look: async () => (cookie === null ? { kind: "signedOut", message: "Signed out." } : cookie === B ? { kind: "failed", otherAccount: true } : { kind: "found", project: { ...contents(), role: "editor" } }),
+      look: async (floors: string[]) => asRead(cookie === null ? { kind: "signedOut", message: "Signed out." } : cookie === B ? { kind: "failed", otherAccount: true } : { kind: "found", project: { ...contents(), role: "editor" } }, floors),
       session: () => new Promise((resolve) => { readings.push({ answer: cookie, mark: machine.mark(), turn: 0, isQueues: true, settle: resolve }); }),
       onSignedOut: (reason: string) => new Promise((resolve) => { read(resolve as never, reason); }),
       onStates: (states: typeof rows) => { rows = states; },

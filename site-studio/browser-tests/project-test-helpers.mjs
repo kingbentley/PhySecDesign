@@ -52,12 +52,25 @@ export function projectReplyFor({ id, name }, accountId) {
     id, name, role: "editor",
     scope: { id: "00000000-0000-4000-8000-0000000000d1", name: "Initial design", state: "in_progress" },
     buildings: [{ id: buildingId, version: 1, name: entered("Building A") }],
-    floors: [{ id: "00000000-0000-4000-8000-0000000000e1", buildingId, version: 1, name: entered("Ground floor") }],
-    items: [],
+    floors: [{ id: "00000000-0000-4000-8000-0000000000e1", buildingId, version: 1, name: entered("Ground floor"), devices: 0 }],
+    projectItems: [],
+    floor: { floorId: "00000000-0000-4000-8000-0000000000e1", items: [] },
     serverTime: new Date().toISOString(),
     accountId,
     sequence: 0,
   };
+}
+
+/**
+ * The project `id` whole, read through `api` (a request context signed in): its first reading, and as `items` what it and
+ * a reading of each other floor hold (version 6 story 2.6).
+ */
+export async function readWhole(api, origin, id) {
+  const read = async (floor) => (await (await api.get(`${origin}/api/v1/project?${new URLSearchParams(floor ? { id, floor } : { id })}`, { headers: APP })).json());
+  const first = await read();
+  const items = [...first.projectItems, ...first.floor.items];
+  for (const floor of first.floors.slice(1)) items.push(...(await read(floor.id)).floor.items);
+  return { ...first, items };
 }
 
 /**

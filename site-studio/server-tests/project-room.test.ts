@@ -87,8 +87,9 @@ const firstContents = (id: string, name: string, role: string, accountId: string
     role,
     scope: { id: scopeId, name: scopeName, state: "in_progress" },
     buildings: [item("Building A")],
-    floors: [{ ...item("Ground floor"), buildingId: expect.any(String) }],
-    items: [],
+    floors: [{ ...item("Ground floor"), buildingId: expect.any(String), devices: 0 }],
+    projectItems: [],
+    floor: { floorId: expect.any(String), items: [] },
     accountId,
     sequence: 0,
   };
@@ -103,6 +104,7 @@ describe("opening a project (E01-REQ-09, 10, 12)", { timeout: 120_000 }, () => {
     const first = await open(editor, id);
     expect(first).toEqual(firstContents(id, "Head office", "editor", editor.accountId, scopeId, "Phase one"));
     expect(first.floors[0]!.buildingId).toBe(first.buildings[0]!.id);
+    expect(first.floor!.floorId).toBe(first.floors[0]!.id);
     const filled = await roomRows(id);
 
     expect(await open(editor, id)).toEqual(first);

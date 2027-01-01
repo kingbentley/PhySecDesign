@@ -3,7 +3,7 @@ import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
-import { PROJECT_MESSAGES as TEXT, isAnothers, readNews, readProject, readProjectFor } from './projectsClient.js';
+import { PROJECT_MESSAGES as TEXT, isAnothers, readFloors, readNews, readProject, readProjectFor } from './projectsClient.js';
 import { createNewsChecks } from './newsChecks.js';
 import { noteCheckAnswered, noteNoAnswer, watchUnanswered } from '../sync/connection.js';
 import { REFUSALS } from '../../shared/refusal.ts';
@@ -53,8 +53,8 @@ export default function ProjectPage({
   // Replaced by the canonical address: `Signed` then shows the page again for it (keyed by the
   // address), which reads the record; this one reads nothing.
   const replacing = canonical !== null && canonical !== path;
-  // { state: 'loading' } | { state: 'found', project, role } | { state: 'notFound', message } | { state: 'failed', message }
-  // `project` is the reading that opened it and is never replaced: a later reading and each check say the role alone.
+  // { state: 'loading', read?, floors? } | { state: 'found', project, role } | { state: 'notFound', message } | { state: 'failed', message }
+  // `read` of `floors` floors are there so far. `project` is the reading that opened it, all its floors in one, and is never replaced: a later reading and each check say the role alone.
   const [record, setRecord] = useState(() => (id === null ? { state: 'notFound', message: TEXT.notFound } : { state: 'loading' }));
   const recordNow = useRef(record);
   recordNow.current = record;
@@ -120,7 +120,9 @@ export default function ProjectPage({
   }, [replacing, canonical]);
 
   /**
-   * Reads the record. With `keepFound`, a reply that is not the record leaves a record already read
+   * Reads the record: while the project is not open, every floor of it, one at a time (version 6 story 2.6), so that
+   * the workspace never has a part of it; on an open project one reading, of which the role is taken and nothing else.
+   * With `keepFound`, a reply that is not the record leaves a record already read
    * as it is, so an open project is never taken away by a later read. "Not found" says that the person has no role in
    * it any more, so the open project can then only be viewed (story 2.1, story 4). A reading counts only when it names this
    * account (story 2.2, E01-REQ-61; 2.4, E04-REQ-08); another's has the session read (E03-REQ-24). One answered
@@ -132,8 +134,18 @@ export default function ProjectPage({
     // Taken before the reading is sent: what is kept from here on may be of what the answer does not hold.
     const readAt = Date.now();
     const before = said.current;
-    let outcome = await (keepFound ? readProjectFor(id, account.accountId) : readProject(id));
-    if (!keepFound && isAnothers(outcome, account.accountId)) outcome = { kind: 'failed', otherAccount: true };
+    const one = async (floor) => {
+      if (keepFound) return readProjectFor(id, account.accountId, { floor });
+      const answer = await readProject(id, { floor });
+      return isAnothers(answer, account.accountId) ? { kind: 'failed', otherAccount: true } : answer;
+    };
+    // Also a reading for the role alone, when it is the first to be answered: what it opens has to be whole.
+    const outcome = recordNow.current.state === 'found' ? await one() : await readFloors(one, {
+      isWanted: () => live.current,
+      onRead: (done, floors) => {
+        if (live.current && floors > 1) setRecord((kept) => (kept.state === 'loading' ? { state: 'loading', read: done, floors } : kept));
+      },
+    });
     if (!live.current) return undefined;
     if (keepFound && recordNow.current.state === 'found') {
       // What was said again while it was out, it no longer says.
@@ -318,7 +330,7 @@ export default function ProjectPage({
       </div>
     );
   } else {
-    body = <p className="project-page-quiet" role="status">{TEXT.opening}</p>;
+    body = <p className="project-page-quiet" role="status">{record.floors ? TEXT.openingFloors(record.read, record.floors) : TEXT.opening}</p>;
   }
 
   return (

@@ -6,7 +6,7 @@ import type { CurrentItem } from "../../shared/refusal";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ProjectAdmission } from "./admission";
 import type { LoggedChange, LoggedOperation } from "./changeLog";
-import { SavedItems, isSavedItem, type DeviceLabels } from "./savedItems";
+import { ITEMS_TABLE, SavedItems, isSavedItem, type DeviceLabels, type FloorGrowth } from "./savedItems";
 import { savedKind } from "../../shared/savedItems";
 
 // A project's own records in its room (story 2.1; AD-2, AD-5). The tables are created if absent under data
@@ -69,8 +69,8 @@ const SCHEMA = [
    )`,
 ];
 
-/** What opening a project reads from its room. */
-export type ProjectContents = Pick<ProjectReply, "scope" | "buildings" | "floors" | "items">;
+/** What a reading of a project takes from its room. */
+export type ProjectContents = Pick<ProjectReply, "scope" | "buildings" | "floors" | "projectItems" | "floor">;
 
 type ItemKind = "building" | "floor";
 /** A change to a building or a floor. */
@@ -142,17 +142,28 @@ export class ProjectItems {
     });
   }
 
-  /** The scope, the buildings, the floors and every other item, each list in its own order. Writes nothing. */
-  read(): ProjectContents {
+  /**
+   * The scope, the buildings, the floors with how many devices stand on each, the items that stand on no floor, and the
+   * content of the floor `floorId`, or of the first without one; no content where the project has no such floor
+   * (version 6 story 2.6). Each list in its own order. Writes nothing.
+   */
+  read(floorId?: string): ProjectContents {
     const sql = this.storage.sql;
+    const floors = sql
+      .exec<FloorRow & { devices: number }>(
+        `SELECT id, building_id, version, name, name_source, name_ref,
+           (SELECT COUNT(*) FROM ${ITEMS_TABLE} WHERE floor_id = ${FLOORS_TABLE}.id AND kind = 'device') AS devices
+         FROM ${FLOORS_TABLE} ORDER BY position, id`,
+      )
+      .toArray()
+      .map((row) => ({ ...floorOf(row), devices: row.devices }));
+    const shown = floorId === undefined ? floors[0] : floors.find((floor) => floor.id === floorId);
     return {
       scope: sql.exec<{ id: string; name: string; state: WorkScopeState }>(`SELECT id, name, state FROM ${SCOPES_TABLE}`).one(),
       buildings: sql.exec<ItemRow>(`SELECT id, version, name, name_source, name_ref FROM ${BUILDINGS_TABLE} ORDER BY position, id`).toArray().map(itemOf),
-      floors: sql
-        .exec<FloorRow>(`SELECT id, building_id, version, name, name_source, name_ref FROM ${FLOORS_TABLE} ORDER BY position, id`)
-        .toArray()
-        .map(floorOf),
-      items: this.saved.read(),
+      floors,
+      projectItems: this.saved.read(null),
+      floor: shown ? { floorId: shown.id, items: this.saved.read(shown.id) } : null,
     };
   }
 
@@ -166,14 +177,15 @@ export class ProjectItems {
    * - `invalid_input` for a changed value that breaks a rule together with those the item keeps, and for a device that
    *   an item names and its floor does not have;
    * - then the rules that span items, on the project as the whole operation leaves it, so that two items may
-   *   exchange their names: `item_name_taken` and `item_limit`.
+   *   exchange their names: `item_name_taken`, `item_limit` and `item_floor_full`.
    */
   apply(changes: readonly ItemChange[], actor: Actor): LoggedChange[] {
     this.check(changes);
     const from = writtenBy(actor);
     const labels: DeviceLabels = {};
+    const grown: FloorGrowth = new Map();
     const made = changes.flatMap((change, index) => {
-      if (isSavedItem(change)) return [this.saved.make(change, index, from, labels)];
+      if (isSavedItem(change)) return [this.saved.make(change, index, from, labels, grown)];
       return change.action === "rename" ? [this.rename(change, from)] : this.add(change, from);
     });
     changes.forEach((change, index) => {
@@ -181,6 +193,7 @@ export class ProjectItems {
     });
     this.saved.checkDevices(changes);
     this.saved.checkLimits(changes.filter(isSavedItem));
+    this.saved.checkSizes(grown);
     const { buildings, floors } = this.storage.sql
       .exec<{ buildings: number; floors: number }>(`SELECT (SELECT COUNT(*) FROM ${BUILDINGS_TABLE}) AS buildings, (SELECT COUNT(*) FROM ${FLOORS_TABLE}) AS floors`)
       .one();

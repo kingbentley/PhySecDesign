@@ -211,7 +211,7 @@ const stalled = async () => ({ status: 200, ok: true, headers: new Headers(), te
 test("a reply that began and did not end in time is an answer all the same", async (t) => {
   page(t);
   assert.deepEqual(await readSession(stalled, { timeoutMs: 20 }), { kind: "unknown" });
-  assert.deepEqual(await readProject("p", { fetcher: stalled, loadRules: rules, timeoutMs: 20 }), { kind: "failed" });
+  assert.deepEqual(await readProject("p", { fetcher: stalled, loadRules: rules, timeoutMs: 20, bodyTimeoutMs: 20 }), { kind: "failed" });
 });
 
 test("a reading for the page's account says when the session got no answer", async () => {

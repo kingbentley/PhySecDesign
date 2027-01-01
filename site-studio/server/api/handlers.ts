@@ -1301,20 +1301,20 @@ export const HANDLERS: RouteHandlers = {
   // it holds, passed the decision in the same request. The room's first filling happens once however often it
   // is asked, so both calls are retried once after a bare reset. A GET, so no use is recorded. When the room was
   // changed later than the installation says, the time that was not recorded then is recorded now, whoever opens it.
-  async project(_input, env, context) {
+  async project(input, env, context) {
     const { namespace, id } = installation(env);
     // The project is the gate input's (the route's `id`).
     const admitted = await callObject<ProjectAdmission>(namespace, id, "projectRecord", { gate: context.gate });
     if (!admitted.ok) return admitted;
     const admission = admitted.value;
     const room = projectRoom(env, admission);
-    const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission });
+    const contents = await callObject<ProjectOpened>(room.namespace, room.id, "readProject", { admission, floor: input.floor });
     if (!contents.ok) return contents;
-    const { scope, buildings, floors, items, sequence, lastChangeAt } = contents.value;
+    const { scope, buildings, floors, projectItems, floor, sequence, lastChangeAt } = contents.value;
     if (lastChangeAt !== null && lastChangeAt > admission.lastActivityAt) await noteActivity(env, admission.project.id, lastChangeAt);
     const serverTime = new Date().toISOString();
     const { project, membership: role, actor } = admission;
-    return { ok: true, value: { id: project.id, name: project.name, role, scope, buildings, floors, items, serverTime, accountId: actor.accountId, sequence } };
+    return { ok: true, value: { id: project.id, name: project.name, role, scope, buildings, floors, projectItems, floor, serverTime, accountId: actor.accountId, sequence } };
   },
 
   // A check for changes (version 6 story 2.4): decided as the reading is, then the room's operations after the number

@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { PROJECT_MESSAGES, isAnothers, newsOutcome, readNews, readProject, readProjectFor, recordOutcome } from "../src/projects/projectsClient.js";
+import { FLOOR_BODY_LIMIT_MS, LIST_TIMEOUT_MS, PROJECT_MESSAGES, isAnothers, newsOutcome, readFloors, readNews, readProject, readProjectFor, recordOutcome } from "../src/projects/projectsClient.js";
 import { canonicalProjectPath } from "../src/projects/projectAddress.js";
 
 const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -14,10 +14,19 @@ const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code].
 const RECORD = { safeParse: (value) => (value !== null && typeof value === "object" && typeof value.id === "string" && typeof value.name === "string" ? { success: true, data: value } : { success: false }) };
 const loadRules = async () => ({ projectReply: RECORD });
 const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+/** A reading of a project of `floors` that holds the content of `floor`, an item of it on each. */
+const recordOf = (floors, floor = floors[0], more = {}) => ({
+  id: ID, name: "Head office", accountId: "a", role: "editor", serverTime: "2026-01-01T00:00:00.000Z", sequence: 3,
+  floors: floors.map((id) => ({ id })),
+  projectItems: [{ id: "capacity", floorId: null }],
+  floor: floor === null ? null : { floorId: floor, items: [{ id: `on ${floor}`, floorId: floor }] },
+  ...more,
+});
+const RECORD_OF_ONE = recordOf(["f1"]);
 
 describe("recordOutcome", () => {
   test("a record of the project asked for is found", () => {
-    assert.deepEqual(recordOutcome(200, { id: ID, name: "Head office" }, RECORD, ID), { kind: "found", project: { id: ID, name: "Head office" } });
+    assert.deepEqual(recordOutcome(200, RECORD_OF_ONE, RECORD, ID), { kind: "found", project: RECORD_OF_ONE });
   });
   test("a record of another project, or not the declared reply, is a failure", () => {
     assert.deepEqual(recordOutcome(200, { id: "another", name: "Head office" }, RECORD, ID), { kind: "failed" });
@@ -45,8 +54,8 @@ describe("recordOutcome", () => {
 describe("readProject", () => {
   test("asks for the record by its identifier in the query string, with no cache", async () => {
     let asked;
-    const outcome = await readProject(ID, { loadRules, fetcher: async (url, init) => { asked = { url, init }; return reply(200, { id: ID, name: "Head office" }); } });
-    assert.deepEqual(outcome, { kind: "found", project: { id: ID, name: "Head office" } });
+    const outcome = await readProject(ID, { loadRules, fetcher: async (url, init) => { asked = { url, init }; return reply(200, RECORD_OF_ONE); } });
+    assert.deepEqual(outcome, { kind: "found", project: RECORD_OF_ONE });
     assert.equal(asked.url, `/api/v1/project?id=${ID}`);
     assert.equal(asked.init.cache, "no-store");
     assert.equal(asked.init.credentials, "same-origin");
@@ -64,6 +73,130 @@ describe("readProject", () => {
     const outcome = await readProject(ID, { fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
     assert.deepEqual(outcome, { kind: "failed", noAnswer: true });
     assert.equal(signal.aborted, true);
+  });
+});
+
+describe("a floor in a reading (version 6 story 2.6, E06-REQ-07)", () => {
+  const floors = ["f1", "f2"];
+  const kindOf = (body, floor) => recordOutcome(200, body, RECORD, ID, floor).kind;
+
+  test("the floor asked for, or the first; no content only where the project has no such floor", () => {
+    assert.equal(kindOf(recordOf(floors)), "found");
+    assert.equal(kindOf(recordOf(floors, "f2"), "f2"), "found");
+    assert.equal(kindOf(recordOf(floors, null), "f9"), "found");
+  });
+
+  test("another floor, no content for a floor that is there, or an item of another floor is an answer that cannot be used", () => {
+    assert.equal(kindOf(recordOf(floors, "f1"), "f2"), "failed", "another floor than asked");
+    assert.equal(kindOf(recordOf(floors, "f2")), "failed", "another than the first");
+    assert.equal(kindOf(recordOf(floors, null), "f2"), "failed", "no content, though the floor is listed");
+    assert.equal(kindOf(recordOf(floors, null)), "failed");
+    assert.equal(kindOf(recordOf(["f1"], "f2"), "f2"), "failed", "content of a floor that the answer does not list");
+    assert.equal(kindOf(recordOf(floors, "f1", { floor: { floorId: "f1", items: [{ floorId: "f2" }] } }), "f1"), "failed", "an item of another floor");
+    assert.equal(kindOf(recordOf(floors, "f1", { floor: { floorId: "f1", items: [{ floorId: null }] } }), "f1"), "failed");
+    assert.equal(kindOf(recordOf(floors, "f1", { projectItems: [{ floorId: "f2" }] }), "f1"), "failed", "a floor's item among those of none");
+  });
+
+  test("the floor is asked for by name", async () => {
+    let asked;
+    await readProject(ID, { floor: "f2", loadRules, fetcher: async (url) => { asked = url; return reply(200, recordOf(floors, "f2")); } });
+    assert.equal(asked, `/api/v1/project?id=${ID}&floor=f2`);
+  });
+
+  test("the reply has 10 seconds to begin, and then its body 60 (E06-REQ-09)", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    assert.deepEqual([LIST_TIMEOUT_MS, FLOOR_BODY_LIMIT_MS], [10000, 60000]);
+    const settled = async () => { for (let turn = 0; turn < 20; turn += 1) await Promise.resolve(); };
+    let body, outcome;
+    let begin;
+    void readProject(ID, { loadRules, fetcher: () => new Promise((resolve) => { begin = () => resolve({ status: 200, text: () => new Promise((read) => { body = read; }) }); }) }).then((made) => { outcome = made; });
+    await settled();
+    t.mock.timers.tick(9999);
+    begin();
+    await settled();
+    t.mock.timers.tick(59999);
+    await settled();
+    assert.equal(outcome, undefined, "still waited for, long after the reply's own 10 seconds");
+    body(JSON.stringify(RECORD_OF_ONE));
+    await settled();
+    assert.equal(outcome.kind, "found");
+
+    let never;
+    void readProject(ID, { loadRules, fetcher: async () => ({ status: 200, text: () => new Promise(() => {}) }) }).then((made) => { never = made; });
+    await settled();
+    t.mock.timers.tick(60000);
+    await settled();
+    assert.deepEqual(never, { kind: "failed" });
+    let unanswered;
+    void readProject(ID, { loadRules, fetcher: () => new Promise(() => {}) }).then((made) => { unanswered = made; });
+    await settled();
+    t.mock.timers.tick(10000);
+    await settled();
+    assert.deepEqual(unanswered, { kind: "failed", noAnswer: true });
+  });
+});
+
+describe("several floors read as one (version 6 story 2.6, E06-REQ-06, 07)", () => {
+  const ids = ["f1", "f2", "f3"];
+  /** Reads as the server does, each answer later than the one before; `answers` takes the place of a floor's. */
+  function server(answers = {}) {
+    const asked = [];
+    let [out, most, turn] = [0, 0, 0];
+    const read = async (floor) => {
+      asked.push(floor);
+      most = Math.max(most, (out += 1));
+      await new Promise((resolve) => setImmediate(resolve));
+      out -= 1;
+      turn += 1;
+      const id = floor ?? "f1";
+      return answers[id] ?? recordOutcome(200, recordOf(ids, ids.includes(id) ? id : null, { sequence: 10 + turn, serverTime: `time ${turn}`, role: turn === 3 ? "viewer" : "editor", name: `name ${turn}` }), RECORD, ID, floor);
+    };
+    return { read, asked, most: () => most };
+  }
+
+  test("one at a time, counted; the lists and the number are the first answer's, the role and the time the last's", async () => {
+    const made = server();
+    const counts = [];
+    const outcome = await readFloors(made.read, { onRead: (read, floors) => counts.push([read, floors]) });
+    assert.deepEqual(made.asked, [undefined, "f2", "f3"]);
+    assert.equal(made.most(), 1);
+    assert.deepEqual(counts, [[1, 3], [2, 3], [3, 3]]);
+    const { items, floorsRead, sequence, name, role, serverTime, projectItems, floor } = outcome.project;
+    assert.deepEqual(items.map(({ id }) => id), ["capacity", "on f1", "on f2", "on f3"]);
+    assert.deepEqual([...floorsRead], ids);
+    assert.deepEqual([sequence, name, role, serverTime, projectItems, floor], [11, "name 1", "viewer", "time 3", undefined, undefined]);
+  });
+
+  test("a floor without an answer, refused, unusable, or gone meanwhile leaves nothing of the others", async () => {
+    for (const [what, of, answered, expected] of [
+      ["no answer", "f2", { kind: "failed", noAnswer: true }, { kind: "failed", noAnswer: true }],
+      ["signed out", "f3", { kind: "signedOut", message: "" }, { kind: "signedOut", message: "" }],
+      ["another account", "f2", { kind: "failed", otherAccount: true }, { kind: "failed", otherAccount: true }],
+      ["not found", "f2", { kind: "notFound", message: "" }, { kind: "notFound", message: "" }],
+      ["gone", "f2", { kind: "found", project: recordOf(["f1", "f3"], null) }, { kind: "failed" }],
+    ]) {
+      const made = server({ [of]: answered });
+      assert.deepEqual(await readFloors(made.read), expected, what);
+      assert.equal(made.asked.at(-1), of, `${what}: nothing more is asked for`);
+    }
+  });
+
+  test("the floors asked for are those read, and one that the project does not have counts as read", async () => {
+    const made = server();
+    const outcome = await readFloors(made.read, { floors: ["f3", "f9"] });
+    assert.deepEqual(made.asked, ["f3", "f9"]);
+    assert.deepEqual([...outcome.project.floorsRead].sort(), ["f3", "f9"]);
+    assert.deepEqual(outcome.project.items.map(({ id }) => id), ["capacity", "on f3"]);
+
+    const none = server();
+    const names = await readFloors(none.read, { floors: [] });
+    assert.deepEqual([none.asked, [...names.project.floorsRead]], [[undefined], ["f1"]]);
+  });
+
+  test("a page that was left asks for no further floor", async () => {
+    const made = server();
+    assert.deepEqual(await readFloors(made.read, { isWanted: () => false }), { kind: "failed" });
+    assert.deepEqual(made.asked, [undefined]);
   });
 });
 
@@ -139,6 +272,7 @@ describe("canonicalProjectPath", () => {
 
 test("the project page's wording is wording.md's", () => {
   assert.equal(PROJECT_MESSAGES.opening, "Opening the project…");
+  assert.equal(PROJECT_MESSAGES.openingFloors(2, 3), "Opening the project… 2 of 3 floors");
   assert.equal(PROJECT_MESSAGES.title("Head office"), "Head office · Site Survey Design");
   assert.equal(PROJECT_MESSAGES.notFoundHeading, "Project not found");
   assert.equal(PROJECT_MESSAGES.notFound, "This project is not on this installation, or you do not have access to it.");

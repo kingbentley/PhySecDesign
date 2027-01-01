@@ -211,7 +211,11 @@ describe("a program that sends back what it read (E27-REQ-21)", { timeout: 180_0
     await saved(change(editor, p.id, items));
     const token = await tokenOf(editor);
     const asks = callerOf(editor, token);
-    const reading = async () => projectReply.parse(JSON.parse(await textOf(asks.get(pathOf(p.id)))));
+    // Everything is on the first floor or on none, so the one reading holds all of it.
+    const reading = async () => {
+      const first = projectReply.parse(JSON.parse(await textOf(asks.get(pathOf(p.id)))));
+      return { ...first, items: [...first.projectItems, ...first.floor!.items] };
+    };
     type Item = { item: string; id: string; version: number; values: Record<string, any> };
     /** The values that a change sends of an item as it was read, each text as `sent` has it. */
     function changesOf(now: Awaited<ReturnType<typeof reading>>, sent: (text: { value: string }) => unknown) {

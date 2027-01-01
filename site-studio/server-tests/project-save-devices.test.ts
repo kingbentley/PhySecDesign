@@ -9,7 +9,7 @@ import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, itemsIn, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
-import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
+import { BUILDING, asRead, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
 
 // The extra check of a high-risk story (story 2.2, devices): two members at once, each a page with its queue and its
 // numbering as the workspace has them, against one store that does what the server does, in random order.
@@ -203,7 +203,7 @@ function world(seed: number, shared: number) {
           resolve(reply);
         } });
       }),
-      look: () => new Promise((resolve) => void readings.push(resolve)),
+      look: (floors: string[]) => new Promise((resolve) => void readings.push((answer: unknown) => resolve(asRead(answer, floors)))),
       lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
       clock: { now: () => (state.clockLost ? null : store.now), guess: () => store.now, set: () => void (state.clockLost = false) },
     } as never);

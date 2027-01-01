@@ -31,6 +31,15 @@ export const refused = (code: RefusalCode, more = {}) => ({ status: REFUSALS[cod
  */
 export const brokenRule: string[] = [];
 
+/**
+ * `answer`, what a made-up reading of a project holds, as the reading of the floors `floors` that the queue asked for:
+ * whole, so that every one of them counts as read (`readFloors` of projectsClient.js says which those were).
+ */
+export function asRead(answer: unknown, floors: string[]): unknown {
+  const { kind, project } = (answer ?? {}) as { kind?: string; project?: object };
+  return kind === "found" ? { ...(answer as object), project: { floorsRead: new Set(floors), ...project } } : answer;
+}
+
 /** A page on a project that holds `items`. Each request waits in `sent` until it is answered. */
 export function pageWith(...items: Wall[]) {
   const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items };
@@ -120,9 +129,9 @@ export function pageWith(...items: Wall[]) {
       drawTyped();
     },
     later: (run: () => void, ms: number) => void putOff.push({ run, ms }),
-    look: () => {
+    look: async (floors: string[]) => {
       reading.count += 1;
-      return reading.answer();
+      return asRead(await reading.answer(), floors);
     },
     lookAtClock: () => clock.read(),
     session: () => session.read(),

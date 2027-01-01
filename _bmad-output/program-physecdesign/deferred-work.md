@@ -2735,6 +2735,18 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/epic-buildings-and-floors.md`
-  summary: Not run on Cloudflare: a floor at the limit of 10 MB, read by a person and by a Viewer, whose answer is made over once more. Story 2.6 measures it on the locally run server alone. An object and a Worker have 128 MB each.
+  summary: Not run on Cloudflare: a floor at the limit of 10 MB, read by a person and by a Viewer, whose answer is made over once more. Story 2.6 measures it on the locally run server alone. An object and a Worker have 128 MB each. Measured by its story 1 (`cloudflare-limits.md`, "One floor in a reading"); to see on Cloudflare too: four such readings at once on one project, and the rows of an opening, as every reading counts the devices of every floor.
   owner: version 6 story 2.11 (with its run on Cloudflare, which needs the product owner's go-ahead).
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.6, its first part (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-every-floor-is-read-by-itself-result.md`
+  summary: What the page that loads a floor when it is needed takes over. `ProjectPage.jsx` reads every floor before it opens (`readFloors` without `floors`), and the queue's look reads the floors of the items in its list and says which it read (`floorsRead`): it takes no item of another floor for missing, and floors that are loaded later must not change that. A reading for the person's role, for the server's time and for the project's name on the members page still carries the content of the first floor, which nobody uses; each may be up to 10 MB. Every reading counts the devices of all floors (about as many rows as the project has devices), so an opening floor by floor reads that many for each floor.
+  owner: version 6 story 2.6, its second part (the page); story 2.11 (the measurement).
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-buildings-and-floors/tickets/story-every-floor-is-read-by-itself-result.md`
+  summary: The workspace draws every item of the floor shown. Two floors of 10 MB each opened in Chromium in 4 s with about 25,000 shapes on the map; how such a floor feels to work on, and on a phone, was not looked at. A fault that it brought out (the bounds of many points) is fixed; other places that pass a whole list as arguments were searched for in `src/` and none found that takes a floor's items.
+  owner: version 6 story 2.11 (the measurement).
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

@@ -267,10 +267,9 @@ function cameraAnalyses(props) {
 function analysisAreaBounds(points) {
   const path = barrierGeometry({ points });
   if (!path.length) return null;
-  const south = Math.min(...path.map(point => point.lat));
-  const north = Math.max(...path.map(point => point.lat));
-  const west = Math.min(...path.map(point => point.lng));
-  const east = Math.max(...path.map(point => point.lng));
+  // One point at a time: a full floor has more points than a call takes arguments.
+  let [south, north, west, east] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const { lat, lng } of path) [south, north, west, east] = [Math.min(south, lat), Math.max(north, lat), Math.min(west, lng), Math.max(east, lng)];
   return { path, south, north, west, east, center: normalizedMapPoint({ lat: (south + north) / 2, lng: (west + east) / 2 }) };
 }
 

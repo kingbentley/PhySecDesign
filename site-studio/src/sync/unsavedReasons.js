@@ -33,6 +33,8 @@ export const REASONS = {
   /** The page could not make the request, or the queue failed: nothing was sent. */
   notSent: 'not saved: this could not be sent. It is sent again with your next edit.',
   refused: 'not saved: the server did not accept this change.',
+  /** Version 6 story 2.6 (E06-REQ-05): the floor's items take all the room that one floor has. */
+  floorFull: 'not saved: this floor\u2019s items take more room than one floor can hold (10 MB).',
   /** The page failed as it was to show something (version 6 story 2.5, E05-REQ-06): nothing more is sent from it. */
   pageFailed: 'This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page.',
 };
@@ -57,6 +59,7 @@ export const stopReason = ({ code }) => STOPPED[code] ?? 'refused';
 export function refusalReason({ code, field = '' }, { item, values }) {
   const { fields, limit, refusals } = ITEM_KINDS[item];
   if (refusals?.[code]) return refusals[code];
+  if (code === 'item_floor_full') return REASONS.floorFull;
   if (code === 'item_limit') return `not saved: this ${limit.per} already has ${limit.max} ${limit.called}, the most it can hold.`;
   const key = field.match(/^changes\.0\.values\.(\w+)/)?.[1];
   if (key === undefined || !Object.hasOwn(fields, key)) return REASONS.refused;

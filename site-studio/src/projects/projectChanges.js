@@ -16,7 +16,7 @@ import { createSaveQueue } from '../sync/saveQueue.js';
 import { stopReason } from '../sync/unsavedReasons.js';
 import { createWait, waitAfter } from '../sync/waits.js';
 import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
-import { readProject, readProjectFor } from './projectsClient.js';
+import { readFloors, readProject, readProjectFor } from './projectsClient.js';
 import { FIRST_FLOOR_NAME } from './sharedProject.js';
 
 export const CHANGE_URL = '/api/v1/project/change';
@@ -196,7 +196,7 @@ const WITHHELD = { accountId: null, name: 'someone else', tokenName: null };
  * has them and `onNumbered` the labels the store named, as `createSaveQueue` has it; so are `onFailed`, `isInUse` and
  * `later`, its clock.
  */
-export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = () => readProjectFor(contents.id, accountId), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
+export function createItemQueue({ contents, accountId, onSignedOut, onRole, onStates, onWaiting, onPutBack, onTakeIn, onFailed, drawNow, onNumbered, isInUse, mayEdit, roleMark = () => 0, later = (run, ms) => setTimeout(run, ms), ask = sendChange, look = (floors) => readFloors((floor) => readProjectFor(contents.id, accountId, { floor }), { floors }), lookAtClock = () => readProject(contents.id), session = () => joinSessionRead(), clock = serverClock(contents.serverTime), onNoAnswer = noteNoAnswer, onSetupOwed = () => noteTwoStepSetupRequired({ error: { code: 'two_step_setup_required' } }) }) {
   async function serverTime() {
     if (clock.now() === null) {
       // The time is the server's, whoever is signed in.
@@ -222,24 +222,24 @@ export function createItemQueue({ contents, accountId, onSignedOut, onRole, onSt
   /** Whether a request of the queue's without an answer is made again: not of a queue left, or of a person who may no longer edit. */
   const repeats = () => isOpen && mayEdit?.() !== false && !queue.isStopped('access');
 
-  /** Reads the project for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
-  async function lookFor() {
+  /** Reads the floors `floors` for the queue (`look` of `createSaveQueue`), and tells the page the person's role in it. */
+  async function lookFor(floors) {
     const sentAt = roleMark();
-    const read = await look();
+    const read = await look(floors);
     // The page has heard the role since this was sent: what the reading says of it is not taken.
     const isOvertaken = roleMark() !== sentAt;
     if (read.kind === 'found') {
       const { role, serverTime: time } = read.project;
-      const items = asItems(read.project);
+      const found = { items: asItems(read.project), floors: read.project.floorsRead };
       clock.set(time);
-      if (isOvertaken) return mayEdit?.() !== false ? { items } : { items, isBarred: true };
-      if (role !== 'editor') { onRole?.(role); return { items, isBarred: true }; }
-      if (!roleLost && mayEdit?.() !== false) return { items };
+      if (isOvertaken) return mayEdit?.() !== false ? found : { ...found, isBarred: true };
+      if (role !== 'editor') { onRole?.(role); return { ...found, isBarred: true }; }
+      if (!roleLost && mayEdit?.() !== false) return found;
       // Refused, and yet an Editor: given back meanwhile. Believed once, or the two could go on for ever.
-      if (roleBack) return { items, isBarred: true };
+      if (roleBack) return { ...found, isBarred: true };
       [roleLost, roleBack] = [false, true];
       onRole?.(role);
-      return { items, isBack: true };
+      return { ...found, isBack: true };
     }
     if (read.kind === 'notFound') {
       if (isOvertaken) return {};

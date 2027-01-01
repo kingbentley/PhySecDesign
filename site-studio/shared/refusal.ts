@@ -299,7 +299,7 @@ export const REFUSALS = {
     status: 409,
     message: "Operation identifier reused: this operationId was already used for a different request. Nothing was changed.",
   },
-  // Changes to a project's saved items (story 2.1; AD-5). Each but `item_limit` names the field, and nothing of the
+  // Changes to a project's saved items (story 2.1; AD-5). Each but `item_limit` and `item_floor_full` names the field, and nothing of the
   // operation is applied: made from a version that is no longer the item's current one (with the items as they are now, in
   // `current`); a name another building of the project, or another floor of the building, has; an item the project
   // does not have; an identifier it already uses, or that a deleted item had; and more buildings or floors than a
@@ -309,6 +309,8 @@ export const REFUSALS = {
   item_not_found: { status: 404, message: "This project has no such item. Nothing was changed." },
   item_exists: { status: 409, message: "This project already uses that identifier. Nothing was changed." },
   item_limit: { status: 409, message: "A project holds at most 100 buildings and 250 floors. Nothing was changed." },
+  // Version 6 story 2.6 (E06-REQ-05): the operation made a floor's items larger than one floor may take.
+  item_floor_full: { status: 409, message: "This floor\u2019s items take more room than one floor can hold (10 MB). Nothing was changed." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {

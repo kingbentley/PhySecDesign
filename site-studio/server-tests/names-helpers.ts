@@ -6,6 +6,7 @@ import { nameRemoved, nameSaved, sharedProjectModel, withAdded } from "../src/pr
 import { withTakenIn } from "../src/sync/itemKinds.js";
 import { notSaved, projectState } from "../src/sync/saveState.js";
 import { listed } from "../src/sync/unsavedList.js";
+import { asRead } from "./save-queue-helpers";
 
 // A page on a shared project for the unit tests of the names of buildings and floors (version 6 story 2.3, story 8):
 // the queue as the page has it, what the page does when a form is saved, a store that does what the server does with
@@ -126,7 +127,7 @@ export function namesPage(store: Store, { heard = () => {}, serverClock }: { hea
     onPutBack: () => { throw new Error("A name was put back."); },
     onTakeIn: (items: unknown[]) => change((before) => withTakenIn(before as never, items as never)),
     later: (run: () => void) => void putOff.push(run),
-    look: () => new Promise((resolve) => void readings.push(resolve)),
+    look: (floors: string[]) => new Promise((resolve) => void readings.push((answer: unknown) => resolve(asRead(answer, floors)))),
     lookAtClock: () => clock.read(),
     session: async () => ({ kind: "unknown" }),
     clock: serverClock ?? { now: () => (clock.lost ? null : clock.now), guess: () => clock.now, set: () => {} },

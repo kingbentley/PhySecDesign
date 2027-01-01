@@ -2,7 +2,7 @@
 // what the store holds. Kept out of any *.spec.mjs file, which Playwright would register as tests.
 import { expect } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
-import { SECOND, person, secondServerProjects, signInThroughApi, untilClosed } from "./project-test-helpers.mjs";
+import { SECOND, person, readWhole, secondServerProjects, signInThroughApi, untilClosed } from "./project-test-helpers.mjs";
 import { emailFor } from "./two-step-helpers.mjs";
 import { clickMap, field, inspector, press, pressIn, pressTool, sidebar } from "./workspace-helpers.mjs";
 
@@ -71,7 +71,7 @@ export async function store(playwright, origin, project, change) {
   const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   try {
     await signInThroughApi({ request: admin }, origin, SECOND);
-    const read = async () => (await (await admin.get(`${origin}/api/v1/project?id=${project.id}`, { headers: APP })).json());
+    const read = () => readWhole(admin, origin, project.id);
     if (change) {
       const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
       const reply = await admin.post(`${origin}${CHANGE_PATH}`, {

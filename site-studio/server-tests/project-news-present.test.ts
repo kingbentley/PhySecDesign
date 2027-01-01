@@ -211,7 +211,7 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
         const act = () => {
           const now = contents();
           const changes: unknown[] = [];
-          const walls = (now.items as (Any & { values: { height: number } })[]).filter(({ item }) => item === "obstruction");
+          const walls = (now.floor.items as (Any & { values: { height: number } })[]).filter(({ item }) => item === "obstruction");
           const roll = random();
           if (walls.length < 3 || roll < 0.2) changes.push(addWall(floorId));
           else if (roll < 0.35) changes.push(deleteItem(pick(walls) as never));
@@ -266,7 +266,9 @@ describe("parts fold to what the whole log folds to", { timeout: 300_000 }, () =
         }
         expect(folded, `seed ${seed} from ${since}`).toEqual(all);
         const now = contents();
-        const held = new Map<string, unknown>([...[...now.buildings, ...now.floors].map((one: Any) => [one.id, one] as const), ...(now.items as Any[]).map((one) => [`${one.item} ${one.id}`, one] as const)]);
+        // Every wall is on the first floor, and a check tells no number of devices.
+        const floors = now.floors.map(({ devices: _, ...floor }: Any & { devices: number }) => floor);
+        const held = new Map<string, unknown>([...[...now.buildings, ...floors].map((one: Any) => [one.id, one] as const), ...(now.floor.items as Any[]).map((one) => [`${one.item} ${one.id}`, one] as const)]);
         for (const [key, { values }] of folded) expect(held.get(key) ?? null, `seed ${seed}: ${key}`).toEqual(values);
       });
     }

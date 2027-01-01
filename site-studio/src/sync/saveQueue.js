@@ -22,7 +22,9 @@
 //   its additions arrived late. What the store holds is then that item's, by the same rules as a reading made for it.
 // - Refused by the store for another reason: the item is sent again, on the same version, as soon as its values are no
 //   longer the refused ones, also when they were changed before the refusal came. One refused because a floor or the
-//   project is full goes again as it is once a deletion has made room there, this page's own or one that it hears of.
+//   project is full goes again as it is once a deletion has made room there, this page's own or one that it hears of. So
+//   does one refused because its floor's items take too much room (version 6 story 2.6), after a deletion of any kind
+//   there; room made by making an item shorter sends nothing again by itself.
 // - An edit that names an item whose addition is not saved (`names` of itemKinds.js), a route's ends, a note's device or a
 //   floor's building, waits for it, and holds back no other item (E01-REQ-28). It is sent once the store holds that one.
 // - An addition may make a second item (`brings`), which has none of its own: it is not listed, and is held from when the
@@ -232,8 +234,11 @@ const newEntry = ({ item, id, floorId }, held) => ({ item, id, floorId, object: 
  * `onPutBack(items)` hears of the items whose deletion is taken back, as `itemsIn` has them, each with `after`, the
  * identifiers of those that come after it on its floor: the page shows them again.
  *
- * `look()` reads the project for the account that the page shows. It resolves to `{ items }`, all that the store holds, to
- * `{ items, isBarred: true }` for a person who may only view it, `isBack: true` for one who may edit again, to `{ isGone: true }` when they have no such project any
+ * `look(floors)` reads those floors of the project, by their identifiers, for the account that the page shows. It is asked
+ * for the floors of the items in the list (version 6 story 2.6, E06-REQ-08), and resolves to `{ items, floors }`: all that
+ * the store holds of the names of buildings and floors, of the items on no floor and of the floors in `floors`, a Set; and
+ * an item of a floor that is not in `floors` is not said to be gone by not being among them. Else to
+ * `{ items, floors, isBarred: true }` for a person who may only view it, `isBack: true` for one who may edit again, to `{ isGone: true }` when they have no such project any
  * more, to `{ refusal }`, an outcome as `send` has it, when the session is not theirs, and to `{}` when it could not be read.
  * `isTooOld(request)` is whether the server would refuse a request for its age. `isInUse(item)` is whether the person has
  * begun an edit of the item that the page does not show yet. `onTakeIn(items)` hears of items that the page is to show as
@@ -278,7 +283,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
    *   was gone;
    * - `wanted`, its values there (null for a deletion); `held`, the version that they were made on (null for none), and
    *   `theirs`, a newer one that was heard of (the head of this file);
-   * - `refused`, `{ values, reason, isFull }` the store refused, `isFull` when it was for how many there are already;
+   * - `refused`, `{ values, reason, isFull, isTooBig }` the store refused, `isFull` when it was for how many there are
+   *   already, `isTooBig` when it was for how much room the floor's items take;
    * - `stuck`, why nothing more of it is sent, one of the names in `REASONS`: 'changed' or 'deleted' by someone else, or
    *   'changedSince', 'deletedSince' or 'used' as a reading found it; or with the answer still open 'unanswered', 'updating'
    *   or 'data'. `asked` is then the request that is open, which may have been made whatever the answer was:
@@ -830,9 +836,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   }
 
   /**
-   * A deletion of `gone` was made, the person's or another's: what the store refused because there were too many is
-   * sent again, the first edited first.
-   * It counts by kind, on each floor or in the project (`limit` of itemKinds.js).
+   * A deletion of `gone` was made, the person's or another's: what the store refused because there were too many, or
+   * because the floor's items took too much room, is sent again, the first edited first.
+   * How many counts by kind, on each floor or in the project (`limit` of itemKinds.js); room counts by floor, whatever
+   * the kind.
    */
   function roomMade(gone) {
     const { limit } = ITEM_KINDS[gone.item];
@@ -841,7 +848,8 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     const freed = [...unsettled].filter(key => {
       const { item, floorId, refused } = entries.get(key);
       // A deletion of an item that the page never had does not say its floor: each floor's are tried (E05-REQ-05).
-      return refused?.isFull && item === gone.item && (limit.per === 'project' || gone.floorId === undefined || floorId === gone.floorId);
+      const isThere = gone.floorId === undefined || floorId === gone.floorId;
+      return (refused?.isFull && item === gone.item && (limit.per === 'project' || isThere)) || (refused?.isTooBig && isThere);
     });
     for (const key of freed) entries.get(key).refused = undefined;
     waiting = new Set([...freed, ...waiting]);
@@ -901,7 +909,7 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     } else if (outcome.settled) {
       // Refused, so not made: what the store holds of these values is as it was. One sent before may still arrive.
       stillTried(entry);
-      entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit' };
+      entry.refused = { values: sent, reason: refusalReason(outcome, { item: entry.item, values: sent }), isFull: outcome.code === 'item_limit', isTooBig: outcome.code === 'item_floor_full' };
     } else {
       stillTried(entry);
       stopped = stopReason(outcome);
@@ -1220,12 +1228,17 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
   let failedLooks = 0;
   const lookAtOnce = () => { lookWait.drop(); failedLooks = 0; };
 
+  /** Whether the item is on a floor: its content says whether the store holds it. A name is in every reading's lists. */
+  const isOnFloor = ({ item, floorId }) => !ITEM_KINDS[item].isName && Boolean(floorId);
+
   /** Reads the project once for the open requests of the items `keys`, and returns a refusal that the page is to hear of. */
   async function lookForAll(keys) {
     let read;
     looking = new Set(keys);
+    // The floors of every item in the list: what a reading finds is judged for all of them, not for those asked about alone.
+    const floors = [...new Set([...unsettled, ...keys].map(key => entries.get(key)).filter(isOnFloor).map(({ floorId }) => floorId))];
     try {
-      read = await look();
+      read = await look(floors);
     } catch {
       read = {};
     }
@@ -1235,8 +1248,10 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     // Others' labels too: a guess on the page gives way to them.
     read.items?.forEach(number);
     for (const key of keys) {
-      const { asked } = entries.get(key);
-      if (read.items) { lookFor.delete(key); due.delete(key); decide(key, read.items); }
+      const entry = entries.get(key);
+      const { asked } = entry;
+      // An item of a floor that was not read is not taken for missing: it is looked for again (E06-REQ-08).
+      if (read.items && (!isOnFloor(entry) || read.floors.has(entry.floorId))) { lookFor.delete(key); due.delete(key); decide(key, read.items); }
       else if (barred) Object.assign(asked, { looked: read.isGone ? 'gone' : 'failed', noAnswer: false });
       // It is looked for again once the queue goes on.
       else if (!read.refusal) {

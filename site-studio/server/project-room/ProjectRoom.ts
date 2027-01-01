@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { operationIdField } from "../../shared/accessTokens";
 import type { Env } from "../env";
+import { projectIdField } from "../../shared/fields";
 import { changeNumber, itemChanges, type ChangedItems, type ProjectNewsReply } from "../../shared/projectItems";
 import { ObjectBase, OperationRefusal, type ObjectOp } from "../objects/ObjectBase";
 import { operationCaller, TokenOperations } from "../objects/tokenOperations";
@@ -19,8 +20,8 @@ import { ProjectItems, type ProjectContents } from "./projectItems";
 // items too, is told to its caller as asTold.ts has it (story 2.27). No operation restores or replaces a work scope
 // (standing rule 9).
 
-/** `readProject`'s input: the gate's decision alone. */
-export const readProjectInput = z.object({ admission: projectAdmission }).strict();
+/** `readProject`'s input: the gate's decision, and the floor whose content is wanted where one is named. */
+export const readProjectInput = z.object({ admission: projectAdmission, floor: projectIdField.optional() }).strict();
 
 /** `readNews`'s input: the gate's decision and the change log's number to answer after. */
 export const readNewsInput = z.object({ admission: projectAdmission, since: changeNumber }).strict();
@@ -57,11 +58,12 @@ export class ProjectRoom extends ObjectBase<Env> {
     this.changeLog = new ChangeLog(ctx.storage);
     this.operations = new TokenOperations(ctx.storage);
 
-    // What opening the project shows. Its only write is the first filling, which happens once, so it may
+    // What opening the project shows, one floor's content of it (version 6 story 2.6): the lists, the floor and the
+    // number are read in one synchronous step, so they are of one moment. Its only write is the first filling, which happens once, so it may
     // be retried after a bare reset.
     this.ops.set(
       "readProject",
-      this.admittedOp(readProjectInput, (): ProjectOpened => ({ ...this.items.read(), sequence: this.changeLog.latest(), lastChangeAt: this.changeLog.lastAt() })),
+      this.admittedOp(readProjectInput, ({ floor }): ProjectOpened => ({ ...this.items.read(floor), sequence: this.changeLog.latest(), lastChangeAt: this.changeLog.lastAt() })),
     );
 
     // What was changed after a number of the log (version 6 story 2.4), each item as it is now (story 2.27): the log and

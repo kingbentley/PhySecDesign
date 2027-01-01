@@ -9,7 +9,7 @@ import { whatBecame } from "../src/sync/arrived.js";
 import { withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { SAVED, SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
-import { BUILDING, FLOOR, OTHER, POINTS, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, settled, uuid, wallOf, type Barrier, type Body, type Change, type Project, type Row } from "./save-queue-helpers";
+import { BUILDING, asRead, FLOOR, OTHER, POINTS, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, settled, uuid, wallOf, type Barrier, type Body, type Change, type Project, type Row } from "./save-queue-helpers";
 
 // What becomes of a save without an answer (story 2.2, story 4; src/sync/saveQueue.js, arrived.js): sent again by itself, or
 // looked for in the project, until it is known; what is said meanwhile; and, at the end, random runs against a store that
@@ -1025,7 +1025,7 @@ function world(seed: number, ids: string[]) {
         resolve(reply);
       } });
     }),
-    look: () => new Promise((resolve) => void readings.push(resolve)),
+    look: (floors: string[]) => new Promise((resolve) => void readings.push((answer: unknown) => resolve(asRead(answer, floors)))),
     lookAtClock: () => new Promise((resolve) => void times.push(resolve)),
     session: async () => (store.session === null ? { kind: "signedOut" } : { kind: "signedIn", accountId: store.session, ...(store.owesSetup ? { twoStepSetupRequired: true } : {}) }),
     clock: { now: () => (page.clockLost ? null : store.now), guess: () => store.now, set: () => void (page.clockLost = false) },

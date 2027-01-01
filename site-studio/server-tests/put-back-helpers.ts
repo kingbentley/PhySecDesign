@@ -8,6 +8,7 @@ import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { ITEM_KINDS, everyItemIn, isOnlyOne, objectOf, takeLabels, withItem, withNumbers, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
 import { editsToKeep } from "../src/sync/unsavedWork.js";
+import { asRead } from "./save-queue-helpers";
 
 // For the unit tests of "Put back" (version 6 story 2.3, story 7): a store of every kind of item that answers as the
 // server does, account A's page with its queue, and A's browser storage. Kept out of any *.test.ts file.
@@ -235,7 +236,7 @@ export function openPage(store: Store, projectId: string, uuid: () => string) {
     onTakeIn: (taken: never) => { if (showing.fails) throw new Error("made up: the page cannot show it"); change((before) => withTakenIn(before as never, taken)); },
     onNumbered: (devices: never) => { takeLabels(labels, devices); change((before) => withNumbers(before as never, devices, [...labels.values()])); },
     later: (run: () => void) => void waits.push(run),
-    look: () => new Promise((resolve) => void readings.push(resolve)),
+    look: (floors: string[]) => new Promise((resolve) => void readings.push((answer: unknown) => resolve(asRead(answer, floors)))),
     lookAtClock: async () => ({ kind: "failed" }),
     session: async () => ({ kind: "unknown" }),
     clock: { now: () => Date.parse(SERVER_TIME), guess: () => Date.parse(SERVER_TIME), set: () => {} },

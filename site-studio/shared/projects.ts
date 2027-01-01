@@ -139,23 +139,32 @@ export const projectItem = z.object({ id: projectIdField, version: itemVersion, 
 /** A floor: an item that names its building. */
 export const projectFloor = projectItem.extend({ buildingId: projectIdField }).strict();
 
+/** A floor as a reading lists it: with the number of devices that stand on it, whether or not its content is answered. */
+export const projectFloorListed = projectFloor.extend({ devices: z.number().int().min(0) }).strict();
+
+/** The content of one floor: every item that stands on it, by the floor's identifier (version 6 story 2.6). */
+export const projectFloorContent = z.object({ floorId: projectIdField, items: z.array(savedItem) }).strict();
+
 /**
- * A project as opening it reads it (story 2.1): its identifier and the installation's name for it, the
- * caller's role in it (`editor` for an administrator, FR-68), and from the project's own store its work
- * scope, its buildings, its floors and every other item (story 2.2), each list in the order it is shown. `serverTime` is the server's clock
- * at the reading, by which a caller dates its operation identifiers whatever its own clock says.
+ * A project as a reading answers it (story 2.1; version 6 story 2.6): its identifier and the installation's name for it,
+ * the caller's role in it (`editor` for an administrator, FR-68), and from the project's own store its work scope, its
+ * buildings, its floors, the items that stand on no floor and the content of one floor, each list in the order it is
+ * shown. `floor` is null where the floor asked for is not in the project, which says nothing of what any floor holds.
+ * `serverTime` is the server's clock at the reading, by which a caller dates its operation identifiers whatever its own
+ * clock says.
  */
 export const projectReply = projectIdentity
   .extend({
     role: memberRole,
     scope: activeScope.extend({ id: projectIdField }).strict(),
     buildings: z.array(projectItem),
-    floors: z.array(projectFloor),
-    items: z.array(savedItem),
+    floors: z.array(projectFloorListed),
+    projectItems: z.array(savedItem),
+    floor: projectFloorContent.nullable(),
     serverTime: z.iso.datetime(),
     /** The account that asked, by which a page knows that the reading is its own. */
     accountId: z.string(),
-    /** The change log's number that the items were read at, from which a check asks. */
+    /** The change log's number that all of the answer was read at, from which a check asks. */
     sequence: z.number().int().min(0),
   })
   .strict();
