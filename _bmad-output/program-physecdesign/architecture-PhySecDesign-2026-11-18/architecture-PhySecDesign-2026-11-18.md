@@ -186,9 +186,11 @@ Uploads above a few megabytes go in equal parts of 8 MiB through the API, which 
 
 An operation carries a client-chosen identifier, the session, and changes that each name an item and the version they were based on. The project room returns the stored result for a repeated identifier, checks access and versions, checks the rules that span items, then applies everything and appends one change-log entry. Evidence is append-only and never conflicts. The actor recorded is the signed-in account and its name at that time (FR-69), supplied by the access gate and never by the browser, with `via` naming the access token when an agent acted (FR-74, AD-22).
 
+The page keeps the version and values that an edit was made on beside the newest saved ones. A resolved conflict is an ordinary change of the saved version that was compared, with the chosen values alone; it needs no route of its own (2026-12-31, Claude, accepted on the product owner's instruction).
+
 ### AD-6 — Polling for other people's changes (confirmed)
 
-Every 3 seconds while the page is visible, and on regaining focus. Incoming changes never overwrite a field being edited. A live push channel can be added later.
+Every 3 seconds while the page is visible, and on regaining focus. Incoming changes never overwrite a field being edited. A live push channel can be added later. An incoming change of an item with an unsaved edit makes it a conflict (2026-12-31, Claude, accepted on the product owner's instruction).
 
 2026-12-30: the check asks by the number of the last change-log entry that the page has, and is answered the operations after it.
 

@@ -1,0 +1,61 @@
+# The stories of version 6 story 2.5, in build order. One lane, one pull request: each uses what the one before built.
+
+[[entry]]
+id = 1
+type = "story"
+title = "What the page knows of the saved version has one place"
+description = "The save queue keeps, for each item, the version an edit was made on and the newest saved version, each written in one place. Nothing people see changes but five small faults; stories 2 to 4 read and write these records."
+verify = "In two browsers, change the height of one wall in both, the second without a connection, and connect it again: the second page lists its edit as not saved, with the first person's name, and the first person's height is in the store, as before this part. All server tests of the queue pass, and its random runs send the same requests as before."
+covers = ["E05-REQ-01", "E05-REQ-02", "E05-REQ-03", "E05-REQ-04", "E05-REQ-05", "E05-REQ-06", "E05-REQ-07"]
+invariants = ["INV-1", "INV-3"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Conflict\" (S-F7)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6)"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "A clash is shown side by side"
+description = "An item with an edit that someone else's change holds back reads Conflict on the item, in the header with a count and in the list, and Compare shows the saved values beside the person's own. Story 3 adds the choices to the same panel."
+verify = "In two browsers, move a camera in the first and rename it in the second while the second is without a connection; connect it again: the second reads \"Conflict 1\". Press Compare: the name stands under \"Saved\" and \"Yours\", the position under \"Also changed\", with the first person's name and the time. Do it again at 375 wide with the keyboard alone."
+covers = ["E05-REQ-08", "E05-REQ-09", "E05-REQ-10", "E05-REQ-11", "E05-REQ-12", "E05-REQ-13", "E05-REQ-14", "E05-REQ-15", "E05-REQ-16", "E05-REQ-17", "E05-REQ-18", "E05-REQ-19", "E05-REQ-20"]
+invariants = ["INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Conflict\" (S-F7)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7)"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "I choose what to keep, and nothing is written over unseen"
+description = "In the comparison the person chooses for each value the saved one or their own; only the chosen own values are sent, on the version that was compared, and a further change by someone else brings a new comparison. Deleted items can be let go or added again."
+verify = "Make the clash of story 2, but let both people also change the camera's height. In the second browser choose \"Yours\" for the name and \"Saved\" for the height, and use the choices: both pages show the second person's name with the first person's height and position. Make it again, and while the comparison is open change the height once more in the first browser: the choice for the height is gone, and nothing was written over."
+covers = ["E05-REQ-21", "E05-REQ-22", "E05-REQ-23", "E05-REQ-24", "E05-REQ-25", "E05-REQ-26", "E05-REQ-27", "E05-REQ-28", "E05-REQ-29", "E05-REQ-30", "E05-REQ-31", "E05-REQ-32", "E05-REQ-33", "E05-REQ-34", "E05-REQ-35"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Conflict\" (S-F7)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7)"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Kept edits become conflicts, and the whole is described"
+description = "\"Put back\" turns a kept edit whose item was changed since into a conflict on the page, which is ended like any other. The story's criteria are shown as a whole with two people, and the user manual describes conflicts."
+verify = "Keep an edit of a wall for a person by signing in as another account, have a colleague change that wall, sign in as the first person again and choose \"Put back\": the wall reads Conflict, Compare shows both heights, and \"Yours\" saves the kept one."
+covers = ["E05-REQ-36", "E05-REQ-37", "E05-REQ-38", "E05-REQ-39", "E05-REQ-40", "E05-REQ-41", "E05-REQ-42", "E05-REQ-43", "E05-REQ-44"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-5"]
+context = ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
+references = ["design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md, section 5.1 Project frame (S-01); section 6 The status language; section 8.5 Connection loss and conflicts", "design — _bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/design-canvas.md, row \"Conflict\" (S-F7)", "architecture — _bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md (AD-5, AD-6, AD-7)"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true

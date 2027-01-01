@@ -52,9 +52,9 @@ A ticket's Notes may say that something could be a problem from a certain point 
 
 ## Does the table of states say what comes late, twice or never?
 
-Where a page or the server keeps state over several requests, look for a table of its states and events, in a module without React; ask for one where it is missing. Then question the table itself, as random orders only repeat what it says. For each request, are "sent" and "answered" two events, and what may happen in between: a sign-out, a sign-in of the same or another account, a second press? The same for "taken in" and "drawn on the page": can a press or a key come between them, and can the two be one step instead? For each cell, what does the person at the page see, and whose work is it? Can every state be left?
+Where a page or the server keeps state over several requests, look for a table of its states and events, in a module without React; ask for one where it is missing. Then question the table itself, as random orders only repeat what it says. For each request, are "sent" and "answered" two events, and what may happen in between: a sign-out, a sign-in of the same or another account, a second press? The same for "taken in" and "drawn on the page": can a press or a key come between them, and can the two be one step instead? For each cell, what does the person at the page see, and whose work is it? Can every state be left? Does each field mean the same in every state, for every reader? A case that needs another meaning gets a field of its own.
 
-*Found in story 2.3: whole-story review, F1, F2 and F5, and the check of their fixes; story 2.4: story 2, first review, F3 to F5, and second review, C1.*
+*Found in story 2.3: whole-story review, F1, F2 and F5, and the check of their fixes; story 2.4: story 2, first review, F3 to F5, and second review, C1; story 2.5: story 4, "The mixed `held`".*
 
 ## Can a fault look like a normal state?
 

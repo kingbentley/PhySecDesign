@@ -3,7 +3,8 @@ import { X } from '@phosphor-icons/react';
 import SaveMark from './SaveMark.jsx';
 import { CopyButton, CopyRefused, useCopying } from './CopyText.jsx';
 import RowDetails from './RowDetails.jsx';
-import { UNSAVED } from './saveState.js';
+import { CONFLICT, SAVING } from './saveState.js';
+import CompareButton from './CompareButton.jsx';
 import { allText } from './unsavedText.js';
 
 const TEXT = {
@@ -23,7 +24,7 @@ const TEXT = {
  * from the same rows, so they agree. `onGo(row)` shows an item; the list closes then with the focus on the status, from
  * where `onGo` may move it. With `shown` false there is nothing here, and `onGone` hears that the focus went with it.
  *
- * `textOf(row)` answers the text of an Unsaved row, to be copied (version 6 story 2.3, E03-REQ-14, 15). `onSaveAgain()`
+ * `textOf(row)` answers the text of an Unsaved or Conflict row, to be copied (version 6 story 2.3, E03-REQ-14, 15). `onSaveAgain()`
  * sends what is held since the right to edit was lost, and is null for a person who may not edit (E03-REQ-13).
  */
 export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, onSaveAgain = null }) {
@@ -38,7 +39,8 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, 
   const open = shown && isOpen;
   const rows = open ? list() : [];
   const copying = useCopying();
-  const unsaved = rows.filter(row => row.state === UNSAVED);
+  // Copy is of each that is not on its way.
+  const unsaved = rows.filter(row => row.state !== SAVING);
 
   useEffect(() => { if (!shown) setOpen(false); }, [shown]);
   // What was said of a copy goes with the list.
@@ -115,7 +117,10 @@ export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, 
             <span className="save-list-name"><strong id={`${id}-name-${place}`}>{name}</strong>{' '}<SaveMark state={state}/></span>{' '}
             <RowDetails kind={kind} place={where} typed={typed} reasons={reasons}/>
           </button>
-          {state === UNSAVED && <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>}
+          {state !== SAVING && <div className="save-list-actions">
+            <CopyButton copying={copying} id={key} describedBy={`${id}-name-${place}`} text={() => textOf(listedRow)}/>
+            {state === CONFLICT && <CompareButton of={listedRow.row} describedBy={`${id}-name-${place}`}/>}
+          </div>}
         </li>;
       })}</ul>}
     </section>}

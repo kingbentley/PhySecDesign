@@ -11,8 +11,10 @@ export const REASONS = {
   unansweredAgain: 'The server has not confirmed this, so it may have been saved. It is sent again by itself and is never saved twice.',
   updating: 'Site Survey Design is updating. This is sent again by itself.',
   data: 'The server cannot open this project’s data yet. This is sent again by itself.',
-  changed: 'not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.',
+  changed: 'not saved: someone else changed this.',
   deleted: 'not saved: someone else deleted this.',
+  /** A kept edit put back over a change of which nobody is named (version 6 story 2.5). */
+  changedSinceEdit: 'not saved: this was changed since your edit.',
   access: 'not saved: access changed',
   otherAccount: 'not saved: another account is signed in in this browser',
   signedOut: 'not saved: you were signed out. This is sent when you sign in again with the same account.',
@@ -25,12 +27,14 @@ export const REASONS = {
   mayBeNoMember: 'This may have been saved. Ask someone who can open the project to check.',
   mayBeReload: 'This may have been saved. Reload the page to check.',
   // What a reading of the project found.
-  changedSince: 'This may have been saved, and was changed since. Reload the page to see the latest.',
+  changedSince: 'This may have been saved, and was changed since.',
   deletedSince: 'This may have been saved, and was deleted since.',
   used: 'This was saved, and has been deleted since.',
   /** The page could not make the request, or the queue failed: nothing was sent. */
   notSent: 'not saved: this could not be sent. It is sent again with your next edit.',
   refused: 'not saved: the server did not accept this change.',
+  /** The page failed as it was to show something (version 6 story 2.5, E05-REQ-06): nothing more is sent from it. */
+  pageFailed: 'This page cannot go on: a change could not be shown. Copy what is not saved, then reload the page.',
 };
 
 /** An edit that names an item whose addition is not saved (E01-REQ-28). */

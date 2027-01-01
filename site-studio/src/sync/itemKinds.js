@@ -22,7 +22,11 @@
 //   says of where it is, `building` being the name of the floor's building.
 // - `isKept`: the page never deletes one, and one that the store has nothing of goes with no trace.
 // - `isRemovable`: the page may offer to remove one that the store has nothing of.
+// - `isDeletable`: the route lets anyone delete one, so another may have, and it can be added again (E05-REQ-30).
 // - `brings(change)`: an addition makes this item too, which has no addition of its own.
+// - `together`, for values that are only right together (version 6 story 2.5, E05-REQ-15): each group `{ names, called }`
+//   is one value to a comparison, taken whole from one side. `isPosition` marks a latitude and longitude, which the text
+//   of an unsaved edit writes as one value too (unsavedText.js).
 import { CAMERA_VALUES, CAPACITY_LIMITS, DEVICE_PREFIXES, DEVICE_TEXT_MAX, DEVICES_CALLED, DEVICES_PER_FLOOR, capacityValues, deviceLimits } from '../../shared/deviceRules.ts';
 import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_TYPES } from '../catalog.js';
@@ -160,6 +164,8 @@ export const ITEM_KINDS = {
   },
   placement: {
     namedByFloor: true,
+    // An alignment sets them all for one file.
+    together: [{ names: ['filename', 'sourcePdf', 'lat', 'lng', 'width', 'height', 'rotation'], called: 'the drawing\u2019s file and place' }],
     // A floor has none until a drawing is first imported: a blank plan names no file.
     read: floor => (floor.plan?.filename ? [placementOf(floor.id, floor.plan)] : []),
     // The image stays while the placement names its file: another file's placement, taken in from the store, is shown as
@@ -202,6 +208,13 @@ export const ITEM_KINDS = {
   device: {
     list: 'devices',
     isRemovable: true,
+    together: [
+      { names: ['lat', 'lng'], called: 'the position', isPosition: true },
+      // A switch has no more PoE ports than copper ports: the page cannot read one that has (capacity.js).
+      { names: ['copperPorts', 'poePorts'], called: 'the copper ports and PoE ports' },
+      // The server refuses them if they do not fit.
+      { names: ['lens', 'sensorWidth', 'fov'], called: 'the lens, sensor width and field of view' },
+    ],
     // The label is the store's: it is shown, and is no value of the page's to save.
     shown: ({ id, values }) => {
       const own = Object.keys(values).filter(key => key !== 'label' && !DEVICE_TEXTS.includes(key) && !capacityValues(values.type).includes(key));
@@ -233,6 +246,7 @@ export const ITEM_KINDS = {
   },
   obstruction: {
     list: 'barriers',
+    isDeletable: true,
     shown: ({ id, values }) => ({
       id, name: values.name.value, kind: values.type, points: values.points, height: values.height, enabled: values.blocksViews,
     }),
@@ -254,6 +268,8 @@ export const ITEM_KINDS = {
   },
   route: {
     list: 'routes',
+    isDeletable: true,
+    together: [{ names: ['fromDeviceId', 'toDeviceId', 'via'], called: 'the devices and the path' }],
     shown: ({ id, values }) => ({ id, ...values, name: values.name.value }),
     values: ({ name = '', fromDeviceId, toDeviceId, via = [], cableType, slackPercent }) => ({ name, fromDeviceId, toDeviceId, via: places(via), cableType, slackPercent }),
     about: ({ name }) => ({ kind: 'Cable route', name }),
@@ -278,6 +294,7 @@ export const ITEM_KINDS = {
   },
   zone: {
     list: 'zones',
+    isDeletable: true,
     shown: ({ id, values }) => ({ id, ...values, name: values.name.value }),
     values: ({ name, type, targetLevel, targetPercent, points }) => ({ name, type, targetLevel, targetPercent, points: places(points) }),
     about: ({ name }) => ({ kind: 'Security zone', name }),
@@ -407,14 +424,14 @@ export function namesIn({ buildings = [], floors = [] }) {
 export const everyItemIn = project => [...namesIn(project), ...itemsIn(project)];
 
 /** The texts that the server answers with where they came from, by kind (shared/savedItems.ts), but for a device's. */
-const TEXTS = { obstruction: ['name'], route: ['name'], zone: ['name'], note: ['title', 'notes'], placement: ['name', 'filename'] };
+const TEXTS = { building: ['name'], floor: ['name'], obstruction: ['name'], route: ['name'], zone: ['name'], note: ['title', 'notes'], placement: ['name', 'filename'] };
 const asText = value => ({ value });
 const wrapped = (values, names) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, names.includes(name) ? asText(value) : value]));
 
 /**
  * The page's object of an item from all its values, as `values` of its kind reads them: the way back, for a kept edit that
  * is put back (account/putBack.js). `before` is the page's object of it, where there is one, whose label and mark a device
- * keeps. Not of a building or a floor.
+ * keeps.
  */
 export function objectOf(item, id, values, before) {
   const made = wrapped(values, item === 'device' ? DEVICE_TEXTS : TEXTS[item] ?? []);

@@ -18,7 +18,7 @@ const NO_VERSION = () => 0;
 const TAKE_LOCK = 'site-survey-design:put-back';
 const NONE_LEFT = new Map();
 /** What "Put back" says of an edit for what it did itself: that stays so, whatever comes in. */
-const OF_THE_PRESS = ['copy', 'later', 'laterSaved', 'left'];
+const OF_THE_PRESS = ['copy', 'later', 'laterSaved', 'left', 'unfit', 'laterUnfit'];
 /** What would go now, or waits only for another that would: its row has the reason it had. */
 const NO_LINE = ['put', 'saved', 'later', 'laterSaved'];
 
@@ -180,7 +180,8 @@ export default function KeptNotices({ where, inProject, inert, onPutBack, judge,
         kept.watch.changed();
         const rowsNow = () => kept.watch.shown(kept.accountId).find(group => group.projectId === projectId)?.rows ?? [];
         const wanted = new Set(asked.map(rowId));
-        const outcome = onPutBack(rowsNow().filter(row => wanted.has(rowId(row))), refs => kept.watch.discard(kept.accountId, refs));
+        const outcome = onPutBack(rowsNow().filter(row => wanted.has(rowId(row))), refs => kept.watch.discard(kept.accountId, refs),
+          rows => kept.watch.hold(kept.accountId, rows));
         if (!outcome) return;
         setLeft(outcome.left);
         judged.current = new Set([...outcome.left].filter(([, one]) => !OF_THE_PRESS.includes(one)).map(([key]) => key));

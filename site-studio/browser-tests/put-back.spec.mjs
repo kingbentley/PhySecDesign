@@ -39,6 +39,13 @@ const keptRows = (page) => panel(page).getByRole("listitem");
 const putBack = (page) => panel(page).getByRole("button", { name: "Put back" });
 /** What "Put back" says where the notices stand. */
 const said = (page) => page.locator(".app > div.kept-said");
+const compared = (page) => page.getByRole("dialog", { name: /^Compare: / });
+const side = (page, name, which) => compared(page).getByRole("group", { name, exact: true }).getByRole("group", { name: which, exact: true });
+const choose = (page, name, which) => side(page, name, which).getByRole("radio", { name: which, exact: true }).check();
+const use = (page) => pressIn(compared(page), "Use these choices");
+/** A folder outside the repository that the screenshots are put in, to be looked at; without it none are taken. */
+const SHOTS = process.env.SITE_SURVEY_SHOTS;
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 
 const PLACES = [{ lat: 41.8897, lng: -87.6369 }, { lat: 41.8897, lng: -87.6364 }, { lat: 41.8896, lng: -87.6364 }];
 
@@ -185,7 +192,81 @@ test("A wall whose shape is being edited has an edit of the page: its kept edit 
   await expect.poll(() => heights(of)).toEqual({ North: 3, South: 5, East: 3 });
 });
 
-test("Two walls are kept as another member signs in; they change one of them and delete a third: Put back saves the other, and the two stay with their reasons and Copy, their value in the store (E03-REQ-33, INV-3)", async ({ page, context, playwright }, testInfo) => {
+for (const width of [1280, 375]) {
+  test(`A wall's height and a floor's name are kept and both changed by a colleague, ${width} wide: Put back sends nothing and both read Conflict, Compare has both sides with nothing chosen, and Yours saves the kept value, Saved leaves theirs (version 6 story 2.5, E05-REQ-36, 37)`, async ({ page, playwright }, testInfo) => {
+    const of = await opened(page, playwright, testInfo, `conflicts${width}`);
+    await page.setViewportSize({ width, height: width === 375 ? 812 : 800 });
+    const floorName = () => page.evaluate(([id, headers]) => fetch(`/api/v1/project?id=${id}`, { headers }).then((reply) => reply.json()).then((read) => read.floors[0].name.value), [of.project.id, APP]);
+    await store(playwright, of.origin, of.project, (read) => ({ action: "rename", item: "floor", id: of.floor, version: read.floors[0].version, name: "Lobby" }));
+    await of.other("North", { action: "change", values: { height: 7 } });
+    const sent = changesSent(page);
+    await keep(page, of, [
+      wallEdit(of, "North", 4),
+      { item: "floor", id: of.floor, floorId: of.floor, kind: "Floor", name: "Yard level", place: "Building A \u00b7 Ground floor", action: "change", version: 1, values: { name: "Yard level" }, sent: [] },
+    ]);
+    await show(page);
+    await putBack(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(status(page)).toHaveText("Conflict 2");
+    await expect(said(page)).toHaveText("");
+    expect(await entriesOf(page)).toEqual([]);
+    await openList(page);
+    await expect(listRows(page).locator(".save-reason")).toHaveText(["not saved: this was changed since your edit.", "not saved: this was changed since your edit."]);
+    await shot(page, `put-back-list-${width}`);
+    expect(sent).toEqual([]);
+
+    await pressIn(listRows(page).filter({ hasText: "North" }), "Compare");
+    await expect(compared(page).locator(".compare-who")).toHaveText("This was changed since your edit.");
+    await expect(side(page, "The height", "Saved").locator(".compare-value")).toHaveText(["7 m"]);
+    await expect(side(page, "The height", "Yours").locator(".compare-value")).toHaveText(["4 m"]);
+    await expect(compared(page).getByRole("radio", { checked: true })).toHaveCount(0);
+    await expectAccessible(page, ".compare-backdrop");
+    await shot(page, `put-back-compare-${width}`);
+    await choose(page, "The height", "Yours");
+    await use(page);
+    await expect.poll(() => heights(of)).toEqual({ North: 4, South: 3, East: 3 });
+    await expect(status(page)).toHaveText("Conflict 1", SOON);
+
+    if (!(await listRows(page).first().isVisible())) await openList(page);
+    await pressIn(listRows(page).filter({ hasText: "Floor" }), "Compare");
+    await expect(side(page, "The name", "Saved").locator(".compare-value")).toHaveText(["Lobby"]);
+    await expect(side(page, "The name", "Yours").locator(".compare-value")).toHaveText(["Yard level"]);
+    await choose(page, "The name", "Saved");
+    await use(page);
+    await expect(status(page)).toHaveText("Saved", SOON);
+    expect(await floorName()).toBe("Lobby");
+    expect(sent.map(({ changes: [{ action, item, version }] }) => `${action} ${item} ${version}`)).toEqual(["change obstruction 2"]);
+  });
+}
+
+test("A kept edit with a sending that had no answer, put back as a conflict: Compare says once that it may have been saved and was changed since, and a deletion without what its version had says that it is not known what was changed (version 6 story 2.5)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "sending");
+  const [{ values }] = await of.read();
+  const base = { type: values.type, name: values.name.value, points: values.points, height: values.height, blocksViews: values.blocksViews };
+  await of.other("North", { action: "change", values: { height: 7 } });
+  await of.other("South", { action: "change", values: { height: 7 } });
+  await keep(page, of, [wallEdit(of, "North", 5, { sent: [{ height: 4 }], base }), wallEdit(of, "South", 3, { action: "delete", values: undefined })]);
+  await show(page);
+  await putBack(page).click();
+  await expect(status(page)).toHaveText("Conflict 2");
+  await openList(page);
+  await pressIn(listRows(page).filter({ hasText: "North" }), "Compare");
+  await expect(compared(page).locator(".compare-may-be")).toHaveText("This may have been saved, and was changed since.");
+  await expect(compared(page).locator(".compare-who")).toHaveCount(0);
+  await pressIn(compared(page), "Close");
+  if (!(await listRows(page).first().isVisible())) await openList(page);
+  await pressIn(listRows(page).filter({ hasText: "South" }), "Compare");
+  await expect(compared(page)).toContainText("You deleted this. It was changed since.");
+  await expect(compared(page)).toContainText("What was changed is not known here. The page shows the item as it is saved.");
+  await expectAccessible(page, ".compare-backdrop");
+  await shot(page, "put-back-deletion");
+  // A later change is listed, and what came before is still said not to be known.
+  await of.other("South", { action: "change", values: { height: 8 } });
+  await expect(side(page, "The height", "Saved").locator(".compare-value")).toHaveText(["8 m"], SOON);
+  await expect(compared(page)).toContainText("What was changed before you put this back is not known here.");
+});
+
+test("Two walls are kept as another member signs in; they change one of them and delete a third: Put back saves the other, the changed one is compared and saved, and the deleted one stays with its reason and Copy (E03-REQ-33, version 6 story 2.5's Verify; INV-3)", async ({ page, context, playwright }, testInfo) => {
   const of = await opened(page, playwright, testInfo, "real");
   const other = await person(playwright, of.origin, { email: emailFor("realother", testInfo, "putback"), name: "Another Other", projects: [{ projectId: of.project.id, role: "editor" }] });
   await holdTimers(page, 2000);
@@ -214,14 +295,22 @@ test("Two walls are kept as another member signs in; they change one of them and
   await expect(notices(page)).toContainText("3 edits you made here");
   await show(page);
   await putBack(page).click();
-  await expect(keptRows(page)).toHaveCount(2);
-  await expect(keptRows(page).nth(0)).toContainText("South");
-  await expect(keptRows(page).nth(0)).toContainText("not saved: this was changed since.");
-  await expect(keptRows(page).nth(1)).toContainText("East");
-  await expect(keptRows(page).nth(1)).toContainText("not saved: this was deleted since.");
-  for (const row of [0, 1]) await expect(keptRows(page).nth(row).getByRole("button", { name: "Copy" })).toBeVisible();
-  await expect(status(page)).toHaveText("Saved");
+  await expect(keptRows(page)).toHaveCount(1);
+  await expect(keptRows(page)).toContainText("East");
+  await expect(keptRows(page)).toContainText("not saved: this was deleted since.");
+  await expect(keptRows(page).getByRole("button", { name: "Copy" })).toBeVisible();
+  await expect(status(page)).toHaveText("Conflict 1");
   await expect.poll(() => heights(of)).toEqual({ North: 4, South: 9 });
+
+  await pressIn(panel(page), "Close");
+  await openList(page);
+  await pressIn(listRows(page), "Compare");
+  await expect(side(page, "The height", "Saved").locator(".compare-value")).toHaveText(["9 m"]);
+  await expect(side(page, "The height", "Yours").locator(".compare-value")).toHaveText(["5 m"]);
+  await choose(page, "The height", "Yours");
+  await use(page);
+  await expect(status(page)).toHaveText("Saved", SOON);
+  await expect.poll(() => heights(of)).toEqual({ North: 4, South: 5 });
 });
 
 test("The wall is changed after the project is opened and before Put back is pressed: the store refuses, the list says that someone else changed it, and their value stays (E03-REQ-33, INV-3)", async ({ page, playwright }, testInfo) => {
@@ -232,7 +321,7 @@ test("The wall is changed after the project is opened and before Put back is pre
   await withoutChecks(page);
   await of.other("North", { action: "change", values: { height: 7 } });
   await putBack(page).click();
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   await openList(page);
   await expect(listRows(page)).toContainText("not saved: someone else changed this.");
   expect((await heights(of)).North).toBe(7);
@@ -274,7 +363,7 @@ test("Beside the page's own unsaved edits: another wall's is saved, the same wal
   await expect(status(page)).toHaveText("Saved");
   await expect.poll(() => heights(of)).toEqual({ North: 8, South: 3, East: 6 });
   // Left all the same, and its line follows what became of the page's own (version 6 story 2.4, E04-REQ-39).
-  await expect(keptRows(page).nth(0)).toContainText("not saved: this was changed since.");
+  await expect(keptRows(page).nth(0)).toContainText("not saved: this was still waiting to be saved.");
   await expect(keptRows(page).nth(1)).toContainText("not put back: a later edit of it was.");
 });
 
@@ -412,6 +501,71 @@ test("A press taken back with Escape while the session is read does nothing; a r
   await expect.poll(async () => (await heights(of)).North).toBe(4);
 });
 
+test("The page fails while Put back waits for the sign-in: nothing is taken out of the browser, and the reload offers it still (version 6 story 2.5, E05-REQ-06; INV-3)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "failswaiting");
+  await keep(page, of, [wallEdit(of, "North", 4)]);
+  await show(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const session = (url) => url.pathname === "/api/v1/session";
+  await page.route(session, async (route) => { await held; await route.continue(); });
+  await putBack(page).click();
+  await expect(panel(page)).toContainText("Checking the sign-in…");
+  // A made-up fault, once: the page's count of what it has heard of the wall South, as it is about to show a change of it.
+  await page.evaluate((key) => {
+    const real = Map.prototype.set;
+    Map.prototype.set = function set(at, value) {
+      if (at !== key || typeof value !== "number") return real.call(this, at, value);
+      Map.prototype.set = real;
+      throw new Error("made up: the change cannot be shown");
+    };
+  }, `obstruction ${of.ids.South}`);
+  await of.other("South", { action: "change", values: { height: 9 } });
+  await expect(page.locator(".connection-banner")).toContainText("This page cannot go on", SOON);
+  const read = page.waitForResponse((reply) => session(new URL(reply.url())));
+  release();
+  await read;
+  await page.unroute(session);
+  await expect(panel(page)).not.toContainText("Checking the sign-in…");
+  await expect(putBack(page)).toHaveCount(0);
+  await expect(keptRows(page)).toHaveCount(1);
+  expect((await entriesOf(page)).flatMap((entry) => entry.edits), "nothing was taken").toHaveLength(1);
+  await open(page, of.origin, of.project);
+  await show(page);
+  await putBack(page).click();
+  await expect.poll(async () => (await heights(of)).North).toBe(4);
+});
+
+test("The page fails while it draws what Put back put on it: the kept edit is in the browser still, and the reload offers it (version 6 story 2.5, E05-REQ-36; INV-2)", async ({ page, playwright }, testInfo) => {
+  const of = await opened(page, playwright, testInfo, "failsdrawing");
+  await keep(page, of, [wallEdit(of, "North", 4.25)]);
+  await show(page);
+  // A made-up fault, once: writing the new height into the page, which React does as it draws.
+  await page.evaluate(() => {
+    const real = Object.getOwnPropertyDescriptor(Node.prototype, "nodeValue");
+    window.failedDrawing = false;
+    Object.defineProperty(Node.prototype, "nodeValue", {
+      ...real,
+      set(value) {
+        if (!window.failedDrawing && String(value) === "4.25") {
+          window.failedDrawing = true;
+          throw new Error("made up: the height cannot be drawn");
+        }
+        real.set.call(this, value);
+      },
+    });
+  });
+  const sent = changesSent(page);
+  await putBack(page).click();
+  await expect.poll(() => page.evaluate(() => window.failedDrawing)).toBe(true);
+  await expect.poll(async () => (await entriesOf(page)).flatMap((entry) => entry.edits).length, "the edit is in the browser").toBe(1);
+  expect(sent).toEqual([]);
+  await open(page, of.origin, of.project);
+  await show(page);
+  await putBack(page).click();
+  await expect.poll(async () => (await heights(of)).North).toBe(4.25);
+});
+
 test("Where the browser gives no lock for tabs, the press ends, and the next one puts back (E03-REQ-31)", async ({ page, playwright }, testInfo) => {
   const of = await opened(page, playwright, testInfo, "nolock");
   await keep(page, of, [wallEdit(of, "North", 4)]);
@@ -516,23 +670,27 @@ test("With the offer open, others' changes count: Put back judges by the last ch
   await checkedOnce(page);
   await putBack(page).click();
   const row = (name) => keptRows(page).filter({ hasText: name });
-  await expect(row("South")).toContainText("not saved: this was changed since.");
+  // South, changed since, is a conflict on the page (version 6 story 2.5).
+  await expect(row("South")).toHaveCount(0);
+  await expect(status(page)).toContainText("Conflict 1");
   await expect(row("East")).toContainText("not saved: this was deleted since.");
   await expect(row("North")).toContainText("not put back: this page has another edit of it.");
 
-  await row("South").getByRole("button", { name: /^Copy/ }).click();
+  await row("East").getByRole("button", { name: /^Copy/ }).click();
   const text = panel(page).locator(".copy-text-refused textarea");
   await expect(text).toBeFocused();
   const copied = await text.inputValue();
-  // The page's own edit of North is saved, and then the colleague deletes South.
+  // The page's own edit of North is saved: its kept edit would now be compared, so it has its own reason again. Then the
+  // colleague deletes North.
   await answer();
-  await expect(row("North")).toContainText("not saved: this was changed since.", SOON);
-  await of.other("South", { action: "delete" });
-  await expect(row("South")).toContainText("not saved: this was deleted since.", SOON);
+  await expect(row("North")).toContainText("not saved: this was still waiting to be saved.", SOON);
+  await expect.poll(() => heights(of)).toEqual({ North: 7, South: 9 });
+  await of.other("North", { action: "delete" });
+  await expect(row("North")).toContainText("not saved: this was deleted since.", SOON);
   await expect(text).toBeFocused();
   await expect(text).toHaveValue(copied);
   await expect(said(page)).toHaveText("");
-  expect(await heights(of)).toEqual({ North: 7 });
+  expect(await heights(of)).toEqual({ South: 9 });
 });
 
 test("An edit kept after the last check is older than the page, and is judged once a check that brings nothing has come (version 6 story 2.4, E04-REQ-39)", async ({ page, playwright }, testInfo) => {

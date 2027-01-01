@@ -52,6 +52,18 @@ export function pageWith(...items: Wall[]) {
   const checkRule = (what: string) => { if (inPage > 0) brokenRule.push(what); };
   /** The walls the page was told to show as the store has them. */
   const takenIn: string[] = [];
+  /**
+   * Set, the page fails the next time it is given something to show: before it shows it, with "after" once it has, or with
+   * "labels" the next time it is given the store's labels alone.
+   */
+  const cannotShow = { next: false as boolean | "after" | "labels" };
+  /** How often the queue said that the page failed. */
+  const failures = { count: 0 };
+  const failIf = (when: true | "after" | "labels") => {
+    if (cannotShow.next !== when) return;
+    cannotShow.next = false;
+    throw new Error("made up: the page cannot show this");
+  };
   /** Of those, the person's own additions that are shown again (E04-REQ-23). */
   const shownAgain: string[] = [];
   /** Those a check told of, each with who and when. */
@@ -77,21 +89,26 @@ export function pageWith(...items: Wall[]) {
     onStates: (states: Row[]) => void (rows = states),
     onWaiting: (news: unknown[]) => void waiting.push(news),
     // As the page does: it shows them again, and gives the queue the project it has then.
+    onFailed: () => void (failures.count += 1),
     onPutBack: (back: { id: string }[]) => {
+      failIf(true);
       restored.push(...back.map(({ id }) => id));
       project = withPutBack(project as never, back as never) as unknown as Project;
       void queue.take(project);
     },
     onTakeIn: (items: { id: string }[]) => {
+      failIf(true);
       takenIn.push(...items.map(({ id }) => id));
       shownAgain.push(...(items as { id: string; isBack?: boolean }[]).filter(({ isBack }) => isBack).map(({ id }) => id));
       takenBy.push(...(items as { id: string; by?: unknown; at?: unknown }[]).filter(({ by }) => by).map(({ id, by, at }) => ({ id, by, at })));
       checkRule("onTakeIn");
       project = withTakenIn(project as never, items as never) as unknown as Project;
       void queue.take(project);
+      failIf("after");
     },
     // As the page does: it shows them in place of its guesses.
     onNumbered: (devices: never) => {
+      failIf("labels");
       takeLabels(labels, devices);
       const all = [...labels.values()];
       project = withNumbers(project as never, devices, all as never) as unknown as Project;
@@ -194,6 +211,8 @@ export function pageWith(...items: Wall[]) {
     clock,
     reading,
     takenIn,
+    cannotShow,
+    failures,
     shownAgain,
     takenBy,
     /** The project as the store holds it now, read as someone with `role` in it. */

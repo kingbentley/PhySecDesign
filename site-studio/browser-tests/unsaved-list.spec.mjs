@@ -18,7 +18,7 @@ test.use({ actionTimeout: 20_000 });
 const LINE = {
   typing: "Finish typing to save this.",
   updating: "Site Survey Design is updating. This is sent again by itself.",
-  changed: "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.",
+  changed: "not saved: someone else changed this.",
   deleted: "not saved: someone else deleted this.",
   access: "not saved: access changed",
   refused: "not saved: the server did not accept the height.",
@@ -192,7 +192,7 @@ test("Someone else changed one wall and deleted another: the reason on each, the
   for (const [name, line] of [["North", LINE.changed], ["South", LINE.deleted]]) {
     await chooseWall(page, name);
     await setHeight(page, "4");
-    await expect(markOf(page)).toHaveText("Unsaved");
+    await expect(markOf(page)).toHaveText("Conflict");
     sent += 1;
     for (const height of ["5", "6"]) await setHeight(page, height);
     await expect(inspector(page).locator(".save-reason")).toHaveText([line]);
@@ -201,16 +201,16 @@ test("Someone else changed one wall and deleted another: the reason on each, the
   }
   const place = "Wall · Building A · Ground floor";
   await openList(page);
-  await expectList(page, "Unsaved 2", [["North", "Unsaved", place, LINE.changed], ["South", "Unsaved", place, LINE.deleted]]);
+  await expectList(page, "Conflict 2", [["North", "Conflict", place, LINE.changed], ["South", "Conflict", place, LINE.deleted]]);
   await pressIn(inspector(page), "Remove wall");
-  await expectList(page, "Unsaved 1", [["North", "Unsaved", place, LINE.changed]]);
+  await expectList(page, "Conflict 1", [["North", "Conflict", place, LINE.changed]]);
   await expect(walls(page)).toHaveText(["North"]);
   await chooseWall(page, "North");
   await pressIn(inspector(page), "Remove wall");
   await expect(toast(page)).toHaveText("North is back: its deletion is not saved.");
   await expect(walls(page)).toHaveText(["North"]);
   await expect(lines(page)).toHaveCount(1);
-  await expectList(page, "Unsaved 1", [["North", "Unsaved", place, LINE.changed]]);
+  await expectList(page, "Conflict 1", [["North", "Conflict", place, LINE.changed]]);
   expect(await sentBy(page, changes)).toBe(2);
   expect(await byName()).toEqual({ North: 9 });
 });
@@ -232,10 +232,10 @@ test("A deletion the store refuses, as someone else changed the wall: it is back
   await expect(toast(page)).toHaveText("South is back: its deletion is not saved.");
   await expect(walls(page)).toHaveText(["North", "South"]);
   await expect(lines(page)).toHaveCount(2);
-  await expect(rowOf(page, "South")).toHaveText("Unsaved");
+  await expect(rowOf(page, "South")).toHaveText("Conflict");
   await chooseWall(page, "South");
   await expect(inspector(page).locator(".save-reason")).toHaveText([LINE.changed]);
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   expect(await sentBy(page, changes)).toBe(2);
   expect(await byName()).toEqual({ North: 3, South: 9 });
 });

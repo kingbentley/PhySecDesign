@@ -149,7 +149,7 @@ test("Someone else was first: an edit held back and then refused is not sent aga
   await expect(heightShown(page)).toHaveValue("6");
   expect((await store(playwright, origin, project)).map(({ version, values }) => [version, values.height])).toEqual([[2, 9]]);
   await expect(page.locator(".app").getByText(/(?<!not )\bsaved\b/i).filter({ visible: true })).toHaveCount(0);
-  await expect(inspector(page).locator(".save-state")).toHaveText("Unsaved");
+  await expect(inspector(page).locator(".save-state")).toHaveText("Conflict");
   // The rest of the project still goes.
   await drawWall(page, [0.35, 0.3], [0.55, 0.4]);
   await expect.poll(async () => (await store(playwright, origin, project)).length).toBe(2);

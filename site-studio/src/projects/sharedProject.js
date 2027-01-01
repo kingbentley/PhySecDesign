@@ -5,6 +5,7 @@ import { sameDesignValue } from '../projectHistory.js';
 import { createBlankPlan, normalizeBarrier, normalizeProject } from '../projectModel.js';
 import { withItems } from '../sync/itemKinds.js';
 import { PROJECTS_MESSAGES } from './projectsClient.js';
+import { REASONS } from '../sync/unsavedReasons.js';
 
 /** The name of a new building's first floor, as the page shows it and as it is sent. */
 export const FIRST_FLOOR_NAME = 'Ground floor';
@@ -21,6 +22,8 @@ export const SHARED_PROJECT_MESSAGES = {
   noAccess: 'You no longer have access to this project. What you see here is not kept up to date.',
   cannotLoad: 'Other people\u2019s changes cannot be loaded at the moment. Reload the page to see the latest.',
   cannotLoadBriefly: 'Other people\u2019s changes cannot be loaded at the moment.',
+  // Version 6 story 2.5 (E05-REQ-06): the list of unsaved items says the same of each edit that only waited.
+  pageFailed: REASONS.pageFailed,
   viewOnly: 'View only',
   becameViewOnly: 'You can no longer edit this project.',
   unavailable: 'Not available yet in a shared project.',
@@ -36,10 +39,12 @@ export const SHARED_PROJECT_MESSAGES = {
 };
 
 /**
- * The line that the page shows of being kept up to date, or null. `isDown` is that there is no connection, `holdsEntries`
+ * The line that the page shows of being kept up to date, or null. `isFailed` is that the page failed to show something and
+ * can do nothing more (saveQueue.js, `onFailed`), `isDown` that there is no connection, `holdsEntries`
  * that the page has, or may make, entries, and `upkeep` what the checks say (newsChecks.js).
  */
-export function keptUpToDateLine({ isDown, holdsEntries, upkeep }) {
+export function keptUpToDateLine({ isFailed, isDown, holdsEntries, upkeep }) {
+  if (isFailed) return SHARED_PROJECT_MESSAGES.pageFailed;
   if (isDown && holdsEntries) return SHARED_PROJECT_MESSAGES.notConnected;
   if (upkeep?.isGone) return SHARED_PROJECT_MESSAGES.noAccess;
   if (isDown) return SHARED_PROJECT_MESSAGES.notConnectedViewing;

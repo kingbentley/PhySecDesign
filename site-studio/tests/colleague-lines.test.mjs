@@ -74,7 +74,7 @@ describe("the name in the reason of an edit that is not sent (E04-REQ-34)", () =
   test("in place of someone else, where known; other reasons stay; the rows given are left as they are, to tell a reason once", () => {
     const given = rows(bo);
     assert.deepEqual(reasons(named(given, "account-1")), [
-      "not saved: Bo changed this. Reload the page to see the latest. Reloading loses your edit.",
+      "not saved: Bo changed this.",
       "not saved: you, in another window, deleted this.",
       REASONS.changed,
       REASONS.changedSince,
@@ -84,7 +84,7 @@ describe("the name in the reason of an edit that is not sent (E04-REQ-34)", () =
 
   test("a name that is a word of the line, or one letter, is put in that one place only", () => {
     for (const name of ["not", "a"]) {
-      assert.equal(named(rows({ ...bo, name }), "account-1").get(key).reasons[0], `not saved: ${name} changed this. Reload the page to see the latest. Reloading loses your edit.`);
+      assert.equal(named(rows({ ...bo, name }), "account-1").get(key).reasons[0], `not saved: ${name} changed this.`);
     }
   });
 });

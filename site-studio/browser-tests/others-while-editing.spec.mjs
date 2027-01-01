@@ -114,12 +114,12 @@ test("At 375 wide, a camera dragged by finger as a colleague moves it: the short
   expect(box.x >= 0 && box.x + box.width <= 375, "it fits").toBe(true);
   for (let step = 4; step <= 6; step += 1) await touch("touchMove", [at[0] + 6 * step, at[1] + 6 * step]);
   await touch("touchEnd");
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   // The line of the use goes with it, and its message.
   await expect(toast(page).filter({ hasText: "while you were working" })).toHaveCount(0);
   await chooseCamera(page);
   await openProperties(page);
-  await expect(inspector(page).locator(".save-reason")).toHaveText([`not saved: ${NAME} changed this. Reload the page to see the latest. Reloading loses your edit.`]);
+  await expect(inspector(page).locator(".save-reason")).toHaveText([`not saved: ${NAME} changed this.`]);
   await openList(page);
   await expect(rows(page).locator(".save-reason")).toContainText([NAME]);
   expect(await sentBy(page, changes), "nothing is sent").toBe(0);
@@ -171,7 +171,7 @@ for (const width of [1280, 375]) {
     const box = await theirLine(page).boundingBox();
     expect(box.x >= 0 && box.x + box.width <= width, "it fits").toBe(true);
     await heightShown(page).press("Enter");
-    await expect(status(page)).toHaveText("Unsaved 1");
+    await expect(status(page)).toHaveText("Conflict 1");
     await expect(theirLine(page)).toHaveCount(0);
     await expect(inspector(page).locator(".save-reason")).toHaveText([`not saved: ${NAME} deleted this.`]);
     await expect(heightShown(page)).toHaveValue("5");
@@ -266,7 +266,7 @@ test("A camera's bearing held by its slider, and the drawing dragged by its hand
   await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
   await expect(slider).toHaveValue(bearing);
   await page.mouse.up();
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   await expect(slider).toHaveValue(bearing);
 
   await press(sidebar(page).locator(".plan-row button").first());
@@ -281,7 +281,7 @@ test("A camera's bearing held by its slider, and the drawing dragged by its hand
   await expect(theirLine(page)).toHaveText(CHANGED_IN_USE, SOON);
   await expect(inspector(page).getByLabel("Rotation")).toHaveValue("0");
   await page.mouse.up();
-  await expect(status(page)).toHaveText("Unsaved 2");
+  await expect(status(page)).toHaveText("Conflict 2");
   expect(await sentBy(page, changes), "nothing is sent").toBe(sent);
   const held = await other.read();
   expect([held.items.find((item) => item.id === ids.c1).values.bearing, held.items.find((item) => item.item === "placement").values.rotation]).toEqual([10, 30]);
@@ -327,7 +327,7 @@ test("A slider pressed and not yet moved is in use: a colleague's value waits, w
   const moved = await slider.inputValue();
   expect(moved).not.toBe("180");
   await page.mouse.up();
-  await expect(status(page)).toHaveText("Unsaved 1");
+  await expect(status(page)).toHaveText("Conflict 1");
   await expect(slider).toHaveValue(moved);
 
   await press(sidebar(page).locator(".plan-row button").first());
@@ -340,7 +340,7 @@ test("A slider pressed and not yet moved is in use: a colleague's value waits, w
   await expect(opacity).toHaveValue(fade.value);
   await page.mouse.move(fade.x + 8, fade.y, { steps: 2 });
   await page.mouse.up();
-  await expect(status(page)).toHaveText("Unsaved 2");
+  await expect(status(page)).toHaveText("Conflict 2");
   expect(await sentBy(page, changes), "nothing is sent").toBe(sent);
   const held = await other.read();
   expect([held.items.find((item) => item.id === ids.c1).values.bearing, held.items.find((item) => item.item === "placement").values.opacity]).toEqual([20, 0.2]);
@@ -499,9 +499,9 @@ test("An edit refused before the check has come says someone else, then the name
   await heightShown(page).fill("5");
   await answeredRefused(page, () => heightShown(page).press("Enter"));
   const reason = inspector(page).locator(".save-reason");
-  await expect(reason).toHaveText(["not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit."]);
+  await expect(reason).toHaveText(["not saved: someone else changed this."]);
   await checks();
-  await expect(reason).toHaveText([`not saved: ${NAME} changed this. Reload the page to see the latest. Reloading loses your edit.`], SOON);
+  await expect(reason).toHaveText([`not saved: ${NAME} changed this.`], SOON);
   await expect(heightShown(page)).toHaveValue("5");
   expect(await reasonsTold(), "the reason was told before the name came, and is not told again").toHaveLength(1);
 

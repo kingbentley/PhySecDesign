@@ -451,10 +451,10 @@ test("Two Editors import a floor's first drawing: the one refused reads the whol
     await answered(page, () => importFile(page, png("Ground.png", 300, 200)));
     await expect(status(page)).toHaveText("Saved");
     await importFile(other, png("Mine.png", 300, 200));
-    await expect(status(other)).toHaveText("Unsaved 1");
+    await expect(status(other)).toHaveText("Conflict 1");
     await openProperties(other);
     const reason = inspector(other).locator(".save-reason");
-    await expect(reason).toHaveText("not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.");
+    await expect(reason).toHaveText("not saved: someone else changed this.");
     expect(await reason.evaluate((line) => line.scrollWidth <= line.clientWidth), "none of the reason is cut off").toBe(true);
     await expectAccessible(other, ".drawing-inspector-header :is(.save-reason, .drawing-line, .save-state)");
   } finally {

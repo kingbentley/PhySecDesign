@@ -85,6 +85,12 @@ export const WITH_UNSAVED = [
 ];
 
 /**
+ * "Compare" is offered wherever an item in conflict is shown (version 6 story 2.5, story 2), to a Viewer too: the
+ * comparison changes nothing. The walks have no conflict; conflict.spec.mjs shows them, and the buttons of the panel.
+ */
+export const WITH_CONFLICT = [/^(header|inspector|buildings|window Capacity planning) \/ button \/ Compare$/];
+
+/**
  * The notice of edits kept in this browser offers this, to a Viewer too (version 6 story 2.3, story 6): it opens the panel,
  * which copies and discards what is kept and changes nothing of the project; "Put back" in it, which does, is there for a
  * person who may edit alone (put-back.spec.mjs). The walks keep nothing; kept-offer.spec.mjs shows the notice and the
@@ -94,6 +100,7 @@ export const WITH_KEPT = [/^page \/ button \/ Show them$/];
 
 export const READING = [
   ...WITH_UNSAVED,
+  ...WITH_CONFLICT,
   ...WITH_KEPT,
   /^header \/ link \/ PhySec$/,
   /^header \/ button \/ (Export|Review design)$/,
@@ -213,5 +220,5 @@ export const editingAmong = (controls) => controls.filter((control) => inList(ED
 /** The entries of `EDITING` that none of `controls`, a shared project's, matches, but for those shown only with no server. */
 export const unseenEditing = (controls) => unseen(EDITING.filter((pattern) => !NO_SERVER_ONLY.includes(pattern) && !EDITING_WITH_UNSAVED.includes(pattern)), controls);
 /** The entries of `READING` that none of `controls` matches. */
-export const unseenReading = (controls) => unseen(READING.filter((pattern) => !WITH_UNSAVED.includes(pattern) && !WITH_KEPT.includes(pattern)), controls);
+export const unseenReading = (controls) => unseen(READING.filter((pattern) => ![...WITH_UNSAVED, ...WITH_CONFLICT, ...WITH_KEPT].includes(pattern)), controls);
 const unseen = (list, controls) => list.filter((pattern) => !controls.some((control) => pattern.test(control))).map(String);

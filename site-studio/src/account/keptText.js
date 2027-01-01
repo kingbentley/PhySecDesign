@@ -62,7 +62,9 @@ export function keptReasons(edit) {
   else if (why === 'deleted' && mayBeDeleted) after('It has been deleted since.');
   // A deletion that may have been saved is not called anything that says it was not.
   else if (why === 'access') after(may || mayBeDeleted ? 'Your access had changed.' : 'not saved: access changed');
-  else if (why === 'changed' || why === 'deleted') after(may || mayBeDeleted ? `Someone else ${why} it.` : `not saved: someone else ${why} this.`);
+  // Not who changed it: an entry does not say, and a conflict that was put back may be the person's own change.
+  else if (why === 'changed') after(may || mayBeDeleted ? 'It has been changed since.' : 'not saved: this was changed since.');
+  else if (why === 'deleted') after(may || mayBeDeleted ? 'Someone else deleted it.' : 'not saved: someone else deleted this.');
   else if (why === 'refused') {
     const said = stillTrue(line ?? '');
     const refused = said.startsWith('not saved: ') ? `A save of it was refused: ${said.slice('not saved: '.length)}` : '';

@@ -135,7 +135,7 @@ describe("Put back", () => {
     expect(page.rows()).toEqual([]);
   });
 
-  it("leaves a name that someone else renamed, and puts back a new name that another floor has taken, which the store refuses (E03-REQ-33)", async () => {
+  it("puts back a name that someone else renamed as a conflict, and a new name that another floor has taken, which the store refuses (E03-REQ-33)", async () => {
     const of = seeded();
     const { store, floor, building } = of;
     const other = uuid();
@@ -151,10 +151,14 @@ describe("Put back", () => {
 
     const page = open(of);
     const answer = page.putBack(storage);
-    expect([answer.put, [...answer.left.values()]]).toEqual([1, ["changed"]]);
+    expect([answer.put, answer.compared, [...answer.left.values()]]).toEqual([2, 1, []]);
     await page.saveAll();
-    expect(page.rows()).toEqual([expect.objectContaining({ item: "floor", id: other, state: "unsaved", reason: "not saved: another floor in this building already uses this name." })]);
-    expect(keptRows(storage, of.project).map(({ id }) => id)).toEqual([floor]);
+    expect(changesOf(page).map(({ id }) => id)).toEqual([other]);
+    expect(page.rows()).toEqual([
+      expect.objectContaining({ item: "floor", id: floor, state: "conflict", reason: REASONS.changedSinceEdit }),
+      expect.objectContaining({ item: "floor", id: other, state: "unsaved", reason: "not saved: another floor in this building already uses this name." }),
+    ]);
+    expect(count(storage)).toBe(0);
     expect(store.floors.find(({ id }) => id === floor)!.name.value).toBe("Lobby");
   });
 
@@ -223,14 +227,15 @@ describe("Put back", () => {
     }
   });
 
-  it("leaves it where another member has changed the item since (INV-3, INV-5)", async () => {
+  it("puts it back as a conflict where another member has changed the item since, and sends nothing (INV-3, INV-5)", async () => {
     const { of, id, storage } = await unanswered();
     of.store.apply({ action: "change", item: "obstruction", id, version: 2, values: { name: "Theirs" } });
     const page = open(of);
     const answer = page.putBack(storage);
-    expect([answer.put, [...answer.left.values()], count(storage)]).toEqual([0, ["changed"], 1]);
+    expect([answer.put, answer.compared, count(storage)]).toEqual([1, 1, 0]);
     await page.saveAll();
     expect(page.sent).toEqual([]);
+    expect(page.rows()).toEqual([expect.objectContaining({ state: "conflict", reason: REASONS.changedSince })]);
     expect(of.store.holds("obstruction", id)).toMatchObject({ version: 3, values: { height: 4, name: "Theirs" } });
   });
 
@@ -309,7 +314,7 @@ describe("Put back", () => {
       const page = open(of);
       const answer = page.putBack(storage);
       if (expected[0] === "saved") expect([answer.saved, answer.put, count(storage)], what).toEqual([[{ name: "North", isDeletion: false }], 0, 0]);
-      else if (expected[0] === "changed") expect([[...answer.left.values()], answer.saved, count(storage)], what).toEqual([["changed"], [], 1]);
+      else if (expected[0] === "changed") expect([answer.compared, answer.saved, count(storage), page.rows().map(({ state }) => state)], what).toEqual([1, [], 0, ["conflict"]]);
       else {
         // The addition goes again under the same identifier, and the store's refusal and reading say what became of it.
         expect(answer.put, what).toBe(1);
@@ -348,7 +353,7 @@ describe("Put back", () => {
     const [one, two] = [open(of), open(of)];
     const rows = keptRows(storage, of.project);
     expect(one.putBack(storage).put).toBe(2);
-    expect(two.putBack(storage)).toEqual({ saved: [], put: 0, left: new Map() });
+    expect(two.putBack(storage)).toEqual({ saved: [], put: 0, compared: 0, left: new Map() });
     // Without the browser's lock both may take them: each is judged on what its own page knows, and the store saves it once.
     const change = (update: never) => two.change(update);
     putBackKept({ rows: rows as never, page: { project: two.project() as never, known: (at: object) => two.queue.known(at), busy: () => false }, take: (refs: never) => refs, queue: two.queue, change: change as never, plan: PLAN });
@@ -469,7 +474,7 @@ describe("Put back", () => {
     await settled();
     remove(page, "analysis", of.floor, of.floor);
     await settled();
-    expect(page.rows().map(({ item, state }) => [item, state])).toEqual([["analysis", "unsaved"]]);
+    expect(page.rows().map(({ item, state }) => [item, state])).toEqual([["analysis", "conflict"]]);
     expect(page.edits().map(({ item, action, version, sent }) => [item, action, version, sent])).toEqual([["analysis", "delete", null, [{ area: null, targetHeight: 1 }]]]);
   });
 
@@ -497,7 +502,7 @@ describe("Put back, on a page that checks have told of others' changes (E04-REQ-
   const leftOf = (answer: { left: Map<string, string> }) => [...answer.left.values()].sort();
 
   for (const isInUse of [false, true]) {
-    it(`leaves a wall changed and a wall deleted since the page was opened, and puts one back on a floor added since${isInUse ? ", with their news waiting" : ""}`, async () => {
+    it(`does not write over a wall changed, or bring back one deleted, since the page was opened, and puts one back on a floor added since${isInUse ? ", with their news waiting" : ""}`, async () => {
       const of = seeded();
       const { store, floor, north, south, building } = of;
       const storage = browserStorage();
@@ -517,10 +522,11 @@ describe("Put back, on a page that checks have told of others' changes (E04-REQ-
       await page.check();
 
       const answer = page.putBack(storage);
-      expect([answer.put, leftOf(answer)]).toEqual([1, ["changed", "deleted"]]);
+      // With their news waiting there is nothing to compare with yet: else the changed one is a conflict.
+      expect([answer.put, answer.compared, leftOf(answer)]).toEqual(isInUse ? [1, 0, ["changed", "deleted"]] : [2, 1, ["deleted"]]);
       await page.saveAll();
       expect([valuesOf(store, "obstruction", north)!.height, store.holds("obstruction", south), store.holds("obstruction", fence)?.version]).toEqual([9, null, 1]);
-      expect(page.rows()).toEqual([]);
+      expect(page.rows().map(({ state }) => state)).toEqual(isInUse ? [] : ["conflict"]);
     });
   }
 

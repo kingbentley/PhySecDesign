@@ -2126,7 +2126,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: An edit that someone else's change holds back is only copied until the Conflict state exists, in the list of unsaved edits (E01-REQ-57) and in the offer of kept edits (E03-REQ-33). Both are to become conflicts. A kept edit has the version it was made on and the values not saved, not the values from before; if the comparison needs more, the kept form gets a new number, and what an earlier build kept is still read or its loss is told.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-27; Claude, on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken: edits on the page by story 2.5, stories 2 and 3 (E05-REQ-08 to 35), kept edits by its story 4 (E05-REQ-36 to 40). The kept form keeps its number: the names in `values` say what the person changed, and where what it was is not known, nothing is chosen beforehand. A kept edit of an item deleted since stays in the offer.
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): an edit on the page reads Conflict and its two sides are compared. Choosing is story 3's, kept edits story 4's.
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-36 to 40): a kept edit whose item was changed since is put back as a conflict. The kept form keeps its number.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/epic-keep-unsaved-edits-through.md`
   summary: Kept edits name floors. Once floors are loaded one at a time and can be deleted, the offer has to be worked out for a floor that is not loaded, and an edit on a deleted floor stays in it to be copied.
@@ -2230,7 +2233,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: A name can be a conflict. A rename that someone else's change holds back shows the person's name on their page and nothing more of it is sent until a reload, where until story 8 a new form could rename it.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-28; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, stories 2 and 3 (E05-REQ-11, 24): Rename of a name in Conflict opens the comparison.
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): a name in Conflict has Compare in the list of floors, and Rename opens the comparison in place of the form. Until story 3 offers a side, only a reload ends it.
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): a side is chosen in the comparison, and the name is sent on the version shown (E05-REQ-24).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-names-of-buildings-and-floors-are-saved-like-every-other-edit.md`
   summary: Deletion of buildings and floors. The queue never sends one for a name (`isKept` of `itemKinds.js`), and only an item the store has nothing of goes from the page. A new building found without its first floor has that floor taken off the page and nothing sent for it. Deleting will need a rule for what the page holds on a floor that goes, and for an open form on one. `mayHold` still answers the values of an addition without an answer after the item was deleted: only the forms of names ask it, so it has to be settled with their deletion.
@@ -2382,35 +2388,49 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: A kept edit has `base` only beside a sending without an answer. Comparing two values needs it always.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): settled by ruling (the epic's Notes, "Slicing"), and taken by story 2.5, story 4 (E05-REQ-37, 38): the comparison does without `base`, and values that belong together are kept whole.
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-37): where a value that the person changed is not known, nothing is chosen beforehand; every other value counts as made from the saved one.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: A kept entry has version 1 of its format, and what cannot be parsed is purged, also by an older tab still open. Decide this before changing the format.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): settled by ruling: the form is not changed, so that a tab of an earlier build removes nothing. Shown by story 2.5, story 4 (E05-REQ-39).
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-39): the form is unchanged. A test reads what this build writes with the check of the build before.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: Reasons are recognised by comparing sentences (`whyKept`), and `keptText.js` filters them with an expression over English. Use codes.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, story 1: codes in the queue. The filter over sentences stays, as it reads what earlier builds kept and what the server said; story 2 has a test over every reason.
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): the queue keeps why a deletion was taken back as a code, with the line only where the server's refusal gave one, and compares no sentence. The filter over sentences in `keptText.js` stays, as ruled; the test over every reason is story 2's.
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): the test over every reason is `site-studio/tests/conflict.test.mjs`; the two sentences that asked for a reload are gone.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: An item held as `stuck: 'changed'` keeps the version that the edit was made on, and not the other person's present value.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
   update (2026-12-29, story 2.4 refined): from story 2.4, story 2 on the queue keeps the other person's present values beside such an item, with their version, who made them and when (E04-REQ-21). Showing them stays here.
+  update (2026-12-31, story 2.5 refined): taken by story 2.5: story 1 (E05-REQ-01, 02) also where a reading found the change, story 2 (E05-REQ-12) shows it.
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): the saved version is kept beside the edit also where a reading found the change (`theirs`). Showing it is story 2's (E05-REQ-12).
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): shown, beside the person's own.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-keep-unsaved-edits-through/tickets/story-kept-edits-are-put-back-and-saved.md`
   summary: A name has a rule of its own in the form for a change made since it was opened. Bring it under the same choice.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): closed by ruling (the epic's Notes, "Each kind of conflict"): the form keeps its rule. It shows the saved name, and only a second Save replaces it, which is the same choice. A name already in Conflict is settled in the comparison (E05-REQ-11).
 
 ## Deferred from: story 2.4, its refinement (2026-12-29)
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: An edit whose item someone else changed or deleted is listed with that person's name, and the news stands beside it in the queue (E04-REQ-21, 34). It becomes a conflict. So does an edit finished on an item whose news waited (E04-REQ-25), which until then can only be copied or given up by a reload. A kept entry says "someone else" and holds no name.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-29; Claude, accepted on the product owner's instruction).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, stories 2 and 3 (E05-REQ-08, 13, 21 to 34). A kept entry still holds no name: put back, it says "changed since your edit".
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): such an edit reads Conflict and can be compared. Choosing is story 3's.
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): ended by the person's choice (E05-REQ-21 to 34). Kept edits are story 4's, under their own entries.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/epic-see-other-people-s-changes.md`
   summary: Nobody can delete a building or a floor yet, so the intake has the row and no case. Deleting needs a rule for the floor that is shown, has a form open, or holds unsaved edits when its deletion arrives. Once floors are loaded one at a time, a check still answers the changes of every floor: news for one that is not loaded must not be lost, nor be taken for all of what it holds.
@@ -2463,22 +2483,30 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
   summary: What the save queue knows of the store's side of an item is in four places (`held`, `theirs`, `madeOn` and the news that waits), written by three ways in (a reply, a reading, a check), and faults have come from one being left behind (F5, M1). One record for each item, the newest known of the store, written by one function that ignores what is not newer, with the version the page's value was made on beside it, would take their place (`saveQueue.js`). The two that covered the time before drawing are gone, so this is less pressing than the review of 2026-12-30 found it; story 2.5 builds on `theirs` and its refinement should weigh it first. It needs its own part and review.
   owner: version 6 story 2.5 (its refinement).
-  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): weighed and taken by story 2.5, story 1, a part of its own with its own review (E05-REQ-01, 02): two records, what the edit was made on and the newest saved, each with one writer; the waiting news stays apart.
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): two records, `held` (what the page's value was made on, the only version sent) and `theirs` (the newest saved one, written by `heard` alone); `madeOn` is gone (E05-REQ-01, 02).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
   summary: A kind with one item on a floor or in the project, added by two people: another's that is later changed to the values of the person's own addition reads as that addition, as the store says nothing that tells them apart but the version, which a reading of an addition without an answer does not weigh. A later edit can then be kept over a version the person did not see (accepted limits, story 2.4, row 5; E04-REQ-20).
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, story 1 (E05-REQ-04).
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): one found at a later version than 1 is someone else's (E05-REQ-04); the exemption in `server-tests/news-runs.ts` is gone.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
   summary: A reading of the project can list an edit as changed though the store has just what the page has: an addition without an answer, edited since, that the reading finds changed to the values of the later edit (accepted limits, story 2.4, row 7; E04-REQ-22).
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, story 1 (E05-REQ-03).
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): the edit counts as saved (E05-REQ-03).
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit-result.md`
   summary: An addition refused because its floor is full is sent again when a check, or a refused change of the page's own, tells of a deletion, but not in two rare cases, each of which leaves it listed with that reason until the person changes it or reloads: the check tells of the deletion before the refusal has come; or the item was added and deleted again before the page heard of it. (A third, that only a reading of the project finds it, was closed on 2026-12-31 by story 2.4, story 3.) News of a deletion that waits for an item in use makes room on the page only when it is taken in.
   owner: version 6 story 2.5 (its refinement).
-  Status: open, deferred (2026-12-30; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): the item added and deleted before the page heard of it: taken by story 2.5, story 1 (E05-REQ-05). The deletion told of before the refusal has come, and one that waits for an item in use: accepted limit 2 of story 2.5, as nothing is lost.
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): the item added and deleted before the page heard of it is done (E05-REQ-05). What is left is limit 2 of story 2.5 in `accepted-limits.md`.
 
 ## Deferred from: story 2.4, the review of the whole story (2026-12-31)
 
@@ -2499,7 +2527,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-kept-edits-and-the-change-log-agree-with-what-the-page-shows-result.md`
   summary: The browser test "The session ends under the set-up dialog, and the reading of it fails ..." (`site-studio/browser-tests/connection.spec.mjs`, line 328) would fail on a machine that takes more than about 1.1 s to reach the dialog's fields after the cookies are cleared: the page then reads the session and the project by itself and shows the session-ended dialog in place of the set-up dialog. No check for others' changes is sent then. What starts that reading is not known; find that first, as it may be the page's and not the test's.
   owner: version 6 story 2.5 (its orchestrator).
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5, its orchestrator): done. The page is right: after a refusal for two-step set-up the save queue reads the session itself 2 seconds later (`waitForSession` in `projectChanges.js`; story 2.2, E01-REQ-30), here 1.7 s after the cookies were cleared. The test holds that one wait until the form is sent. With 4 seconds put in before the form, it failed as it was and passes now.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-see-other-people-s-changes/tickets/story-a-colleague-s-changes-appear-and-never-replace-an-edit.md`
   summary: The ticket's extra check for a high-risk story has no record of having been made: two people at one floor for ten minutes with the running app, one at 375 wide, the network of one cut now and then, and afterwards both pages, a new opening and the change log compared. The random runs (without a browser) and the walkthrough of 2026-12-31 (single steps) cover its parts, not the whole.
@@ -2524,13 +2553,66 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: If the page fails while it draws what a check brought, the item is missing until a reload, and nothing says so. `takeNews` (`site-studio/src/sync/saveQueue.js`) answers that the news was taken once it is queued, and the page takes it in afterwards; a throw of `onTakeIn` there comes after the number has moved. It was so before story 2.27. No valid data is known that makes it throw. Story 2.5 goes on from this code.
   evidence: The review made `onTakeIn` throw once: the page had no wall, the queue held it as known, and the same news sent again was ignored. To weigh: clear what was taken in only after `onTakeIn` returned; that changes how the page keeps data, so it is reviewed again.
   owner: version 6 story 2.5.
-  Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, story 1 (E05-REQ-06): nothing more is sent, and the page says that it must be reloaded. By reading, the fault is worse than told here: the page's old value would be taken for the person's edit and sent on the colleague's version. Clearing only after `onTakeIn` returned was weighed: it would try the same thing again without end.
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): a failure as the page is given what to show stops the queue for good, the edits stay listed and the page says to reload (E05-REQ-06). A component that fails while it draws is limit 7 of story 2.5 in `accepted-limits.md`.
 
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-who-made-a-change-and-what-it-was-before/tickets/story-only-editors-are-told-who-made-a-change-and-a-check-tells-only-the-present-result.md`
   summary: An edit refused because the floor is full does not always go by itself once room is made. Where a colleague's item was added and deleted again before the page heard of it, the page is told only of the deletion of an item it does not know, and `judge` (`site-studio/src/sync/intake.js`) ignores it. The edit stays listed as not saved, and changing it sends it again; nothing is lost. Before story 2.27 this happened within one answer only.
   evidence: The review ran both: told of the addition and then the deletion, the wall was sent twice; told of the deletion alone, once. The deletion does not carry its floor, so the repair is more than a line.
   owner: version 6 story 2.5.
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5 refined): taken by story 2.5, story 1 (E05-REQ-05): additions of that kind are sent again on every floor, as the deletion does not say its floor.
+  update (2026-12-31, story 2.5, story 1, built; SCRUM-447): sent again on every floor (E05-REQ-05).
+
+## Deferred from: story 2.5, its refinement (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
+  summary: An item that someone else deleted while the person edited it can be let go or added again as a new item (E05-REQ-30), for the kinds that can be deleted today: walls, obstructions, cable routes and security zones. Each story that makes another kind deletable settles what an edit of a deleted one offers: a building or a floor with what stands on it, a device with its label and the routes and notes that name it, a survey note. Until then the comparison of such an item would offer only to let it go.
+  owner: version 6 story 2.6 for buildings and floors; story 2.10 for devices; story 2.16 for survey notes.
   Status: open, deferred (2026-12-31; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 2.5, story 1 (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md`
+  summary: What the comparison reads of the saved version has three shapes besides the full one. `theirs` of a check has `version`, `values`, `by`, `at`; of a reading `version` and `values` alone, and of an item that the reading found gone `values: null` alone; a reply that did not find the item gives `values: null` too. After a refusal as changed there is none until the next check (E05-REQ-17). A check that is older than what a reading found adds no name, so a row can say "someone else" where it named the colleague of an earlier version.
+  owner: version 6 story 2.5 (story 3).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2026-12-31, story 2.5, story 2, built; SCRUM-448): the comparison reads all three: with no `theirs` it says that the saved version is being loaded, without `by` that the item was changed or deleted since, and of a deletion it uses no version. What is left is story 3's: what it applies names a version, which a deletion may not have; and a choice can be offered on a reading's values, which name nobody.
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): a press names the version and values shown; a deletion is shown once and there is one, as an identifier is never used again, so it is named by being a deletion; a choice is offered on a reading's values too, and says nobody.
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-what-the-page-knows-of-the-saved-version-has-one-place-result.md`
+  summary: Five seeds of the queue's random runs failed when run with ten times the seeds, in the same words with the queue before story 2.5 and after it. All five were faults of the runs, none of the queue. `project-save-settles` seeds 339 and 1318: the run did not count the person's own later edit of a held wall as leave to send it (nothing was against E03-REQ-12). Seed 2628 of the same file: a refusal by design, in runs where most replies cannot be read. `news-runs` seeds 2910 and 8440: the run did not call `judgeNews` as a use ended with the role, which `App.jsx` does.
+  owner: version 6 story 2.5 (its orchestrator).
+  Status: done (2026-12-31; Claude, accepted on the product owner's instruction): the runs are corrected, each of the five seeds runs every time, and each cause has a fixed test.
+
+## Deferred from: story 2.5, story 2 (2026-12-31)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-a-clash-is-shown-side-by-side-result.md`
+  summary: A text typed and kept since the right to edit was lost is no value of the page's, so the comparison of an item in Conflict does not show it under "Yours"; the list and Copy have it. Story 3 settles what choosing means for such an item: "Save again" or a new value takes the text up.
+  owner: version 6 story 2.5 (story 3).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.5, story 3, built; SCRUM-449): such an item is in use (E05-REQ-32): no press does anything, and the panel says to choose "Save again" or type the value again, which makes it the person's value.
+
+## Deferred from: story 2.5, story 3 (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/tickets/story-i-choose-what-to-keep-and-nothing-is-written-over-unseen-result.md`
+  summary: A switch's copper ports and PoE ports are now one value of `together` (`itemKinds.js`), as the page cannot read a switch with more PoE ports than copper ports. E05-REQ-38 keeps all of such a value where a part of it was changed: a kept edit of one port count holds the other too, and putting it back must not make such a switch either. The epic's list under E05-REQ-15 does not name the ports.
+  owner: version 6 story 2.5 (story 4).
+  Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
+  update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-38): both ports are kept where one was changed. Of an earlier entry with one of them, the other is the saved one; where the two do not fit, the edit stays in the offer ("its values do not fit what is saved now").
+
+## Deferred from: story 2.5, the review of the whole story (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
+  summary: `site-studio/src/sync/saveQueue.js` is about 1650 lines. To weigh: `theirs()` is called by tests alone; `entry.told`, and perhaps the whole rollback of a failed page (`unshow`, `unshown`, `isListed`), against a failed page that simply lists what it had (a rollback that is kept has to bring `kept` back too: on a page that fails as it shows "Delete it", `unshow` does not, so that the entry written for another account no longer says that it was a deletion; the item stays listed and nothing is sent); and one table in place of the eight ways in which "what is saved" is asked of the queue. With it: the random runs (`server-tests/news-runs.ts`) could judge each accepted write value by value, as the reviewers' own probes did: a saved value that it replaces was shown to that person, or was their own.
+  owner: the next story that changes how `saveQueue.js` keeps data.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
+  summary: Older than story 2.5: a deletion that is taken back can give the item as it was before the person's own earlier change. A height of 3 is changed to 4, with no answer; the wall is deleted; the first change arrives late, and a reading finds it while the deletion waits; the role goes and the deletion is taken back. The page shows 3 over a saved 4, and "Save again" sends 3. Only the person's own saved value is concerned, never a colleague's. A first fix in `decide` of `saveQueue.js` (d398dd1: `last` set to what was found) was taken out: it threw where `held` is null (an addition that arrived late), and the queue then sent nothing more; it lost a value that the person had set back before deleting; and it could mix a group of values that belong together into one that cannot be read. A right one has to get all three right.
+  owner: the next story that changes how `saveQueue.js` keeps data.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 2.21, part 1 (2026-12-31)
 
@@ -2611,4 +2693,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-run-site-survey-design-on-your/tickets/story-an-operator-s-settings-outlive-a-new-image-and-the-manual-le-result.md`
   summary: Some places still answer a change whose outcome is not known as a refusal. The Users page and a project's members say "Not saved" for a success whose reply is not the declared one. My account's name change shows `internal_error`'s own text, which says to try again; so do set-up, password change, "Sign out everywhere else", and two-step start, confirm and turn off, which answer `internal_error` as a refusal.
   owner: Epic 12 (fixes), beside the entry on My account's name change; the rule is D-6, 8 of story 2.21 (Claude, accepted on the product owner's instruction).
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
+  summary: `every-control.spec.mjs`, "survey notes: Add measurement", failed once in `webkit-iphone` in CI (2027-01-01, on f439dbe; job 164444815546): a second measurement was filled in and "Save survey note" pressed, the header read Saved, and for 10 seconds no change was in the log. The cause is not known. It passed in Chromium in the same run, and 50 times at the iPhone size in Chromium, also with a check every 150 ms, with the reply held back and with the news before the reply; by reading, no order of events was found in which the form, `saveSurvey` or the queue drops the edit. The one silent way that is known is a field that the browser finds invalid, which keeps the form from being sent. The test now prints the fields, whether each is valid, the buttons, the error lines and the number of requests when this happens.
+  owner: whoever sees it a second time; until then Epic 12 (fixes). With the printed state the cause can be told from a fault of the test.
   Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

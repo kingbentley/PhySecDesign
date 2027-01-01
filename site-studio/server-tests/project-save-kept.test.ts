@@ -274,7 +274,7 @@ describe("What is kept of the page's unsaved edits", () => {
       await page.pass();
       const [edit] = kept(page.queue);
       expect(edit, code).toMatchObject({ why: "changedSince", version: 1, sent: [{ height: 4 }], deletionNotSaved: true, base: { height: 3 } });
-      expect(page.reasons(), code).toEqual([[WALL, "This may have been saved, and was changed since. Reload the page to see the latest."]]);
+      expect(page.reasons(), code).toEqual([[WALL, "This may have been saved, and was changed since."]]);
       // The deletion was not made, and can no longer arrive: the wall is there.
       expect(edit!.sent, code).not.toContain(null);
     }
@@ -501,7 +501,7 @@ describe("A kind a floor has one of, which someone else added first (the queue m
     };
     page.make(0);
     await page.refuse(0, "operation_expired");
-    expect(page.states()).toEqual([[FLOOR, "unsaved"]]);
+    expect(page.states()).toEqual([[FLOOR, "conflict"]]);
     await settings();
     expect(kept(page.queue)).toEqual([]);
     expect(page.states()).toEqual([]);

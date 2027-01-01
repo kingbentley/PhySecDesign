@@ -27,8 +27,9 @@ const deletion = (more = {}) => edit({ action: "delete", values: undefined, ...m
 const rowsOf = (...edits) => edits.map((each, n) => ({ key: `key-${n}`, item: each.item, id: each.id, keptAt: 10 + n, edit: each }));
 
 /** The page: `store` is what it knows of each item, `busy` the items with an unsaved edit. */
-const pageOf = ({ store = { "wall-1": { version: 2, values: WALL } }, busy = [], openedAt, arriving = [], ...project } = {}) => ({
-  project: projectOf(project),
+const withSettings = (project) => ({ ...project, floors: project.floors.map((floor) => ({ ...floor, coverageTargetHeight: 0 })) });
+const pageOf = ({ store = { "wall-1": { version: 2, values: WALL } }, busy = [], openedAt, arriving = [], settings, ...project } = {}) => ({
+  project: settings ? withSettings(projectOf(project)) : projectOf(project),
   known: ({ id }) => store[id] ?? null,
   busy: ({ id }) => busy.includes(id),
   openedAt,
@@ -63,7 +64,7 @@ const CASES = [
   ["an addition that may have arrived, and did not", added({ sent: [WALL] }), { store: {} }, "put add null"],
   ["an addition that arrived with an earlier value", added({ values: { ...WALL, height: 5 }, sent: [WALL] }), { store: { "new-wall": { version: 1, values: WALL } }, walls: ["wall-1", "new-wall"] }, "put change 1"],
   ["an addition that the store has, with what was never sent", added({ values: { ...WALL, height: 5 }, sent: [] }), { store: { "new-wall": { version: 1, values: WALL } }, walls: ["wall-1", "new-wall"] }, "changed"],
-  ["an addition that arrived and was changed", added({ values: { ...WALL, height: 5 }, sent: [WALL] }), { store: { "new-wall": { version: 2, values: { ...WALL, height: 9 } } }, walls: ["wall-1", "new-wall"] }, "changed"],
+  ["an addition that arrived and was changed", added({ values: { ...WALL, height: 5 }, sent: [WALL] }), { store: { "new-wall": { version: 2, values: { ...WALL, height: 9 } } }, walls: ["wall-1", "new-wall"] }, "conflict"],
   ["a deletion of an unanswered addition that is not there", deletion({ version: null, sent: [WALL] }), { store: {} }, "absent"],
   ["a deletion of an unanswered addition that arrived", deletion({ version: null, sent: [WALL] }), { store: at(1) }, "put delete 1"],
   ["a deletion of an unanswered addition, and the item is another's", deletion({ version: null, sent: [{ ...WALL, height: 7 }] }), { store: at(1) }, "changed"],
@@ -78,10 +79,18 @@ const CASES = [
   ["a deletion at the kept version", deletion(), {}, "put delete 2"],
   ["at the next, the person's own unanswered change", edit({ values: { height: 5 }, sent: [{ height: 4 }], base: BASE }), { store: at(3, { ...WALL, height: 4 }) }, "put change 3"],
   ["a deletion on the person's own unanswered change", deletion({ sent: [{ height: 4 }, null], base: BASE }), { store: at(3, { ...WALL, height: 4 }) }, "put delete 3"],
-  ["at the next, their value and more: a colleague's (INV-3)", edit({ sent: [{ height: 4 }], base: BASE }), { store: at(3, { ...WALL, height: 4, name: "Theirs" }) }, "changed"],
-  ["two versions on, though it is as one that was sent", edit({ sent: [{ height: 4 }], base: BASE }), { store: at(4, { ...WALL, height: 4 }) }, "changed"],
+  ["at the next, their value and more: a colleague's (INV-3)", edit({ sent: [{ height: 4 }], base: BASE }), { store: at(3, { ...WALL, height: 4, name: "Theirs" }) }, "conflict"],
+  ["two versions on, though it is as one that was sent", edit({ sent: [{ height: 4 }], base: BASE }), { store: at(4, { ...WALL, height: 4 }) }, "conflict"],
   ["at an earlier version: the page is older than the edit", edit({ version: 5 }), {}, "stale"],
-  ["at a later version", edit(), { store: at(3) }, "changed"],
+  ["at a later version", edit(), { store: at(3) }, "conflict"],
+  ["changed by someone else, as `why` has it, and the change is there", edit({ why: "changed" }), { store: at(3) }, "conflict"],
+  ["changed since it was sent, as `why` has it, and the change is there", edit({ why: "changedSince", sent: [{ height: 5 }], base: BASE }), { store: at(4) }, "conflict"],
+  ["a deletion of an item changed since", deletion(), { store: at(3) }, "conflict"],
+  ["a deletion of an unanswered addition that was changed since", deletion({ version: null, sent: [WALL] }), { store: at(2) }, "conflict"],
+  ["settings that another added too, whatever version they have", added({ item: "analysis", id: "floor-1", values: { area: null, targetHeight: 2 } }), { store: { "floor-1": { version: 1, values: { area: null, targetHeight: 0 } } }, settings: true }, "conflict"],
+  ["changed, its floor gone", edit({ floorId: "floor-9" }), { store: at(3) }, "noPlace"],
+  ["changed, its item not on the page", edit({ id: "wall-9" }), { store: { "wall-9": { version: 3, values: WALL } } }, "noPlace"],
+  ["changed, of a route to a device that is gone", edit({ item: "route", id: "wall-1", values: { fromDeviceId: "cam-9" } }), { store: at(3) }, "noPlace"],
   ["its floor is not in the project", added({ floorId: "floor-9" }), { store: {} }, "noPlace"],
   ["its item is not on the page", edit({ id: "wall-9" }), { store: { "wall-9": { version: 2, values: WALL } } }, "noPlace"],
   ["a route to a device that is not there", added({ item: "route", values: { fromDeviceId: "cam-1", toDeviceId: "cam-9" } }), { store: {}, devices: ["cam-1"] }, "noPlace"],
@@ -102,6 +111,39 @@ test("Two kept edits of one item: the later is put back, the earlier stays; so a
   assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 5 } })]), ["later", "put change 2"]);
   // A later one that is not put back leaves the earlier its own answer.
   assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ why: "changed" })]), ["put change 2", "changed"]);
+  // Both changed since: the later is the conflict, the earlier stays with today's line (version 6 story 2.5, E05-REQ-36).
+  assert.deepEqual(judged([edit({ values: { height: 4 } }), edit({ values: { height: 5 } })], pageOf({ store: at(3) })), ["later", "conflict"]);
+});
+
+test("A conflict says what it was made on: the kept version, 1 for an addition, none for settings added too (version 6 story 2.5, E05-REQ-37)", () => {
+  const of = (one, page) => decidePutBack(rowsOf(one), pageOf(page)).map(({ outcome, action, version }) => [outcome, action, version])[0];
+  assert.deepEqual(of(edit(), { store: at(3) }), ["conflict", "change", 2]);
+  assert.deepEqual(of(deletion(), { store: at(3) }), ["conflict", "delete", 2]);
+  assert.deepEqual(of(added(), { store: { "new-wall": { version: 2, values: WALL } }, walls: ["new-wall"], busy: [] }), ["saved", undefined, undefined]);
+  assert.deepEqual(of(added({ values: { ...WALL, height: 5 } }), { store: { "new-wall": { version: 2, values: WALL } }, walls: ["new-wall"] }), ["conflict", "change", 1]);
+  assert.deepEqual(of(added({ item: "analysis", id: "floor-1", values: { area: null, targetHeight: 2 } }), { store: { "floor-1": { version: 1, values: { area: null, targetHeight: 0 } } }, settings: true }), ["conflict", "change", null]);
+});
+
+test("Nothing is a conflict where there is nothing to compare with: news that waits, an item in use, a browser that gives nothing up (version 6 story 2.5, INV-3)", () => {
+  assert.deepEqual(judged([edit()], { ...pageOf({ store: at(3) }), isBehind: () => true }), ["changed"]);
+  assert.deepEqual(judged([edit()], pageOf({ store: at(3), busy: ["wall-1"] })), ["mine"]);
+  const told = [];
+  const queue = { enter: () => told.push("enter"), enterConflict: () => told.push("conflict"), resume: () => told.push("resume") };
+  const answer = putBackKept({ rows: rowsOf(edit(), deletion({ id: "wall-2" })), page: pageOf({ store: { ...at(3), "wall-2": { version: 3, values: WALL } }, walls: ["wall-1", "wall-2"] }), take: () => [], queue, change: () => told.push("change"), plan: {} });
+  assert.deepEqual([answer.put, answer.compared, told, [...answer.left.values()]], [0, 0, [], ["left", "left"]]);
+});
+
+test("A conflict is the queue's before the page shows it, a deletion's item stays as the page has it, and it counts as put back (version 6 story 2.5, INV-2, INV-3)", () => {
+  const told = [];
+  const queue = { enter: () => told.push("enter"), enterConflict: (ref, one, version) => told.push(`conflict ${ref.id} ${version}`), resume: () => told.push("resume") };
+  let project;
+  const page = pageOf({ store: { ...at(3), "wall-2": { version: 3, values: WALL } }, walls: ["wall-1", "wall-2"] });
+  const answer = putBackKept({ rows: rowsOf(edit(), deletion({ id: "wall-2" })), page, take: (refs) => refs, queue, change: (update) => { told.push("change"); project = update(page.project); }, plan: {} });
+  assert.deepEqual(told, ["conflict wall-1 2", "conflict wall-2 2", "change", "resume"]);
+  assert.deepEqual([answer.put, answer.compared, answer.left.size], [2, 2, 0]);
+  assert.deepEqual(project.floors[0].barriers.map(({ id, height }) => [id, height]), [["wall-1", 5], ["wall-2", 3]]);
+  // Nothing of it says that nothing could be put back.
+  assert.deepEqual(saidAfter(answer, true), []);
 });
 
 test("Of a device or a building too, a later kept edit of it goes before an earlier kept addition (E03-REQ-40)", () => {
@@ -155,7 +197,7 @@ test("An edit whose values the page cannot make an item of is not taken out of t
   const broken = added({ item: "note", id: "post", values: { title: "Post", anchor: { kind: "point", lat: 0, lng: 0 } } });
   const taken = [];
   const answer = putBackKept({ rows: rowsOf(broken), page: pageOf({ store: {} }), take: (refs) => (taken.push(...refs), refs), queue: { enter() {}, resume() {} }, change() {}, plan: {} });
-  assert.deepEqual([answer.put, taken, [...answer.left.values()]], [0, [], ["left"]]);
+  assert.deepEqual([answer.put, taken, [...answer.left.values()]], [0, [], ["unfit"]]);
 });
 
 test("The words of a row that stays: what may have been saved is named, and not saved is said only where that is known (INV-5)", () => {
@@ -185,7 +227,13 @@ test("An entry whose values the page cannot read back from the item it would mak
   const broken = added({ item: "device", id: "switch-1", values: { type: "switch", name: "Core", model: "", mounting: "", requirement: "", notes: "", lat: 0, lng: 0, copperPorts: 4, poePorts: 8 } });
   const taken = [];
   const answer = putBackKept({ rows: rowsOf(broken), page: pageOf({ store: {} }), take: (refs) => (taken.push(...refs), refs), queue: { enter() {}, resume() {} }, change() {}, plan: {} });
-  assert.deepEqual([answer.put, taken], [0, []]);
+  assert.deepEqual([answer.put, taken, [...answer.left.values()]], [0, [], ["unfit"]]);
+  assert.deepEqual(leftLine(broken, "unfit"), ["not put back: its values do not fit what is saved now."]);
+  // An earlier edit of the same item says why it stays, and not that the browser kept it (version 6 story 2.5).
+  const fine = { ...broken, values: { ...broken.values, poePorts: 4 } };
+  const both = putBackKept({ rows: rowsOf(fine, broken), page: pageOf({ store: {} }), take: (refs) => refs, queue: { enter() {}, resume() {} }, change() {}, plan: {} });
+  assert.deepEqual([...both.left.values()], ["laterUnfit", "unfit"]);
+  assert.deepEqual(leftLine(fine, "laterUnfit"), ["not put back: a later edit of it does not fit what is saved now."]);
 });
 
 const randomFrom = (seed) => () => {

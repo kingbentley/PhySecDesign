@@ -6,7 +6,7 @@ Your organisation runs its own copy, called an **installation**. People sign in 
 
 > **Important: this version is for testing**
 >
-> The Projects page says so itself: "Testing only. This build does not save drawings: import them again after you reload the page. If you leave the page while it says Saving or Unsaved, those edits are lost. Do not use it for real project data."
+> The Projects page says so itself: "Testing only. This build does not save drawings: import them again after you reload the page. If you leave the page while it says Saving, Unsaved or Conflict, those edits are lost. Do not use it for real project data."
 >
 > In practice:
 >

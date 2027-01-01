@@ -17,7 +17,8 @@
 // | the store holds it as made, and nothing sent without an answer can still make it other  | saved   |
 // | a later kept edit of the item is put back, or was saved after all                       | later, or laterSaved |
 // | a later kept edit of the item could not be taken out of the browser                     | left    |
-// | `why` says that someone else changed or deleted the item, or that it was since it was sent | deleted where `why` says so or the store has nothing of it, else changed |
+// | `why` says that the item is gone, or says that it changed and the store has nothing of it | deleted |
+// | `why` says that someone else changed it, or that it was since it was sent            | conflict |
 // | an addition, and the store has nothing of the item                                      | put     |
 // | an addition, the store has at version 1 just what was sent: it arrived                  | put, as a change |
 // | a deletion of an addition that had no answer, and the store has nothing of it           | absent  |
@@ -27,7 +28,13 @@
 // | the store has it at the kept version                                                    | put     |
 // | the store has it at the next one, and it is `base` with one of `sent` over it           | put, on that one |
 // | the store has it at an earlier version: the page is older than the edit                 | stale   |
-// | any other                                                                               | changed |
+// | any other                                                                               | conflict |
+//
+// 'conflict' (version 6 story 2.5, E05-REQ-36, 37): the edit goes on the page as an item in conflict (`enterConflict` of
+// the queue), with nothing sent, and is compared and ended like any other. It takes the place of what the version the edit
+// was made on says: the kept `version`, or 1 for an addition, which is the version that it made; none for the addition of
+// settings or of a drawing's place that another added too. Where the store is not known to have a newer version than that,
+// or news of the item still waits to be shown, there is nothing to compare with, and the edit stays as `changed`.
 //
 // An edit that would go as a change or a deletion, of an item whose newer news still waits to be shown (in use), is
 // `stale` too: the page would send it on the older version.
@@ -37,7 +44,7 @@
 // edit is `stale`, never called saved or deleted, unless the entry itself says that it was found deleted. Of an addition
 // the store says it, by the identifier.
 //
-// A change or an addition that would be put back is left after all where what it belongs to is neither on the page nor
+// A change, an addition or a conflict that would be put back is left after all where what it belongs to is neither on the page nor
 // among the kept additions that are put back: `noPlace` (its floor, its building, a device that it names, or for a
 // change the item itself); and a new building or floor where the project holds as many as it can: `noRoom`.
 //
@@ -46,12 +53,16 @@
 // back, and goes. A deletion is saved when the store has nothing of the item, but not one of an addition that had no
 // answer: that may still arrive.
 //
+// A value that belongs together (`together` of sync/itemKinds.js) is put back as it was kept; of an entry that holds only a
+// part of one, the rest is the saved one's (E05-REQ-39). Where the two parts do not make an item that the page can read,
+// the edit stays (`unfit`).
+//
 // Of an edit that is put back or was saved, the half-typed texts stay in its entry, and that the item's deletion was not
 // saved where the edit says so (`leftBehind`).
 import { BUILDINGS_MAX, FLOORS_MAX } from '../../shared/projectLimits.ts';
 import { DEVICE_PREFIXES } from '../../shared/deviceRules.ts';
 import { withAdded, withName } from '../projects/sharedProject.js';
-import { ITEM_KINDS, everyItemIn, objectOf, withItem, withPlaced } from '../sync/itemKinds.js';
+import { ITEM_KINDS, everyItemIn, isOnlyOne, objectOf, withItem, withPlaced } from '../sync/itemKinds.js';
 import { sameValue } from '../sync/sameValue.js';
 import { itemKey } from '../sync/saveState.js';
 import { savedSubjects } from './keptText.js';
@@ -113,6 +124,14 @@ function byVersion({ action, version, sent, base }, now, isUnsure) {
   return { outcome: now.version < version ? 'stale' : 'changed' };
 }
 
+/** What becomes of an edit whose item the store holds, as `now`, changed by someone else since (the head of this file). */
+function asConflict({ item, action, version }, now) {
+  const as = action === 'delete' ? 'delete' : 'change';
+  if (action === 'add' && isOnlyOne(item)) return { outcome: 'conflict', action: as, version: null };
+  const on = version ?? 1;
+  return now.version > on ? { outcome: 'conflict', action: as, version: on } : { outcome: 'changed' };
+}
+
 /** What the project has, by which a place is judged: `items` by key, and the floors, buildings and each device's floor. */
 function placesOf(project) {
   const items = new Set(everyItemIn(project).map(itemKey));
@@ -149,20 +168,21 @@ function addTo(places, { item, id, floorId, floor }) {
 
 /**
  * The outcome of each of `rows`, `{ key, item, id, edit }`, the oldest first (`groupKept` of keptOffer.js), in their
- * order: `{ row, outcome }`, and for 'put' the `action` and `version` it goes as. `page` is
+ * order: `{ row, outcome }`, for 'put' the `action` and `version` it goes as, and for 'conflict' the `action` and the
+ * `version` that it was made on. `page` is
  * `{ project, known(item), busy(item), openedAt, mayArrive(item), isBehind(item) }`: the project as the page has it, what
  * the store holds of `{ item, id }` as the page knows it (`{ version, values }` or null), whether the page has an unsaved
  * edit of it, as of when the page knows the project, whether an addition it sent may still arrive of an item it has nothing
  * of, and whether news of it waits that the page does not show yet. `unavailable` holds the
- * `rowId` of those that cannot be taken out of the browser.
+ * `rowId` of those that cannot be taken out of the browser, and `unfit` of those that make no item the page can read.
  */
-export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false, isBehind = () => false }, { unavailable = new Set() } = {}) {
+export function decidePutBack(rows, { project, known, busy, openedAt = Infinity, mayArrive = () => false, isBehind = () => false }, { unavailable = new Set(), unfit = new Set() } = {}) {
   const places = placesOf(project);
   /**
    * The items of which a later edit is put back or saved, each with which, and those of which a later one stays for the
    * storage.
    */
-  const [claimed, held] = [new Map(), new Set()];
+  const [claimed, held] = [new Map(), new Map()];
   const decided = new Array(rows.length);
   function judge({ edit, keptAt, ...row }) {
     const { action, values, deletionNotSaved, why } = edit;
@@ -172,19 +192,27 @@ export function decidePutBack(rows, { project, known, busy, openedAt = Infinity,
     const now = known(of);
     const isUnsure = !now && (keptAt >= openedAt || mayArrive(of));
     const isSaved = isHeldAsMade(edit, now, isUnsure);
-    if (unavailable.has(rowId(row))) { held.add(itemKey(of)); return { outcome: 'left' }; }
+    if (unavailable.has(rowId(row)) || unfit.has(rowId(row))) {
+      const isUnfit = unfit.has(rowId(row));
+      held.set(itemKey(of), isUnfit ? 'laterUnfit' : 'left');
+      return { outcome: isUnfit ? 'unfit' : 'left' };
+    }
     if (isSaved) {
       if (!claimed.has(itemKey(of))) claimed.set(itemKey(of), 'laterSaved');
       return { outcome: 'saved' };
     }
     if (claimed.has(itemKey(of))) return { outcome: claimed.get(itemKey(of)) };
-    if (held.has(itemKey(of))) return { outcome: 'left' };
+    if (held.has(itemKey(of))) return { outcome: held.get(itemKey(of)) };
     // A page that was read before the item was deleted still has it: it is called deleted all the same.
     const isGone = why === 'deleted' || GONE_SINCE.includes(why);
-    if (OUTDATED.includes(why)) return { outcome: !now && isUnsure && !GONE_SINCE.includes(why) ? 'stale' : isGone || !now ? 'deleted' : 'changed' };
-    const made = byVersion(edit, now, isUnsure);
-    if (made.outcome !== 'put') return made;
-    if (made.version !== null && isBehind(of)) return { outcome: 'stale' };
+    const isOutdated = OUTDATED.includes(why);
+    if (isOutdated && (isGone || !now)) return { outcome: !now && isUnsure && !GONE_SINCE.includes(why) ? 'stale' : 'deleted' };
+    let made = isOutdated ? { outcome: 'changed' } : byVersion(edit, now, isUnsure);
+    if (made.outcome === 'changed') made = asConflict(edit, now);
+    const isConflict = made.outcome === 'conflict';
+    if (made.outcome !== 'put' && !isConflict) return made;
+    // A conflict compares with what the page shows, so that has to be the newest; an edit may not go on an older version.
+    if ((isConflict || made.version !== null) && isBehind(of)) return { outcome: isConflict ? 'changed' : 'stale' };
     const without = noPlace(edit, made.action, places);
     // A page that was read before the edit was kept cannot know that what it belongs to is gone.
     if (without) return { outcome: without === 'noPlace' && keptAt >= openedAt ? 'stale' : without };
@@ -226,7 +254,7 @@ export const putBackPage = ({ project, queue, busy, openedAt }) => ({
   mayArrive: of => !queue.isHeld(of) && !queue.isUnsent(of) && !queue.known(of),
 });
 
-/** `project` with the edit of the decision `put` on it. A new floor has `plan`; a new device's number is worked out. */
+/** `project` with the edit of the decision, 'put' or 'conflict', on it. A new floor has `plan`; a new device's number is worked out. */
 function withOne(project, { row: { edit }, action }, plan, taken) {
   const { item, id, floorId, values = {} } = edit;
   if (ITEM_KINDS[item].isName) {
@@ -251,36 +279,60 @@ function withOne(project, { row: { edit }, action }, plan, taken) {
  * edits out of the browser and answers those it took (`takeKept` of keptEdits.js): the others stay in the offer, and
  * nothing is done with them. `plan` is a new floor's, and `taken` every label the store has named to the page.
  *
+ * `change` throws where the page could not draw the result. `hold(rows)`, asked before anything is taken, answers a
+ * function that writes the entries back as they were: it is called then, and where the queue says that the page failed.
+ *
  * Answers `{ saved, put, left }`: `{ name, isDeletion }` of each that was saved after all, how many were put back, and by
  * `rowId` the outcome of each that stays.
  */
-export function putBackKept({ rows, page, take, queue, change, plan, taken = [] }) {
+export function putBackKept({ rows, page, take, queue, change, plan, taken = [], hold = _rows => () => {} }) {
   const unavailable = new Set();
+  const unfit = new Set();
   const [puts, saved] = [[], []];
+  /** Whether the decision puts something on the page: not a conflict over a deletion, whose item stays as it is. */
+  const isShown = ({ outcome, action }) => outcome === 'put' || action !== 'delete';
+  const onPage = each => each.outcome === 'put' || each.outcome === 'conflict';
   // Nor is one taken out whose values the page cannot make an item of: an entry that another build wrote, say.
   const fails = (decision) => { try { withOne(page.project, decision, plan, taken); return false; } catch { return true; } };
-  for (const decision of decidePutBack(rows, page)) if (decision.outcome === 'put' && fails(decision)) unavailable.add(rowId(decision.row));
+  for (const decision of decidePutBack(rows, page)) if (onPage(decision) && isShown(decision) && fails(decision)) unfit.add(rowId(decision.row));
   // Rank by rank, so that nothing is put back whose floor, building or device could not be taken out of the browser.
   const ranks = ranksOf(rows);
+  // Writes what is about to be taken back into the browser, should the page then fail to show it.
+  const giveBack = hold(rows);
   for (const rank of RANKS) {
-    const now = decidePutBack(rows, page, { unavailable }).filter(({ row, outcome }) => ranks.get(itemKey(row.edit)) === rank && (outcome === 'put' || outcome === 'saved'));
+    const now = decidePutBack(rows, page, { unavailable, unfit }).filter(each => ranks.get(itemKey(each.row.edit)) === rank && (onPage(each) || each.outcome === 'saved'));
     if (!now.length) continue;
     const refs = now.map(({ row }) => ({ key: row.key, item: row.item, id: row.id, leaves: leftBehind(row.edit) }));
     const out = new Set(take(refs));
     now.forEach((decision, at) => {
       if (!out.has(refs[at])) unavailable.add(rowId(decision.row));
-      else (decision.outcome === 'put' ? puts : saved).push(decision);
+      else (onPage(decision) ? puts : saved).push(decision);
     });
   }
   const gone = new Set([...puts, ...saved].map(({ row }) => rowId(row)));
   // Judged as before the taking, so that each that stays has its reason.
-  const left = new Map(decidePutBack(rows, page, { unavailable }).filter(({ row }) => !gone.has(rowId(row))).map(({ row, outcome }) => [rowId(row), outcome]));
+  const left = new Map(decidePutBack(rows, page, { unavailable, unfit }).filter(({ row }) => !gone.has(rowId(row))).map(({ row, outcome }) => [rowId(row), outcome]));
   if (puts.length) {
-    for (const { row: { edit } } of puts) queue.enter(edit, edit);
-    change(before => puts.reduce((project, each) => withOne(project, each, plan, taken), before));
+    try {
+      // A conflict is one for the queue before the page shows the kept values: else they would be sent on what is saved.
+      for (const { row: { edit }, outcome, version } of puts) {
+        if (outcome === 'conflict') queue.enterConflict(edit, edit, version);
+        else queue.enter(edit, edit);
+      }
+      // Also where nothing of the project changes, so that the page draws how the items stand.
+      change(before => puts.filter(isShown).reduce((project, each) => withOne(project, each, plan, taken), { ...before }));
+    } catch (error) {
+      giveBack();
+      throw error;
+    }
     void queue.resume();
+    // The page could not show something, and nothing more is sent from it: a reload would lose what it lists.
+    if (queue.hasFailed?.()) giveBack();
   }
-  return { saved: saved.map(({ row }) => ({ name: row.edit.name, isDeletion: row.edit.action === 'delete' })), put: puts.length, left };
+  return {
+    saved: saved.map(({ row }) => ({ name: row.edit.name, isDeletion: row.edit.action === 'delete' })),
+    put: puts.length, compared: puts.filter(each => each.outcome === 'conflict').length, left,
+  };
 }
 
 export const NOTHING_LEFT = 'Nothing is left to put back.';
@@ -304,6 +356,8 @@ const NOT_PUT = {
   noPlace: 'what it belongs to is not in the project.',
   stale: 'this page is older than this edit. Reload the page.',
   absent: 'it is not in the project, so there is nothing to delete.',
+  unfit: 'its values do not fit what is saved now.',
+  laterUnfit: 'a later edit of it does not fit what is saved now.',
 };
 
 /**

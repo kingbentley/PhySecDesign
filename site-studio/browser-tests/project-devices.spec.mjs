@@ -425,9 +425,9 @@ test("The map opens at a floor's devices, also when floors are switched, and a d
   await store(playwright, origin, project, ({ items }) => { const { id, version } = items.find(first); return { action: "change", item: "device", id, version, values: { bearing: 10 } }; });
   await field(inspector(page), "Aim / bearing").fill("90");
   await field(inspector(page), "Aim / bearing").blur();
-  const reason = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
+  const reason = "not saved: someone else changed this.";
   await expect(inspector(page).locator(".save-reason")).toHaveText(reason);
-  await expect(markOf(page)).toHaveText("Unsaved");
+  await expect(markOf(page)).toHaveText("Conflict");
   await expect(field(inspector(page), "Aim / bearing")).toHaveValue("90");
   expect((await devicesIn(playwright, origin, project)).find(first).values.bearing).toBe(10);
   await press(page.locator(".floor-select", { hasText: "Level 2" }));
@@ -597,9 +597,9 @@ test("A new camera held on the map as the project is read for it, and changed by
   changes.hold = false;
   await changes.held[4](garbled);
   // Said while the marker is still held: the drag is not yet on the page.
-  await expect(inspector(page).locator(".save-reason")).toHaveText("not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.");
+  await expect(inspector(page).locator(".save-reason")).toHaveText("not saved: someone else changed this.");
   await page.mouse.up();
-  await expect(markOf(page)).toHaveText("Unsaved");
+  await expect(markOf(page)).toHaveText("Conflict");
   await expect(field(inspector(page), "Device name")).not.toHaveValue("Theirs");
   const [held] = await devicesIn(playwright, origin, project);
   expect([held.values.name.value, held.version]).toEqual(["Theirs", 2]);

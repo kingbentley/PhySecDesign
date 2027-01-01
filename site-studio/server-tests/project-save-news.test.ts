@@ -219,7 +219,7 @@ describe("an edit that is not saved (E04-REQ-21, 22; INV-1, INV-2)", () => {
       page.editing.may = true;
       void page.queue.sendAgain();
       await settled();
-      expect([state, page.sent.filter(({ body }) => body.changes[0].id === WALL).length, page.header()]).toEqual([state, state === "refused" ? 1 : 0, ["unsaved", 1]]);
+      expect([state, page.sent.filter(({ body }) => body.changes[0].id === WALL).length, page.header()]).toEqual([state, state === "refused" ? 1 : 0, ["conflict", 1]]);
     }
   });
 
@@ -342,6 +342,21 @@ describe("an own addition that arrives late (E04-REQ-23, INV-5)", () => {
 });
 
 describe("in use (E04-REQ-24, 25; INV-1)", () => {
+  it("the use ends as the role goes, with another item's request out: shown once the page says that the use has ended, not first after that answer", async () => {
+    const page = two();
+    await page.edit(OTHER, { height: 4 });
+    page.reading.inUse = WALL;
+    await news(page, operation([wall(WALL, 2, { height: 5 })]));
+    page.reading.inUse = null;
+    page.editing.may = false;
+    void page.queue.mayEditChanged();
+    await settled();
+    // The queue is still at the other wall's request, and nobody has told it of the use.
+    expect(heights(page)).toEqual([3, 4]);
+    await judge(page);
+    expect([heights(page), page.sent.length]).toEqual([[5, 4], 1]);
+  });
+
   it("news of a change and of a deletion waits; dropped, it is shown at the next judging; a hold nobody saw end is over at the next answer", async () => {
     for (const answer of [[operation([wall(WALL, 2, { height: 7 })])], [operation([], [gone(WALL, 1)])]]) {
       const page = two();
@@ -427,7 +442,7 @@ describe("first settings, begun before a colleague's came (E04-REQ-24, INV-2)", 
     const page = pageWith();
     page.typeWith((now) => ({ ...now, floors: now.floors.map((floor) => ({ ...floor, coverageArea: null, coverageTargetHeight: 1 })) }));
     await news(page, operation([settingsAt(1, 2)]));
-    expect([page.reasons(), page.header(), page.sent.length]).toEqual([[[FLOOR, REASONS.changed]], ["unsaved", 1], 0]);
+    expect([page.reasons(), page.header(), page.sent.length]).toEqual([[[FLOOR, REASONS.changed]], ["conflict", 1], 0]);
     expect(page.queue.kept()).toEqual([expect.objectContaining({ id: FLOOR, action: "add", version: null, why: "changed" })]);
     expect(theirs(page, FLOOR, "analysis")).toMatchObject({ version: 1, by, values: { targetHeight: 2 } });
   });

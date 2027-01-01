@@ -6,8 +6,8 @@ import type { SavedItem } from "../shared/savedItems";
 import { NO_ANSWER } from "../src/admin/postJson.js";
 import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
-import { itemsIn, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
-import { UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
+import { ITEM_KINDS, itemsIn, withNumbers, withPlaced, withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
+import { SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, PROJECT, SERVER_TIME, nameOf, refused, settled, uuid, type Body, type Row } from "./save-queue-helpers";
 
@@ -129,12 +129,20 @@ function world(seed: number, shared: number) {
       project = pending.reduce((all, update) => update(all), project);
       pending = [];
       if (project === before) return;
+      see();
       isTaking = true;
       void queue.take(project);
       isTaking = false;
     };
     /** While the queue is given the page's project: what it says then is drawn with it, before the person sees it. */
     let isTaking = false;
+    /** What the page has just as the store holds it is seen at that version: the queue counts it as saved (version 6 story 2.5, E05-REQ-03). */
+    const see = () => {
+      for (const device of devices()) {
+        const held = store.items.get(device.id);
+        if (held && Object.entries(ITEM_KINDS.device.values(device as never)).every(([name, value]) => JSON.stringify(held.values[name]) === JSON.stringify(value))) shownAt.set(device.id, held.version);
+      }
+    };
     const later = (update: (before: Project) => Project) => {
       pending.push(update);
       if (!state.isLate) commit();
@@ -261,9 +269,9 @@ function check(run: World, where: string) {
       // The other member's later change of one both have is not shown until story 2.4.
       if (held.by !== 1 - who) expect(same(device, held), `${at}: Saved, and so in the store as on the page`).toBe(true);
     }
-    for (const { state, reason } of member.rows()) expect(Boolean(reason), `${at}: a reason for Unsaved alone`).toBe(state === UNSAVED);
-    const unsaved = member.rows().filter((row) => row.state === UNSAVED).length;
-    if (unsaved) expect(projectState(notSaved(member.rows())), at).toEqual({ state: UNSAVED, count: unsaved });
+    for (const { state, reason } of member.rows()) expect(Boolean(reason), `${at}: a reason for every row but Saving`).toBe(state !== SAVING);
+    const [state, count] = [CONFLICT, UNSAVED].map((one) => [one, member.rows().filter((row) => row.state === one).length] as const).find(([, many]) => many) ?? [];
+    if (state) expect(projectState(notSaved(member.rows())), at).toEqual({ state, count });
   }
 }
 

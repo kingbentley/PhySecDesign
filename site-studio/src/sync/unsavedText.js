@@ -94,9 +94,6 @@ function line(called, value) {
 /** What follows a number typed in the field that the list calls so: the drawing's opacity is typed in percent. */
 export const TYPED_UNITS = { Opacity: '%' };
 
-/** A device's latitude and longitude are one value by name, "the position": both are given when either is not saved. */
-const PAIRS = { device: { lat: ['lat', 'lng'], lng: ['lat', 'lng'] } };
-
 const isNumber = value => typeof value === 'number';
 const isYesNo = value => typeof value === 'boolean';
 const isString = value => typeof value === 'string';
@@ -131,6 +128,16 @@ const SHAPES = {
   analysis: { area: value => value === null || (isObject(value) && isPositions(value.points)) },
 };
 
+/** A value alone as a comparison shows it (conflict.js): in the words of the text of an unsaved edit, lines and all. */
+export function valueWords(item, name, value, device, noDevice = NO_DEVICE) {
+  if (value === undefined) return 'none';
+  const write = own(WORDS[item], name);
+  const fits = own(SHAPES[item], name) ?? isPlain;
+  const said = fits(value) ? (write ? write(value, device, noDevice) : value) : JSON.stringify(value);
+  if (said?.lines) return said.lines.join('\n');
+  return said === '' ? EMPTY : String(said);
+}
+
 /** The line of a value; one that the page cannot write as it writes such a value, as it is held. */
 function written(called, value, write, fits) {
   return line(called, fits(value) ? (write ? write(value) : value) : JSON.stringify(value));
@@ -145,9 +152,10 @@ export function valueLines(item, values, page, device, { showsAll = false, noDev
   const done = new Set();
   const lines = Object.entries(fields).flatMap(([name, { called }]) => {
     if (done.has(name) || !Object.hasOwn(values, name) || values[name] === undefined) return [];
-    const pair = own(PAIRS[item], name);
+    // A latitude and longitude are one value by name, "the position": both are given when either is not saved.
+    const pair = ITEM_KINDS[item].together?.find(group => group.isPosition && group.names.includes(name));
     if (pair) {
-      for (const half of pair) done.add(half);
+      for (const half of pair.names) done.add(half);
       const both = { lat: values.lat ?? page.lat, lng: values.lng ?? page.lng };
       return [written(called, both, position, isPosition)];
     }

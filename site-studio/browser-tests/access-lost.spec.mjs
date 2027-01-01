@@ -22,7 +22,7 @@ test.use({ actionTimeout: 20_000 });
 const ACCESS = "not saved: access changed";
 const MAY_BE = "This may have been saved. Your access has changed.";
 const NO_MEMBER = "This may have been saved. Ask someone who can open the project to check.";
-const CHANGED = "not saved: someone else changed this. Reload the page to see the latest. Reloading loses your edit.";
+const CHANGED = "not saved: someone else changed this.";
 const DIALOG_NOT_SAVED = "Your access has changed, so these edits were not saved. You can still copy them.";
 const DIALOG_MAY_BE = "Your access has changed. You can still copy these edits.";
 const PROJECT_PATH = "/api/v1/project";

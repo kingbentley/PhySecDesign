@@ -151,9 +151,8 @@ const shown = (page) => rows(page).evaluateAll((items) => items.map((item) => [.
 export async function expectList(page, says, expected) {
   await expect.poll(() => shown(page)).toEqual(expected);
   await expect(status(page)).toHaveText(says);
-  const unsaved = expected.filter(([, state]) => state === "Unsaved").length;
-  const saving = expected.filter(([, state]) => state === "Saving").length;
-  expect(says).toBe(unsaved ? `Unsaved ${unsaved}` : saving ? `Saving ${saving}` : "Saved");
+  const counted = ["Conflict", "Unsaved", "Saving"].map((one) => [one, expected.filter(([, state]) => state === one).length]).find(([, many]) => many);
+  expect(says).toBe(counted ? counted.join(" ") : "Saved");
 }
 export const setHeight = async (page, value) => { await heightShown(page).fill(value); await heightShown(page).press("Enter"); };
 

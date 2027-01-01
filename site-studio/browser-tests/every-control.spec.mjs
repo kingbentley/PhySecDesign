@@ -26,7 +26,9 @@ import {
 // and shown text of the list's rows, which save nothing, as copying changes nothing (copying.spec.mjs). The list's "Save
 // again", there only after the right to edit was lost and given back, which saves what was held (access-lost.spec.mjs). The
 // notice of kept edits with its "Show them", and the panel's Copy, "Copy all" and Discard, which save nothing
-// (kept-offer.spec.mjs).
+// (kept-offer.spec.mjs). "Compare" of an item in conflict, on the item, in the list of the save status, in the list of
+// floors and in the Capacity window, which saves nothing, as it opens the comparison; and what is pressed in the
+// comparison, which saves the chosen values alone (conflict.spec.mjs).
 
 test.describe.configure({ timeout: 900_000 });
 test.use({ actionTimeout: 20_000 });
@@ -74,6 +76,18 @@ test("Every control of an Editor: each that changes the project adds one entry n
     await page.waitForTimeout(120);
     await expect(statusButton(page).locator(".save-state")).toHaveText("Saved");
   };
+  /** The header's state, and each field, button that saves and error line of the properties and of an open window. */
+  const shownState = () => page.evaluate(() => {
+    const all = (selector) => [...document.querySelectorAll(selector)];
+    const text = (element) => element?.textContent.trim().replace(/\s+/g, " ").slice(0, 80);
+    return JSON.stringify({
+      header: text(document.querySelector(".project-save-state > button")),
+      fields: all(".inspector :is(input, select, textarea), dialog[open] :is(input, select, textarea)")
+        .map((field) => [field.getAttribute("aria-label") ?? text(field.closest("label")?.querySelector("span")), field.value, field.validity.valid]),
+      submits: all(".inspector button[type=submit], dialog[open] button[type=submit]").map((button) => [text(button), button.disabled ? "disabled" : "enabled"]),
+      errors: all(".inspector [role=alert], dialog[open] [role=alert], .save-reason, .toast").map(text).filter(Boolean),
+    });
+  });
   await settled();
   // The reader asks for a switch port and has no route, so that the Capacity window's Unassigned view holds a field.
   await chooseDevice(page, "R-01");
@@ -709,7 +723,13 @@ test("Every control of an Editor: each that changes the project adds one entry n
         await use(element);
         if (saves) {
           await settled();
-          await expect.poll(() => log().length, `${what}: one new entry`).toBe(entries + 1);
+          try {
+            await expect.poll(() => log().length, `${what}: one new entry`).toBe(entries + 1);
+          } catch (error) {
+            // What the page had then, for a log that is all there is to read: an edit that never reached the queue leaves
+            // the header at "Saved", and its form shows why.
+            throw new Error(`${error.message}\n${what}: requests sent since the control was used: ${sent - requests}. ${await shownState()}`);
+          }
           await settled();
           const added = log().slice(entries);
           entries += added.length;

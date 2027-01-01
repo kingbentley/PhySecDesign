@@ -7,7 +7,7 @@ import { createItemQueue } from "../src/projects/projectChanges.js";
 import { sharedProjectModel } from "../src/projects/sharedProject.js";
 import { whatBecame } from "../src/sync/arrived.js";
 import { withPutBack, withTakenIn } from "../src/sync/itemKinds.js";
-import { SAVED, SAVING, UNSAVED, notSaved, projectState } from "../src/sync/saveState.js";
+import { SAVED, SAVING, UNSAVED, CONFLICT, notSaved, projectState } from "../src/sync/saveState.js";
 import { REASONS } from "../src/sync/unsavedReasons.js";
 import { BUILDING, FLOOR, OTHER, POINTS, PROJECT, SERVER_TIME, WALL, nameOf, pageWith, refused, settled, uuid, wallOf, type Barrier, type Body, type Change, type Project, type Row } from "./save-queue-helpers";
 
@@ -977,7 +977,7 @@ function world(seed: number, ids: string[]) {
   const page = { may: true, clockLost: false, rows: [] as Row[], restored: new Set<string>() };
   const contents = { id: PROJECT, name: "Plant", serverTime: SERVER_TIME, buildings: [{ id: BUILDING, version: 1, name: nameOf("Building A") }], floors: [{ id: FLOOR, version: 1, name: nameOf("Ground floor"), buildingId: BUILDING }], items: items() };
   let project = sharedProjectModel(contents) as unknown as Project;
-  const take = (next: Project) => { project = next; void queue.take(project); };
+  const take = (next: Project) => { project = next; see(); void queue.take(project); };
   const queue = createItemQueue({
     contents,
     accountId: "account-1",
@@ -1009,6 +1009,8 @@ function world(seed: number, ids: string[]) {
       const [first] = taken;
       if (page.may && barriers().includes(first!.before) && random() < 0.5) {
         storedLast.delete(first!.id);
+        // That is an edit like any other: it may be sent (E03-REQ-12).
+        heldBack.delete(first!.id);
         show((list) => list.map((wall) => (wall === first!.before ? { ...wall, height: wall.height + 1 } : wall)));
       }
       take(withTakenIn(project as never, taken as never) as unknown as Project);
@@ -1034,13 +1036,16 @@ function world(seed: number, ids: string[]) {
   const barriers = () => project.floors[0]!.barriers;
   const show = (update: (list: Barrier[]) => Barrier[]) => take({ ...project, floors: project.floors.map((floor) => ({ ...floor, barriers: update(floor.barriers) })) });
   const found = () => (store.role === null ? { kind: "notFound", message: "" } : { kind: "found", project: { ...contents, role: store.role, serverTime: new Date(store.now).toISOString(), items: structuredClone(items()) } });
-  /** What a reading for the page's account answers now, as `readProjectFor` has it. */
-  const read = () => {
-    // A wall that the reading finds as the page has it is seen at that version.
+  /** A wall that the page has as the store holds it is seen at that version: the queue counts it as saved (version 6 story 2.5, E05-REQ-03). */
+  const see = () => {
     for (const [id, { version, values }] of store.items) {
       const on = barriers().find((wall) => wall.id === id);
       if (on && on.height === values.height && on.name === values.name && on.enabled === values.blocksViews) shownAt.set(id, version);
     }
+  };
+  /** What a reading for the page's account answers now, as `readProjectFor` has it. */
+  const read = () => {
+    see();
     return store.session === null ? { kind: "signedOut", message: "" } : store.session !== "account-1" ? { kind: "failed", otherAccount: true } : store.owesSetup ? { kind: "failed" } : found();
   };
   return {
@@ -1079,13 +1084,13 @@ function checkPage(run: ReturnType<typeof world>, where: string, others: boolean
     if (!others && !rows.has(id) && !run.cameLate.has(id)) expect(run.sameAsStore(id), `${where}: Saved, and so in the store as on the page`).toBe(true);
   }
   for (const { id, state, reason } of page.rows) {
-    expect(Boolean(reason), `${where}: a reason for Unsaved alone`).toBe(state === UNSAVED);
+    expect(Boolean(reason), `${where}: a reason for every row but Saving`).toBe(state !== SAVING);
     if (!others && reason?.startsWith("not saved:") && !page.restored.has(id) && !run.cameLate.has(id)) expect(run.sameAsStore(id), `${where}: "${reason}" of what is saved`).toBe(false);
     if (run.storedLast.has(id)) expect(reason, `${where}: of an addition that stored what was typed last`).not.toBe(REASONS.changed);
     if (reason?.includes("again by itself")) expect(run.waits() + requests.length + readings.length + times.length, `${where}: a repeat is promised`).toBeGreaterThan(0);
   }
-  const unsaved = page.rows.filter((row) => row.state === UNSAVED).length;
-  if (unsaved) expect(projectState(notSaved(page.rows)), where).toEqual({ state: UNSAVED, count: unsaved });
+  const [state, count] = [CONFLICT, UNSAVED].map((one) => [one, page.rows.filter((row) => row.state === one).length] as const).find(([, many]) => many) ?? [];
+  if (state) expect(projectState(notSaved(page.rows)), where).toEqual({ state, count });
 }
 
 /** With `comesBack` the network comes back, or the page is shown again, after some of the steps, once or twice over. */
@@ -1096,6 +1101,15 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
   const press = randomFrom(seed + 7_000);
   // Every fourth run is one where most replies cannot be read, as behind a network's own sign-in page.
   const isGarbled = seed % 4 === 0;
+  // For each wall, how many answers in a row the run gave that the page cannot read, and how many rounds of four that made
+  // (`UNREADABLE_MAX` of the queue): only after two may the page say that the server did not accept a change nobody refused.
+  const garbled = new Map<string, { inRow: number; rounds: number }>();
+  const count = (id: string, reply: unknown) => {
+    const { inRow, rounds } = garbled.get(id) ?? { inRow: 0, rounds: 0 };
+    if (reply === unreadable) garbled.set(id, inRow === 3 ? { inRow: 0, rounds: rounds + 1 } : { inRow: inRow + 1, rounds });
+    // A save or a refusal that the page can read ends what came before; no answer and "try again" end the row alone.
+    else garbled.set(id, { inRow: 0, rounds: (reply as { status?: number } | null)?.status === 200 ? 0 : rounds });
+  };
   const { random, pick, store, page, queue, requests, readings, times, late } = run;
   await settled();
   /** The person is back in every way, and the page has read the project again, or could not. */
@@ -1139,6 +1153,7 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
           reply ??= run.handle(body);
         }
       }
+      count(body.changes[0].id, reply);
       answer(reply);
       await settled();
     } else if (readings.length > 0 && what < 0.5) {
@@ -1164,12 +1179,13 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     } else if (page.may) {
       const on = run.barriers();
       const wall = on.length > 0 && what >= 0.8 ? pick(on) : null;
+      // Before the edit: the queue may send for it at once, as for a deletion behind an addition without an answer.
+      if (wall) run.chosen(wall.id);
       if (!wall) run.show((list) => [...list, { id: uuid(), name: "New", kind: "wall", points: POINTS, height: 3, enabled: true }]);
       else if (what < 0.87) run.show((list) => list.filter((other) => other !== wall));
       else run.show((list) => list.map((other) => (other === wall ? { ...wall, ...pick([{ height: 2 + Math.floor(random() * 4) }, { name: `Wall ${Math.floor(random() * 4)}` }, { enabled: !wall.enabled }]) } : other)));
       page.restored.delete(wall?.id ?? "");
       run.storedLast.delete(wall?.id ?? "");
-      if (wall) run.chosen(wall.id);
       await settled();
     }
     if (comesBack && back() < 0.25) {
@@ -1190,6 +1206,17 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
     else if (run.waits() > 0) await run.pass();
     else if (page.rows.some(({ again }) => again)) await saveAgain();
     else {
+      // Where most replies cannot be read, the page may have been told twice over nothing it could read of an edit that the
+      // project does not hold: it then says that the server did not accept it, and the person's next edit sends it.
+      const unread = isGarbled ? page.rows.find(({ id, reason }) => reason === REASONS.refused && (garbled.get(id)?.rounds ?? 0) >= 2 && run.barriers().some((wall) => wall.id === id)) : undefined;
+      if (unread) {
+        run.storedLast.delete(unread.id);
+        run.chosen(unread.id);
+        run.show((list) => list.map((wall) => (wall.id === unread.id ? { ...wall, height: wall.height + 1 } : wall)));
+        await settled();
+        checkPage(run, `seed ${seed}, at the end, turn ${turn}`, others);
+        continue;
+      }
       // A wall that came back when the role went: the person deletes it again. Of those refused as more than the floor
       // holds, the person makes room for the last two, and deletes the others, as each freed place has them all sent again.
       const back = page.rows.find(({ id, reason }) => reason === REASONS.access && run.barriers().some((wall) => wall.id === id));
@@ -1210,11 +1237,15 @@ async function randomRun(seed: number, others: boolean, seen: Set<string>, comes
 
 describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", () => {
   const RUNS = 150;
+  /** Runs that ten times as many found: an edit held for the role that is then deleted, or changed as a reading comes, and one refused as unreadable. */
+  const FOUND = { own: [339], back: [2628], others: [1318] };
+  // Once each, also a seed that a larger range takes in: a second run of one fails in its set-up.
+  const seeds = (first: number, found: number[]) => [...new Set([...Array.from({ length: RUNS }, (_, n) => first + n), ...found])];
   const conflicts = new Set<string>([REASONS.changed, REASONS.deleted, REASONS.changedSince, REASONS.deletedSince, REASONS.used]);
 
   it("160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
     const seen = new Set<string>();
-    for (let seed = 1; seed <= RUNS; seed += 1) {
+    for (const seed of seeds(1, FOUND.own)) {
       const run = await randomRun(seed, false, seen);
       // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
       // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
@@ -1232,7 +1263,7 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
 
   it("the same with the network coming back and the page shown again between them (version 6 story 2.3; E03-REQ-08, 09): 160 random steps, with replies made and not made, lost, late or unreadable, an updating server, every stop, requests grown too old and readings that fail or are another account's: in the end every edit is Saved, and the store holds what the page shows, each wall added once", async () => {
     const seen = new Set<string>();
-    for (let seed = 2001; seed <= 2000 + RUNS; seed += 1) {
+    for (const seed of seeds(2001, FOUND.back)) {
       const run = await randomRun(seed, false, seen, true);
       // A request that comes after the project was read, and after the person has edited the wall again, is as another person's.
       // One that was only added late is as any other, as nobody else is at work, unless the page had deleted it by the time
@@ -1249,7 +1280,7 @@ describe("whatever happens (INV-2 to 4, the extra check of a high-risk story)", 
 
   it("the same with someone else at work: their value is never written over unseen, and what is not saved in the end says that they changed or deleted the wall", async () => {
     const seen = new Set<string>();
-    for (let seed = 1001; seed <= 1000 + RUNS; seed += 1) {
+    for (const seed of seeds(1001, FOUND.others)) {
       const run = await randomRun(seed, true, seen);
       for (const { reason } of run.page.rows) expect(conflicts, `seed ${seed}`).toContain(reason);
     }

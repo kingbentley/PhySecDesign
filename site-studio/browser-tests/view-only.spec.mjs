@@ -20,7 +20,7 @@ test.use({ actionTimeout: 20_000 });
 
 const APP = { "x-site-survey-design": "1" };
 const VIEW_NOTICE = "This build does not save drawings. Do not use it for real project data.";
-const EDIT_NOTICE = "This build does not save drawings: import them again after you reload the page. If you leave the page while it says Saving or Unsaved, those edits are lost. Do not use it for real project data.";
+const EDIT_NOTICE = "This build does not save drawings: import them again after you reload the page. If you leave the page while it says Saving, Unsaved or Conflict, those edits are lost. Do not use it for real project data.";
 const BECAME_VIEWER = "You can no longer edit this project.";
 
 const originOf = (testInfo) => signInServers(testInfo.project.name)[1].origin;

@@ -294,10 +294,10 @@ test("Two edits, the first refused as stale: the wall stays Unsaved with the las
   await store(playwright, origin, project, ({ items: [{ id, version }] }) => ({ action: "change", item: "obstruction", id, version, values: { height: 9 } }));
   changes.hold = false;
   await changes.held[0]();
-  await expectState(page, "Unsaved 1", "Unsaved");
+  await expectState(page, "Conflict 1", "Conflict");
   await heightShown(page).fill("3");
   await heightShown(page).press("Enter");
-  await expectState(page, "Unsaved 1", "Unsaved");
+  await expectState(page, "Conflict 1", "Conflict");
   await expect(heightShown(page)).toHaveValue("3");
   expect(await sentBy(page, changes)).toBe(2);
   expect((await store(playwright, origin, project)).map(({ values }) => values.height)).toEqual([9]);
