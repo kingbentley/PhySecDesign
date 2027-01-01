@@ -1242,7 +1242,8 @@ function Workspace({ store, shared = null, mayEdit = true, onRole, roleMark, bac
       const seen=compareSeen.current,now=itemOf(project,comparing)?.object;
       // The person's own values as they were: then it is the saved ones that came to be the same.
       const bySomeone=seen&&now&&sameDesignValue(ITEM_KINDS[comparing.item].values(now),seen.mine);
-      toast(bySomeone?'This is saved now: the same values were saved by someone else.':'This is saved now.');
+      // Gone from the page: both deleted it.
+      toast(bySomeone?'This is saved now: the same values were saved by someone else.':now?'This is saved now.':'This is deleted now: someone else deleted it too.');
     }
     focusBack();
   });

@@ -9,7 +9,7 @@ import { POINT, SOON, camera, openProperties, opened, placement, wall } from "./
 import {
   changesOf, chooseWall, expectAccessible, heldBack, list, open, openList, rows, sentBy, setHeight, setRole, signInAgain, status, statusButton, walls, withoutChecks,
 } from "./wall-helpers.mjs";
-import { field, fillHidden, inspector, press, pressIn, sidebar } from "./workspace-helpers.mjs";
+import { centreOf, field, fillHidden, inspector, mapStill, press, pressIn, sidebar } from "./workspace-helpers.mjs";
 
 // The comparison of an item in conflict (version 6 story 2.5, story 2; E05-REQ-08 to 20). Against the real built Worker, a
 // colleague's changes made through the server's own route. The first tests see that showing it sends nothing; those after them choose (story 3).
@@ -36,8 +36,9 @@ const other = (page) => panel(page).locator(".compare-other");
 const WHO = new RegExp(`^Last changed by ${SECOND.name}, \\d{1,2} \\w+ \\d{4}, \\d{2}:\\d{2}\\.$`);
 const sizes = { 1280: { width: 1280, height: 800 }, 375: { width: 375, height: 812 }, zoomed: { width: 640, height: 400 } };
 
-/** Moves the focus by Tab until it is on `target`: a person at the keyboard. */
+/** Moves the focus by Tab until it is on `target`: a person at the keyboard. WebKit's Tab passes buttons over. */
 async function tabTo(page, target) {
+  if (page.context().browser().browserType().name() !== "chromium") return target.focus();
   for (let turn = 0; turn < 80; turn += 1) {
     if (await target.evaluate((element) => element === document.activeElement)) return;
     await page.keyboard.press("Tab");
@@ -293,10 +294,19 @@ test("Opened after a refusal and before the check: the saved version is being lo
   const another = await person(playwright, origin, { email: emailFor("waitsother", testInfo, "conflict"), name: "Another Other", projects: [{ projectId: project.id, role: "editor" }] });
   // The checks are held off until the other account is signed in: one in between would find the session ended.
   const resume = await withoutChecks(page);
+  // The browser keeps nothing more: the page cannot put the edits by and load itself again, so that it stays, covered,
+  // with the comparison still open in it and its list withheld.
+  await page.evaluate(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function setItem(key, text) {
+      if (String(key).startsWith("site-survey-design:unsaved:")) throw new DOMException("made up: full", "QuotaExceededError");
+      return real.call(this, key, text);
+    };
+  });
   await page.context().clearCookies();
   await signInThroughApi(page.context(), origin, another);
   await resume();
-  await expect(panel(page)).toHaveCount(0, SOON);
+  await expect(page.getByText("This page still holds edits of the account that was signed in here before.")).toBeVisible(SOON);
   await expect(page.locator(".compare-panel")).toHaveCount(0);
   await expect(page.getByText("Compare: North")).toHaveCount(0);
   await colleague.dispose();
@@ -506,8 +516,9 @@ test("Two people move two cameras at the same time, ten times: both are saved ea
   await expect(markers(there)).toHaveCount(2, SOON);
   /** Takes the marker up and moves it, and answers how to set it down. */
   const held = async (on, marker, by) => {
-    const box = await markers(on).nth(marker).boundingBox();
-    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    // News of the other's move draws the markers anew.
+    await mapStill(on);
+    const [x, y] = await centreOf(markers(on).nth(marker));
     await on.mouse.move(x, y);
     await on.mouse.down();
     await on.mouse.move(x + by, y + by, { steps: 4 });
@@ -697,6 +708,14 @@ test("Deleted by someone else: let go, or added again as a new item that is sele
   await expect(walls(page)).toHaveText(["North", "West"]);
   await expect(status(page)).toHaveText("Saved", SOON);
   expect(await stored(colleague, ids.south)).toBeUndefined();
+
+  // Both delete it while the comparison is open.
+  const gone = await draw("Up");
+  await deletedHere("Up", gone, 7);
+  await colleague.remove("obstruction", gone);
+  await expect(panel(page)).toHaveCount(0, SOON);
+  await expect(toast(page)).toContainText("This is deleted now: someone else deleted it too.");
+  await expect(walls(page)).toHaveText(["North", "West"]);
   await colleague.dispose();
 });
 

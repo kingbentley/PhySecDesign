@@ -21,8 +21,8 @@ const plural = (count, singular) => `${count} ${singular}${count === 1 ? '' : 's
 // project gives neither (story 2.1). Without `mayEdit` nothing is: the list only shows and chooses floors.
 //
 // In a shared project Save hands the name over and the form closes, with the focus on the button that the form belongs to
-// (version 6 story 2.3, story 8). `names` then answers how the store has each name: `stateOf(item, id)` is SAVING, UNSAVED
-// or undefined; `isHeld(floorId)` whether the store has the floor, which can be opened only then, and `canRename` whether
+// (version 6 story 2.3, story 8). `names` then answers how the store has each name: `stateOf(item, id)` is SAVING, UNSAVED,
+// CONFLICT or undefined; `isHeld(floorId)` whether the store has the floor, which can be opened only then, and `canRename` whether
 // its name can be changed; `canRemove(item, id)` whether it may be removed from the page, and `remove` does so;
 // `saved(item, id)` what the store holds of it, and `mayHold` what it may come to hold; `formOpened()` hears of each
 // form opened. `reveal`, `{ buildingId, form }`, is the building to unfold, and with `form`, `{ item, id }`, the item

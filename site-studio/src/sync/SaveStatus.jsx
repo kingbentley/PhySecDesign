@@ -24,7 +24,7 @@ const TEXT = {
  * from the same rows, so they agree. `onGo(row)` shows an item; the list closes then with the focus on the status, from
  * where `onGo` may move it. With `shown` false there is nothing here, and `onGone` hears that the focus went with it.
  *
- * `textOf(row)` answers the text of an Unsaved row, to be copied (version 6 story 2.3, E03-REQ-14, 15). `onSaveAgain()`
+ * `textOf(row)` answers the text of an Unsaved or Conflict row, to be copied (version 6 story 2.3, E03-REQ-14, 15). `onSaveAgain()`
  * sends what is held since the right to edit was lost, and is null for a person who may not edit (E03-REQ-13).
  */
 export default function SaveStatus({ status, list, textOf, shown, onGo, onGone, onSaveAgain = null }) {

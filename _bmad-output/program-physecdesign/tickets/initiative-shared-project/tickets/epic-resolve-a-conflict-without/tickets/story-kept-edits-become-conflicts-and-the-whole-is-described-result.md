@@ -77,7 +77,7 @@ A fresh agent reviewed bf09f7e. Its runs: 8000 seeds, 46,635 accepted changes, 9
 | Finding | Done | Test |
 | --- | --- | --- |
 | F1 (medium): a value that the person set back to what its version had was shown as the colleague's, and dropped | confirmed; each name that the entry sets is the person's (`own` of `compare`) | `put-back-conflict`, "a name that the person set back"; the random runs now put back past values and forget only what was offered or is saved |
-| F2 (medium): a page that failed between the taking out and the showing lost the edit | confirmed, also for a failure while React draws, which `flushSync` does not answer: `showDrawn` (`App.jsx`) asks whether the page drew the new project; `putBackKept` then writes the entries back (`holdKept`) and throws on; also where the queue says that the page failed. Weighed against taking out only after the page has shown: that order leaves an edit on the page and in the browser when the browser refuses, and needs the lock over a later step | unit: a change that throws, a failed queue; browser: a fault as React writes the height, which failed without the check |
+| F2 (medium): a page that failed as it first drew the result lost the edit (a later drawing is row 10 of `accepted-limits.md`) | confirmed, also for a failure while React draws, which `flushSync` does not answer: `showDrawn` (`App.jsx`) asks whether the page drew the new project; `putBackKept` then writes the entries back (`holdKept`) and throws on; also where the queue says that the page failed. Weighed against taking out only after the page has shown: that order leaves an edit on the page and in the browser when the browser refuses, and needs the lock over a later step | unit: a change that throws, a failed queue; browser: a fault as React writes the height, which failed without the check |
 | F3 (low): a put-back deletion showed no rows and did not say why | a line says that what was changed is not known; with `base`, what was changed is listed. Row 9 of `accepted-limits.md` | `put-back-conflict`; browser |
 | F4 (low): `sent: [{}]` | the entry's own sendings are written again as they were | `put-back-conflict`, the deletion with a sending |
 | F5 (low): an earlier edit under one that does not fit was said to be kept by the browser | "not put back: a later edit of it does not fit what is saved now." | `tests/put-back.test.mjs` |
@@ -100,11 +100,29 @@ Found: for a put-back edit with a sending, the comparison said both "This was ch
 - Browser, Chromium, the built app: `put-back` 26, `conflict` 17, `another-account` with `kept-offer` 67, all passed.
 - Faults put in again: each is caught by a fixed test or the random runs.
 
+## Review of the whole story
+
+A second look at ab3b3ee and a fresh agent's review of the whole story. Neither found anything high in the app. 6000 random runs with the role lost and given back: no value lost or written over unseen, and every conflict ended. The ticket's two extra questions: no order of events was found after which a value that only a colleague changed is sent back by a page that did not choose it (accepted limit 1 apart), and no item in Conflict that an Editor cannot end without a reload (a failed page apart).
+
+| Finding | Done |
+| --- | --- |
+| M1: the keyboard tests of `conflict` need Tab to reach buttons, which WebKit passes over | `tabTo` focuses outside Chromium |
+| M2: a marker measured once, while news may redraw it | `mapStill` and `centreOf` |
+| M3: E05-REQ-20 had no test that fails | the browser keeps nothing as another account signs in, so that the page stays covered with its list withheld; the panel must be gone. Seen to fail without `!isBarred` |
+| Second look L1: a put-back deletion, renamed and deleted again: the name was not shown and "Keep it" dropped it | the comparison takes the deletion's own values only while nothing else was changed; unit test |
+| Second look L3: later news hid that earlier changes are not known | "What was changed before you put this back is not known here." (browser test) |
+| Story L1 (older than this story): a deletion that waited, its earlier change arrived late, then taken back for the role: the item came back as it was before that change, and "Save again" sent it over | fixed: what comes back is what was found, but for what the person had changed (`decide`); two unit tests, each seen to fail |
+| Story L3: both delete while the comparison is open: "This is saved now." | "This is deleted now: someone else deleted it too." (browser test) |
+| Documents and comments | the notice quoted in chapter 1, the PDF built; UX 8.5 says only the panel over the page; four comments; row 10 of `accepted-limits.md`; `deferred-work.md` on the size of `saveQueue.js` |
+
+Tests after it: type check clean; `npm test` 2284; the server files as above, 587 in 26 files; Chromium `conflict` 17 and `put-back` 26, and both again with a phone's size and touch (a configuration that was not committed).
+
 ## Not verified
 
-- WebKit and the phone project: CI runs them.
+- WebKit and the phone project: CI runs them. `conflict` and `put-back` were run in Chromium with a phone's size.
 - A real screen reader.
-- The build before and this one side by side in a browser: `keptEdits.js` is not changed on this branch, and its check is copied into a test.
+- The build before and this one side by side in a browser: the form and its check (`parseKept`) are not changed on this branch, which adds only `holdKept` to `keptEdits.js`; the check is copied into a test.
+- WebKit: no test of this story has run in it here.
 - Entries that earlier builds really wrote, from a browser: written by hand in the tests, in the form of that time.
 - In the browser: a put-back addition or settings conflict; only the server tests have those.
 - The manual was not walked through.

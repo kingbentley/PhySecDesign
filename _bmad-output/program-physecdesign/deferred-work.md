@@ -2586,3 +2586,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: version 6 story 2.5 (story 4).
   Status: done (2027-01-01; Claude, accepted on the product owner's instruction).
   update (2027-01-01, story 2.5, story 4, built; SCRUM-450): done (SCRUM-450, E05-REQ-38): both ports are kept where one was changed. Of an earlier entry with one of them, the other is the saved one; where the two do not fit, the edit stays in the offer ("its values do not fit what is saved now").
+
+## Deferred from: story 2.5, the review of the whole story (2027-01-01)
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-resolve-a-conflict-without/epic-resolve-a-conflict-without.md`
+  summary: `site-studio/src/sync/saveQueue.js` is about 1650 lines. To weigh: `theirs()` is called by tests alone; `entry.told`, and perhaps the whole rollback of a failed page (`unshow`, `unshown`, `isListed`), against a failed page that simply lists what it had; and one table in place of the eight ways in which "what is saved" is asked of the queue.
+  owner: the next story that changes how `saveQueue.js` keeps data.
+  Status: open, deferred (2027-01-01; Claude, accepted on the product owner's instruction).

@@ -119,9 +119,11 @@
 // (`enterConflict`; story 4, E05-REQ-36, 37). `held` means what it always does: the page shows the saved values, and
 // that is the version they are of. What the kept edit was made on is apart, in `putBack`, until the conflict is over:
 // `{ version, base, names, sent, isDelete }`, the version, all of it as the store had it where the entry said, the names
-// of the values that the person set, its sendings without an answer, and whether it is a deletion. Only a comparison
-// (`comparing`) and an entry that is written again (`keptOf`) read it; nothing is sent from it. Settings and a drawing's
-// place that another added too are as one that two pages added: made on none, with `theirs`.
+// of the values that the person set, its sendings without an answer, and whether it is a deletion. A comparison
+// (`comparing`) and an entry that is written again (`keptOf`) read what it was made on; `notStored` its names; and
+// `savedOf`, the reason of the row, `described` and a failed choice (`unshow`) that it is there or its version. Nothing
+// is sent from it. Settings and a drawing's place that another added too are as one that two pages added: made on none,
+// with `theirs`.
 //
 // A person ends a conflict by choosing (version 6 story 2.5, story 3): `choose` below, by the table of conflict.js. A
 // choice is the one way a saved value of someone else's is written over, on the version whose values the person was shown.
@@ -584,8 +586,9 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
     let base = held?.values ?? null;
     let mine = wanted ?? ITEM_KINDS[entry.item].values(last);
     const isDeletionPutBack = Boolean(putBack?.isDelete && kept);
-    // A deletion that was put back: where the entry says what its version had, that is what the person gave up.
-    if (isDeletionPutBack && putBack.base) base = mine = putBack.base;
+    // A deletion that was put back and nothing else: where the entry says what its version had, that is what the person
+    // gave up. Once they have changed the item since, what they see of it is theirs.
+    if (isDeletionPutBack && putBack.base && Object.keys(notStored(entry)).length === 0) base = mine = putBack.base;
     else if (putBack && held) {
       // What the page shows, but for the values that the person set: those as their version had them, where that is known.
       base = { ...held.values };
@@ -1145,6 +1148,12 @@ export function createSaveQueue({ items, requestFor, send, look = async () => ({
       return;
     }
     if (isBefore && became !== 'made') {
+      // A deletion that waits may yet be taken back. The item then comes back as it was found, but for what the person had
+      // changed of it: nothing that they did not choose is sent after it.
+      if (entry.object === null) {
+        const own = Object.entries(ITEM_KINDS[entry.item].values(entry.last)).filter(([name, value]) => !sameValue(value, entry.held.values[name]));
+        entry.last = objectOf(entry.item, entry.id, { ...now.values, ...Object.fromEntries(own) }, entry.last);
+      }
       holdAs(entry, now);
       entry.refused = undefined;
       entry.tried.clear();

@@ -260,6 +260,10 @@ test("A kept edit with a sending that had no answer, put back as a conflict: Com
   await expect(compared(page)).toContainText("What was changed is not known here. The page shows the item as it is saved.");
   await expectAccessible(page, ".compare-backdrop");
   await shot(page, "put-back-deletion");
+  // A later change is listed, and what came before is still said not to be known.
+  await of.other("South", { action: "change", values: { height: 8 } });
+  await expect(side(page, "The height", "Saved").locator(".compare-value")).toHaveText(["8 m"], SOON);
+  await expect(compared(page)).toContainText("What was changed before you put this back is not known here.");
 });
 
 test("Two walls are kept as another member signs in; they change one of them and delete a third: Put back saves the other, the changed one is compared and saved, and the deleted one stays with its reason and Copy (E03-REQ-33, version 6 story 2.5's Verify; INV-3)", async ({ page, context, playwright }, testInfo) => {

@@ -2,7 +2,7 @@
 // warning, for the warning before signing out and for keeping the page under the session-ended dialog.
 //
 // `wouldBeLost` works the answer out, `{ edits, unfinished }`: `edits` is the number of items that the header counts as
-// Saving or Unsaved, a half-typed value included (saveState.js), and `unfinished` whether work is begun that the header
+// Saving, Unsaved or Conflict, a half-typed value included (saveState.js), and `unfinished` whether work is begun that the header
 // does not count. `createHeldWork` holds the page's latest answer, and has the browser warn while it is not empty.
 
 import { itemKey } from './saveState.js';
