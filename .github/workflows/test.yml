@@ -143,7 +143,9 @@ jobs:
     # Not for a draft: while a story is built, only the files it could break are run, locally.
     if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Room for a slow Ubuntu mirror: "Install the browser" takes about half a minute, but has taken 18 minutes
+    # (2026-12-31, story 2.4) and 20 (2027-01-01), and a shard was then cancelled at 45 with no test failed.
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:

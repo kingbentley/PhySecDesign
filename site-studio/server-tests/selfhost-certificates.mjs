@@ -4,7 +4,8 @@
 //   npm run smoke:selfhost-certificates
 // What goes wrong is in selfhost-certificates-troubles.mjs, which runs beside the rest on a network of its own.
 // It needs Docker on Linux and `openssl`, and takes about 6 minutes. Ports 80 and 443 are used where they are
-// free; otherwise other ports, with the authority's own flags for them, and the run says so.
+// free; otherwise other ports, with the authority's own flags for them, and the run says so. A start that finds
+// one of them held says what holds it and is tried again for about a minute.
 // SELFHOST_BUNDLE=<folder> builds the images from a finished bundle, as in selfhost-image.mjs.
 //
 // **No public certificate authority is ever asked.** Besides the settings that name the test authority, every
@@ -16,10 +17,10 @@
 // volumes and images after itself and removes those alone, also after a failure.
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomBytes, X509Certificate } from "node:crypto";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
-import { connect as netConnect, createServer } from "node:net";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,6 +80,37 @@ function docker(args, { input, mayFail = false, env } = {}) {
 }
 const inspect = (name) => JSON.parse(docker(["inspect", name]).stdout)[0];
 const logs = (name) => docker(["logs", name], { mayFail: true }).output;
+
+/** Docker's words where a port it is to publish is held by something else at that moment. */
+const PORT_HELD = /failed to bind host port 0\.0\.0\.0:(\d+)\/tcp: address already in use/;
+
+/** The TCP sockets with `port` on this side, and Docker's containers. */
+function holders(port) {
+  let sockets = "ss could not be run.";
+  // As root where sudo asks for nothing: otherwise ss names no other user's process.
+  for (const [program, ...args] of [["sudo", "-n", "ss", "-tanp"], ["ss", "-tanp"]]) {
+    const done = spawnSync(program, args, { encoding: "utf8" });
+    if (done.status !== 0) continue;
+    sockets = done.stdout.split("\n").filter((line) => line.split(/\s+/)[3]?.endsWith(`:${port}`)).join("\n") || "ss shows no socket on it.";
+    break;
+  }
+  return `${sockets}\n${docker(["ps", "--all", "--format", "{{.Names}} | {{.Status}} | {{.Ports}}"], { mayFail: true }).output}`;
+}
+
+/**
+ * A command of Docker that starts containers. Where a port to publish is held at that moment, what holds it is
+ * printed and the command is tried again, for about a minute. Any other failure ends the check at once.
+ */
+async function startContainers(args) {
+  for (const wait of [5, 10, 20, 25, 0]) {
+    const done = docker(args, { mayFail: true });
+    if (done.status === 0) return;
+    const port = PORT_HELD.exec(done.output)?.[1];
+    if (!port || !wait) fail(`docker ${args.slice(0, 2).join(" ")} failed (${done.status}): ${hidden(done.output).slice(-2000)}`);
+    console.log(`Port ${port} was held at the start; it is tried again in ${wait} s. What holds it now:\n${hidden(holders(port))}`);
+    await sleep(wait * 1000);
+  }
+}
 
 async function until(what, reached, seconds, say = () => "") {
   const deadline = Date.now() + seconds * 1000;
@@ -227,11 +259,26 @@ const freePort = () =>
       server.close(() => resolve(port));
     });
   });
-/** Whether nothing on this machine takes connections on `port`. */
+/** Whether a TCP socket has `port` on this side, on any address. One that only waits out its time (06) is no hindrance. */
+const onSocket = (port) =>
+  ["/proc/net/tcp", "/proc/net/tcp6"].filter(existsSync).some((file) =>
+    readFileSync(file, "utf8").split("\n").slice(1).some((line) => {
+      const [, local, , state] = line.trim().split(/\s+/);
+      return local !== undefined && parseInt(local.split(":")[1], 16) === port && state !== "06";
+    }));
+/**
+ * Whether `port` can be bound on 0.0.0.0, as Docker binds it. A user who is not root may be refused a port below
+ * 1024 whether or not it is held (EACCES): the kernel's list of sockets is read then.
+ */
 const unused = (port) =>
-  new Promise((resolve) => {
-    const socket = netConnect({ host: "127.0.0.1", port }, () => (socket.destroy(), resolve(false)));
-    socket.on("error", () => resolve(true));
+  new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", (error) => {
+      if (error.code === "EADDRINUSE") resolve(false);
+      else if (error.code === "EACCES") resolve(!onSocket(port));
+      else reject(error);
+    });
+    server.listen(port, "0.0.0.0", () => server.close(() => resolve(true)));
   });
 
 async function testAuthority(ports) {
@@ -316,7 +363,10 @@ function installation(authority, ports, operator) {
     writeFileSync(path.join(folder, ".env"), Object.entries(settings).map(([name, value]) => `${name}=${value}\n`).join(""), { mode: 0o600 });
   };
   at.set({});
-  at.compose = (args, options) => docker(["compose", "--project-directory", folder, "--project-name", project, "--file", path.join(folder, "docker-compose.yml"), "--file", override, ...args], options);
+  const composed = (args) => ["compose", "--project-directory", folder, "--project-name", project, "--file", path.join(folder, "docker-compose.yml"), "--file", override, ...args];
+  at.compose = (args, options) => docker(composed(args), options);
+  /** For a command that starts the web server, and with it publishes its ports. */
+  at.start = (args) => startContainers(composed(args));
   /** Before any start: the web server would be given the test authority alone, and no way to a public one. */
   function guard(directory = authority.directory) {
     const web = JSON.parse(at.compose(["config", "--format", "json"]).stdout).services.web;
@@ -335,7 +385,7 @@ function installation(authority, ports, operator) {
   at.up = async (more = [], directory) => {
     guard(directory);
     at.collect();
-    at.compose(["up", "--detach", "--no-build", ...more]);
+    await at.start(["up", "--detach", "--no-build", ...more]);
     await until("the containers' health", () => [at.app, at.web].every((name) => inspect(name).State.Health?.Status === "healthy"), 120, () => logs(at.web) + logs(at.app));
   };
   /** Inside the web server's container: where the public authorities' names lead. */
@@ -516,7 +566,7 @@ async function main() {
   // With a certificate, no restart orders another.
   await authority.start({ lifetime: "1h" });
   const orders = authority.count("new-order");
-  for (let time = 0; time < 3; time += 1) docker(["restart", "--time", "60", at.web]);
+  for (let time = 0; time < 3; time += 1) await startContainers(["restart", "--time", "60", at.web]);
   await until("health after restarts", () => inspect(at.web).State.Health?.Status === "healthy", 60, webLog);
   await sleep(10_000);
   await same("three restarts");
@@ -534,7 +584,7 @@ async function main() {
   onVolume(path.join(at.folder, "certificates"), `fs.writeFileSync("/v/certificate.pem", input.certificate); fs.rmSync("/v/private-key.pem"); fs.writeFileSync("/v/private-key.pem", input.key, { mode: 0o400 }); fs.chownSync("/v/private-key.pem", 65532, 65532);`, other);
   at.collect();
   at.guard();
-  at.compose(["up", "--detach", "--no-build", "--force-recreate", "web"]);
+  await at.start(["up", "--detach", "--no-build", "--force-recreate", "web"]);
   await until("the refusal of files for another name", () => webLog().includes(`is not for ${HOST}`), 30, webLog);
   await sleep(3000);
   for (const trusted of [ca, operator.root, other.root]) check((await request(ports, { ca: trusted })).status === 0, "With files that do not fit, something is served.");
@@ -585,12 +635,12 @@ async function main() {
   const keptKey = onVolume(at.kept, `const found = fs.readdirSync("/v/certificates", { recursive: true }).find((file) => file.endsWith(input)); const full = "/v/certificates/" + found; fs.chownSync(full, 0, 0); process.stdout.write(found);`, `${HOST_2}.key`);
   at.collect();
   at.guard();
-  at.compose(["up", "--detach", "--no-build", "--force-recreate", "web"]);
+  await at.start(["up", "--detach", "--no-build", "--force-recreate", "web"]);
   await until("the refusal of a key that cannot be read", () => webLog().includes("cannot be read by user 65532"), 30, webLog);
   const command = /docker compose (run .*?\/certificates-kept)/.exec(webLog())?.[1];
   check(webLog().includes(keptKey) && command, `The line does not name the file and the command: ${webLog()}`);
   at.compose(command.split(" "));
-  at.compose(["restart", "web"]);
+  await at.start(["restart", "web"]);
   await until("the kept certificate again", async () => (await ask({ host: HOST_2 })).serial === beforeClosed.serial, 60, webLog);
   passed("a kept key of another user ends the start with its name, and the line's own command gives it back");
 
@@ -602,7 +652,7 @@ async function main() {
   const dated = spawnSync("date", [anew[2]], { encoding: "utf8" }).stdout.trim();
   check(dated, "date gave nothing.");
   at.compose(`${anew[1]}${dated}`.split(" "));
-  at.compose(["restart", "web"]);
+  await at.start(["restart", "web"]);
   await until("a new certificate", async () => ((reply) => reply.status === 200 && reply.serial !== beforeClosed.serial)(await ask({ host: HOST_2 })), 90, webLog);
   passed("the README's command and a restart bring a new certificate");
 
